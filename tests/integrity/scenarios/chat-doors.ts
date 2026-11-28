@@ -78,3 +78,43 @@ scenario({
     ctx.check("derived", prov.includes(doc.id), "the written fields name the document as their source", prov.slice(0, 200));
   },
 });
+
+scenario({
+  id: "ui-chat.send-message",
+  title: "Typing a request in the chat box and sending it (mouse and touch): one record is stored, the reply names it, and the list it belongs to shows it without a reload; a double press sends once",
+  area: "AI chat",
+  chat: true,
+  browser: true,
+  covers: ["chat.create.ui"],
+  requires: ["action", "db", "screen"],
+  run: async (ctx) => {
+    const t = (id: string) => `[data-testid="${id}"]`;
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    for (const s of [ctx.ui!.desktop, ctx.ui!.phone]) {
+      const L = (x: string) => `[${s.surface}] ${x}`;
+      const title = `${ctx.tag} ${s.surface} call the vet`;
+      let loads = 0; const onLoad = () => { loads++; }; s.page.on("load", onLoad);
+      await s.page.evaluate(() => { location.hash = "#/chat"; });
+      const box = s.page.locator(t("input-chat")).locator("visible=true").first();
+      await box.waitFor({ timeout: 30000 });
+      await box.fill(`Add a task called "${title}".`);
+      const send = s.page.locator(t("button-send")).locator("visible=true").first();
+      // a double press of Send: one message, one task
+      if (s.surface === "phone") { await send.tap(); await send.tap().catch(() => undefined); } else { await send.dblclick(); }
+      let rows: any[] = [];
+      for (let i = 0; i < 60 && rows.length === 0; i++) { rows = await ctx.db.rows("tasks", `title=eq.${encodeURIComponent(title)}&deleted_at=is.null`); if (!rows.length) await sleep(1000); }
+      await sleep(4000);
+      rows = await ctx.db.rows("tasks", `title=eq.${encodeURIComponent(title)}&deleted_at=is.null`);
+      for (const r of rows) ctx.cleanup(() => ctx.api("DELETE", `/tasks/${r.id}`));
+      ctx.check("action", rows.length >= 1, L("the message made the task"));
+      ctx.same("db", rows.length, 1, L("one task, however Send was pressed"));
+      const replied = await s.page.getByText(title).locator("visible=true").first().waitFor({ timeout: 30000 }).then(() => true).catch(() => false);
+      ctx.check("screen", replied, L("the conversation names the task it made"));
+      await s.page.evaluate(() => { location.hash = "#/tasks"; });
+      const listed = rows[0] ? await s.page.locator(t(`card-task-${rows[0].id}`)).first().waitFor({ timeout: 20000 }).then(() => true).catch(() => false) : false;
+      ctx.check("screen", listed, L("Tasks lists it without a reload"));
+      ctx.same("screen", loads, 0, L("none of this reloaded the page"));
+      s.page.off("load", onLoad);
+    }
+  },
+});

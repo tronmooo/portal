@@ -404,13 +404,14 @@ async function service(method: string, pathQ: string, body?: any): Promise<any> 
 }
 const minorTotal = (m: Record<string, number> | undefined) => Object.values(m ?? {}).reduce((a, b) => a + Number(b || 0), 0);
 
-if (process.env.INTEGRITY_FINANCE_CONNECTED === "1") scenario({
+scenario({
   id: "ui-gaps-b.connected-bank-edit",
+  requiresEnv: ["INTEGRITY_FINANCE_CONNECTED"],
   title: "Connected bank data (mouse and touch): an account's net-worth switch and a transaction's transfer mark are stored as the person's correction, move the figures, show on the open dialog, and a failed save writes nothing",
   area: "Finance",
   browser: true,
   isolatedOnly: true,
-  covers: ["bankLedger.edit.ui"],
+  covers: ["bankLedger.edit.ui", "bankLedger.archive.ui"],
   requires: ["action", "db", "derived", "screen"],
   run: async (ctx) => {
     if (!SERVICE_KEY) throw new Error("seeding connected rows needs ISOLATED_SERVICE_KEY (the isolated stack)");
@@ -515,6 +516,29 @@ if (process.env.INTEGRITY_FINANCE_CONNECTED === "1") scenario({
       const outTile = await showsAmount(s, t("cashflow-outflow"), out0 / 100, 0.005);
       ctx.check("screen", outTile.ok, L(`Cash flow's outflow reads ${out0 / 100} without a reload`), outTile.text.slice(0, 120));
       s.page.off("request", onReq);
+
+      // ── disconnect it from Settings (keeping the data): Cancel writes nothing;
+      // confirming marks the connection and its account disconnected
+      await goto(s, "/settings", "");
+      await vis(s, t(`btn-disconnect-${conn.id}`)).waitFor({ timeout: 20000 });
+      await tapIt(s, vis(s, t(`btn-disconnect-${conn.id}`)));
+      await tapIt(s, vis(s, t("btn-disconnect-cancel")));
+      await sleep(800);
+      const c0 = (await service("GET", `financial_connections?id=eq.${conn.id}&select=connection_status`))[0];
+      ctx.same("db", c0?.connection_status, "active", L("Cancel on Disconnect writes nothing"));
+      await tapIt(s, vis(s, t(`btn-disconnect-${conn.id}`)));
+      await tapIt(s, vis(s, t("btn-disconnect-confirm")));
+      let c1: any = null;
+      for (let i = 0; i < 20; i++) { c1 = (await service("GET", `financial_connections?id=eq.${conn.id}&select=connection_status,disconnected_at`))[0]; if (c1?.connection_status === "disconnected") break; await sleep(500); }
+      ctx.check("db", c1?.connection_status === "disconnected" && !!c1?.disconnected_at, L("Disconnect stores the connection as disconnected, with when"), JSON.stringify(c1));
+      const a1 = (await service("GET", `financial_accounts?id=eq.${acct.id}&select=status`))[0];
+      ctx.same("db", a1?.status, "disconnected", L("its account is marked disconnected and kept (no data deleted)"));
+      const listed = must(await ctx.api("GET", "/finance/connections"), "connections");
+      const mine = (listed?.connections ?? listed ?? []).find?.((x: any) => x.id === conn.id);
+      ctx.check("derived", !mine || mine.connectionStatus === "disconnected", L("the app reports it disconnected"), JSON.stringify(mine ?? null).slice(0, 160));
+      const gone = await s.page.locator(t(`btn-disconnect-${conn.id}`)).locator("visible=true").count().then((n: number) => n === 0).catch(() => false)
+        || await s.page.locator(t(`finance-connection-${conn.id}`)).innerText().then((x: string) => /disconnect/i.test(x)).catch(() => false);
+      ctx.check("screen", gone, L("the Settings card no longer offers it as connected, without a reload"));
       endSurface(ctx, s, L, reloads, await s.overflow());
     }
   },
