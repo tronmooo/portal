@@ -670,6 +670,7 @@ export default defineConfig({
       'tests/finance-import-undo-two-taps.dom.test.tsx',
       'tests/connected-finance-live-detail.dom.test.tsx',
       'tests/profile-link-tracker-offers.test.ts',
+      'tests/person-picked-on-screen-stays-person.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,

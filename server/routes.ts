@@ -5670,7 +5670,7 @@ ${JSON.stringify(ctx, null, 2)}`;
     // The manual door follows the same entity rule as chat and extraction
     // (shared/domain/entity-types): an object phrase is never a person, and an
     // unknown type resolves from the name — never to "person" as a fallback.
-    req.body.type = resolveProfileTypeForCreate(req.body.name, req.body.type);
+    req.body.type = resolveProfileTypeForCreate(req.body.name, req.body.type, req.body.type_key ?? req.body.typeKey);
     // Manual entry follows the exact same rule as extraction and chat: a date
     // typed as "7/18/2034" is stored as 2034-07-18, so the Date Rule engine
     // (shared/date-rules) derives the same rule whichever door the date came
