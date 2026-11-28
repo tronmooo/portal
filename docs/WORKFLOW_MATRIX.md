@@ -16,7 +16,7 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 Screens: 32 pages (51 routes). 5 are opened by no live browser check, 5 by none in a touch (phone) context.
 Write routes no screen calls: 48 (chat-only, script-only or dead).
-Test files read: 745. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 752. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -78,7 +78,7 @@ reached only by clicking through is not detected).
 | RootRedirect | `/` | 2 | 2 | **0** |
 | SettingsPage | `/settings` | 1 | 2 | 1 |
 | ShareViewPage | `/share/:token` | 1 | 1 | **0** |
-| TasksPage | `/dashboard/tasks` `/tasks` | 2 | 1 | 4 |
+| TasksPage | `/dashboard/tasks` `/tasks` | 2 | 1 | 6 |
 | TermsPage | `/terms` | 1 | 1 | **0** |
 | TrackersPage | `/trackers` `/linked` `/liabilities` | 5 | 2 | 2 |
 | WellnessPage | `/wellness` `/dashboard/health` `/health` | 1 | 2 | 1 |
@@ -110,7 +110,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/import` | yes | 3 | 1 |
 | `POST /api/import/bank-csv` | yes | **0** | **0** |
 | `GET /api/onboarding-status` | **no** | **0** | 2 |
-| `POST /api/onboarding/complete` | **no** | **0** | 2 |
+| `POST /api/onboarding/complete` | **no** | **0** | 3 |
 | `GET /api/preferences/:key` | yes | 11 | 8 |
 | `PUT /api/preferences/:key` | yes | 5 | 10 |
 | `GET /api/public/artifacts/:token` | yes | 1 | 1 |
@@ -126,9 +126,9 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/profile-bootstrap/:id` | yes | 5 | **0** |
 | `GET /api/profile-types` | yes | **0** | **0** |
 | `GET /api/profile-types/:typeKey` | **no** | **0** | **0** |
-| `GET /api/profiles` | yes | 49 | 22 |
-| `POST /api/profiles` | yes | 5 | 49 |
-| `DELETE /api/profiles/:id` | yes | 4 | 51 |
+| `GET /api/profiles` | yes | 51 | 23 |
+| `POST /api/profiles` | yes | 6 | 49 |
+| `DELETE /api/profiles/:id` | yes | 4 | 52 |
 | `GET /api/profiles/:id` | yes | 6 | 9 |
 | `PATCH /api/profiles/:id` | yes | 13 | 13 |
 | `GET /api/profiles/:id/ai-summary` | yes | 1 | **0** |
@@ -145,7 +145,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/profiles/:id/photo` | yes | **0** | 1 |
 | `GET /api/profiles/:id/tree` | yes | **0** | 2 |
 | `POST /api/profiles/:id/unlink` | yes | 2 | 2 |
-| `GET /api/profiles/lite` | yes | 8 | 7 |
+| `GET /api/profiles/lite` | yes | 10 | 7 |
 | `GET /api/relationships/graph/:id` | yes | 1 | **0** |
 | `POST /api/relationships/move-liability` | **no** | **0** | **0** |
 
@@ -374,9 +374,9 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | API route | A screen calls it | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `GET /api/tasks` | yes | 31 | 21 |
-| `POST /api/tasks` | yes | 9 | 27 |
-| `DELETE /api/tasks/:id` | yes | 4 | 30 |
+| `GET /api/tasks` | yes | 33 | 22 |
+| `POST /api/tasks` | yes | 11 | 27 |
+| `DELETE /api/tasks/:id` | yes | 4 | 31 |
 | `GET /api/tasks/:id` | yes | 5 | **0** |
 | `PATCH /api/tasks/:id` | yes | 7 | 7 |
 | `POST /api/tasks/:id/occurrence` | yes | 4 | 3 |
