@@ -673,6 +673,7 @@ export default defineConfig({
       'tests/person-picked-on-screen-stays-person.test.ts',
       'tests/version-check-follow-up.test.ts',
       'tests/task-create-failed-keeps-typing.dom.test.tsx',
+      'tests/offline-save-not-claimed.dom.test.tsx',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,

@@ -73,6 +73,7 @@ import type { Task, Profile } from "@shared/schema";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { changedFieldsOnly } from "@shared/field-patch";
 import { useToast } from "@/hooks/use-toast";
+import { useOnline } from "@/components/PendingWritesGuard";
 import { CommitDateInput } from "@/components/CommitDateInput";
 import { dateInputState, UNFINISHED_DATE_MESSAGE } from "@/lib/date-input";
 
@@ -492,6 +493,7 @@ function TaskItem({
   const PriorityIcon = PRIORITY_ICONS[task.priority] || Flag;
   const completedToast = (title: string) => showCompletedToast(toast, title, linked);
   const { toast } = useToast();
+  const online = useOnline();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [dateEditing, setDateEditing] = useState(false);
 
@@ -659,6 +661,13 @@ function TaskItem({
             >
               {task.title}
             </p>
+            {(task as Task & { _optimistic?: boolean })._optimistic && (
+              // A new row before the server has it: say so, rather than
+              // looking saved (offline, the save waits for the connection).
+              <p className="text-[11px] leading-tight text-amber-700 dark:text-amber-400" data-testid={`task-unsaved-${task.id}`}>
+                {online ? "Saving…" : "Not saved yet — waiting for the connection"}
+              </p>
+            )}
             {task.description && (
               <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{task.description}</p>
             )}

@@ -108,3 +108,61 @@ scenario({
     }
   },
 });
+
+scenario({
+  id: "resilience.offline-save",
+  title: "A save made with the network down: the task is stored at most once after the connection returns, and until then the screen keeps the typed text instead of claiming it saved (mouse and touch)",
+  area: "Resilience",
+  browser: true,
+  covers: ["task.create.ui"],
+  requires: ["action", "db", "screen"],
+  run: async (ctx) => {
+    for (const s of [ctx.ui!.desktop, ctx.ui!.phone]) {
+      const L = (x: string) => `[${s.surface}] ${x}`;
+      const title = `${ctx.tag} ${s.surface} pick up prescription`;
+      await goto(s, "/tasks", "page-tasks");
+      await tapIt(s, vis(s, t("button-new-task")));
+      await vis(s, t("input-task-title")).fill(title);
+      const browserCtx = s.page.context();
+      await browserCtx.setOffline(true);
+      try {
+        await tapIt(s, vis(s, t("button-submit-task")));
+        await sleep(4000);
+        ctx.same("db", (await taskRows(ctx, title)).length, 0, L("nothing reaches the server while offline"));
+        // Two honest answers: the form is back with the text, or the save is
+        // held for the connection — then the row says it is not saved yet and
+        // closing the tab warns (the held save lives only in this tab).
+        const textKept = await s.page.locator(t("input-task-title")).locator("visible=true").first().inputValue().then((v: string) => v === title).catch(() => false);
+        const unsavedMarked = await s.page.locator('[data-testid^="task-unsaved-"]').locator("visible=true").first().innerText().catch(() => "");
+        const leaveWarns = await s.page.evaluate(() => {
+          const e = new Event("beforeunload", { cancelable: true });
+          window.dispatchEvent(e);
+          return e.defaultPrevented;
+        });
+        await ctx.ui!.shot(s.page, `offline-save-${s.surface}`);
+        ctx.check("screen", textKept || (/not saved yet/i.test(unsavedMarked) && leaveWarns),
+          L("nothing is lost: the form keeps the text, or the row says it is not saved yet and leaving the tab warns"),
+          JSON.stringify({ textKept, unsavedMarked, leaveWarns }));
+      } finally {
+        await browserCtx.setOffline(false);
+      }
+      // back online: whatever the app does on its own, the task is never stored twice
+      await sleep(6000);
+      let rows = await taskRows(ctx, title);
+      ctx.check("db", rows.length <= 1, L("reconnecting never stores the task twice"), `${rows.length} rows`);
+      // the person saves again from the kept form: exactly one task, listed
+      if (rows.length === 0) {
+        const input = s.page.locator(t("input-task-title")).locator("visible=true").first();
+        if (await input.isVisible().catch(() => false)) await tapIt(s, vis(s, t("button-submit-task")));
+        for (let i = 0; i < 24 && rows.length === 0; i++) { await sleep(500); rows = await taskRows(ctx, title); }
+      }
+      await sleep(1500);
+      rows = await taskRows(ctx, title);
+      for (const r of rows) ctx.cleanup(() => ctx.api("DELETE", `/tasks/${r.id}`));
+      ctx.check("action", rows.length >= 1, L("saving again once online stores it"));
+      ctx.same("db", rows.length, 1, L("one task in the end"));
+      const listed = rows[0] ? await s.page.locator(t(`card-task-${rows[0].id}`)).first().waitFor({ timeout: 15000 }).then(() => true).catch(() => false) : false;
+      ctx.check("screen", listed, L("the list shows it without a reload"));
+    }
+  },
+});

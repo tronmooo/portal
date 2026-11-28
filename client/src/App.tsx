@@ -43,6 +43,7 @@ import { HubChromeContext } from "@/components/hub/hub-context";
 import { isHubRoute, isHubLocationForNav } from "@/components/hub/hub-routes";
 
 import { OfflineIndicator } from "@/components/OfflineIndicator";
+import { PendingWritesGuard } from "@/components/PendingWritesGuard";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { KeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import { Suspense, useEffect, useRef, useCallback, useState } from "react";
@@ -886,6 +887,7 @@ function App() {
           </ErrorBoundary>
           <Toaster />
           <OfflineIndicator />
+          <PendingWritesGuard />
           <InstallPrompt />
         </TooltipProvider>
         </AuthProvider>

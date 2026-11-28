@@ -1890,9 +1890,16 @@ title only when that title says what it is (`uploadTitle`,
 file (content hash) updates an existing document — a different file titled
 alike is a new one. A statement import knows its own rows by
 `import-uid:<unique_id>` (I14), never by date + merchant + amount.
+A save that has not reached the server is never shown as saved: a new
+task whose save fails comes back in its form with what was typed; offline,
+React Query holds the save for the connection, the row says "Not saved yet"
+and, while any write is pending or held, closing the tab warns
+(`PendingWritesGuard`, `client/src/components/PendingWritesGuard.tsx`).
 *Guards:* `tests/upload-keeps-name-and-never-overwrites.test.ts`,
 `tests/leave-deleted-only-from-its-page.test.ts`,
-`tests/finance-import-identical-rows.test.ts`.
+`tests/finance-import-identical-rows.test.ts`,
+`tests/task-create-failed-keeps-typing.dom.test.tsx`,
+`tests/offline-save-not-claimed.dom.test.tsx`; live: `resilience.*`.
 
 ## Data and credentials
 
