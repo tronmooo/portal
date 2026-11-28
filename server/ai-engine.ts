@@ -3114,7 +3114,12 @@ Return ONLY the JSON object, nothing else.`;
 
     // Store the document (always save the file)
     // Deduplicate: if a document with the same name already exists for the same profiles, update it instead
-    const docName = parsed.label || fileName;
+    // The document is filed under the extraction's title only when that title
+    // says what the document is. "Unreadable Document" replaced the person's
+    // file name on every unreadable upload — and since an upload with the same
+    // name updates the existing document (below), the second such upload
+    // overwrote the first (production, 2026-11-28; shared/upload-title).
+    const docName = uploadTitle(parsed.label, fileName, typeof (parsed as any).confidence === "number" ? Number((parsed as any).confidence) : 0.5);
     // Canonicalize extraction field keys BEFORE any persistence: on a vehicle
     // registration/title, the printed "LICENSE NUMBER" is the license PLATE —
     // storing it as `licenseNumber` poisoned driver's-license recall (user
@@ -3157,8 +3162,14 @@ Return ONLY the JSON object, nothing else.`;
     logger.info("financial-status", `"${fileName}": kind=${financial.docKind} status=${financial.status.status} (${financial.status.evidence}; ${financial.status.confidence}) instruction=${financial.instruction ?? "none"} createExpense=${financial.decision.create} via=${financial.decision.source}`);
     let document: any = null;
     const existingDocs = await storage.getDocuments();
+    // Only the SAME FILE is the same document. A byte-identical re-upload is
+    // answered earlier (the content hash); a different file that merely got
+    // the same title ("Home Depot Receipt", "Lease") is a NEW document — this
+    // used to update the existing one, replacing its file and fields with the
+    // new file's, so the first was lost (2026-11-28).
     const existingDoc = existingDocs.find((d: any) => {
       if (d.name !== docName) return false;
+      if (!(Array.isArray(d.tags) && d.tags.includes(uploadHashTag))) return false;
       // Must share at least one linked profile (or both have none)
       if (linkedProfiles.length === 0 && d.linkedProfiles.length === 0) return true;
       return linkedProfiles.some((pid: string) => d.linkedProfiles.includes(pid));

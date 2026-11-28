@@ -664,6 +664,7 @@ export default defineConfig({
       'tests/bill-pay-double-tap-one-row.dom.test.tsx',
       'tests/habit-silent-e-stem.test.ts',
       'tests/chat-question-not-failure.test.ts',
+      'tests/upload-keeps-name-and-never-overwrites.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,
