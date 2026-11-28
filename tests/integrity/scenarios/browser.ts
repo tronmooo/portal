@@ -23,6 +23,22 @@ const goto = async (s: any, route: string, pageId: string) => {
 };
 const surfaces = (ctx: Ctx) => [ctx.ui!.desktop, ctx.ui!.phone];
 
+/** The sync traffic of a page (version checks and reads, with their version maps), for a failure's detail. */
+function watchSyncTraffic(page: any) {
+  const t0 = Date.now();
+  const lines: string[] = [];
+  const on = (r: any) => {
+    try {
+      const u = new URL(r.url());
+      if (!u.pathname.startsWith("/api/")) return;
+      const v = String(r.headers()["x-server-data-version"] || "").replace(/epoch:\d+,?/, "");
+      lines.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${r.request().method()} ${u.pathname} ${r.status()}${v ? ` [${v.slice(0, 90)}]` : ""}`);
+    } catch { /* not a URL */ }
+  };
+  page.on("response", on);
+  return { dump: () => lines.slice(-40).join(" | "), stop: () => page.off("response", on) };
+}
+
 scenario({
   id: "browser.task-form",
   title: "The task form (mouse and touch): saved once, on every screen without a reload, ticked off and stored",
@@ -183,10 +199,15 @@ scenario({
       // a reload restores the saved snapshot first — it must not be taken for the truth (Rule 7)
       const second = must(await ctx.api("POST", "/tasks", { title: `${ctx.tag} ${s.surface} before a reload` }), "task");
       ctx.cleanup(() => ctx.api("DELETE", `/tasks/${second.id}`));
+      const net1 = watchSyncTraffic(s.page);
       await s.page.reload();
       await s.page.waitForSelector(t("page-tasks"), { timeout: 30000 });
       const afterReload = await s.page.locator(t(`card-task-${second.id}`)).first().waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
-      ctx.check("screen", afterReload, L("after a reload a task made elsewhere is listed"));
+      // On a miss, the version checks and list reads that should have brought
+      // it, with the version maps they carried — so an intermittent miss names
+      // its cause instead of being put down to timing.
+      ctx.check("screen", afterReload, L("after a reload a task made elsewhere is listed"), afterReload ? undefined : net1.dump());
+      net1.stop();
       s.problems();
     }
 
@@ -201,9 +222,11 @@ scenario({
     await goto(s, "/dashboard", "page-dashboard");
     must(await ctx.api("POST", `/liabilities/${loan.id}/payments`, { amount: 1500, paymentDate: ctx.today, paymentType: "extra_principal", idempotencyKey: `${ctx.tag}-elsewhere` }), "pay elsewhere");
     ctx.near("db", (await ctx.db.row("profiles", loan.id)).fields.balance, 7500, "the stored balance after a payment made elsewhere");
+    const net2 = watchSyncTraffic(s.page);
     await goto(s, `/profiles/${loan.id}`, "");
     const current = await s.page.getByText("$7,500").first().waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
-    const ok3 = ctx.check("screen", current, "reopening the loan (in-app, no reload) shows the new balance, $7,500");
+    const ok3 = ctx.check("screen", current, "reopening the loan (in-app, no reload) shows the new balance, $7,500", current ? undefined : net2.dump());
+    net2.stop();
     if (!ok3) ctx.finding({ severity: "sync", title: "A payment recorded on another device leaves a reopened loan on its old balance", detail: `header still read ${((await header()).match(/\$[0-9,]+(\.\d\d)?/) || ["?"])[0]} 15 s after reopening` });
   },
 });
