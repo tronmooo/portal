@@ -14,6 +14,7 @@ import "./ui-profiles";
 import "./chat-tools";
 import "./api-rest";
 import "./ai-modes";
+import "./chat-doors";
 import "./concurrency";
 import "./sync-devices";
 import "./equivalence";
