@@ -1207,9 +1207,24 @@ scenario({
       await s.press(t("button-delete-profile"));
       await s.page.locator(t("dialog-confirm-delete-profile")).waitFor({ timeout: 8000 });
       ctx.check("db", (await ctx.db.row("profiles", id))?.deleted_at == null, L("the menu item only asks (Rule 8)"));
+      // The answer to the delete is held back 4 s after the server has done the
+      // work, and the person opens Finance meanwhile: a late answer must not
+      // pull them back to the Liabilities list (a slow CI run did exactly that,
+      // 2026-11-28; client/src/lib/leave-deleted.ts).
+      const holdDelete = async (route: any) => {
+        const res = await route.fetch();
+        await new Promise((r) => setTimeout(r, 4000));
+        await route.fulfill({ response: res });
+      };
+      await s.page.route(`**/api/profiles/${id}*`, (route: any) => (route.request().method() === "DELETE" ? holdDelete(route) : route.fallback()));
       await s.press(t("button-confirm-delete-profile"));
       const left = await waitRows(ctx, "profiles", `id=eq.${id}&deleted_at=is.null`, (n) => n === 0);
       ctx.check("db", left.length === 0, L("confirming deletes the bill"));
+      await goto(s, "/finance", "page-finance");
+      await sleep(5000);
+      ctx.check("screen", await s.page.locator(t("page-finance")).isVisible().catch(() => false) && /#\/finance/.test(s.page.url()),
+        L("a late answer to the delete does not pull the person off the page they opened"), s.page.url());
+      await s.page.unroute(`**/api/profiles/${id}*`).catch(() => undefined);
       const keptExp = payExp[0] ? await waitRow(ctx, "expenses", payExp[0].id, (r) => (r?.tags || []).some((x: string) => x.startsWith("from-deleted:"))) : null;
       ctx.check("db", !!keptExp && keptExp.deleted_at == null && (keptExp.tags || []).some((x: string) => x.startsWith("from-deleted:")), L("the paid expense stays, tagged from-deleted (I11)"), JSON.stringify({ tags: keptExp?.tags, del: keptExp?.deleted_at }));
       const snap3 = await snapshot(ctx);

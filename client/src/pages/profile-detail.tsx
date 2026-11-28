@@ -1,4 +1,5 @@
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
+import { stillOnDeletedRecord } from "@/lib/leave-deleted";
 import { DetailValueCells } from "@/components/details/DetailValueCells";
 import { AddFieldPanel } from "@/components/AddFieldPanel";
 import { AssetOverviewBody, AssetAlertMenuItems, AssetHeroValue, AssetAddDateDialog } from "@/components/asset/AssetOverviewLayout";
@@ -13251,7 +13252,7 @@ export default function ProfileDetailPage() {
       toast({ title: `Profile deleted`, description: "All linked data has been removed" });
       // Cascade: profile delete also removes linked obligations, events, expenses, etc.
       invalidateDomains("profiles", "obligations", "events", "expenses", "tasks", "trackers");
-      navigate("/profiles");
+      if (stillOnDeletedRecord(id)) navigate("/profiles");
     },
     onError: (err: Error) => {
       toast({ title: "Delete failed", description: formatApiError(err), variant: "destructive" });

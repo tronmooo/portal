@@ -7,6 +7,7 @@ import { changedFieldsOnly } from "@shared/field-patch";
  * documents OCR, calendar auto-events, and subtype-specific UI on top of this.
  */
 
+import { stillOnDeletedRecord } from "@/lib/leave-deleted";
 import { DetailValueCells } from "@/components/details/DetailValueCells";
 import { AddFieldPanel } from "@/components/AddFieldPanel";
 import { localTodayISO } from "@/lib/dates";
@@ -755,7 +756,7 @@ export function LiabilityProfilePage({ profile }: LiabilityProfilePageProps) {
       });
       invalidateDomains("liabilities", "events", "expenses");
       // Back where the liability was listed — `/profiles` is the Info tab.
-      navigate("/linked?tab=liabilities");
+      if (stillOnDeletedRecord(profile.id)) navigate("/linked?tab=liabilities");
     },
     onError: (err: Error) => toast({ title: "Delete failed", description: formatApiError(err), variant: "destructive" }),
   });

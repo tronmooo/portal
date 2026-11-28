@@ -50,6 +50,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           set -a; . tests/isolated/.run/app.env; set +a
+          [ -n "$ANTHROPIC_API_KEY" ] && export INTEGRITY_NO_AI=0
           PORT=5199 nohup npm run dev > tests/isolated/.run/server.log 2>&1 &
           for _ in $(seq 1 90); do curl -sf -o /dev/null http://127.0.0.1:5199/api/version && break; sleep 2; done
           curl -sf http://127.0.0.1:5199/api/diagnostics/schema -o /dev/null || true
@@ -68,6 +69,7 @@ jobs:
           # With an AI key every scenario runs; without one, every scenario
           # that is marked as using chat is skipped (--no-chat), whatever its name.
           NOCHAT=""; [ "$HAS_AI" = "true" ] || NOCHAT="--no-chat"
+          [ "$HAS_AI" = "true" ] && export INTEGRITY_NO_AI=0
           npx tsx tests/integrity/run.ts --only "${ONLY:-.}" $NOCHAT --out test-results/integrity-isolated
           echo "exit=$?" >> "$GITHUB_OUTPUT"
       - name: Summary
