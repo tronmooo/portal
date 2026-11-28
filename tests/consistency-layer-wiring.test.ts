@@ -44,7 +44,10 @@ describe("wiring: one rule, one place", () => {
     expect(storage).not.toMatch(/data\.type = "person"/);
     expect(storage).toMatch(/resolveProfileTypeForCreate\(data\.name, data\.type\)/);
     const routes = read("server/routes.ts");
-    expect(routes).toMatch(/req\.body\.type = resolveProfileTypeForCreate\(req\.body\.name, req\.body\.type\)/);
+    // The route also hands over the registry type the screen picked (2026-11-28:
+    // a person chosen from the people types stays a person); it still resolves
+    // through the one canonical function.
+    expect(routes).toMatch(/req\.body\.type = resolveProfileTypeForCreate\(req\.body\.name, req\.body\.type(, [^)]*)?\)/);
   });
   // CHANGED 2026-11-27: this used to require a content duplicate check on the
   // expense route too. The owner ruled that an expense must never be held back
