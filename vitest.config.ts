@@ -666,6 +666,7 @@ export default defineConfig({
       'tests/chat-question-not-failure.test.ts',
       'tests/upload-keeps-name-and-never-overwrites.test.ts',
       'tests/leave-deleted-only-from-its-page.test.ts',
+      'tests/profile-link-tracker-offers.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,

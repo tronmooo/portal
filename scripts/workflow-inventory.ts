@@ -375,7 +375,13 @@ export function buildInventory(toolNames: string[]): Inventory {
       if (row) push(row.tests[t.layer], t.file);
     }
   }
+  // Only a file the app actually loads is a screen: one that nothing imports
+  // (OnboardingWizard, QuickCreateFab — kept in the tree, rendered nowhere)
+  // offers nobody anything, and counting it called "create a person" and
+  // "finish onboarding" screen operations no person can reach (2026-11-28).
+  const loaded = reachableClientFiles();
   for (const file of walk("client/src", (f) => /\.tsx?$/.test(f))) {
+    if (!loaded.has(file.split(path.sep).join("/"))) continue;
     for (const ref of apiRefs(read(file))) {
       const row = resolve(ref);
       if (row) push(row.ui, file.split(path.sep).join("/"));
@@ -435,4 +441,38 @@ export function buildInventory(toolNames: string[]): Inventory {
     unlisted: tests.filter((t) => t.layer === "unlisted").map((t) => t.file).sort(),
     testFileCount: tests.length,
   };
+}
+
+/**
+ * The client files the app loads: every file reachable through imports
+ * (static and dynamic) from client/src/main.tsx. Paths relative to the repo root.
+ */
+export function reachableClientFiles(entry = "client/src/main.tsx"): Set<string> {
+  const seen = new Set<string>();
+  const exts = ["", ".tsx", ".ts", "/index.tsx", "/index.ts"];
+  const resolveSpec = (from: string, spec: string): string | null => {
+    let base: string;
+    if (spec.startsWith("@/")) base = path.join("client/src", spec.slice(2));
+    else if (spec.startsWith(".")) base = path.join(path.dirname(from), spec);
+    else return null;
+    for (const e of exts) {
+      const f = (base + e).split(path.sep).join("/");
+      if (fs.existsSync(path.join(ROOT, f)) && fs.statSync(path.join(ROOT, f)).isFile()) return f;
+    }
+    return null;
+  };
+  const stack = [entry];
+  while (stack.length) {
+    const f = stack.pop()!;
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const src = read(f);
+    const re = /(?:import|export)\s[^"']*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)|import\s*["']([^"']+)["']/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(src))) {
+      const next = resolveSpec(f, m[1] || m[2] || m[3]);
+      if (next && !seen.has(next)) stack.push(next);
+    }
+  }
+  return seen;
 }

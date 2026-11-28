@@ -13,10 +13,10 @@ evidence there is that the door works — and it separates a test that *names* a
 
 - 26 data types, 10 operations, 3 doors (the app's screens, the API, AI Chat).
 - 133 data type × operation rows have at least one door.
-- API and AI Chat: 212 doors. **208** are verified: a scenario covering them PASSED in the last recorded run (the action, the stored row and the dependent figures). **0** have a scenario that has not passed yet (failed, or not run). **4** more are only named by an existing test (evidence, not proof — see docs/WORKFLOW_MATRIX.md); **0** have no test at all.
-- Runs counted: portol.me @ 374c77a (2026-11-27 05:25 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 73f4ee4 (2026-11-27 13:30 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3ef5ff1 (2026-11-27 16:01 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3ef5ff1 (2026-11-27 16:01 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:03 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:30 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:37 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:54 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 17:55 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 17:59 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 18:04 UTC); 127.0.0.1:5199 @ ? (2026-11-27 18:04 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3241436 (2026-11-27 19:44 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:14 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:17 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:21 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:24 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:25 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:34 UTC); 127.0.0.1:5199 @ ? (2026-11-28 02:27 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:42 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:47 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:54 UTC); 127.0.0.1:5199 @ ? (2026-11-28 02:55 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 933548e (2026-11-28 03:26 UTC); 127.0.0.1:5199 @ ? (2026-11-28 03:45 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:01 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:27 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:48 UTC).
-- Screens: 107 operations are offered by a screen; **92** are driven by an integrity browser scenario that passed (desktop mouse and phone touch). The rest are covered per screen by the live browser checks listed in docs/WORKFLOW_MATRIX.md, not by a database-verified scenario.
-- 119 integrity scenarios; 37 drive a browser, 31 drive AI Chat.
+- API and AI Chat: 212 doors. **209** are verified: a scenario covering them PASSED in the last recorded run (the action, the stored row and the dependent figures). **1** have a scenario that has not passed yet (failed, or not run). **2** more are only named by an existing test (evidence, not proof — see docs/WORKFLOW_MATRIX.md); **0** have no test at all.
+- Runs counted: portol.me @ 374c77a (2026-11-27 05:25 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 73f4ee4 (2026-11-27 13:30 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3ef5ff1 (2026-11-27 16:01 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3ef5ff1 (2026-11-27 16:01 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:03 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:30 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:37 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:54 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 17:55 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 17:59 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 18:04 UTC); 127.0.0.1:5199 @ ? (2026-11-27 18:04 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3241436 (2026-11-27 19:44 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:14 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:17 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:21 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:24 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:25 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:34 UTC); 127.0.0.1:5199 @ ? (2026-11-28 02:27 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:42 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:47 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:54 UTC); 127.0.0.1:5199 @ ? (2026-11-28 02:55 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 933548e (2026-11-28 03:26 UTC); 127.0.0.1:5199 @ ? (2026-11-28 03:45 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:01 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:27 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:48 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ e2a0cc8 (2026-11-28 05:07 UTC); portol.me @ ef1af2f (2026-11-28 06:12 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:26 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:27 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:29 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:30 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:31 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:31 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:32 UTC); portol.me @ ef1af2f (2026-11-28 20:33 UTC); portol.me @ ef1af2f (2026-11-28 20:34 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:39 UTC); 127.0.0.1:5217 @ ? (2026-11-28 20:55 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:57 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:58 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:59 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 1ced5ea (2026-11-28 20:59 UTC).
+- Screens: 106 operations are offered by a screen; **90** are driven by an integrity browser scenario that passed (desktop mouse and phone touch). The rest are covered per screen by the live browser checks listed in docs/WORKFLOW_MATRIX.md, not by a database-verified scenario.
+- 127 integrity scenarios; 43 drive a browser, 32 drive AI Chat.
 
 ## Dependency map
 
@@ -60,7 +60,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /obligations`<br>`POST /profiles (as a bill)` | `create_obligation`<br>`add_liability_charge` | `components/CalendarManagerPanel.tsx`<br>`components/QuickCreateFab.tsx`<br>`pages/profile-detail.tsx` |
+| create | `POST /obligations`<br>`POST /profiles (as a bill)` | `create_obligation`<br>`add_liability_charge` | `components/CalendarManagerPanel.tsx`<br>`pages/profile-detail.tsx` |
 | edit | `POST /liabilities/:id/autopay`<br>`POST /liabilities/:id/occurrences/:date/charges`<br>`PATCH /obligations/:id`<br>`PATCH /profiles/:id (as a bill)` | `set_liability_amount`<br>`update_obligation` | `components/liability/AutoPaySection.tsx`<br>`components/dashboard/BriefingPopups.tsx`<br>`components/liability/BillScheduleSection.tsx`<br>`lib/calendar-mutations.ts` |
 | delete | `DELETE /liabilities/:id/occurrences/:date/charges/:chargeId`<br>`DELETE /obligations/:id`<br>`DELETE /profiles/:id (as a bill)` | `delete_obligation` | `components/CalendarManagerPanel.tsx`<br>`components/CalendarView.tsx`<br>`components/dashboard/BriefingPopups.tsx`<br>`lib/calendar-mutations.ts`<br>+1 more |
 | reschedule | `PATCH /liabilities/:id/occurrences/:date`<br>`POST /obligation-occurrences/:occId/reschedule`<br>`POST /obligations/:id/materialize` | — | `lib/calendar-mutations.ts` |
@@ -95,7 +95,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /profiles (as a liability)` | `create_liability` | `components/CreateProfileDialog.tsx`<br>`components/OnboardingWizard.tsx`<br>`components/dashboard/HeroKPIPopups.tsx`<br>`components/finance/ConnectedFinance.tsx`<br>+2 more |
+| create | `POST /profiles (as a liability)` | `create_liability` | `components/CreateProfileDialog.tsx`<br>`components/dashboard/HeroKPIPopups.tsx`<br>`components/finance/ConnectedFinance.tsx`<br>`pages/liability-detail.tsx`<br>+1 more |
 | edit | `PATCH /profiles/:id (as a liability)` | `update_liability` | `components/AddFieldPanel.tsx`<br>`components/asset/AssetOverviewLayout.tsx`<br>`components/asset/CurrentValueCard.tsx`<br>`components/asset/ImproveEstimatePanel.tsx`<br>+7 more |
 | delete | `DELETE /profiles/:id (as a liability)` | `delete_profile (as a liability)` | `pages/liability-detail.tsx`<br>`pages/profile-detail.tsx`<br>`pages/profile-info.tsx` |
 | reschedule | `POST /loans/schedule` | — |  |
@@ -303,7 +303,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /tasks` | `create_task` | `components/CalendarManagerPanel.tsx`<br>`components/QuickCreateFab.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>`components/modes/ModeParts.tsx`<br>+4 more |
+| create | `POST /tasks` | `create_task` | `components/CalendarManagerPanel.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>`components/modes/ModeParts.tsx`<br>`pages/liability-detail.tsx`<br>+3 more |
 | edit | `PATCH /tasks/:id` | `update_task` | `components/CalendarView.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx`<br>`components/dashboard/ExecutiveBriefing.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>+4 more |
 | delete | `DELETE /tasks/:id` | `delete_task` | `components/CalendarManagerPanel.tsx`<br>`components/CalendarView.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>+4 more |
 | restore | `PATCH /tasks/:id/restore` | `restore_task` | `pages/tasks.tsx` |
@@ -453,7 +453,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /cleanup/tracker-entries`<br>`POST /trackers`<br>`POST /trackers/migrate-to-self` | `create_tracker` | `components/QuickCreateFab.tsx`<br>`components/modes/ModeParts.tsx`<br>`pages/profile-detail.tsx`<br>`pages/trackers.tsx` |
+| create | `POST /cleanup/tracker-entries`<br>`POST /trackers`<br>`POST /trackers/migrate-to-self` | `create_tracker` | `components/modes/ModeParts.tsx`<br>`pages/profile-detail.tsx`<br>`pages/trackers.tsx` |
 | edit | `PATCH /trackers/:id` | `update_tracker` | `pages/trackers.tsx` |
 | delete | `DELETE /trackers/:id` | `delete_tracker` | `pages/profile-detail.tsx`<br>`pages/trackers.tsx` |
 
@@ -624,7 +624,7 @@ evidence there is that the door works — and it separates a test that *names* a
 | edit | `PUT /preferences/:key` | `set_notification_preferences`<br>`set_dashboard_scope`<br>`configure_dashboard_sections`<br>`refresh_dashboard` | `components/dashboard/AttentionFilters.tsx`<br>`components/dashboard/ExecCustomize.tsx`<br>`components/wellness/WellnessCustomize.tsx`<br>`components/workspace/WorkspaceApp.tsx`<br>+3 more |
 | restore | `POST /notifications/restore` | — |  |
 | cancel | `POST /notifications/dismiss` | `dismiss_notifications` | `components/NotificationBell.tsx` |
-| complete | `POST /onboarding/complete` | `mark_notifications_read` | `components/OnboardingWizard.tsx` |
+| complete | `POST /onboarding/complete` | `mark_notifications_read` |  |
 
 **Feeds (a write must move each of these):**
 
@@ -667,7 +667,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /enrich/:target/:id`<br>`POST /profiles` | `create_profile`<br>`create_domain` | `lib/nutrition-enrichment.ts`<br>`components/CreateProfileDialog.tsx`<br>`components/OnboardingWizard.tsx`<br>`components/dashboard/HeroKPIPopups.tsx`<br>+3 more |
+| create | `POST /enrich/:target/:id`<br>`POST /profiles` | `create_profile`<br>`create_domain` | `lib/nutrition-enrichment.ts`<br>`components/CreateProfileDialog.tsx`<br>`components/dashboard/HeroKPIPopups.tsx`<br>`components/finance/ConnectedFinance.tsx`<br>+2 more |
 | edit | `PATCH /profiles/:id`<br>`POST /profiles/:id/photo` | `update_profile`<br>`repair_relations`<br>`repair_profile_types`<br>`update_domain`<br>`refresh_ai_summary` | `components/AddFieldPanel.tsx`<br>`components/asset/AssetOverviewLayout.tsx`<br>`components/asset/CurrentValueCard.tsx`<br>`components/asset/ImproveEstimatePanel.tsx`<br>+7 more |
 | delete | `DELETE /profiles/:id`<br>`DELETE /profiles/:id/photo` | `delete_profile`<br>`delete_domain` | `pages/liability-detail.tsx`<br>`pages/profile-detail.tsx`<br>`pages/profile-info.tsx` |
 | transfer | `POST /entity-links`<br>`POST /profiles/:id/link`<br>`POST /profiles/:id/unlink` | `link_entities`<br>`merge_profiles` | `pages/liability-detail.tsx`<br>`pages/profile-detail.tsx` |
@@ -789,19 +789,19 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 | Debt (loan, card, mortgage) | reschedule | — | **V** `api-rest.loan-schedule` | — |
 | Debt (loan, card, mortgage) | transfer | **V** `ui-money.debt-links` | **V** `assets.shared-ownership` `sweep.ownership-links` | **V** `chat-tools.debts` `chat-tools.ownership-shares` |
 | Debt (loan, card, mortgage) | cancel | **V** `ui-money.debt-links` | **V** `sweep.ownership-links` | **V** `chat-tools.debts` |
-| Asset (owned thing) and its lifecycle | create | **V** `ui-profiles.asset-create` `sync.double-submit-one-record` | **V** `money.net-worth` `hardening.refused-input-writes-nothing` `assets.lifecycle` | **V** `chat-tools.assets` |
+| Asset (owned thing) and its lifecycle | create | **V** `ui-profiles.asset-create` `sync.double-submit-one-record` | **V** `money.net-worth` `hardening.refused-input-writes-nothing` `assets.lifecycle` `equivalence.asset-ownership` | **V** `chat-tools.assets` `equivalence.asset-ownership` |
 | Asset (owned thing) and its lifecycle | edit | **V** `ui-profiles.asset-edit` | **V** `money.net-worth` `hardening.failed-edit-is-atomic` `hardening.simultaneous-edits` `hardening.interrupted-request` `assets.lifecycle` | **V** `chat-tools.assets` |
 | Asset (owned thing) and its lifecycle | delete | **V** `ui-profiles.asset-delete` | **V** `money.net-worth` | **V** `chat-tools.assets` |
-| Asset (owned thing) and its lifecycle | transfer | **V** `ui-profiles.asset-create` `ui-profiles.asset-ownership` | **V** `assets.nested-and-costs` `assets.shared-ownership` `sweep.ownership-links` `concurrency.owner-set-replace` | **V** `chat-tools.ownership-shares` |
+| Asset (owned thing) and its lifecycle | transfer | **V** `ui-profiles.asset-create` `ui-profiles.asset-ownership` | **V** `assets.nested-and-costs` `assets.shared-ownership` `sweep.ownership-links` `concurrency.owner-set-replace` `equivalence.asset-ownership` | **V** `chat-tools.ownership-shares` `equivalence.asset-ownership` |
 | Asset (owned thing) and its lifecycle | cancel | **V** `ui-profiles.asset-ownership` | **V** `sweep.ownership-links` | — |
 | Financial account (cash, card, brokerage) | create | **V** `ui-money.account` | **V** `money.net-worth` | **V** `chat.money-records` |
 | Financial account (cash, card, brokerage) | edit | **V** `ui-money.account` | **V** `money.net-worth` | **V** `chat.money-records` |
 | Financial account (cash, card, brokerage) | delete | **V** `ui-money.account` | **V** `money.net-worth` | **V** `chat-tools.assets` |
-| Connected bank data & statement import | create | screen | **V** `sweep.statement-import` | — |
+| Connected bank data & statement import | create | **V** `ui-gaps-b.statement-import` | **V** `sweep.statement-import` | — |
 | Connected bank data & statement import | edit | screen | **V** `api-rest.bank-corrections` | t5 (live) |
 | Connected bank data & statement import | archive | screen | **V** `api-rest.bank-disconnect` | — |
 | Connected bank data & statement import | transfer | — | **V** `api-rest.bank-transfer` | — |
-| Connected bank data & statement import | cancel | screen | **V** `sweep.statement-import` | — |
+| Connected bank data & statement import | cancel | **V** `ui-gaps-b.statement-import` | **V** `sweep.statement-import` | — |
 | Connected bank data & statement import | complete | screen | t1 (live) | — |
 | Expense | create | **V** `browser.expense-form` | **V** `money.budget` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` `hardening.interrupted-request` `hardening.date-edges` `perf.load` `sync.other-device-reload-and-open` `equivalence.expense` | **V** `chat.create-edit-delete` `equivalence.expense` |
 | Expense | edit | **V** `ui-money.expense` | **V** `money.budget` `money.deleted-bill-history` `hardening.failed-edit-is-atomic` `hardening.simultaneous-edits` `sync.other-device-reload-and-open` | **V** `chat.create-edit-delete` |
@@ -848,31 +848,31 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 | Tracker entry (a logged reading) | delete | **V** `ui-records.tracker-entry` | **V** `records.tracker` | **V** `chat.habits-goals-trackers` |
 | Tracker entry (a logged reading) | reschedule | — | — | **V** `chat-tools.records` |
 | Tracker entry (a logged reading) | cancel | — | — | **V** `chat-tools.records` |
-| Tracker | create | screen | **V** `records.tracker` | **V** `chat.habits-goals-trackers` |
+| Tracker | create | **V** `ui-gaps-a.ai-mode` | **V** `records.tracker` | **V** `chat.habits-goals-trackers` |
 | Tracker | edit | **V** `ui-records.tracker` | **V** `sweep.series-pause-and-renames` | **V** `chat-tools.records` |
 | Tracker | delete | **V** `ui-records.tracker` | **V** `records.tracker` | **V** `chat.habits-goals-trackers` |
 | Document (uploaded file) | create | **V** `ui-records.document` | **V** `records.document-alerts` | **V** `chat-tools.records` |
 | Document (uploaded file) | edit | **V** `ui-records.document` | **V** `records.document-alerts` | **V** `chat-tools.records` |
 | Document (uploaded file) | delete | **V** `ui-records.document` | **V** `records.document-alerts` | — |
 | Document (uploaded file) | restore | — | **V** `records.document-alerts` | — |
-| Document (uploaded file) | archive | screen | **V** `records.document-alerts` | — |
+| Document (uploaded file) | archive | **V** `ui-gaps-a.document-purge` | **V** `records.document-alerts` | — |
 | Document (uploaded file) | transfer | — | — | **V** `chat-tools.records` |
-| Note | create | **V** `ui-records.note` | **V** `records.journal-notes` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` `equivalence.journal-note` | **V** `chat.notes-artifacts-tasks` `equivalence.journal-note` |
-| Note | edit | **V** `ui-records.note` | **V** `records.journal-notes` `hardening.simultaneous-edits` | **V** `chat.notes-artifacts-tasks` |
-| Note | delete | **V** `ui-records.note` | **V** `records.journal-notes` | **V** `chat.notes-artifacts-tasks` |
+| Note | create | **S** `ui-records.note` | **V** `records.journal-notes` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` `equivalence.journal-note` | **V** `chat.notes-artifacts-tasks` `equivalence.journal-note` |
+| Note | edit | **S** `ui-records.note` | **V** `records.journal-notes` `hardening.simultaneous-edits` | **V** `chat.notes-artifacts-tasks` |
+| Note | delete | **S** `ui-records.note` | **V** `records.journal-notes` | **V** `chat.notes-artifacts-tasks` |
 | Note | restore | — | **V** `records.journal-notes` | — |
 | Journal entry | create | **V** `browser.habit-and-journal` `ui-records.journal` | **V** `records.journal-notes` `hardening.unusual-text-round-trips` `equivalence.journal-note` | **V** `chat.names-journal-foods` `equivalence.journal-note` |
 | Journal entry | edit | **V** `ui-records.journal` | **V** `records.journal-notes` | **V** `chat.notes-artifacts-tasks` |
 | Journal entry | delete | **V** `browser.habit-and-journal` `ui-records.journal` | **V** `records.journal-notes` | **V** `chat.notes-artifacts-tasks` |
 | Journal entry | cancel | **V** `browser.habit-and-journal` | — | — |
-| Artifact (checklist, report, document, sheet) | create | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat.notes-artifacts-tasks` |
-| Artifact (checklist, report, document, sheet) | edit | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat-tools.records` |
-| Artifact (checklist, report, document, sheet) | delete | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat.notes-artifacts-tasks` |
-| Artifact (checklist, report, document, sheet) | restore | **V** `ui-records.artifact` | **V** `records.journal-notes` | — |
-| Artifact (checklist, report, document, sheet) | duplicate | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat-tools.records` |
-| Artifact (checklist, report, document, sheet) | transfer | **V** `ui-records.artifact` | **V** `records.artifact` `hardening.repeated-requests` | — |
-| Artifact (checklist, report, document, sheet) | cancel | **V** `ui-records.artifact` | **V** `records.artifact` | — |
-| Artifact (checklist, report, document, sheet) | complete | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat.notes-artifacts-tasks` |
+| Artifact (checklist, report, document, sheet) | create | **S** `ui-records.artifact` | **V** `records.artifact` | **V** `chat.notes-artifacts-tasks` |
+| Artifact (checklist, report, document, sheet) | edit | **S** `ui-records.artifact` | **V** `records.artifact` | **V** `chat-tools.records` |
+| Artifact (checklist, report, document, sheet) | delete | **S** `ui-records.artifact` | **V** `records.artifact` | **V** `chat.notes-artifacts-tasks` |
+| Artifact (checklist, report, document, sheet) | restore | **S** `ui-records.artifact` | **V** `records.journal-notes` | — |
+| Artifact (checklist, report, document, sheet) | duplicate | **S** `ui-records.artifact` | **V** `records.artifact` | **V** `chat-tools.records` |
+| Artifact (checklist, report, document, sheet) | transfer | **S** `ui-records.artifact` | **V** `records.artifact` `hardening.repeated-requests` | — |
+| Artifact (checklist, report, document, sheet) | cancel | **S** `ui-records.artifact` | **V** `records.artifact` | — |
+| Artifact (checklist, report, document, sheet) | complete | **S** `ui-records.artifact` | **V** `records.artifact` | **V** `chat.notes-artifacts-tasks` |
 | Characteristic (record detail) | create | **V** `ui-records.detail` | **V** `records.details` | — |
 | Characteristic (record detail) | edit | **V** `ui-records.detail` | **V** `records.details` | **V** `chat-tools.records` |
 | Characteristic (record detail) | delete | **V** `ui-records.detail` | **V** `records.details` | — |
@@ -880,20 +880,20 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 | Dashboards, alerts and preferences | edit | **V** `ui-planning.dashboard` | **V** `sweep.memory-preferences-links` | **V** `chat-tools.dashboard` `chat-tools.dashboard-scope` |
 | Dashboards, alerts and preferences | restore | **V** `ui-planning.dashboard` | **V** `records.document-alerts` | — |
 | Dashboards, alerts and preferences | cancel | **V** `ui-planning.dashboard` | **V** `records.document-alerts` | **V** `chat-tools.dashboard` |
-| Dashboards, alerts and preferences | complete | screen | **V** `api-rest.onboarding-complete` | **V** `chat-tools.notification-read` |
+| Dashboards, alerts and preferences | complete | — | **V** `api-rest.onboarding-complete` | **V** `chat-tools.notification-read` |
 | AI memory | create | — | **V** `sweep.memory-preferences-links` | **V** `chat.notes-artifacts-tasks` |
 | AI memory | edit | **V** `ui-records.memory` | **V** `sweep.memory-preferences-links` | **V** `chat-tools.dashboard` |
 | AI memory | delete | **V** `ui-records.memory` | **V** `sweep.memory-preferences-links` | **V** `chat.notes-artifacts-tasks` |
-| AI memory | cancel | screen | **V** `api-rest.memory-clear-conversation` | — |
+| AI memory | cancel | **V** `ui-gaps-a.assistant-new-conversation` | **V** `api-rest.memory-clear-conversation` | — |
 | Person, pet or provider profile | create | screen | **V** `assets.shared-ownership` | **V** `chat.names-journal-foods` |
 | Person, pet or provider profile | edit | **V** `ui-profiles.person-info` | **V** `sweep.memory-preferences-links` | **V** `chat-tools.profiles` |
 | Person, pet or provider profile | delete | **V** `ui-profiles.person-info` | **V** `assets.shared-ownership` `assets.person-cascade` | **V** `chat-tools.profiles` |
-| Person, pet or provider profile | transfer | screen | **V** `sweep.memory-preferences-links` | **V** `chat-tools.profiles` |
+| Person, pet or provider profile | transfer | **V** `ui-gaps-a.person-tracker-link` | **V** `sweep.memory-preferences-links` | **V** `chat-tools.profiles` `chat-tools.task-linked-to-person` |
 | Person, pet or provider profile | cancel | — | **V** `sweep.memory-preferences-links` | — |
-| AI chat & search | create | screen | t35 (live) | — |
+| AI chat & search | create | screen | **S** `api-rest.chat-turn-ledger` | — |
 | AI chat & search | edit | — | — | **V** `chat-tools.bulk-and-undo` |
 | AI chat & search | cancel | — | — | **V** `chat-tools.bulk-and-undo` |
-| AI chat & search | complete | screen | t10 (live) | — |
+| AI chat & search | complete | **V** `ui-gaps-b.upload-review-confirm` | **V** `api-rest.confirm-extraction` | — |
 | Account, sign-in, export / import | create | **V** `ui-profiles.settings-export` | **V** `accounts.signup-and-first-data` | — |
 | Account, sign-in, export / import | edit | — | **V** `accounts.password-change-and-reset` | — |
 | Account, sign-in, export / import | delete | — | **V** `accounts.delete-all-data` | — |
@@ -901,9 +901,9 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 | Account, sign-in, export / import | duplicate | — | **V** `accounts.export-import` | — |
 | Account, sign-in, export / import | transfer | — | **V** `accounts.export-import` | — |
 | Account, sign-in, export / import | cancel | — | **V** `accounts.delete-all-data` | — |
-| AI Mode (a workspace the person builds) | create | screen | **V** `api-rest.ai-modes` | — |
+| AI Mode (a workspace the person builds) | create | **V** `ui-gaps-a.ai-mode` | **V** `api-rest.ai-modes` | — |
 | AI Mode (a workspace the person builds) | edit | — | **V** `api-rest.ai-modes` | — |
-| AI Mode (a workspace the person builds) | delete | screen | **V** `api-rest.ai-modes` | — |
+| AI Mode (a workspace the person builds) | delete | **V** `ui-gaps-a.ai-mode` | **V** `api-rest.ai-modes` | — |
 | AI Mode (a workspace the person builds) | duplicate | — | **V** `api-rest.ai-modes` | — |
 
 ### Cross-cutting properties
@@ -921,13 +921,13 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 ### Doors with no test at all (0)
 
 
-### Doors a test names but no integrity scenario verifies (4)
+### Doors a test names but no integrity scenario verifies (2)
 
-Connected bank data & statement import · edit · Chat; Connected bank data & statement import · complete · API; AI chat & search · create · API; AI chat & search · complete · API.
+Connected bank data & statement import · edit · Chat; Connected bank data & statement import · complete · API.
 
-### Operations a screen offers that no integrity browser scenario drives (15)
+### Operations a screen offers that no integrity browser scenario drives (16)
 
-Connected bank data & statement import · create; Connected bank data & statement import · edit; Connected bank data & statement import · archive; Connected bank data & statement import · cancel; Connected bank data & statement import · complete; Tracker · create; Document (uploaded file) · archive; Dashboards, alerts and preferences · complete; AI memory · cancel; Person, pet or provider profile · create; Person, pet or provider profile · transfer; AI chat & search · create; AI chat & search · complete; AI Mode (a workspace the person builds) · create; AI Mode (a workspace the person builds) · delete.
+Connected bank data & statement import · edit; Connected bank data & statement import · archive; Connected bank data & statement import · complete; Note · create; Note · edit; Note · delete; Artifact (checklist, report, document, sheet) · create; Artifact (checklist, report, document, sheet) · edit; Artifact (checklist, report, document, sheet) · delete; Artifact (checklist, report, document, sheet) · restore; Artifact (checklist, report, document, sheet) · duplicate; Artifact (checklist, report, document, sheet) · transfer; Artifact (checklist, report, document, sheet) · cancel; Artifact (checklist, report, document, sheet) · complete; Person, pet or provider profile · create; AI chat & search · create.
 
 ## Scenarios
 
@@ -1038,6 +1038,8 @@ Connected bank data & statement import · create; Connected bank data & statemen
 | `api-rest.bank-disconnect` — Disconnecting a bank keeps its history unless asked to delete it; a connection cannot be completed without the bank provider | Connected bank data | action + db + derived | bankLedger.archive.api |
 | `api-rest.chat-cannot-answer` — A chat request the app cannot carry out, and a confirmation of nothing, answer plainly and write nothing | AI chat | action + db · chat | chat.readonly |
 | `api-rest.ai-modes` — An AI Mode created, renamed and pinned, duplicated and deleted: each change lands on the one stored row, the id and creation date never move, and deleting forgets its memory | AI Modes | action + db + derived | aiMode.create.api, aiMode.edit.api, aiMode.duplicate.api, aiMode.delete.api |
+| `api-rest.chat-turn-ledger` — A chat turn writes one run row and an action-log row naming the record it made; the same message id sent again makes nothing new | AI chat | action + db + derived · chat | chat.create.api |
+| `api-rest.confirm-extraction` — Confirming an upload's review writes exactly the ticked fields onto the chosen profile, with the document as their source; nothing else moves | Documents | action + db + derived | chat.complete.api |
 | `concurrency.owner-set-replace` — Two different ownership saves for one asset at the same moment: the stored set is exactly one of them, never a mix or the old one | hardening | action + db + derived | asset.transfer.api |
 | `sync.other-device-reload-and-open` — A task, an expense and an event written on one device show on the other after a reload AND while it stays open: dashboard tiles, Timeline, Tasks, Finance month total, Calendar | Sync across devices | action + db + derived + screen · browser | task.create.api, task.edit.api, task.delete.api, expense.create.api, expense.edit.api, expense.delete.api, event.create.api, event.edit.api, event.delete.api |
 | `sync.double-submit-one-record` — A double press (desktop double click, phone double tap) on the goal form's Create and the Net worth sheet's Add asset stores one record each | Sync across devices | action + db + derived + screen · browser | goal.create.ui, asset.create.ui |
@@ -1052,6 +1054,12 @@ Connected bank data & statement import · create; Connected bank data & statemen
 | `equivalence.habit-goal` — A habit and its check-in, and a goal with a target: the screens and the chat store the same rows and streak | Manual vs chat | action + db + derived · chat | habit.create.api, habit.create.chat, habit.complete.api, habit.complete.chat, goal.create.api, goal.create.chat |
 | `equivalence.asset-ownership` — An asset with a purchase price and value, shared 60/40 with a person: the screens and the chat store the same record, shares and totals | Manual vs chat | action + db + derived · chat | asset.create.api, asset.create.chat, asset.transfer.api, asset.transfer.chat |
 | `equivalence.journal-note` — A journal entry and a note: the workspaces and the chat keep the person's words, a title and the same mood | Manual vs chat | action + db · chat | journal.create.api, journal.create.chat, note.create.api, note.create.chat |
+| `ui-gaps-b.statement-import` — A pasted statement imports exactly its rows (identical charges included), Finance follows without a reload, and Undo (two taps) removes every row it made | Finance | action + db + derived + screen · browser | bankLedger.create.ui, bankLedger.cancel.ui |
+| `ui-gaps-b.upload-review-confirm` — An upload's review (reached from Chat): Skip All and a failed confirm write nothing; Confirm writes exactly the ticked fields onto the chosen profile, once, and the profile shows them without a reload | Documents | action + db + derived + screen · browser | chat.complete.ui |
+| `ui-gaps-a.ai-mode` — An AI Mode built from a description, saved once (double press), its Log tab's tracker created once on a tap, then the mode deleted in two taps (mouse and touch): the ai_modes row gains and loses exactly that mode, the tracker stays, every list follows without a reload | AI Modes | action + db + derived + screen · browser | aiMode.create.ui, aiMode.delete.ui, tracker.create.ui |
+| `ui-gaps-a.person-tracker-link` — A person's Trackers tab (mouse and touch): unlink a tracker in two steps, link it back once (double press) — the tracker's owner list in the database follows, the tracker itself is kept, and the tab and the Trackers page follow without a reload | People | action + db + derived + screen · browser | profile.transfer.ui |
+| `ui-gaps-a.document-purge` — An uploaded file purged from the Artifacts tab (mouse and touch): two steps, a dropped request keeps everything, a double press purges once — the documents row and the stored bytes are gone for good and the Artifacts counts follow without a reload | Documents | action + db + derived + screen · browser | document.archive.ui |
+| `ui-gaps-a.assistant-new-conversation` — Starting a new conversation with an assistant (Journal coach by mouse, Notes assistant by touch) takes two taps and empties ONLY that conversation: the memories stay, the other assistant is untouched, a dropped request keeps the conversation | AI memory | action + db + screen · browser | memory.cancel.ui |
 
 ## Operations
 
