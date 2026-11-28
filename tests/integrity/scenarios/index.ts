@@ -17,6 +17,7 @@ import "./ai-modes";
 import "./chat-doors";
 import "./journey";
 import "./ui-gaps-c";
+import "./resilience";
 import "./concurrency";
 import "./sync-devices";
 import "./equivalence";
