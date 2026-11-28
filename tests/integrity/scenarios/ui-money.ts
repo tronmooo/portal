@@ -1052,7 +1052,21 @@ scenario({
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-const shortDay = (ymd: string) => `${MONTHS[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(8, 10))}`;
+/**
+ * The label a list or header shows for an upcoming day, worked out here (not
+ * read from the app): the app names a day within the week relatively — Today,
+ * Tomorrow, "in 5d" — and any later one as "Dec 3" (client/src/lib/format.ts
+ * formatListDate). The check used to know only the second form, so it failed
+ * whenever a bill's date fell inside the coming week (isolated run,
+ * 2026-11-28: "in 5d" for Dec 3 on Nov 28).
+ */
+const dueLabel = (ymd: string, today: string) => {
+  const days = Math.round((Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10)) - Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10))) / 86400000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days > 1 && days < 7) return `in ${days}d`;
+  return `${MONTHS[Number(ymd.slice(5, 7)) - 1]} ${Number(ymd.slice(8, 10))}`;
+};
 
 scenario({
   id: "ui-money.bill",
@@ -1116,8 +1130,8 @@ scenario({
       const id = bill.id;
       const snap0 = await snapshot(ctx);
       await goto(s, `/profiles/${id}`, "liability-profile-page");
-      const due0 = await waitText(s, t("kpi-bill-due"), (x) => x.includes(shortDay(d1)));
-      ctx.check("screen", due0.includes(shortDay(d1)), L(`the header's Next due is ${shortDay(d1)}`), due0);
+      const due0 = await waitText(s, t("kpi-bill-due"), (x) => x.includes(dueLabel(d1, ctx.today)));
+      ctx.check("screen", due0.includes(dueLabel(d1, ctx.today)), L(`the header's Next due is ${dueLabel(d1, ctx.today)}`), due0);
 
       // edit the amount in place: opening writes nothing; Done stores it
       const amount2 = O.cents(amount + ctx.int(3, 12));
@@ -1155,8 +1169,8 @@ scenario({
       const snap1 = await snapshot(ctx);
       const inMonth = !!expDate && expDate.slice(0, 7) === ctx.today.slice(0, 7);
       ctx.near("derived", O.cents(snap1.totalMonthlySpend - snap0.totalMonthlySpend), inMonth ? amount2 : 0, L(`this month's spending rose by ${inMonth ? amount2 : 0} (the expense is dated ${expDate})`));
-      const due1 = await waitText(s, t("kpi-bill-due"), (x) => x.includes(shortDay(d2)));
-      ctx.check("screen", due1.includes(shortDay(d2)), L(`the header's Next due reads ${shortDay(d2)} without a reload`), due1);
+      const due1 = await waitText(s, t("kpi-bill-due"), (x) => x.includes(dueLabel(d2, ctx.today)));
+      ctx.check("screen", due1.includes(dueLabel(d2, ctx.today)), L(`the header's Next due reads ${dueLabel(d2, ctx.today)} without a reload`), due1);
 
       // skip the next date (cancel one occurrence): no money moves; the series steps over it
       ctx.step(L(`press Skip on ${d2}`));
@@ -1166,8 +1180,8 @@ scenario({
       ctx.check("db", afterSkip?.fields?.occurrences?.[d2]?.status === "skipped", L(`${d2} is stored as skipped`), JSON.stringify(afterSkip?.fields?.occurrences));
       ctx.check("db", (await ctx.db.count("liability_payments", `liability_profile_id=eq.${id}`)) === 1, L("skipping records no payment"));
       ctx.same("derived", O.nextBillDate(d1, "monthly", ctx.today, [d1, d2]), d3, L("the next open date is the one after"));
-      const due2 = await waitText(s, t("kpi-bill-due"), (x) => x.includes(shortDay(d3)));
-      ctx.check("screen", due2.includes(shortDay(d3)), L(`the header's Next due reads ${shortDay(d3)}`), due2);
+      const due2 = await waitText(s, t("kpi-bill-due"), (x) => x.includes(dueLabel(d3, ctx.today)));
+      ctx.check("screen", due2.includes(dueLabel(d3, ctx.today)), L(`the header's Next due reads ${dueLabel(d3, ctx.today)}`), due2);
       const snap2 = await snapshot(ctx);
       ctx.near("derived", O.cents(snap2.totalMonthlySpend - snap1.totalMonthlySpend), 0, L("and spending does not move"));
 
@@ -1194,8 +1208,8 @@ scenario({
       ctx.check("db", afterMove?.fields?.occurrences?.[d3]?.movedTo === moved, L(`${d3} is stored as moved to ${moved}`), JSON.stringify(afterMove?.fields?.occurrences));
       ctx.check("db", Number(afterMove?.fields?.amount) === amount2 && afterMove?.fields?.frequency === "monthly", L("the series itself is untouched (A3)"));
       await s.page.keyboard.press("Escape");
-      const due3 = await waitText(s, t("kpi-bill-due"), (x) => x.includes(shortDay(moved)));
-      ctx.check("screen", due3.includes(shortDay(moved)), L(`the header's Next due reads ${shortDay(moved)}`), due3);
+      const due3 = await waitText(s, t("kpi-bill-due"), (x) => x.includes(dueLabel(moved, ctx.today)));
+      ctx.check("screen", due3.includes(dueLabel(moved, ctx.today)), L(`the header's Next due reads ${dueLabel(moved, ctx.today)}`), due3);
       const cal = must(await ctx.api("GET", `/calendar/timeline?start=${d3}&end=${O.addDays(moved, 1)}`), "calendar");
       const calItems = (Array.isArray(cal) ? cal : cal?.items || cal?.timeline || []).filter((x: any) => String(x.title || x.name || "").includes(name));
       ctx.check("derived", calItems.some((x: any) => String(x.date || x.start || "").slice(0, 10) === moved) && !calItems.some((x: any) => String(x.date || x.start || "").slice(0, 10) === d3),

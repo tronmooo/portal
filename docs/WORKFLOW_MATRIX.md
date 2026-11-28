@@ -16,7 +16,7 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 Screens: 32 pages (51 routes). 5 are opened by no live browser check, 5 by none in a touch (phone) context.
 Write routes no screen calls: 48 (chat-only, script-only or dead).
-Test files read: 744. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 745. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -127,10 +127,10 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/profile-types` | yes | **0** | **0** |
 | `GET /api/profile-types/:typeKey` | **no** | **0** | **0** |
 | `GET /api/profiles` | yes | 49 | 22 |
-| `POST /api/profiles` | yes | 5 | 48 |
-| `DELETE /api/profiles/:id` | yes | 4 | 50 |
+| `POST /api/profiles` | yes | 5 | 49 |
+| `DELETE /api/profiles/:id` | yes | 4 | 51 |
 | `GET /api/profiles/:id` | yes | 6 | 9 |
-| `PATCH /api/profiles/:id` | yes | 13 | 12 |
+| `PATCH /api/profiles/:id` | yes | 13 | 13 |
 | `GET /api/profiles/:id/ai-summary` | yes | 1 | **0** |
 | `GET /api/profiles/:id/detail` | yes | **0** | 5 |
 | `GET /api/profiles/:id/documents` | yes | **0** | 1 |
@@ -224,7 +224,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/liabilities/:id/parties` | yes | 1 | 1 |
 | `POST /api/liabilities/:id/pause` | yes | **0** | 3 |
 | `GET /api/liabilities/:id/payments` | yes | 6 | 6 |
-| `POST /api/liabilities/:id/payments` | yes | 4 | 11 |
+| `POST /api/liabilities/:id/payments` | yes | 4 | 12 |
 | `POST /api/liabilities/:id/resume` | yes | **0** | 3 |
 | `GET /api/liabilities/:id/schedule` | yes | **0** | 7 |
 | `POST /api/liability-asset-links` | yes | **0** | 2 |
@@ -303,10 +303,10 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/cashflow` | yes | 3 | 2 |
 | `POST /api/cashflow` | yes | 1 | 1 |
 | `GET /api/expenses` | yes | 14 | 25 |
-| `POST /api/expenses` | yes | 10 | 25 |
-| `DELETE /api/expenses/:id` | yes | 2 | 34 |
+| `POST /api/expenses` | yes | 10 | 26 |
+| `DELETE /api/expenses/:id` | yes | 2 | 35 |
 | `GET /api/expenses/:id` | **no** | **0** | 3 |
-| `PATCH /api/expenses/:id` | yes | 6 | 8 |
+| `PATCH /api/expenses/:id` | yes | 6 | 9 |
 | `POST /api/expenses/:id/restore` | **no** | 1 | 2 |
 | `POST /api/finance-import/:id/undo` | yes | 1 | 3 |
 | `POST /api/finance-import/commit` | yes | 2 | 2 |
@@ -510,7 +510,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/activity` | **no** | 1 | **0** |
 | `GET /api/ai-digest` | yes | 1 | **0** |
 | `GET /api/dashboard-bootstrap` | yes | 12 | 5 |
-| `GET /api/dashboard-enhanced` | yes | 15 | 27 |
+| `GET /api/dashboard-enhanced` | yes | 15 | 28 |
 | `GET /api/dashboard/ai-suggestions` | yes | 2 | **0** |
 | `GET /api/exec-widgets/suggest` | yes | 2 | 1 |
 | `GET /api/insights` | yes | 3 | **0** |
