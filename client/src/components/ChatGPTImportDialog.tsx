@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
+import { useConfirmArm } from "@/hooks/useConfirmArm";
 import {
   Sparkles, Copy, Check, ClipboardPaste, AlertTriangle, ArrowRight, Loader2, Undo2, History, ExternalLink,
 } from "lucide-react";
@@ -252,6 +253,10 @@ function ActionBadge({ action }: { action: string }) {
 /** Import history + undo — embeddable in Settings. */
 export function ChatGPTImportHistory() {
   const { toast } = useToast();
+  // Undo deletes every record the import made: a destructive button, so it
+  // takes two taps (CLAUDE.md Rule 8) — the first arms it ("Tap again to
+  // undo"), the second runs it.
+  const arm = useConfirmArm();
   const { data, isLoading } = useQuery<{ items: any[] }>({
     queryKey: ["finance-import-history"],
     queryFn: async () => (await apiRequest("GET", "/api/finance-import/history")).json(),
@@ -271,7 +276,7 @@ export function ChatGPTImportHistory() {
   return (
     <div className="space-y-2" data-testid="import-history">
       {items.map((it) => (
-        <div key={it.id} className="flex items-center gap-2 rounded-md border px-2.5 py-2">
+        <div key={it.id} className="flex items-center gap-2 rounded-md border px-2.5 py-2" data-testid={`import-history-${it.id}`}>
           <History className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-[11px] truncate">
@@ -282,8 +287,15 @@ export function ChatGPTImportHistory() {
             )}
             {it.status === "undone" && <p className="text-[11px] text-muted-foreground">Undone</p>}
           </div>
-          <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" disabled={it.status === "undone" || undoMut.isPending} onClick={() => undoMut.mutate(it.id)}>
-            <Undo2 className="h-3 w-3" /> Undo
+          <Button
+            size="sm"
+            variant={arm.isArmed(it.id) ? "destructive" : "ghost"}
+            className="h-7 text-xs gap-1"
+            disabled={it.status === "undone" || undoMut.isPending}
+            onClick={() => arm.confirm(it.id, () => undoMut.mutate(it.id))}
+            data-testid={`btn-import-undo-${it.id}`}
+          >
+            <Undo2 className="h-3 w-3" /> {arm.isArmed(it.id) ? "Tap again to undo" : "Undo"}
           </Button>
         </div>
       ))}

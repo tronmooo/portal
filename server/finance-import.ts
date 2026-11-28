@@ -168,7 +168,14 @@ export async function planImport(
       s.duplicate++;
       continue;
     }
-    existingTxn.add(h); // guard against in-payload dups too
+    // NOT added to `existingTxn`: two rows of ONE statement with their own
+    // unique_ids are two transactions, however alike — two $4.50 coffees on
+    // the same day are two charges (CLAUDE.md I14: a transaction is never a
+    // duplicate because of what it says). The statement's own identity is
+    // `unique_id`, and the schema already refuses a repeated one. This used to
+    // fold the second into the first ("duplicate"), silently dropping money
+    // that moved. The match against rows ALREADY on file stays: it is what
+    // keeps re-importing the same statement from writing it twice.
     ops.push({ section: "transactions", action: "create", uniqueId: t.unique_id, label: `${t.merchant} ${fmtMoney(t.amount)} · ${t.date.slice(0, 10)}` });
     s.create++;
   }
