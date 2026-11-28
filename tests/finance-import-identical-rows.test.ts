@@ -43,9 +43,25 @@ describe("statement import: identical rows of one statement are separate transac
     expect(out.record.createdRecords.expenses).toEqual(["e1", "e2"]);
   });
 
-  it("a row matching an expense already on file is still a duplicate (a re-import writes nothing twice)", async () => {
-    const { s } = store([{ id: "x1", date: "2026-11-03", description: "Corner Cafe", vendor: "Corner Cafe", amount: 4.5 }]);
+  // Re-importing writes nothing twice — decided by the statement's own row
+  // id, never by what a row says (I14). This case used to give an UNTAGGED
+  // expense (one the person typed) the power to drop both bank charges.
+  it("re-importing the same statement: rows already imported (their own id on file) are duplicates", async () => {
+    const { s } = store([
+      { id: "x1", date: "2026-11-03", description: "Corner Cafe", vendor: "Corner Cafe", amount: 4.5, tags: ["source:chatgpt_import", "import-uid:t1"] },
+      { id: "x2", date: "2026-11-03", description: "Corner Cafe", vendor: "Corner Cafe", amount: 4.5, tags: ["source:chatgpt_import", "import-uid:t2"] },
+    ]);
     const plan = await planImport(s, statement([coffee("t1"), coffee("t2")]), "self-1");
     expect(plan.ops.map((o) => o.action)).toEqual(["duplicate", "duplicate"]);
+  });
+  it("an expense the person typed never swallows the bank's identical charge (I14)", async () => {
+    const { s } = store([{ id: "x1", date: "2026-11-03", description: "Corner Cafe", vendor: "Corner Cafe", amount: 4.5, tags: [] }]);
+    const plan = await planImport(s, statement([coffee("t1")]), "self-1");
+    expect(plan.ops.map((o) => o.action)).toEqual(["create"]);
+  });
+  it("a row from an import made before ids were stored still matches by content, so an old statement is not doubled", async () => {
+    const { s } = store([{ id: "x1", date: "2026-11-03", description: "Corner Cafe", vendor: "Corner Cafe", amount: 4.5, tags: ["source:chatgpt_import", "import:old-batch"] }]);
+    const plan = await planImport(s, statement([coffee("t1")]), "self-1");
+    expect(plan.ops.map((o) => o.action)).toEqual(["duplicate"]);
   });
 });
