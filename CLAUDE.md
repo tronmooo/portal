@@ -1820,8 +1820,14 @@ only when the app AND the database are on this machine (`IS_ISOLATED`,
 `tests/integrity/framework.ts`); never point one at a deployed app. After a
 migration is applied to production, regenerate `schema.sql`:
 `tests/isolated/schema-check.ts` fails CI when it lacks anything
-`shared/schema-expectations.ts` lists. Chat scenarios still need the deployed
-app (the stack has no AI provider: AI routes answer 503 `AI_UNAVAILABLE`).
+`shared/schema-expectations.ts` lists. With a model key in the environment
+(`ANTHROPIC_API_KEY`; in CI the repository secret of that name) the stack runs
+its AI routes too and every chat scenario runs on it, against the throwaway
+database (`tests/isolated/serve.sh`, the workflow); without one, AI routes
+answer 503 `AI_UNAVAILABLE` and chat scenarios need the deployed app. The
+stack carries placeholder TEST-mode Stripe keys so the connected-bank screens
+render over seeded rows (`INTEGRITY_FINANCE_CONNECTED=1`); nothing there calls
+Stripe.
 **I18. Sign-in never runs on the server's privileged client, and a reset link
 is accepted for what it is.** `getSupabaseAuth()` is the server's own client;
 a user sign-in or token refresh runs on `userSessionClient()` (no session
@@ -1872,6 +1878,21 @@ seen, so the first map after a reload invalidates what another device moved
 *Guards:* `tests/payment-interest-half-cent.test.ts`, `tests/owner-set-lock-reentrant.test.ts`,
 `tests/ai-unavailable-routes.test.ts`, `tests/document-fields-key-level.test.ts`,
 `tests/fixed-overlays-not-shifted.test.ts`, `tests/sync-devices-reload-and-double-submit.test.ts`.
+
+**I21. Found by the 2026-11-28 runs.** A screen is a file the app LOADS: the
+coverage map counts only client files reachable from `main.tsx`
+(`reachableClientFiles`, `scripts/workflow-inventory.ts`) — OnboardingWizard and
+QuickCreateFab are in the tree and rendered nowhere. A delete's late answer
+redirects only from the deleted record's own page (`stillOnDeletedRecord`,
+`client/src/lib/leave-deleted.ts`). An upload is filed under its content's
+title only when that title says what it is (`uploadTitle`,
+`shared/upload-title.ts`: never "Unreadable Document"), and only the SAME
+file (content hash) updates an existing document — a different file titled
+alike is a new one. A statement import knows its own rows by
+`import-uid:<unique_id>` (I14), never by date + merchant + amount.
+*Guards:* `tests/upload-keeps-name-and-never-overwrites.test.ts`,
+`tests/leave-deleted-only-from-its-page.test.ts`,
+`tests/finance-import-identical-rows.test.ts`.
 
 ## Data and credentials
 
