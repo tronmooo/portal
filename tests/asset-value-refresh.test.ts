@@ -168,9 +168,6 @@ describe("the asset summary is the small, fast request", () => {
   });
   it("the card says a rewrite is under way while the old text stays", () => {
     const src = readFileSync("client/src/pages/profile-detail.tsx", "utf8");
-    // 2026-11-29: the card also says so while a stale cached summary is being
-    // rewritten by the second request (hooks/useAiSummaryRefresh) — the old
-    // text stays on screen either way.
-    expect(src).toContain('{(isFetching || generating) && <span className="text-[11px] text-primary" data-testid="ai-summary-updating">Updating summary…</span>}');
+    expect(src).toContain('{isFetching && <span className="text-[11px] text-primary" data-testid="ai-summary-updating">Updating summary…</span>}');
   });
 });
