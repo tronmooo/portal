@@ -16,7 +16,7 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 Screens: 32 pages (51 routes). 5 are opened by no live browser check, 5 by none in a touch (phone) context.
 Write routes no screen calls: 48 (chat-only, script-only or dead).
-Test files read: 752. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 753. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -152,7 +152,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
 | `get_profile_data` | read | **0** | 1 |
-| `create_profile` | write | 9 | 7 |
+| `create_profile` | write | 10 | 7 |
 | `update_profile` | write | 13 | 3 |
 | `delete_profile` | write | 1 | 3 |
 | `get_relationships` | read | 1 | 1 |

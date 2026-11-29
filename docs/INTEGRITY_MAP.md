@@ -13,9 +13,9 @@ evidence there is that the door works — and it separates a test that *names* a
 
 - 26 data types, 10 operations, 3 doors (the app's screens, the API, AI Chat).
 - 133 data type × operation rows have at least one door.
-- API and AI Chat: 212 doors. **162** are verified: a scenario covering them PASSED in the last recorded run (the action, the stored row and the dependent figures). **48** have a scenario that has not passed yet (failed, or not run). **2** more are only named by an existing test (evidence, not proof — see docs/WORKFLOW_MATRIX.md); **0** have no test at all.
-- Runs counted: portol.me @ 374c77a (2026-11-27 05:25 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 73f4ee4 (2026-11-27 13:30 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3ef5ff1 (2026-11-27 16:01 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3ef5ff1 (2026-11-27 16:01 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:03 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:30 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:37 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:54 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 17:55 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 17:59 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 18:04 UTC); 127.0.0.1:5199 @ ? (2026-11-27 18:04 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3241436 (2026-11-27 19:44 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:14 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:17 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:21 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:24 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:25 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:34 UTC); 127.0.0.1:5199 @ ? (2026-11-28 02:27 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:42 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:47 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:54 UTC); 127.0.0.1:5199 @ ? (2026-11-28 02:55 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 933548e (2026-11-28 03:26 UTC); 127.0.0.1:5199 @ ? (2026-11-28 03:45 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:01 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:27 UTC); portol.me @ ef1af2f (2026-11-28 06:12 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:26 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:27 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:29 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:30 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:31 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:31 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:32 UTC); portol.me @ ef1af2f (2026-11-28 20:33 UTC); portol.me @ ef1af2f (2026-11-28 20:34 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:39 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:57 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:58 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:59 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 1ced5ea (2026-11-28 20:59 UTC); 127.0.0.1:5217 @ ? (2026-11-28 21:00 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:11 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:13 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:13 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:14 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:15 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:35 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:37 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:41 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ abaa93a (2026-11-28 21:47 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:09 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:29 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:43 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:46 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:47 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:47 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:50 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:54 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:56 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:56 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:56 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:58 UTC).
-- Screens: 106 operations are offered by a screen; **104** are driven by an integrity browser scenario that passed (desktop mouse and phone touch). The rest are covered per screen by the live browser checks listed in docs/WORKFLOW_MATRIX.md, not by a database-verified scenario.
+- API and AI Chat: 212 doors. **210** are verified: a scenario covering them PASSED in the last recorded run (the action, the stored row and the dependent figures). **0** have a scenario that has not passed yet (failed, or not run). **2** more are only named by an existing test (evidence, not proof — see docs/WORKFLOW_MATRIX.md); **0** have no test at all.
+- Runs counted: portol.me @ 374c77a (2026-11-27 05:25 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 73f4ee4 (2026-11-27 13:30 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3ef5ff1 (2026-11-27 16:01 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3ef5ff1 (2026-11-27 16:01 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:03 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:30 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:37 UTC); 127.0.0.1:5199 @ ? (2026-11-27 17:54 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 17:55 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 17:59 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 8c15a1e (2026-11-27 18:04 UTC); 127.0.0.1:5199 @ ? (2026-11-27 18:04 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 3241436 (2026-11-27 19:44 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:14 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:17 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:21 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:24 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:25 UTC); 127.0.0.1:5199 @ ? (2026-11-28 00:34 UTC); 127.0.0.1:5199 @ ? (2026-11-28 02:27 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:42 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:47 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 0d00f1b (2026-11-28 02:54 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 933548e (2026-11-28 03:26 UTC); 127.0.0.1:5199 @ ? (2026-11-28 03:45 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:01 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:19 UTC); 127.0.0.1:5199 @ ? (2026-11-28 04:27 UTC); portol.me @ ef1af2f (2026-11-28 06:12 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:26 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:27 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:29 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:30 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:31 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:31 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:32 UTC); portol.me @ ef1af2f (2026-11-28 20:33 UTC); portol.me @ ef1af2f (2026-11-28 20:34 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:39 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:57 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:58 UTC); 127.0.0.1:5199 @ ? (2026-11-28 20:59 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 1ced5ea (2026-11-28 20:59 UTC); 127.0.0.1:5217 @ ? (2026-11-28 21:00 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:11 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:13 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:13 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:14 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:15 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:37 UTC); 127.0.0.1:5199 @ ? (2026-11-28 21:41 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:09 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:29 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:43 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:46 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:47 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:47 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:50 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:54 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:56 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:56 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:56 UTC); 127.0.0.1:5199 @ ? (2026-11-28 23:58 UTC); 127.0.0.1:5199 @ ? (2026-11-29 00:27 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ 64969fb (2026-11-29 00:36 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ caee945 (2026-11-29 01:31 UTC); portal-git-claude-gallant-knuth-3cr7u6-tronmooos-projects.vercel.app @ caee945 (2026-11-29 01:37 UTC).
+- Screens: 106 operations are offered by a screen; **105** are driven by an integrity browser scenario that passed (desktop mouse and phone touch). The rest are covered per screen by the live browser checks listed in docs/WORKFLOW_MATRIX.md, not by a database-verified scenario.
 - 135 integrity scenarios; 50 drive a browser, 33 drive AI Chat.
 
 ## Dependency map
@@ -772,127 +772,127 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 
 | Data type | Operation | Screens | API | AI Chat |
 |---|---|---|---|---|
-| Loan / card payment | create | **V** `browser.loan-payment-dialog` `ui-money.debt` | **V** `money.loan-payments` `hardening.interrupted-request` `browser.written-elsewhere` `journey.random-household` | **V** `chat.debt` |
-| Loan / card payment | edit | — | **V** `sweep.payment-edit-and-status` | **S** `chat-tools.debt-payment-changes` `equivalence.loan` |
-| Loan / card payment | delete | **V** `ui-money.debt` | **V** `money.loan-payments` | **S** `chat-tools.debts` |
+| Loan / card payment | create | **V** `browser.loan-payment-dialog` `ui-money.debt` | **V** `money.loan-payments` `hardening.interrupted-request` `browser.written-elsewhere` `journey.random-household` `equivalence.loan` | **V** `chat.debt` `equivalence.loan` |
+| Loan / card payment | edit | — | **V** `sweep.payment-edit-and-status` `equivalence.loan` | **V** `chat-tools.debt-payment-changes` `equivalence.loan` |
+| Loan / card payment | delete | **V** `ui-money.debt` | **V** `money.loan-payments` | **V** `chat-tools.debts` |
 | Loan / card payment | cancel | — | **V** `sweep.payment-edit-and-status` | **V** `chat.money-records` |
-| Loan / card payment | complete | **V** `browser.loan-payment-dialog` `ui-money.debt` | **V** `money.loan-payments` `sweep.payment-edit-and-status` | **S** `chat-tools.debt-payment-changes` |
-| Bill / recurring obligation (and Auto Pay) | create | **V** `ui-money.bill` | **V** `money.net-worth` `money.bill-cycle` `hardening.date-edges` | **V** `chat.money-records` |
+| Loan / card payment | complete | **V** `browser.loan-payment-dialog` `ui-money.debt` | **V** `money.loan-payments` `sweep.payment-edit-and-status` | **V** `chat-tools.debt-payment-changes` |
+| Bill / recurring obligation (and Auto Pay) | create | **V** `ui-money.bill` | **V** `money.net-worth` `money.bill-cycle` `hardening.date-edges` `equivalence.bill` | **V** `chat.money-records` `equivalence.bill` |
 | Bill / recurring obligation (and Auto Pay) | edit | **V** `ui-money.bill` | **V** `money.autopay` `sweep.bill-edit-and-move` | **V** `chat.money-records` |
 | Bill / recurring obligation (and Auto Pay) | delete | **V** `ui-money.bill` | **V** `money.bill-cycle` `money.deleted-bill-history` | **V** `chat.money-records` |
 | Bill / recurring obligation (and Auto Pay) | reschedule | **V** `ui-money.bill` | **V** `sweep.bill-edit-and-move` | — |
 | Bill / recurring obligation (and Auto Pay) | cancel | **V** `ui-money.bill` | **V** `money.bill-cycle` | — |
-| Bill / recurring obligation (and Auto Pay) | complete | **V** `ui-money.bill` | **V** `money.bill-cycle` `money.autopay` `hardening.repeated-requests` | **V** `chat.money-records` |
-| Debt (loan, card, mortgage) | create | **V** `ui-money.debt` | **V** `money.net-worth` `money.legacy-loan-counted-once` `money.payoff-schedule` `journey.random-household` | **V** `chat.debt` |
+| Bill / recurring obligation (and Auto Pay) | complete | **V** `ui-money.bill` | **V** `money.bill-cycle` `money.autopay` `hardening.repeated-requests` `equivalence.bill` | **V** `chat.money-records` `equivalence.bill` |
+| Debt (loan, card, mortgage) | create | **V** `ui-money.debt` | **V** `money.net-worth` `money.legacy-loan-counted-once` `money.payoff-schedule` `journey.random-household` `equivalence.loan` | **V** `chat.debt` `equivalence.loan` |
 | Debt (loan, card, mortgage) | edit | **V** `ui-money.debt` | **V** `money.loan-payments` | **V** `chat.money-records` |
-| Debt (loan, card, mortgage) | delete | **V** `ui-money.debt` | **V** `money.loan-payments` | **S** `chat-tools.debts` |
+| Debt (loan, card, mortgage) | delete | **V** `ui-money.debt` | **V** `money.loan-payments` | **V** `chat-tools.debts` |
 | Debt (loan, card, mortgage) | reschedule | — | **V** `api-rest.loan-schedule` | — |
-| Debt (loan, card, mortgage) | transfer | **V** `ui-money.debt-links` | **V** `assets.shared-ownership` `sweep.ownership-links` | **S** `chat-tools.debts` `chat-tools.ownership-shares` |
-| Debt (loan, card, mortgage) | cancel | **V** `ui-money.debt-links` | **V** `sweep.ownership-links` | **S** `chat-tools.debts` |
-| Asset (owned thing) and its lifecycle | create | **V** `ui-profiles.asset-create` `sync.double-submit-one-record` | **V** `money.net-worth` `hardening.refused-input-writes-nothing` `assets.lifecycle` `journey.random-household` | **S** `chat-tools.assets` `equivalence.asset-ownership` |
-| Asset (owned thing) and its lifecycle | edit | **V** `ui-profiles.asset-edit` | **V** `money.net-worth` `hardening.failed-edit-is-atomic` `hardening.simultaneous-edits` `hardening.interrupted-request` `assets.lifecycle` `journey.random-household` | **S** `chat-tools.assets` |
-| Asset (owned thing) and its lifecycle | delete | **V** `ui-profiles.asset-delete` | **V** `money.net-worth` `journey.random-household` | **S** `chat-tools.assets` |
-| Asset (owned thing) and its lifecycle | transfer | **V** `ui-profiles.asset-create` `ui-profiles.asset-ownership` | **V** `assets.nested-and-costs` `assets.shared-ownership` `sweep.ownership-links` `concurrency.owner-set-replace` | **S** `chat-tools.ownership-shares` `equivalence.asset-ownership` |
+| Debt (loan, card, mortgage) | transfer | **V** `ui-money.debt-links` | **V** `assets.shared-ownership` `sweep.ownership-links` | **V** `chat-tools.debts` `chat-tools.ownership-shares` |
+| Debt (loan, card, mortgage) | cancel | **V** `ui-money.debt-links` | **V** `sweep.ownership-links` | **V** `chat-tools.debts` |
+| Asset (owned thing) and its lifecycle | create | **V** `ui-profiles.asset-create` `sync.double-submit-one-record` | **V** `money.net-worth` `hardening.refused-input-writes-nothing` `assets.lifecycle` `journey.random-household` `equivalence.asset-ownership` | **V** `chat-tools.assets` `equivalence.asset-ownership` |
+| Asset (owned thing) and its lifecycle | edit | **V** `ui-profiles.asset-edit` | **V** `money.net-worth` `hardening.failed-edit-is-atomic` `hardening.simultaneous-edits` `hardening.interrupted-request` `assets.lifecycle` `journey.random-household` | **V** `chat-tools.assets` |
+| Asset (owned thing) and its lifecycle | delete | **V** `ui-profiles.asset-delete` | **V** `money.net-worth` `journey.random-household` | **V** `chat-tools.assets` |
+| Asset (owned thing) and its lifecycle | transfer | **V** `ui-profiles.asset-create` `ui-profiles.asset-ownership` | **V** `assets.nested-and-costs` `assets.shared-ownership` `sweep.ownership-links` `concurrency.owner-set-replace` `equivalence.asset-ownership` | **V** `chat-tools.ownership-shares` `equivalence.asset-ownership` |
 | Asset (owned thing) and its lifecycle | cancel | **V** `ui-profiles.asset-ownership` | **V** `sweep.ownership-links` | — |
 | Financial account (cash, card, brokerage) | create | **V** `ui-money.account` | **V** `money.net-worth` | **V** `chat.money-records` |
 | Financial account (cash, card, brokerage) | edit | **V** `ui-money.account` | **V** `money.net-worth` | **V** `chat.money-records` |
-| Financial account (cash, card, brokerage) | delete | **V** `ui-money.account` | **V** `money.net-worth` | **S** `chat-tools.assets` |
+| Financial account (cash, card, brokerage) | delete | **V** `ui-money.account` | **V** `money.net-worth` | **V** `chat-tools.assets` |
 | Connected bank data & statement import | create | **V** `ui-gaps-b.statement-import` | **V** `sweep.statement-import` | — |
 | Connected bank data & statement import | edit | **V** `ui-gaps-b.connected-bank-edit` | **V** `api-rest.bank-corrections` | t5 (live) |
 | Connected bank data & statement import | archive | **V** `ui-gaps-b.connected-bank-edit` | **V** `api-rest.bank-disconnect` | — |
 | Connected bank data & statement import | transfer | — | **V** `api-rest.bank-transfer` | — |
 | Connected bank data & statement import | cancel | **V** `ui-gaps-b.statement-import` | **V** `sweep.statement-import` | — |
 | Connected bank data & statement import | complete | screen | t1 (live) | — |
-| Expense | create | **V** `browser.expense-form` | **V** `money.budget` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` `hardening.interrupted-request` `hardening.date-edges` `perf.load` `journey.random-household` `sync.other-device-reload-and-open` | **V** `chat.create-edit-delete` |
+| Expense | create | **V** `browser.expense-form` | **V** `money.budget` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` `hardening.interrupted-request` `hardening.date-edges` `perf.load` `journey.random-household` `sync.other-device-reload-and-open` `equivalence.expense` | **V** `chat.create-edit-delete` `equivalence.expense` |
 | Expense | edit | **V** `ui-money.expense` | **V** `money.budget` `money.deleted-bill-history` `hardening.failed-edit-is-atomic` `hardening.simultaneous-edits` `journey.random-household` `sync.other-device-reload-and-open` `concurrency.edit-vs-delete` | **V** `chat.create-edit-delete` |
 | Expense | delete | **V** `ui-money.expense` | **V** `money.budget` `money.deleted-bill-history` `hardening.repeated-requests` `journey.random-household` `sync.other-device-reload-and-open` `concurrency.edit-vs-delete` | **V** `chat.create-edit-delete` |
 | Expense | restore | — | **V** `money.budget` | — |
 | Expense | transfer | — | **V** `assets.nested-and-costs` | — |
 | Expense | cancel | — | — | **V** `chat.cancelled-and-questions-write-nothing` |
-| Income, paychecks and cash flow | create | **V** `ui-money.income` | **V** `hardening.refused-input-writes-nothing` `sweep.income-and-budget-copy` | **V** `chat.money-records` |
+| Income, paychecks and cash flow | create | **V** `ui-money.income` | **V** `hardening.refused-input-writes-nothing` `sweep.income-and-budget-copy` `equivalence.income` | **V** `chat.money-records` `equivalence.income` |
 | Income, paychecks and cash flow | edit | **V** `ui-money.income` | **V** `sweep.income-and-budget-copy` | **V** `chat.money-records` |
 | Income, paychecks and cash flow | delete | **V** `ui-money.income` | **V** `sweep.income-and-budget-copy` | **V** `chat.money-records` |
-| Income, paychecks and cash flow | complete | **V** `ui-money.income` | **V** `sweep.income-and-budget-copy` | **S** `chat-tools.records` |
-| Budget | create | **V** `ui-money.budget` | **V** `money.budget` | **V** `chat.money-records` |
-| Budget | edit | **V** `ui-money.budget` | **V** `money.budget` | **V** `chat.money-records` |
+| Income, paychecks and cash flow | complete | **V** `ui-money.income` | **V** `sweep.income-and-budget-copy` | **V** `chat-tools.records` |
+| Budget | create | **V** `ui-money.budget` | **V** `money.budget` `equivalence.budget` | **V** `chat.money-records` `equivalence.budget` |
+| Budget | edit | **V** `ui-money.budget` | **V** `money.budget` `equivalence.budget` | **V** `chat.money-records` `equivalence.budget` |
 | Budget | delete | **V** `ui-money.budget` | **V** `money.budget` | **V** `chat.money-records` |
-| Budget | duplicate | **V** `ui-money.budget` | **V** `sweep.income-and-budget-copy` | **S** `chat-tools.records` |
-| Task | create | **V** `browser.task-form` `browser.offline` `resilience.session-expired-save` `resilience.reload-mid-save` `resilience.offline-save` | **V** `records.task-lifecycle` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` `hardening.date-edges` `browser.written-elsewhere` `perf.load` `sync.other-device-reload-and-open` | **V** `chat.create-edit-delete` |
-| Task | edit | **V** `ui-planning.task` | **V** `records.task-lifecycle` `hardening.failed-edit-is-atomic` `hardening.simultaneous-edits` `sync.other-device-reload-and-open` `concurrency.edit-vs-delete` | **S** `chat.notes-artifacts-tasks` |
-| Task | delete | **V** `browser.task-form` `ui-planning.task` | **V** `records.task-lifecycle` `browser.written-elsewhere` `perf.load` `sync.other-device-reload-and-open` `concurrency.edit-vs-delete` | **S** `chat.notes-artifacts-tasks` |
-| Task | restore | **V** `ui-planning.task` | **V** `records.task-lifecycle` | **S** `chat.notes-artifacts-tasks` |
+| Budget | duplicate | **V** `ui-money.budget` | **V** `sweep.income-and-budget-copy` | **V** `chat-tools.records` |
+| Task | create | **V** `browser.task-form` `browser.offline` `resilience.session-expired-save` `resilience.reload-mid-save` `resilience.offline-save` | **V** `records.task-lifecycle` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` `hardening.date-edges` `browser.written-elsewhere` `perf.load` `sync.other-device-reload-and-open` `equivalence.task` | **V** `chat.create-edit-delete` `equivalence.task` |
+| Task | edit | **V** `ui-planning.task` | **V** `records.task-lifecycle` `hardening.failed-edit-is-atomic` `hardening.simultaneous-edits` `sync.other-device-reload-and-open` `concurrency.edit-vs-delete` | **V** `chat.notes-artifacts-tasks` |
+| Task | delete | **V** `browser.task-form` `ui-planning.task` | **V** `records.task-lifecycle` `browser.written-elsewhere` `perf.load` `sync.other-device-reload-and-open` `concurrency.edit-vs-delete` | **V** `chat.notes-artifacts-tasks` |
+| Task | restore | **V** `ui-planning.task` | **V** `records.task-lifecycle` | **V** `chat.notes-artifacts-tasks` |
 | Task | reschedule | **V** `ui-planning.task` | **V** `records.task-recurring` | — |
 | Task | transfer | — | **V** `assets.person-cascade` | — |
 | Task | cancel | **V** `ui-planning.task` | **V** `records.task-recurring` | — |
 | Task | complete | **V** `browser.task-form` `ui-planning.task` | **V** `records.task-lifecycle` `records.task-recurring` | **V** `chat.create-edit-delete` |
-| Calendar event | create | **V** `ui-planning.event` `ui-planning.recurring-event` | **V** `records.event-series` `hardening.refused-input-writes-nothing` `sync.other-device-reload-and-open` | **V** `chat.create-edit-delete` `chat.names-journal-foods` |
-| Calendar event | edit | **V** `ui-planning.event` `ui-planning.recurring-event` | **V** `records.event-series` `hardening.failed-edit-is-atomic` `sync.other-device-reload-and-open` `concurrency.edit-vs-delete` | **S** `chat.notes-artifacts-tasks` |
+| Calendar event | create | **V** `ui-planning.event` `ui-planning.recurring-event` | **V** `records.event-series` `hardening.refused-input-writes-nothing` `sync.other-device-reload-and-open` `equivalence.event` | **V** `chat.create-edit-delete` `chat.names-journal-foods` `equivalence.event` |
+| Calendar event | edit | **V** `ui-planning.event` `ui-planning.recurring-event` | **V** `records.event-series` `hardening.failed-edit-is-atomic` `sync.other-device-reload-and-open` `concurrency.edit-vs-delete` | **V** `chat.notes-artifacts-tasks` |
 | Calendar event | delete | **V** `ui-planning.event` `ui-planning.recurring-event` | **V** `records.event-series` `sync.other-device-reload-and-open` `concurrency.edit-vs-delete` | **V** `chat.create-edit-delete` |
 | Calendar event | restore | **V** `ui-planning.recurring-event` | — | — |
 | Calendar event | archive | **V** `ui-planning.recurring-event` | **V** `sweep.series-pause-and-renames` | — |
 | Calendar event | reschedule | **V** `ui-planning.event` `ui-planning.recurring-event` | **V** `records.event-series` | **V** `chat.create-edit-delete` |
 | Calendar event | cancel | **V** `ui-planning.recurring-event` | **V** `records.event-series` | — |
-| Calendar event | complete | **V** `ui-planning.recurring-event` | — | **S** `chat-tools.event-complete` |
-| Habit and check-ins | create | **V** `browser.habit-and-journal` | **V** `records.habit` `hardening.refused-input-writes-nothing` | **V** `chat.habits-goals-trackers` |
+| Calendar event | complete | **V** `ui-planning.recurring-event` | — | **V** `chat-tools.event-complete` |
+| Habit and check-ins | create | **V** `browser.habit-and-journal` | **V** `records.habit` `hardening.refused-input-writes-nothing` `equivalence.habit-goal` | **V** `chat.habits-goals-trackers` `equivalence.habit-goal` |
 | Habit and check-ins | edit | **V** `ui-planning.habit` | **V** `sweep.series-pause-and-renames` | **V** `chat.habits-goals-trackers` |
 | Habit and check-ins | delete | **V** `ui-planning.habit` | **V** `records.habit` | **V** `chat.habits-goals-trackers` |
 | Habit and check-ins | restore | **V** `ui-planning.habit` | **V** `records.habit` | **V** `chat.habits-goals-trackers` |
 | Habit and check-ins | cancel | **V** `ui-planning.habit` | **V** `records.habit` | **V** `chat.habits-goals-trackers` |
-| Habit and check-ins | complete | **V** `browser.habit-and-journal` `ui-planning.habit` | **V** `records.habit` `hardening.repeated-requests` | **V** `chat.habits-goals-trackers` |
-| Goal | create | **V** `ui-planning.goal` `sync.double-submit-one-record` | **V** `records.goal` `hardening.refused-input-writes-nothing` | **V** `chat.habits-goals-trackers` |
+| Habit and check-ins | complete | **V** `browser.habit-and-journal` `ui-planning.habit` | **V** `records.habit` `hardening.repeated-requests` `equivalence.habit-goal` | **V** `chat.habits-goals-trackers` `equivalence.habit-goal` |
+| Goal | create | **V** `ui-planning.goal` `sync.double-submit-one-record` | **V** `records.goal` `hardening.refused-input-writes-nothing` `equivalence.habit-goal` | **V** `chat.habits-goals-trackers` `equivalence.habit-goal` |
 | Goal | edit | **V** `ui-planning.goal` | **V** `records.goal` | **V** `chat.habits-goals-trackers` |
 | Goal | delete | **V** `ui-planning.goal` | **V** `records.goal` | **V** `chat.habits-goals-trackers` |
 | Goal | restore | — | **V** `records.goal` | — |
-| Tracker entry (a logged reading) | create | **V** `ui-records.tracker-entry` | **V** `records.tracker` | **V** `chat.names-journal-foods` `chat.habits-goals-trackers` |
+| Tracker entry (a logged reading) | create | **V** `ui-records.tracker-entry` | **V** `records.tracker` `equivalence.tracker-run` | **V** `chat.names-journal-foods` `chat.habits-goals-trackers` `equivalence.tracker-run` |
 | Tracker entry (a logged reading) | edit | **V** `ui-records.tracker-entry` | **V** `records.tracker` | **V** `chat.habits-goals-trackers` |
 | Tracker entry (a logged reading) | delete | **V** `ui-records.tracker-entry` | **V** `records.tracker` | **V** `chat.habits-goals-trackers` |
-| Tracker entry (a logged reading) | reschedule | — | — | **S** `chat-tools.records` |
-| Tracker entry (a logged reading) | cancel | — | — | **S** `chat-tools.records` |
+| Tracker entry (a logged reading) | reschedule | — | — | **V** `chat-tools.records` |
+| Tracker entry (a logged reading) | cancel | — | — | **V** `chat-tools.records` |
 | Tracker | create | **V** `ui-gaps-a.ai-mode` | **V** `records.tracker` | **V** `chat.habits-goals-trackers` |
-| Tracker | edit | **V** `ui-records.tracker` | **V** `sweep.series-pause-and-renames` | **S** `chat-tools.records` |
+| Tracker | edit | **V** `ui-records.tracker` | **V** `sweep.series-pause-and-renames` | **V** `chat-tools.records` |
 | Tracker | delete | **V** `ui-records.tracker` | **V** `records.tracker` | **V** `chat.habits-goals-trackers` |
-| Document (uploaded file) | create | **V** `ui-records.document` | **V** `records.document-alerts` | **S** `chat-tools.records` |
-| Document (uploaded file) | edit | **V** `ui-records.document` | **V** `records.document-alerts` | **S** `chat-tools.records` |
+| Document (uploaded file) | create | **V** `ui-records.document` | **V** `records.document-alerts` | **V** `chat-tools.records` |
+| Document (uploaded file) | edit | **V** `ui-records.document` | **V** `records.document-alerts` | **V** `chat-tools.records` |
 | Document (uploaded file) | delete | **V** `ui-records.document` | **V** `records.document-alerts` | — |
 | Document (uploaded file) | restore | — | **V** `records.document-alerts` | — |
 | Document (uploaded file) | archive | **V** `ui-gaps-a.document-purge` | **V** `records.document-alerts` | — |
-| Document (uploaded file) | transfer | — | — | **S** `chat-tools.records` |
-| Note | create | **V** `ui-records.note` | **V** `records.journal-notes` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` | **S** `chat.notes-artifacts-tasks` `equivalence.journal-note` |
-| Note | edit | **V** `ui-records.note` | **V** `records.journal-notes` `hardening.simultaneous-edits` `concurrency.edit-vs-delete` | **S** `chat.notes-artifacts-tasks` |
-| Note | delete | **V** `ui-records.note` | **V** `records.journal-notes` `concurrency.edit-vs-delete` | **S** `chat.notes-artifacts-tasks` |
+| Document (uploaded file) | transfer | — | — | **V** `chat-tools.records` |
+| Note | create | **V** `ui-records.note` | **V** `records.journal-notes` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` `equivalence.journal-note` | **V** `chat.notes-artifacts-tasks` `equivalence.journal-note` |
+| Note | edit | **V** `ui-records.note` | **V** `records.journal-notes` `hardening.simultaneous-edits` `concurrency.edit-vs-delete` | **V** `chat.notes-artifacts-tasks` |
+| Note | delete | **V** `ui-records.note` | **V** `records.journal-notes` `concurrency.edit-vs-delete` | **V** `chat.notes-artifacts-tasks` |
 | Note | restore | — | **V** `records.journal-notes` | — |
-| Journal entry | create | **V** `browser.habit-and-journal` `ui-records.journal` | **V** `records.journal-notes` `hardening.unusual-text-round-trips` | **V** `chat.names-journal-foods` |
-| Journal entry | edit | **V** `ui-records.journal` | **V** `records.journal-notes` | **S** `chat.notes-artifacts-tasks` |
-| Journal entry | delete | **V** `browser.habit-and-journal` `ui-records.journal` | **V** `records.journal-notes` | **S** `chat.notes-artifacts-tasks` |
+| Journal entry | create | **V** `browser.habit-and-journal` `ui-records.journal` | **V** `records.journal-notes` `hardening.unusual-text-round-trips` `equivalence.journal-note` | **V** `chat.names-journal-foods` `equivalence.journal-note` |
+| Journal entry | edit | **V** `ui-records.journal` | **V** `records.journal-notes` | **V** `chat.notes-artifacts-tasks` |
+| Journal entry | delete | **V** `browser.habit-and-journal` `ui-records.journal` | **V** `records.journal-notes` | **V** `chat.notes-artifacts-tasks` |
 | Journal entry | cancel | **V** `browser.habit-and-journal` | — | — |
-| Artifact (checklist, report, document, sheet) | create | **V** `ui-records.artifact` | **V** `records.artifact` | **S** `chat.notes-artifacts-tasks` |
-| Artifact (checklist, report, document, sheet) | edit | **V** `ui-records.artifact` | **V** `records.artifact` | **S** `chat-tools.records` |
-| Artifact (checklist, report, document, sheet) | delete | **V** `ui-records.artifact` | **V** `records.artifact` | **S** `chat.notes-artifacts-tasks` |
+| Artifact (checklist, report, document, sheet) | create | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat.notes-artifacts-tasks` |
+| Artifact (checklist, report, document, sheet) | edit | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat-tools.records` |
+| Artifact (checklist, report, document, sheet) | delete | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat.notes-artifacts-tasks` |
 | Artifact (checklist, report, document, sheet) | restore | **V** `ui-records.artifact` | **V** `records.journal-notes` | — |
-| Artifact (checklist, report, document, sheet) | duplicate | **V** `ui-records.artifact` | **V** `records.artifact` | **S** `chat-tools.records` |
+| Artifact (checklist, report, document, sheet) | duplicate | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat-tools.records` |
 | Artifact (checklist, report, document, sheet) | transfer | **V** `ui-records.artifact` | **V** `records.artifact` `hardening.repeated-requests` | — |
 | Artifact (checklist, report, document, sheet) | cancel | **V** `ui-records.artifact` | **V** `records.artifact` | — |
-| Artifact (checklist, report, document, sheet) | complete | **V** `ui-records.artifact` | **V** `records.artifact` | **S** `chat.notes-artifacts-tasks` |
+| Artifact (checklist, report, document, sheet) | complete | **V** `ui-records.artifact` | **V** `records.artifact` | **V** `chat.notes-artifacts-tasks` |
 | Characteristic (record detail) | create | **V** `ui-records.detail` | **V** `records.details` | — |
-| Characteristic (record detail) | edit | **V** `ui-records.detail` | **V** `records.details` | **S** `chat-tools.records` |
+| Characteristic (record detail) | edit | **V** `ui-records.detail` | **V** `records.details` | **V** `chat-tools.records` |
 | Characteristic (record detail) | delete | **V** `ui-records.detail` | **V** `records.details` | — |
-| Dashboards, alerts and preferences | create | — | — | **S** `chat-tools.dashboard` |
-| Dashboards, alerts and preferences | edit | **V** `ui-planning.dashboard` | **V** `sweep.memory-preferences-links` | **S** `chat-tools.dashboard` `chat-tools.dashboard-scope` |
+| Dashboards, alerts and preferences | create | — | — | **V** `chat-tools.dashboard` |
+| Dashboards, alerts and preferences | edit | **V** `ui-planning.dashboard` | **V** `sweep.memory-preferences-links` | **V** `chat-tools.dashboard` `chat-tools.dashboard-scope` |
 | Dashboards, alerts and preferences | restore | **V** `ui-planning.dashboard` | **V** `records.document-alerts` | — |
-| Dashboards, alerts and preferences | cancel | **V** `ui-planning.dashboard` | **V** `records.document-alerts` | **S** `chat-tools.dashboard` |
-| Dashboards, alerts and preferences | complete | — | **V** `api-rest.onboarding-complete` | **S** `chat-tools.notification-read` |
-| AI memory | create | — | **V** `sweep.memory-preferences-links` | **S** `chat.notes-artifacts-tasks` |
-| AI memory | edit | **V** `ui-records.memory` | **V** `sweep.memory-preferences-links` | **S** `chat-tools.dashboard` |
-| AI memory | delete | **V** `ui-records.memory` | **V** `sweep.memory-preferences-links` | **S** `chat.notes-artifacts-tasks` |
+| Dashboards, alerts and preferences | cancel | **V** `ui-planning.dashboard` | **V** `records.document-alerts` | **V** `chat-tools.dashboard` |
+| Dashboards, alerts and preferences | complete | — | **V** `api-rest.onboarding-complete` | **V** `chat-tools.notification-read` |
+| AI memory | create | — | **V** `sweep.memory-preferences-links` | **V** `chat.notes-artifacts-tasks` |
+| AI memory | edit | **V** `ui-records.memory` | **V** `sweep.memory-preferences-links` | **V** `chat-tools.dashboard` |
+| AI memory | delete | **V** `ui-records.memory` | **V** `sweep.memory-preferences-links` | **V** `chat.notes-artifacts-tasks` |
 | AI memory | cancel | **V** `ui-gaps-a.assistant-new-conversation` | **V** `api-rest.memory-clear-conversation` | — |
 | Person, pet or provider profile | create | **V** `ui-gaps-c.person-create` | **V** `assets.shared-ownership` | **V** `chat.names-journal-foods` |
-| Person, pet or provider profile | edit | **V** `ui-profiles.person-info` | **V** `sweep.memory-preferences-links` | **S** `chat-tools.profiles` |
-| Person, pet or provider profile | delete | **V** `ui-profiles.person-info` | **V** `assets.shared-ownership` `assets.person-cascade` | **S** `chat-tools.profiles` |
-| Person, pet or provider profile | transfer | **V** `ui-gaps-a.person-tracker-link` | **V** `sweep.memory-preferences-links` | **S** `chat-tools.profiles` `chat-tools.task-linked-to-person` |
+| Person, pet or provider profile | edit | **V** `ui-profiles.person-info` | **V** `sweep.memory-preferences-links` | **V** `chat-tools.profiles` |
+| Person, pet or provider profile | delete | **V** `ui-profiles.person-info` | **V** `assets.shared-ownership` `assets.person-cascade` | **V** `chat-tools.profiles` |
+| Person, pet or provider profile | transfer | **V** `ui-gaps-a.person-tracker-link` | **V** `sweep.memory-preferences-links` | **V** `chat-tools.profiles` `chat-tools.task-linked-to-person` |
 | Person, pet or provider profile | cancel | — | **V** `sweep.memory-preferences-links` | — |
-| AI chat & search | create | **S** `ui-chat.send-message` | **S** `api-rest.chat-turn-ledger` | — |
-| AI chat & search | edit | — | — | **S** `chat-tools.bulk-and-undo` |
-| AI chat & search | cancel | — | — | **S** `chat-tools.bulk-and-undo` |
+| AI chat & search | create | **V** `ui-chat.send-message` | **V** `api-rest.chat-turn-ledger` | — |
+| AI chat & search | edit | — | — | **V** `chat-tools.bulk-and-undo` |
+| AI chat & search | cancel | — | — | **V** `chat-tools.bulk-and-undo` |
 | AI chat & search | complete | **V** `ui-gaps-b.upload-review-confirm` | **V** `api-rest.confirm-extraction` | — |
 | Account, sign-in, export / import | create | **V** `ui-profiles.settings-export` | **V** `accounts.signup-and-first-data` | — |
 | Account, sign-in, export / import | edit | — | **V** `accounts.password-change-and-reset` | — |
@@ -925,9 +925,9 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 
 Connected bank data & statement import · edit · Chat; Connected bank data & statement import · complete · API.
 
-### Operations a screen offers that no integrity browser scenario drives (2)
+### Operations a screen offers that no integrity browser scenario drives (1)
 
-Connected bank data & statement import · complete; AI chat & search · create.
+Connected bank data & statement import · complete.
 
 ## Scenarios
 
