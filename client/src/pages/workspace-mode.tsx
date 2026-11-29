@@ -9,10 +9,17 @@
 // Plus Settings, where every part can be changed — by hand, or by saying what
 // to change (a proposal to review and apply, W5).
 //
+// Chat first (owner, 2026-11-29: "the conversation should remain the central
+// experience"): a mode OPENS on its conversation, which begins with the
+// mode's own greeting and carries no shortcut buttons; the other tabs sit
+// after it. A wish about the mode itself said in that conversation ("be more
+// direct with me") comes back as a change to review under the reply; Apply
+// writes it to the mode's setup, so it holds in every later conversation.
+//
 // A tab is a view: once opened it stays mounted (WA1), so a conversation is
 // not lost by looking at another tab. Opening any tab writes nothing (Rule 3).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Download, Loader2, MessageCircle, Pin, PinOff, Settings, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
+import { Brain, ChevronLeft, Copy, Download, LayoutGrid, Loader2, MessageCircle, Pin, PinOff, Settings, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { hashNavigate } from "@/lib/hashNavigate";
 import { useToast } from "@/hooks/use-toast";
@@ -20,15 +27,15 @@ import { useConfirmArm } from "@/hooks/useConfirmArm";
 import { getUserToday } from "@shared/timezone";
 import { useAiModes, MODES_ROUTE, modeRoute } from "@/lib/ai-modes-client";
 import { aiErrorText, useUnsavedWarning } from "@/components/workspace/WorkspaceShell";
-import { AiConversation, LoadError, TabPage, WorkspaceTabs, readLastOpened, rememberLastOpened } from "@/components/workspace/WorkspaceApp";
+import { AiConversation, LoadError, MemoryPanel, TabPage, WorkspaceTabs, memoryQueryKey, rememberLastOpened, type MemoryView } from "@/components/workspace/WorkspaceApp";
 import { ExecWidgetBody } from "@/components/dashboard/ExecWidgetBody";
 import { ModeFrame } from "@/components/modes/ModeFrame";
-import { ModeGlyph, modeHsl } from "@/components/modes/ModeIcon";
+import { MODE_ICON_COMPONENTS, ModeGlyph, modeHsl } from "@/components/modes/ModeIcon";
 import { ModeEditor } from "@/components/modes/ModeEditor";
 import { ChartsTab, LogTab, RemindersPanel } from "@/components/modes/ModeParts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  MODE_SOURCE_LABELS, describeModeChanges, exportModeTemplate, modeMemoryApp, parseModeDigest, sanitizeAiMode,
+  MAX_PINNED_MODES, MODE_SOURCE_LABELS, describeModeChanges, exportModeTemplate, modeGreeting, modeMemoryApp, parseModeDigest, sanitizeAiMode,
   type AiMode, type ModeDigest, type ModeInsight, type ModeTab,
 } from "@shared/ai-modes";
 
@@ -44,6 +51,7 @@ const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { week
 import type { ExecWidget } from "@shared/exec-widgets";
 
 const SETTINGS = "__settings";
+const MEMORY = "__memory";
 
 function readsLine(mode: AiMode): string {
   return mode.access.length ? `Reads: ${mode.access.map((s) => MODE_SOURCE_LABELS[s].label).join(" · ")}.` : "Reads nothing on file — only what you tell it.";
@@ -64,11 +72,29 @@ function Cards({ widgets, mode }: { widgets: ExecWidget[]; mode: AiMode }) {
   );
 }
 
+/**
+ * The last answer an analysis tab gave, kept on this device so the tab is not
+ * blank when it is opened again: a convenience, shown with its date and an
+ * Update button — never presented as current. It is dropped when the tab's
+ * question changes. (The account's own copy is the check-in digest.)
+ */
+const insightKey = (modeId: string, tabId: string) => `portol_mode_insight:${modeId}:${tabId}`;
+type KeptInsight = { at: string; focus: string; items: ModeInsight[]; read: string[] };
+function readKeptInsight(modeId: string, tab: ModeTab): KeptInsight | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(insightKey(modeId, tab.id)) || "null");
+    return v && v.focus === (tab.focus ?? "") && Array.isArray(v.items) && typeof v.at === "string" ? v : null;
+  } catch { return null; }
+}
+function keepInsight(modeId: string, tab: ModeTab, kept: KeptInsight) {
+  try { localStorage.setItem(insightKey(modeId, tab.id), JSON.stringify(kept)); } catch { /* shown this sitting only */ }
+}
+
 function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
   const digest = useDigest(mode.id);
   const checkin = mode.checkins.find((c) => c.tabId === tab.id && c.enabled);
   const lastRun = digest.data?.runs[tab.id];
-  const [state, setState] = useState<{ items: ModeInsight[]; read: string[] } | null>(null);
+  const [state, setState] = useState<{ items: ModeInsight[]; read: string[]; at?: string } | null>(() => readKeptInsight(mode.id, tab));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async () => {
@@ -77,7 +103,9 @@ function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
       const r = await apiRequest("POST", "/api/workspace/modes/insights", { modeId: mode.id, tabId: tab.id });
       const j = await r.json();
       if (!j || !Array.isArray(j.items)) throw new Error("The AI did not return a usable answer.");
-      setState({ items: j.items, read: Array.isArray(j.read) ? j.read : [] });
+      const kept = { at: new Date().toISOString(), focus: tab.focus ?? "", items: j.items as ModeInsight[], read: Array.isArray(j.read) ? j.read : [] };
+      keepInsight(mode.id, tab, kept);
+      setState(kept);
     } catch (err) { setError(aiErrorText(err)); } finally { setBusy(false); }
   };
   return (
@@ -89,7 +117,7 @@ function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
         <button type="button" onClick={() => void run()} disabled={busy}
           className="mt-3 h-9 px-4 rounded-full text-sm font-semibold text-white flex items-center gap-1.5 disabled:opacity-60" style={{ background: `hsl(${modeHsl(mode.color)})` }}
           data-testid={`mode-insights-run-${tab.id}`}>
-          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Looking at your records…</> : <><Sparkles className="h-4 w-4" /> {state ? "Look again" : "Analyze"}</>}
+          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Looking at your records…</> : <><Sparkles className="h-4 w-4" /> {state ? "Update" : "Analyze"}</>}
         </button>
       </div>
       {checkin && (
@@ -115,6 +143,7 @@ function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
           <p className="text-sm text-muted-foreground mt-3" data-testid={`mode-insights-empty-${tab.id}`}>Your records don't say enough about this yet. As you add more, ask again.</p>
         ) : (
           <ul className="space-y-2 mt-3" data-testid={`mode-insights-items-${tab.id}`}>
+            {state.at && <li className="text-[11px] text-muted-foreground" data-testid={`mode-insights-when-${tab.id}`}>From {when(state.at)}. Your records may have changed since — tap Update to look again.</li>}
             {state.items.map((it, i) => (
               <li key={i} className="bubble p-3">
                 <p className="text-sm font-semibold">{it.title}</p>
@@ -131,20 +160,15 @@ function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
 }
 
 function OverviewTab({ mode, tab, onPrompt, onSettings, onTab }: { mode: AiMode; tab: ModeTab; onPrompt: (text: string) => void; onSettings: () => void; onTab: (id: string) => void }) {
-  const hsl = modeHsl(mode.color);
   const digest = useDigest(mode.id);
   const latest = Object.entries(digest.data?.runs ?? {}).filter(([, r]) => r.items.length > 0).sort((a, b) => b[1].at.localeCompare(a[1].at))[0];
   return (
     <TabPage testId={`mode-overview-${tab.id}`}>
-      <div className="rounded-2xl p-4 border" style={{ background: `linear-gradient(135deg, hsl(${hsl} / 0.18), transparent)`, borderColor: `hsl(${hsl} / 0.35)` }}>
-        <div className="flex items-start gap-3">
-          <ModeGlyph icon={mode.icon} color={mode.color} size="lg" />
-          <div className="min-w-0">
-            <p className="text-base font-bold">{mode.name}</p>
-            {mode.tagline && <p className="text-[13px] text-muted-foreground">{mode.tagline}</p>}
-          </div>
-        </div>
-        {mode.instructions && <p className="text-[13px] mt-3 whitespace-pre-wrap line-clamp-5">{mode.instructions}</p>}
+      {/* The name, line and icon are the hero's; this card says what the mode does and reads. */}
+      <div className="aurora-card p-4" data-testid="mode-about">
+        <p className="micro-label text-muted-foreground">What {mode.name} does</p>
+        {mode.personality && <p className="text-[13px] font-semibold mt-1">{mode.personality}</p>}
+        {mode.instructions && <p className="text-[13px] mt-1.5 whitespace-pre-wrap line-clamp-5">{mode.instructions}</p>}
         <p className="text-[11px] text-muted-foreground mt-2 flex items-center gap-1 flex-wrap">
           <ShieldCheck className="h-3.5 w-3.5" /> {readsLine(mode)}
           <button type="button" className="underline" onClick={onSettings}>Change</button>
@@ -153,10 +177,10 @@ function OverviewTab({ mode, tab, onPrompt, onSettings, onTab }: { mode: AiMode;
       {mode.prompts.length > 0 && (
         <section className="mt-4">
           <p className="text-sm font-bold mb-2">Suggested conversations</p>
-          <div className="flex flex-col gap-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {mode.prompts.map((p) => (
-              <button key={p} type="button" onClick={() => onPrompt(p)} className="bubble px-3 py-2 text-left text-sm flex items-center gap-2 pressable" data-testid="mode-prompt">
-                <MessageCircle className="h-4 w-4 shrink-0" style={{ color: `hsl(${hsl})` }} /> <span className="flex-1">{p}</span>
+              <button key={p} type="button" onClick={() => onPrompt(p)} className="mode-prompt-tile rounded-2xl px-3 py-2.5 text-left text-sm flex items-center gap-2.5 pressable" data-testid="mode-prompt">
+                <MessageCircle className="h-4 w-4 shrink-0 text-primary" /> <span className="flex-1">{p}</span>
               </button>
             ))}
           </div>
@@ -172,6 +196,38 @@ function OverviewTab({ mode, tab, onPrompt, onSettings, onTab }: { mode: AiMode;
       )}
       {(tab.widgets ?? []).length > 0 && <section className="mt-4"><Cards widgets={tab.widgets ?? []} mode={mode} /></section>}
       <RemindersPanel mode={mode} />
+    </TabPage>
+  );
+}
+
+/**
+ * Everything this mode has learned about the person, on a tab of its own:
+ * read it, add to it, forget one thing or everything (two taps). The same
+ * store the conversation uses (WA13) — a failed read is an error with a
+ * retry, never "nothing remembered" (Rule 7).
+ */
+function MemoryTab({ mode, onSettings }: { mode: AiMode; onSettings: () => void }) {
+  const qc = useQueryClient();
+  const app = modeMemoryApp(mode.id);
+  const mem = useQuery<MemoryView>({ queryKey: memoryQueryKey(app) });
+  const view = mem.data && Array.isArray((mem.data as any).memories) && Array.isArray((mem.data as any).turns) ? mem.data : null;
+  return (
+    <TabPage testId="mode-memory">
+      {mem.isError ? <LoadError what={`what ${mode.name} remembers`} onRetry={() => void mem.refetch()} testId="mode-memory-error" />
+        : !view ? <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>
+        : (
+          <>
+            {!mode.remember && (
+              <p className="text-[13px] rounded-xl border border-border bg-muted/40 px-3 py-2 mb-3" data-testid="mode-memory-off">
+                Remembering is off for this mode: nothing is saved from your conversations and nothing below is used. <button type="button" className="underline" onClick={onSettings}>Turn it on in Settings</button>
+              </p>
+            )}
+            <MemoryPanel app={app} view={view} onChanged={(next) => qc.setQueryData(memoryQueryKey(app), next)} />
+            <p className="text-[11px] text-muted-foreground mt-3">
+              {view.turns.length > 0 ? `Your conversation with ${mode.name} is saved too (${view.turns.length} messages), so it can pick up where you left off.` : "No conversation is saved yet."} Only {mode.name} reads this — no other mode or assistant.
+            </p>
+          </>
+        )}
     </TabPage>
   );
 }
@@ -293,7 +349,7 @@ function SettingsTab({ mode, draft, setDraft, saving, onSave, onUndo, onDeleted 
       <section className="mt-4 flex flex-wrap gap-2">
         <button type="button" onClick={() => void m.update(mode.id, { pinned: !mode.pinned }).catch((err) => toast({ title: "Couldn't change the pin", description: aiErrorText(err), variant: "destructive" }))}
           className="h-8 px-3 rounded-full border border-border text-xs flex items-center gap-1" data-testid="mode-settings-pin">
-          {mode.pinned ? <><PinOff className="h-3.5 w-3.5" /> Unpin from the Chat page</> : <><Pin className="h-3.5 w-3.5" /> Pin to the Chat page</>}
+          {mode.pinned ? <><PinOff className="h-3.5 w-3.5" /> Unpin from the Chat page</> : <><Pin className="h-3.5 w-3.5" /> Pin to the Chat page ({(m.modes ?? []).filter((x) => x.pinned).length} of {MAX_PINNED_MODES})</>}
         </button>
         <button type="button" onClick={() => void m.duplicate(mode.id).then((copy) => { if (copy) hashNavigate(modeRoute(copy.id)); }).catch((err) => toast({ title: "Couldn't duplicate it", description: aiErrorText(err), variant: "destructive" }))}
           className="h-8 px-3 rounded-full border border-border text-xs flex items-center gap-1"><Copy className="h-3.5 w-3.5" /> Duplicate</button>
@@ -312,13 +368,46 @@ function SettingsTab({ mode, draft, setDraft, saving, onSave, onUndo, onDeleted 
   );
 }
 
+/**
+ * A change to the mode asked for in its own conversation. Nothing is written
+ * until Apply; after it the mode's setup holds the change for good.
+ */
+function ModeChangeCard({ proposal, blocked, onApply }: { proposal: { mode: AiMode; changes: string[] }; blocked: boolean; onApply: (next: AiMode) => Promise<boolean> }) {
+  const [state, setState] = useState<"open" | "applying" | "applied" | "discarded">("open");
+  if (state === "discarded") return <p className="text-[11px] opacity-70" data-testid="mode-chat-change-discarded">Not changed.</p>;
+  return (
+    <div className="rounded-xl border border-primary/40 bg-background/60 p-2.5 text-foreground" data-testid="mode-chat-change">
+      <p className="text-xs font-bold flex items-center gap-1.5"><Wand2 className="h-3.5 w-3.5 text-primary" /> {state === "applied" ? "Saved to this mode" : "Change this mode for good?"}</p>
+      <ul className="text-[13px] list-disc pl-5 mt-1 space-y-0.5">{proposal.changes.map((c) => <li key={c}>{c}</li>)}</ul>
+      {state !== "applied" && (
+        <div className="flex flex-wrap items-center gap-2 mt-2">
+          <button type="button" disabled={state === "applying" || blocked} title={blocked ? "Save or undo your edits in Settings first" : undefined}
+            onClick={async () => { setState("applying"); setState((await onApply(proposal.mode)) ? "applied" : "open"); }}
+            className="h-8 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50 flex items-center gap-1" data-testid="mode-chat-change-apply">
+            {state === "applying" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null} Apply
+          </button>
+          <button type="button" disabled={state === "applying"} onClick={() => setState("discarded")} className="h-8 px-3 rounded-full border border-border text-xs" data-testid="mode-chat-change-discard">Not now</button>
+          {blocked && <span className="text-[11px] text-muted-foreground">Save or undo your edits in Settings first.</span>}
+        </div>
+      )}
+      {state === "applied" && <p className="text-[11px] text-muted-foreground mt-1">It holds in every conversation from here. Change it back any time in Settings.</p>}
+    </div>
+  );
+}
+
+/** One mode per mount: hopping to another mode from the strip starts its own tabs, draft and conversation. */
 export default function ModeWorkspacePage({ params }: { params?: { id?: string } }) {
   const id = String(params?.id || "");
+  return <ModeWorkspace key={id} id={id} />;
+}
+
+function ModeWorkspace({ id }: { id: string }) {
   const m = useAiModes();
   const { toast } = useToast();
   const mode = m.modes?.find((x) => x.id === id) ?? null;
   const app = `mode:${id}`;
-  const [active, setActive] = useState<string>(() => readLastOpened(app).tab || "");
+  // A mode opens on its conversation, whatever tab was open last time.
+  const [active, setActive] = useState<string>("");
   const [visited, setVisited] = useState<Set<string>>(() => new Set());
   const [sendNow, setSendNow] = useState<{ text: string; key: number } | null>(null);
   const [draft, setDraft] = useState<AiMode | null>(null);
@@ -336,11 +425,11 @@ export default function ModeWorkspacePage({ params }: { params?: { id?: string }
   const dirty = !!(mode && draft && JSON.stringify(draft) !== JSON.stringify(mode));
   useUnsavedWarning(dirty);
 
-  const tabIds = useMemo(() => (mode ? [...mode.tabs.map((t) => t.id), SETTINGS] : []), [mode]);
-  const current = tabIds.includes(active) ? active : (mode?.tabs[0]?.id ?? SETTINGS);
+  const tabIds = useMemo(() => (mode ? [...mode.tabs.map((t) => t.id), MEMORY, SETTINGS] : []), [mode]);
+  const chatTab = mode?.tabs.find((t) => t.kind === "chat");
+  const current = tabIds.includes(active) ? active : (chatTab?.id ?? mode?.tabs[0]?.id ?? SETTINGS);
   useEffect(() => { if (mode) setVisited((v) => (v.has(current) ? v : new Set(v).add(current))); }, [current, mode]);
   const pick = (t: string) => { setActive(t); rememberLastOpened(app, { tab: t }); };
-  const chatTab = mode?.tabs.find((t) => t.kind === "chat");
 
   const save = async (): Promise<boolean> => {
     if (!mode || !draft || !dirty) return true;
@@ -375,15 +464,38 @@ export default function ModeWorkspacePage({ params }: { params?: { id?: string }
     );
   }
 
+  // Leaving for another mode saves first, like the X (W2): a failed save keeps this one open.
+  const leaveTo = async (href: string) => { if (await save()) hashNavigate(href); };
+  // The strip: the way back to the list, this mode, the pinned ones, and a new one.
+  const others = (m.modes ?? []).filter((x) => x.pinned && x.id !== mode.id);
+  const chip = (x: AiMode, on: boolean) => {
+    const Icon = MODE_ICON_COMPONENTS[x.icon] ?? Sparkles;
+    return (
+      <button key={x.id} type="button" className="mode-chip" aria-current={on ? "true" : undefined} title={x.tagline || x.name}
+        onClick={on ? undefined : () => void leaveTo(modeRoute(x.id))} data-testid={`mode-strip-${x.id}`}>
+        <Icon className="h-4 w-4" aria-hidden="true" /> <span className="max-w-[9rem] truncate">{x.name}</span>
+      </button>
+    );
+  };
+  // The hero wears the DRAFT's look, so a change in Settings shows before it is saved.
+  const look = { icon: draft.icon, color: draft.color, theme: draft.theme };
+
   return (
     <ModeFrame
       testId="workspace-mode"
-      icon={<ModeGlyph icon={mode.icon} color={mode.color} size="sm" />}
+      look={look}
+      strip={<>
+        <button type="button" className="mode-chip" onClick={() => void leaveTo(MODES_ROUTE)} data-testid="mode-strip-all"><ChevronLeft className="h-4 w-4 -ml-1" aria-hidden="true" /> Modes</button>
+        {chip(mode, true)}
+        {others.map((x) => chip(x, false))}
+        <button type="button" className="mode-chip" onClick={() => void leaveTo(`${MODES_ROUTE}?new=1`)} data-testid="mode-strip-new"><LayoutGrid className="h-4 w-4" aria-hidden="true" /> Custom</button>
+      </>}
       title={mode.name}
       sub={mode.tagline || "Custom AI workspace"}
       onClose={async () => { if (!(await save())) return false; hashNavigate("/chat"); }}
       tabs={<WorkspaceTabs label={`${mode.name} tabs`} active={current} onPick={pick}
-        tabs={[...mode.tabs.map((t) => ({ id: t.id, label: t.title })), { id: SETTINGS, label: "Settings", icon: Settings }]} />}
+        // The conversation leads the strip; the stored order (Chat last) is unchanged.
+        tabs={[...mode.tabs.filter((t) => t.kind === "chat"), ...mode.tabs.filter((t) => t.kind !== "chat")].map((t) => ({ id: t.id, label: t.title })).concat([{ id: MEMORY, label: "Memory", icon: Brain } as any, { id: SETTINGS, label: "Settings", icon: Settings } as any])} />}
     >
       {mode.tabs.map((t) => {
         if (!visited.has(t.id) && t.id !== current) return null;
@@ -395,9 +507,23 @@ export default function ModeWorkspacePage({ params }: { params?: { id?: string }
                 testId="mode-chat"
                 memoryApp={modeMemoryApp(mode.id)}
                 accessLine={<p className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap" data-testid="mode-chat-reads"><ShieldCheck className="h-3.5 w-3.5 shrink-0" />{readsLine(mode)}<button type="button" className="underline" onClick={() => pick(SETTINGS)}>Change</button></p>}
-                intro={`${mode.name}. ${mode.tagline || "Ask me anything."}`}
-                suggestions={mode.prompts}
+                intro={modeGreeting(mode)}
+                greet={(who) => modeGreeting(mode, { name: who.name, since: who.since })}
+                // No shortcut buttons in the conversation: it starts with the mode's greeting and the box.
+                suggestions={[]}
+                openingAs="bubble"
+                avatar={<ModeGlyph icon={mode.icon} color={mode.color} theme={mode.theme} size="sm" />}
                 placeholder={`Talk to ${mode.name}…`}
+                renderCard={(card) => (
+                  <ModeChangeCard proposal={card as { mode: AiMode; changes: string[] }} blocked={dirty}
+                    onApply={async (next) => {
+                      try {
+                        const { id: _i, createdAt: _c, updatedAt: _u, pinned: _p, ...patch } = next;
+                        await m.update(mode.id, patch);
+                        return true;
+                      } catch (err) { toast({ title: "Couldn't apply that change", description: aiErrorText(err), variant: "destructive" }); return false; }
+                    }} />
+                )}
                 sendNow={sendNow}
                 onHandoff={(text) => {
                   // The main chat is where records are written (it has the app's
@@ -409,7 +535,10 @@ export default function ModeWorkspacePage({ params }: { params?: { id?: string }
                   const r = await apiRequest("POST", "/api/workspace/modes/chat", { modeId: mode.id, messages: turns });
                   const j = await r.json();
                   if (!j || typeof j.answer !== "string") throw new Error("The AI returned nothing.");
-                  return { answer: j.answer, note: j.note, remembered: j.remembered };
+                  // A change to the mode itself comes back as a proposal: cleaned here like any other, drawn under the reply.
+                  const proposed = j.proposal?.mode ? sanitizeAiMode(j.proposal.mode, { id: mode.id, keepJournal: true }) : null;
+                  const changes = proposed ? describeModeChanges(mode, proposed) : [];
+                  return { answer: j.answer, note: j.note, remembered: j.remembered, ...(proposed && changes.length ? { card: { mode: proposed, changes } } : {}) };
                 }}
               />
             ) : t.kind === "insights" ? <InsightsTab mode={mode} tab={t} />
@@ -421,6 +550,8 @@ export default function ModeWorkspacePage({ params }: { params?: { id?: string }
           </div>
         );
       })}
+      {/* Mounted only while it shows, so it reads what the conversation last kept. */}
+      {current === MEMORY && <div className="flex-1 min-h-0 flex flex-col"><MemoryTab mode={mode} onSettings={() => pick(SETTINGS)} /></div>}
       {(visited.has(SETTINGS) || current === SETTINGS) && (
         <div className={current === SETTINGS ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
           <SettingsTab mode={mode} draft={draft} setDraft={setDraft} saving={saving} onSave={save} onUndo={() => setDraft(mode)} onDeleted={() => hashNavigate(MODES_ROUTE)} />

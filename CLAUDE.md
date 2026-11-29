@@ -1583,6 +1583,100 @@ its mode. A mode's own AI changes nothing (AM5): under each reply,
 lacks by name.
 *Guards:* `tests/ai-modes-connected.test.ts`, `tests/chat-navigation.test.ts`.
 *Live check (deployed app, smoke account, phone touch):* `npx tsx tests/live-ai-modes-check.ts`.
+**AM10. A mode's look is a description too** (owner, 2026-11-29: "more pop out
+and more visually appealing and more customization … 'Make the background
+more futuristic'"). `AiMode.theme` (`ModeTheme`, `shared/ai-modes.ts`): a
+background SCENE from the fixed `MODE_SCENES`, a second color, movement
+(`calm` / `lively` / `still`) and whether the icon glows. The scene is DRAWN by
+the app from the mode's two colors (`ModeScene`,
+`client/src/components/modes/ModeScene.tsx`; the `.mode-scene` block at the end
+of `index.css`) — never a stored picture, a URL or markup, whoever chose it
+(`sanitizeModeTheme`: an unknown part is dropped and the default for the
+mode's color stands in; a mode stored before looks existed reads with that
+default). A new scene is a new key there, its shapes, its CSS and a test.
+The mode's screen wears it: the header is the HERO (`ModeFrame` `look`) — the
+scene, the strip of chips (Modes, this mode, the PINNED modes, Custom), the
+glowing icon, the name and line, the X still at the upper right (W11) — and
+everything inside takes the mode's colors through CSS variables
+(`modeLookVars`: colour only, no size or layout; CH6). A scene is always dark
+with white text on it, in both app themes. While the keyboard is up the hero
+folds to one row. Hopping to another mode from the strip saves first, like the
+X (W2), and each mode is its own mount (its tabs, draft and conversation).
+The hero shows the DRAFT's look, so a change in Settings → Appearance is seen
+before Save writes it (Rule 3). Plain words change the look by fixed rules
+(`lookFromWords`, in `reviseModeByRules`) only when they are ABOUT the look
+(background, color, animation, glow…): "be more intense" stays a matter of
+personality; words that name nothing known are refused, never guessed. Each
+built-in template has its own look (`TEMPLATE_THEMES`); a shared template
+carries it.
+*Guards:* `tests/ai-mode-looks.test.ts`, `tests/ai-modes.dom.test.tsx`.
+**AM11. Chat first, and no shortcut buttons** (owner, 2026-11-29: "not a
+collection of quick-action buttons … The conversation should remain the
+central experience. No quick-action buttons, shortcuts, or unnecessary widgets
+cluttering the interface"). A mode OPENS on its conversation, whatever tab was
+open last, and Chat leads its tab strip (the stored order, Chat last, is
+unchanged — AM1). The conversation starts with the mode's own GREETING as its
+first message (`AiMode.greeting`; `modeGreeting`, `shared/ai-modes.ts`: its
+greeting, else its name and line; someone returning to a mode that remembers
+is welcomed back by first name) and carries NO suggestion chips. The builder
+writes the greeting; each template has one (`TEMPLATE_GREETINGS`); Settings
+edits it. Do not add quick actions, check-in strips or status panels to a
+mode: its tabs are its workspace (AM14), behind the conversation. More → **Create Your Own
+AI** (`CreateYourOwn`, `AiModesMenu.tsx`) takes the description where the
+person is and hands it to the builder, which shows a proposal (AM4); there are
+no categories to pick from.
+**AM12. A wish about the mode, said to the mode, is a change to its setup**
+(owner, 2026-11-29: "update the mode's persistent configuration rather than
+treating these instructions as temporary conversation requests"). In a mode's
+conversation, a message that addresses the mode itself — how it talks, looks,
+is named or what it attends to (`isModeChangeRequest`: "Be more direct with
+me", "Change your appearance", "Focus more on my financial progress") — is run
+through the same reviser as Settings (`proposeChangeFromChat` →
+`reviseMode`), and the change comes back BESIDE the reply (`proposal`), drawn
+under it (`ModeChangeCard`) as its differences with Apply / Not now. Only
+Apply writes (AM4); the reply is told a change is on offer and never says it
+is saved. The proposal keeps the stored id, date, pin and journal switch. The
+detector is narrow on purpose — "I want to focus more on my health" and any
+question are conversation — and "remember …" is the memory's business (WA13),
+not a setup change. The fixed rules cover tone (the newest wish leads the
+personality line, so it is never the part cut off), focus (a line added to
+the instructions, once), a bare "change your appearance" (the next scene and
+a new pair of colors), and a new name.
+**AM13. Five modes in the main AI row** (`MAX_PINNED_MODES`; owner,
+2026-11-29). The server refuses a sixth pin with the reason and writes
+nothing (`updateMode`); every other mode is under More. The row draws at most
+five.
+**AM14. Chat at the center, its own workspace around it** (owner, 2026-11-29:
+"Keep the additional tabs … Chat should be the default experience, but not the
+entire experience"). The strip is Chat, the mode's OWN tabs, then **Memory**
+and **Settings** (both the app's, never stored on the mode). The builder
+names the tabs for the mode's subject — an overview, one or two analyses
+("Nutrition Analysis", "Eating Patterns"), observations and recommendations,
+and progress (charts when the person's trackers can draw it, else an analysis
+of change over time) — never a generic set (`MODE_SCHEMA_PROMPT`; the fixed
+rules build Overview / "<Subject> Analysis" / Insights / Progress for a
+description no template fits). Every tab is one of the approved kinds (AM1):
+cards and charts read the live lists, so they move with every change in
+Portol. An analysis is still asked for on a tap (WA3) or by its check-in; its
+last answer is kept on the device (`readKeptInsight`, `workspace-mode.tsx`) and
+shown DATED with Update — never as current — and dropped when the tab's
+question changes. The Memory tab (`MemoryTab`) is the mode's own memory store
+(WA13): listed, added to, forgotten (two taps); a failed read is an error with
+a retry; with remembering off it says so. Tabs are changed by talking, in
+Settings or in the conversation (AM12: "add a tab for my sleep", "rename the
+Patterns tab to Habits", "remove the Goals tab"): a rename keeps the tab's id,
+so its question and check-in stay with it, and is listed as a rename; the
+Chat tab is never removed; a name already taken is refused, not suffixed.
+*Guards:* `tests/ai-mode-looks.test.ts`, `tests/ai-modes-intel.test.ts`,
+`tests/ai-modes.dom.test.tsx`.
+*Live check for AM10–AM14 (smoke account, phone touch; the deployed app or the
+isolated stack — with no AI model it says which checks it skipped):*
+`npx tsx tests/live-ai-mode-workspace-check.ts`.
+*Not built (2026-11-29):* an analysis that re-runs itself after each
+conversation (it runs on a tap or its check-in); an AI-generated picture as a mode's avatar or
+background (its identity is its icon, colors and drawn scene); a mode that
+changes records itself (it hands the request to the main chat, AM5/AM9);
+more than `MAX_MODES` (40) modes; sizes and drag-to-arrange for a mode's cards.
 *Not built (2026-11-27):* premium (paid) modes; a mode that creates forms
 other than a tracker log, or a dashboard outside its own tabs; editing an
 installed mode's published original; moderation beyond reports.

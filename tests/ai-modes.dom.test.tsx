@@ -128,7 +128,9 @@ describe("a mode is its own app", () => {
     mount(<ModeWorkspacePage params={{ id: "fitness-coach" }} />);
     await screen.findByTestId("workspace-tab-progress");
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent?.trim());
-    expect(tabs).toEqual(["Progress", "Workouts", "Recovery", "Plans", "Chat", "Settings"]);
+    // Chat leads the strip and is what opens (owner, 2026-11-29: chat first).
+    expect(tabs).toEqual(["Chat", "Progress", "Workouts", "Recovery", "Plans", "Memory", "Settings"]);
+    expect(screen.getByTestId("workspace-tab-chat").getAttribute("aria-selected")).toBe("true");
     for (const id of ["workouts", "recovery", "plans", "chat", "__settings", "progress"]) fireEvent.click(screen.getByTestId(`workspace-tab-${id}`));
     await screen.findByTestId("mode-insights-progress");
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
@@ -142,6 +144,8 @@ describe("a mode is its own app", () => {
     modes = [coach];
     answers["/api/workspace/modes/chat"] = { answer: "Let's look at it together.", note: "Read: Tasks.", remembered: [] };
     mount(<ModeWorkspacePage params={{ id: "life-coach" }} />);
+    // The Overview is a tab behind the conversation now (chat first, 2026-11-29).
+    fireEvent.click(await screen.findByTestId("workspace-tab-overview"));
     fireEvent.click((await screen.findAllByTestId("mode-prompt"))[0]);
     expect(await screen.findByText("Let's look at it together.")).toBeTruthy();
     const chat = calls.find((c) => c.url === "/api/workspace/modes/chat")!;
@@ -219,6 +223,7 @@ describe("graphs, a log form, reminders (second round)", () => {
     modes = [coach];
     mount(<ModeWorkspacePage params={{ id: "life-coach" }} />);
     const r = coach.reminders[0];
+    fireEvent.click(await screen.findByTestId("workspace-tab-overview"));
     fireEvent.click(await screen.findByTestId(`mode-reminder-on-${r.id}`));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0].body).toMatchObject({ title: r.title, tags: ["recur:weekly", `ai-mode:life-coach:${r.id}`] });
@@ -285,5 +290,181 @@ describe("connected to the rest of the app", () => {
     await screen.findByTestId("mode-review");
     expect(calls.find((c) => c.url === "/api/workspace/modes/generate")!.body).toEqual({ description: "An AI that helps me with my moods" });
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("a mode wears its look (owner, 2026-11-29)", () => {
+  it("the header is the mode's scene with its name; a mode stored without a look still opens", async () => {
+    const m = fitness();
+    const { theme: _t, ...old } = m;
+    modes = [m, { ...(old as any), id: "old-one", name: "Old One" }];
+    const first = mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    expect((await screen.findByTestId("mode-hero-name")).textContent).toBe("Fitness Coach");
+    const header = screen.getByTestId("workspace-header");
+    expect(header.getAttribute("data-scene")).toBe("peaks");
+    expect(header.querySelector('[data-testid="mode-scene"]')).toBeTruthy();
+    expect(screen.getByTestId("button-workspace-close")).toBeTruthy();
+    expect(writes()).toEqual([]);
+    first.unmount();
+    mount(<ModeWorkspacePage params={{ id: "old-one" }} />);
+    expect((await screen.findByTestId("mode-hero-name")).textContent).toBe("Old One");
+    expect(screen.getByTestId("workspace-header").getAttribute("data-scene")).toBe("aurora");
+  });
+
+  it("picking a background in Settings shows at once and is written only by Save", async () => {
+    const m = fitness();
+    modes = [m];
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-__settings"));
+    fireEvent.click(await screen.findByTestId("mode-scene-ember"));
+    expect(screen.getByTestId("workspace-header").getAttribute("data-scene")).toBe("ember");
+    expect(writes()).toEqual([]);
+    fireEvent.click(screen.getByTestId("mode-settings-save"));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(writes()[0].method).toBe("PATCH");
+    expect(writes()[0].body.patch.theme.scene).toBe("ember");
+  });
+
+  it("the strip hops to a pinned mode, to the list and to a new one — never with a write", async () => {
+    const m = fitness();
+    modes = [m, { ...m, id: "pinned-one", name: "Money", pinned: true }, { ...m, id: "not-pinned", name: "Hidden" }];
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    expect((await screen.findByTestId(`mode-strip-${m.id}`)).getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByTestId("mode-strip-not-pinned")).toBeNull();
+    fireEvent.click(screen.getByTestId("mode-strip-pinned-one"));
+    await waitFor(() => expect(navigated).toContain("/workspace/mode/pinned-one"));
+    fireEvent.click(screen.getByTestId("mode-strip-all"));
+    await waitFor(() => expect(navigated).toContain("/workspace/modes"));
+    fireEvent.click(screen.getByTestId("mode-strip-new"));
+    await waitFor(() => expect(navigated).toContain("/workspace/modes?new=1"));
+    expect(writes()).toEqual([]);
+  });
+});
+
+describe("chat first, and changed by talking (owner, 2026-11-29)", () => {
+  const coach = () => modeFromTemplate(MODE_TEMPLATES.find((t) => t.key === "life-coach")!, [], new Date());
+
+  it("a mode opens on its conversation: its own greeting as its first message, and no shortcut buttons", async () => {
+    const m = coach();
+    modes = [m];
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    const opening = await screen.findByTestId("mode-chat-opening");
+    expect(opening.textContent).toContain(m.greeting);
+    expect(m.greeting.length).toBeGreaterThan(20);
+    expect(screen.queryAllByTestId("mode-chat-suggestion")).toEqual([]);
+    expect(screen.queryByTestId("mode-prompt")).toBeNull();
+    expect(screen.getByTestId("mode-chat-input")).toBeTruthy();
+    expect(writes()).toEqual([]);
+  });
+
+  it("'Be more direct with me' comes back as a change to review; only Apply writes it to the mode", async () => {
+    const m = coach();
+    modes = [m];
+    const changed = { ...m, personality: "Be more direct; Warm" };
+    answers["/api/workspace/modes/chat"] = { answer: "Understood. Tap Apply and I'll stay this direct.", note: "", remembered: [], proposal: { mode: changed, changes: ["ignored: the screen works the differences out itself"] } };
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.change(await screen.findByTestId("mode-chat-input"), { target: { value: "Be more direct with me" } });
+    fireEvent.click(screen.getByTestId("mode-chat-send"));
+    const card = await screen.findByTestId("mode-chat-change");
+    expect(card.textContent).toContain("Personality: Be more direct; Warm");
+    expect(writes()).toEqual([]);
+    fireEvent.click(screen.getByTestId("mode-chat-change-apply"));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(writes()[0].method).toBe("PATCH");
+    expect(writes()[0].url).toBe(`/api/workspace/modes/${m.id}`);
+    expect(writes()[0].body.patch.personality).toBe("Be more direct; Warm");
+    // The pin and the id are not something a change made by talking may touch.
+    expect("pinned" in writes()[0].body.patch).toBe(false);
+    expect("id" in writes()[0].body.patch).toBe(false);
+    await waitFor(() => expect(screen.getByTestId("mode-chat-change").textContent).toContain("Saved to this mode"));
+  });
+
+  it("'Not now' writes nothing, and a reply with no proposal shows no card", async () => {
+    const m = coach();
+    modes = [m];
+    answers["/api/workspace/modes/chat"] = (body: any) => body.messages.length === 1
+      ? { answer: "Sure.", note: "", remembered: [], proposal: { mode: { ...m, personality: "Blunt" }, changes: [] } }
+      : { answer: "Tell me about your day.", note: "", remembered: [] };
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.change(await screen.findByTestId("mode-chat-input"), { target: { value: "Be more blunt" } });
+    fireEvent.click(screen.getByTestId("mode-chat-send"));
+    fireEvent.click(await screen.findByTestId("mode-chat-change-discard"));
+    expect(await screen.findByTestId("mode-chat-change-discarded")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("mode-chat-input"), { target: { value: "I had a rough morning" } });
+    fireEvent.click(screen.getByTestId("mode-chat-send"));
+    expect(await screen.findByText("Tell me about your day.")).toBeTruthy();
+    expect(screen.queryByTestId("mode-chat-change")).toBeNull();
+    expect(writes()).toEqual([]);
+  });
+});
+
+describe("the workspace around the conversation (owner, 2026-11-29)", () => {
+  const coach = () => modeFromTemplate(MODE_TEMPLATES.find((t) => t.key === "life-coach")!, [], new Date());
+
+  it("Memory is a tab: what the mode has learned is listed there, and opening it writes nothing", async () => {
+    const m = coach();
+    modes = [m];
+    answers[`/api/workspace/memory/mode-${m.id}`] = { memories: [{ id: "m1", text: "Works nights at the hospital", by: "ai", at: new Date().toISOString() }], turns: [{ role: "user", content: "hi" }, { role: "assistant", content: "hello" }], lastTalked: null, remember: true, name: "Sam" };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async ({ queryKey }) => {
+      const key = String(queryKey[0]);
+      if (key in answers) return answers[key];
+      return [];
+    } } } });
+    render(<QueryClientProvider client={client}><ModeWorkspacePage params={{ id: m.id }} /></QueryClientProvider>);
+    const tabs = (await screen.findAllByRole("tab")).map((t) => t.textContent?.trim());
+    expect(tabs.slice(-2)).toEqual(["Memory", "Settings"]);
+    expect(tabs[0]).toBe("Chat");
+    fireEvent.click(screen.getByTestId("workspace-tab-__memory"));
+    const page = await screen.findByTestId("mode-memory");
+    await waitFor(() => expect(page.textContent).toContain("Works nights at the hospital"));
+    expect(page.textContent).toContain("2 messages");
+    expect(screen.queryByTestId("mode-memory-off")).toBeNull();
+    expect(writes()).toEqual([]);
+  });
+
+  it("a memory that could not be loaded is an error with a retry, never 'nothing remembered'", async () => {
+    const m = coach();
+    modes = [m];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async ({ queryKey }) => {
+      if (String(queryKey[0]).startsWith("/api/workspace/memory/")) throw new Error("500: boom");
+      return [];
+    } } } });
+    render(<QueryClientProvider client={client}><ModeWorkspacePage params={{ id: m.id }} /></QueryClientProvider>);
+    fireEvent.click(await screen.findByTestId("workspace-tab-__memory"));
+    expect(await screen.findByTestId("mode-memory-error")).toBeTruthy();
+    expect(screen.queryByTestId("memory-empty")).toBeNull();
+  });
+
+  it("with remembering off, the Memory tab says so and points at Settings", async () => {
+    const m = { ...coach(), remember: false };
+    modes = [m];
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-__memory"));
+    expect((await screen.findByTestId("mode-memory-off")).textContent).toContain("Remembering is off");
+  });
+
+  it("an analysis tab keeps its last answer, dated, for the next time it is opened; a changed question drops it", async () => {
+    const m = coach();
+    modes = [m];
+    answers["/api/workspace/modes/insights"] = { items: [{ title: "Mornings work", detail: "Most finished tasks are before noon.", sources: ["tasks"] }], read: ["tasks"] };
+    const first = mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
+    expect(screen.queryByTestId("mode-insights-items-patterns")).toBeNull();
+    fireEvent.click(await screen.findByTestId("mode-insights-run-patterns"));
+    expect((await screen.findByTestId("mode-insights-items-patterns")).textContent).toContain("Most finished tasks are before noon.");
+    first.unmount();
+    calls.length = 0;
+    const second = mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
+    expect((await screen.findByTestId("mode-insights-items-patterns")).textContent).toContain("Most finished tasks are before noon.");
+    expect(screen.getByTestId("mode-insights-when-patterns").textContent).toContain("tap Update");
+    // Shown from the device: nothing was asked of the AI by opening the tab (WA3).
+    expect(calls.filter((c) => c.url === "/api/workspace/modes/insights")).toEqual([]);
+    second.unmount();
+    modes = [{ ...m, tabs: m.tabs.map((t) => (t.id === "patterns" ? { ...t, focus: "A different question entirely?" } : t)) }];
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
+    await screen.findByTestId("mode-insights-run-patterns");
+    expect(screen.queryByTestId("mode-insights-items-patterns")).toBeNull();
   });
 });

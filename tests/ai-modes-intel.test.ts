@@ -218,3 +218,64 @@ describe("the builder's graphs are grounded in the person's trackers", () => {
     expect(graphs[0].source).toMatchObject({ kind: "tracker", key: "Running", field: "miles" });
   });
 });
+
+describe("a wish about the mode, said in its own conversation (owner, 2026-11-29)", () => {
+  it("comes back as a proposal beside the reply; the stored mode is not written", async () => {
+    const m = coach(["tasks"]);
+    store([m]);
+    const before = db.prefs[AI_MODES_PREF];
+    modelReply = "Got it. Tap Apply and I'll stay direct.";
+    const out = ok(await modes.modeChat({ modeId: m.id, messages: [{ role: "user", content: "Be more direct with me" }] }));
+    expect(out.proposal).toBeTruthy();
+    expect(out.proposal!.mode.id).toBe(m.id);
+    expect(out.proposal!.mode.personality.toLowerCase()).toContain("be more direct");
+    expect(out.proposal!.changes.some((c) => c.startsWith("Personality:"))).toBe(true);
+    // Nothing but the mode's own memory row is written: the setup changes only when the person applies it.
+    expect(db.prefs[AI_MODES_PREF]).toBe(before);
+    expect(db.prefWrites.filter((k) => k === AI_MODES_PREF)).toEqual([]);
+    // The reply was written knowing a change is on offer, and is told not to claim it is saved.
+    const chatCall = modelCalls[modelCalls.length - 1];
+    expect(String(chatCall.system)).toContain("THE USER JUST ASKED TO CHANGE YOU");
+    expect(String(chatCall.system)).toContain("Do not say it is saved");
+  });
+
+  it("a proposal can never switch the journal on or move the pin", async () => {
+    const m = { ...coach(["tasks"]), pinned: true };
+    store([m]);
+    modelReply = JSON.stringify({ ...m, personality: "Blunt", access: ["tasks", "journal"], pinned: false });
+    const out = ok(await modes.modeChat({ modeId: m.id, messages: [{ role: "user", content: "From now on, be more blunt with me" }] }));
+    expect(out.proposal!.mode.personality).toBe("Blunt");
+    expect(out.proposal!.mode.access).not.toContain("journal");
+    expect(out.proposal!.mode.pinned).toBe(true);
+  });
+
+  it("ordinary conversation proposes nothing and asks the model once", async () => {
+    const m = coach(["tasks"]);
+    store([m]);
+    const out = ok(await modes.modeChat({ modeId: m.id, messages: [{ role: "user", content: "I've been having trouble staying consistent lately." }] }));
+    expect(out.proposal).toBeUndefined();
+    expect(modelCalls.length).toBe(1);
+    expect(String(modelCalls[0].system)).not.toContain("ASKED TO CHANGE YOU");
+  });
+});
+
+describe("five modes in the main AI row", () => {
+  const many = () => Array.from({ length: 6 }, (_, i) => ({ ...coach(["tasks"]), id: `mode-${i}`, name: `Mode ${i}`, pinned: i < 5 }));
+
+  it("a sixth pin is refused with the reason, and nothing is written", async () => {
+    store(many());
+    const before = db.prefs[AI_MODES_PREF];
+    const out = await modes.updateMode("mode-5", { pinned: true });
+    expect(out.ok).toBe(false);
+    expect((out as any).status).toBe(409);
+    expect((out as any).error ?? (out as any).message).toMatch(/5 modes are already in your main AI row/);
+    expect(db.prefs[AI_MODES_PREF]).toBe(before);
+  });
+
+  it("unpinning one makes room; changing a mode that is already pinned is never refused", async () => {
+    store(many());
+    expect(ok(await modes.updateMode("mode-0", { name: "Renamed" })).value.pinned).toBe(true);
+    ok(await modes.updateMode("mode-1", { pinned: false }));
+    expect(ok(await modes.updateMode("mode-5", { pinned: true })).value.pinned).toBe(true);
+  });
+});
