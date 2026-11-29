@@ -66,6 +66,17 @@ const WRITE_LIMIT_PER_MINUTE = (() => {
   return process.env.NODE_ENV !== "production" && Number.isFinite(raw) && raw >= 60 ? Math.floor(raw) : 60;
 })();
 
+/**
+ * Reads per account per minute, per instance. Normal use is far below it (a
+ * cold dashboard is ~30 reads); the 2026-11-29 incident was one account at
+ * ~8,000 a minute. Checked BEFORE the version lookup, so a refused read costs
+ * the database nothing. Guard: tests/read-rate-limit.test.ts.
+ */
+export const READ_LIMIT_PER_MINUTE = (() => {
+  const raw = Number(process.env.READ_RATE_LIMIT_PER_MIN);
+  return Number.isFinite(raw) && raw >= 300 ? Math.floor(raw) : 900;
+})();
+
 /** `Idempotency-Key` header, or `idempotencyKey` in the body: 8–100 visible characters. */
 function idempotencyKeyOf(req: { headers: Record<string, any>; body?: any }): string | null {
   const raw = req.headers["idempotency-key"] ?? req.body?.idempotencyKey;
@@ -644,17 +655,21 @@ const PER_DOMAIN_VERSIONS = () =>
 async function currentVersions(uid: string): Promise<Record<string, number>> {
   const hit = versionMemo.get(uid);
   if (hit && Date.now() - hit.at < VERSION_MEMO_MS) return hit.v;
+  // A failed lookup THROWS and is not remembered. It used to answer {} and
+  // keep that for 2 s: the GET middleware then labelled every answer with the
+  // client's token capped at MAX_VERSION_LOOKAHEAD ("tasks:1000" to a tab that
+  // had seen 9587), every tab read again, and the extra load failed more
+  // lookups — production incident 2026-11-29. Callers fail open: no version.
+  // Guard: tests/sync-version-loop.test.ts.
   let map: Record<string, number> = {};
-  try {
-    const raw = await (storage as any).getDataVersions?.();
-    // `!Array.isArray`: an array is an object, and a storage double that answers
-    // unknown methods with [] would otherwise be read as "no versions at all".
-    if (raw && typeof raw === "object" && !Array.isArray(raw)) map = raw as Record<string, number>;
-    else {
-      const legacy = Number(await (storage as any).getDataVersion?.());
-      if (Number.isFinite(legacy)) map = { [EPOCH_KEY]: legacy };
-    }
-  } catch { /* fail open: no version known, same-instance busting still applies */ }
+  const raw = await (storage as any).getDataVersions?.();
+  // `!Array.isArray`: an array is an object, and a storage double that answers
+  // unknown methods with [] would otherwise be read as "no versions at all".
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) map = raw as Record<string, number>;
+  else {
+    const legacy = Number(await (storage as any).getDataVersion?.());
+    if (Number.isFinite(legacy)) map = { [EPOCH_KEY]: legacy };
+  }
   if (versionMemo.size > 5000) versionMemo.clear();
   versionMemo.set(uid, { v: map, at: Date.now() });
   return map;
@@ -1759,6 +1774,18 @@ export async function registerRoutes(
   // instance) so cacheUserKey() produces version-stamped keys. Fail open to
   // "no version" — same-instance busting still applies, and correctness is
   // restored on the next successful resolve.
+  // One account cannot flood the database with reads (READ_LIMIT_PER_MINUTE).
+  app.use("/api", (req, res, next) => {
+    if (req.method !== "GET") return next();
+    const uid = (req as AuthenticatedRequest).userId;
+    if (!uid) return next();
+    if (rateLimit(`read:${uid}`, READ_LIMIT_PER_MINUTE)) {
+      res.setHeader("Retry-After", "10");
+      return res.status(429).json({ error: "Too many requests. Please slow down." });
+    }
+    next();
+  });
+
   app.use("/api", (req, res, next) => {
     if (req.method !== "GET") return next();
     const uid = (req as AuthenticatedRequest).userId;

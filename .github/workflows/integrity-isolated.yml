@@ -28,10 +28,23 @@ concurrency:
   group: integrity-isolated-${{ github.ref }}
   cancel-in-progress: true
 
+# The run is split into SHARDS, each its own job with its own throwaway stack,
+# so no job comes near GitHub's time limit (the single job did). Every scenario
+# is in exactly one shard: tests/integrity-shards.test.ts.
 jobs:
   isolated:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - { name: money-accounts, only: '^(money|assets|accounts|security|hardening|concurrency)\.' }
+          - { name: records-api, only: '^(records|api-rest|sync|journey|perf|resilience)\.' }
+          - { name: ui-records, only: '^(ui-records|ui-profiles|ui-money)\.' }
+          - { name: ui-planning-browser, only: '^(ui-planning|ui-gaps-a|ui-gaps-b|ui-gaps-c|ui-chat|browser|sweep)\.' }
+          - { name: chat, only: '^(chat-tools|chat|equivalence)\.' }
+    name: isolated (${{ matrix.shard.name }})
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -62,6 +75,8 @@ jobs:
         id: run
         env:
           ONLY: ${{ github.event.inputs.only }}
+          SHARD_ONLY: ${{ matrix.shard.only }}
+          FIRST_SHARD: ${{ matrix.shard.name == 'money-accounts' }}
           HAS_AI: ${{ secrets.ANTHROPIC_API_KEY != '' }}
         run: |
           set -a; . tests/isolated/.run/app.env; set +a
@@ -70,7 +85,13 @@ jobs:
           # that is marked as using chat is skipped (--no-chat), whatever its name.
           NOCHAT=""; [ "$HAS_AI" = "true" ] || NOCHAT="--no-chat"
           [ "$HAS_AI" = "true" ] && export INTEGRITY_NO_AI=0
-          npx tsx tests/integrity/run.ts --only "${ONLY:-.}" $NOCHAT --out test-results/integrity-isolated
+          # A dispatch that names scenarios runs them once, in the first shard.
+          PATTERN="$SHARD_ONLY"
+          if [ -n "$ONLY" ]; then
+            if [ "$FIRST_SHARD" != "true" ]; then echo "exit=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+            PATTERN="$ONLY"
+          fi
+          npx tsx tests/integrity/run.ts --only "$PATTERN" $NOCHAT --out test-results/integrity-isolated
           echo "exit=$?" >> "$GITHUB_OUTPUT"
       - name: Summary
         if: always()
@@ -92,7 +113,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: integrity-isolated-results
+          name: integrity-isolated-results-${{ matrix.shard.name }}
           path: test-results/integrity-isolated/
           retention-days: 14
       - name: Fail the job when the run failed

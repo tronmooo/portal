@@ -7,6 +7,7 @@ import { observeServerVersions, domainsBehind, resetServerVersions, restoreServe
 import { getProfileFilterSnapshot } from "./profileFilter";
 import { ACTIVE_PROFILE_HEADER } from "@shared/active-scope";
 import { decodeVersionMap, encodeVersionMap, EPOCH_KEY } from "@shared/cache-domains";
+import { readAllowed, recordRead, isServerFailure, resetReadBreaker } from "./read-breaker";
 import { syncLog } from "@shared/sync-log";
 
 const API_BASE = "__PORT_5000__".startsWith("__") ? "" : "__PORT_5000__";
@@ -76,6 +77,34 @@ export function noteDataVersion(version: unknown): void {
  * another device are read again (lib/server-versions.ts); and the map is noted,
  * so this tab's next reads are keyed past any pre-write cache entry.
  */
+/*
+ * A "behind" answer is read again at most once per backoff window per domain
+ * (5 s, doubling to 5 min), and the window resets once that domain answers
+ * current. Unbounded, a server that kept answering behind — the 2026-11-29
+ * incident: a failed version lookup labelled every answer "tasks:1000" — made
+ * every open tab re-read every list as fast as the answers came back, ~135
+ * reads a second from one account, until the database stopped answering.
+ * Guard: tests/sync-version-loop.test.ts.
+ */
+const BEHIND_REREAD_FIRST_MS = 5_000;
+const BEHIND_REREAD_MAX_MS = 300_000;
+const behindBackoff = new Map<string, { next: number; wait: number }>();
+function gateBehindRereads(behind: string[], raw: unknown): string[] {
+  const now = Date.now();
+  const behindSet = new Set(behind);
+  // A domain this answer is current in has caught up: its backoff starts over.
+  for (const d of Object.keys(decodeVersionMap(raw))) if (!behindSet.has(d)) behindBackoff.delete(d);
+  const out: string[] = [];
+  for (const d of behind) {
+    const b = behindBackoff.get(d);
+    if (b && now < b.next) continue;
+    const wait = b ? Math.min(b.wait * 2, BEHIND_REREAD_MAX_MS) : BEHIND_REREAD_FIRST_MS;
+    behindBackoff.set(d, { next: now + wait, wait });
+    out.push(d);
+  }
+  return out;
+}
+
 export function noteServerVersions(raw: unknown, ownDomains?: readonly string[] | null, opts: { read?: boolean } = {}): void {
   if (raw === null || raw === undefined || raw === "") return;
   if (opts.read) {
@@ -84,7 +113,7 @@ export function noteServerVersions(raw: unknown, ownDomains?: readonly string[] 
     // again — after this answer is stored, or the invalidation is absorbed by
     // the very fetch it should repeat.
     let behind: string[] = [];
-    try { behind = domainsBehind(raw); } catch { behind = []; }
+    try { behind = gateBehindRereads(domainsBehind(raw), raw); } catch { behind = []; }
     if (behind.length > 0) {
       syncLog("invalidate", "a read answered from before a known write", { domains: behind });
       setTimeout(() => {
@@ -111,6 +140,8 @@ export function getKnownDataVersions(): Record<string, number> {
 /** Reset on sign-out / account switch — one user's version must not key another's reads. */
 export function clearDataVersion(): void {
   knownDataVersions = {};
+  behindBackoff.clear();
+  resetReadBreaker();
   resetServerVersions();
 }
 
@@ -381,15 +412,27 @@ export const getQueryFn: <T>(options: {
     if (signal) {
       signal.addEventListener("abort", () => ctrl.abort(), { once: true });
     }
+    // The server is failing in a burst: do not add to its load (lib/read-breaker.ts).
+    if (!readAllowed()) {
+      clearTimeout(timer);
+      throw new Error("503: Paused while the server recovers");
+    }
     let res: Response;
     try {
       res = await window.fetch(`${API_BASE}${url}`, {
         headers: { "X-Timezone": BROWSER_TIMEZONE, ...activeProfileHeader(), ...dataVersionHeader() },
         signal: ctrl.signal,
       });
+    } catch (e) {
+      // A timeout or a dropped connection is a failure; a read cancelled by
+      // React Query (the page moved on) is not.
+      if (!signal?.aborted) recordRead(false);
+      throw e;
     } finally {
       clearTimeout(timer);
     }
+    // An AI route with no provider answers 503 by design (x-ai-unavailable): not a failing server.
+    recordRead(!(isServerFailure(res.status) && res.headers?.get?.("x-ai-unavailable") !== "1"));
 
     if (unauthorizedBehavior === "returnNull" && res.status === 401) {
       // Bug #14/#41: a 401 here means the auth interceptor's refresh attempt

@@ -1761,6 +1761,23 @@ been invalidated — and was trusted (2026-11-29, preview, one run in ten). The
 server's `X-Server-Data-Version` is what the answer was BUILT from (its memo
 merged with the client's token), so the re-read cannot loop.
 *Guard:* `tests/server-versions.test.ts`. *Live:* `browser.written-elsewhere`.
+**A re-read is bounded, and the server never labels an answer with versions
+it did not read.** (Production incident 2026-11-29: a failed version lookup
+answered `{}`, the header capped the client's token at
+`MAX_VERSION_LOOKAHEAD` — "tasks:1000" to tabs that had seen 9,587 — every
+tab re-read every list as fast as answers came back, ~135 reads/s from one
+account, and the database went down for everyone.) `currentVersions` throws
+on failure and memoizes nothing (no header); a "behind" domain is re-read at
+most once per backoff window (5 s doubling to 5 min, `gateBehindRereads`);
+reads pause during a burst of failures (`client/src/lib/read-breaker.ts`;
+writes never wait); and one account gets `READ_LIMIT_PER_MINUTE` reads per
+instance, refused before any database work. Never add a client loop that
+re-reads on what a response says without a bound.
+*Guards:* `tests/sync-version-loop.test.ts`, `tests/read-breaker.test.ts`,
+`tests/read-rate-limit.test.ts`. *Load check (isolated stack, real browser:
+idle, writes elsewhere, version lookup failing, database down, recovery):*
+`npx tsx tests/isolated/request-rate-check.ts` — on the 2026-11-29 release it
+counted ~11,500 requests per tab in 45 s; fixed, under 10.
 **I10. A payment is named by its key.** `POST /api/liabilities/:id/payments`
 takes an idempotency key (`Idempotency-Key` header or `idempotencyKey`; the
 payment dialog mints one per payment). The same key is the same payment; a
