@@ -682,6 +682,8 @@ export default defineConfig({
       'tests/read-after-write-in-one-request.test.ts',
       'tests/gate-lock-transient-5xx.test.ts',
       'tests/ai-summary-cached-first.test.ts',
+      'tests/account-delete-route.test.ts',
+      'tests/delete-account-section.dom.test.tsx',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,

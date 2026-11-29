@@ -31,6 +31,7 @@ import { ChatGPTImportDialog, ChatGPTImportHistory } from "@/components/ChatGPTI
 import { FinanceConnectionCard } from "@/components/finance/FinanceConnectionCard";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
+import { DeleteAccountSection } from "@/components/settings/DeleteAccountSection";
 import { useTheme, COLOR_PRESETS } from "@/components/theme-provider";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { localTodayISO } from "@/lib/dates";
@@ -1024,6 +1025,7 @@ export default function SettingsPage() {
                 <Trash2 className="h-3.5 w-3.5 mr-1.5" /> Delete
               </Button>
             </div>
+            <DeleteAccountSection />
           </CardContent>
         </Card>
 

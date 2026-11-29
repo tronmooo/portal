@@ -525,7 +525,8 @@ import { ACTIVE_PROFILE_HEADER, parseActiveProfileIds, resolveCreateOwnerIds } f
 import { resolveOwnerForNewRecord, isOwnerQuestion, OwnerRequiredError, OWNER_REASONS, OWNER_REQUIRED_MESSAGE } from "@shared/owner-resolution";
 import { findPossibleDuplicates, duplicateQuestion } from "@shared/duplicate-guard";
 import { generateSmartInsights } from "./insights-engine";
-import { requireAdmin, isAdminEmail, resolveUserFromRequest, isUniqueViolation } from "./auth";
+import { requireAdmin, isAdminEmail, resolveUserFromRequest, isUniqueViolation, reauthenticateForDeletion, deleteAuthUser } from "./auth";
+import { ACCOUNT_DELETE_CONFIRMATION } from "@shared/account-deletion";
 
 const isProd = process.env.NODE_ENV === "production";
 const log = {
@@ -12088,6 +12089,45 @@ No emojis. No prose outside the JSON.`,
       console.error("[api] Delete all data failed:", err.message);
       res.status(500).json({ error: "Failed to delete all data" });
     }
+  }));
+
+  // ---- Permanent account deletion (server/auth.ts helpers) ----
+  // Irreversible, so it asks for proof and fails safe: the person's password
+  // (or, for a Google account, a sign-in in the last 10 minutes) and the typed
+  // words; every row and file of the account is erased FIRST, and only when
+  // that fully succeeded is the sign-in itself deleted. A partial wipe keeps
+  // the sign-in so the person can try again. Nobody else's rows are touched
+  // (the storage layer is scoped to this user).
+  app.post("/api/account/delete", asyncHandler(async (req, res) => {
+    const uid = (req as AuthenticatedRequest).userId;
+    if (!uid) return res.status(401).json({ error: "Not authenticated" });
+    if (rateLimit(`delete-account:${uid}`, 3, 3600000)) {
+      return res.status(429).json({ error: "Too many attempts. Try again in an hour." });
+    }
+    const { confirmation, password } = req.body || {};
+    if (confirmation !== ACCOUNT_DELETE_CONFIRMATION) {
+      return res.status(400).json({ error: `Type ${ACCOUNT_DELETE_CONFIRMATION} to confirm.` });
+    }
+    const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    const who = await reauthenticateForDeletion(token, password);
+    if ("refused" in who) return res.status(who.status).json({ error: who.refused });
+    if (who.userId !== uid) return res.status(401).json({ error: "Invalid session" });
+
+    const result = await storage.deleteAllUserData();
+    clearAllCache();
+    const failed = Object.keys((result as any).errors || {});
+    if (failed.length > 0) {
+      return res.status(500).json({
+        deleted: false, accountKept: true, errors: (result as any).errors,
+        error: "Some of your data could not be erased, so your account was kept. Nothing else changed — please try again.",
+      });
+    }
+    const gone = await deleteAuthUser(uid);
+    if (!gone.ok) {
+      log.warn(`[delete-account] data erased, sign-in removal failed: ${gone.error}`);
+      return res.status(500).json({ deleted: false, dataErased: true, error: "Your data was erased, but the sign-in could not be removed. Please try again." });
+    }
+    res.json({ deleted: true });
   }));
 
   // ---- Preferences ----

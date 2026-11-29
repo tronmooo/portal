@@ -1862,8 +1862,19 @@ requests share one creation, and an instance remembers "done" only after it
 exists (`ensureSelfProfile`, `server/self-profile-gate.ts`; 2026-11-29: it was
 fire-and-forget, so under load a new account's first answers had no Self, and
 a failed creation was never retried on that instance).
+**Deleting the account itself** (`POST /api/account/delete`, Settings →
+Delete Account; owner, 2026-11-29) asks for proof and fails safe: the typed
+`ACCOUNT_DELETE_CONFIRMATION`, the password re-checked on the server (a Google
+account: a sign-in in the last 10 minutes — `reauthenticateForDeletion`),
+3 tries an hour. Every row and file goes FIRST (`deleteAllUserData`); only
+when that fully succeeded is the sign-in deleted (`deleteAuthUser`), and its
+sessions are revoked. A partial wipe keeps the sign-in. Known limit: an access
+token already issued is verified locally on other instances until it expires
+(≤1 h); the deleting instance refuses it at once and the client signs out.
 *Guards:* `tests/password-reset-link-session.test.ts`,
-`tests/self-profile-before-first-answer.test.ts`; live on the isolated
+`tests/self-profile-before-first-answer.test.ts`,
+`tests/account-delete-route.test.ts`, `tests/delete-account-section.dom.test.tsx`;
+live on the isolated stack: `accounts.delete-account`; live on the isolated
 stack: `accounts.password-change-and-reset`, `accounts.signup-and-first-data`,
 `security.permissions`.
 
