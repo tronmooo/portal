@@ -115,8 +115,14 @@ green. After a push to `main`:
    with: `warrantyStartDate` (purchase, registration, effective…) is
    informational (`WARRANTY_ORIGIN_RE`). (2026-11-24: a tyre warranty read
    "Expired" from its start date.)
+   A birthday or anniversary known without its year ("December 30") is a
+   yearly date (`yearlessMonthDay`, anchored in `YEARLESS_ANCHOR_YEAR`; only
+   those two kinds — a yearless expiration is never invented into a date).
+   (2026-11-29: chat saved "Robin's birthday is on December 30" to the
+   profile, said "Saved", and the Calendar never showed it.)
    *Guards:* `tests/sync-rules-notifications.test.ts`,
-   `tests/qa-2026-11-24-dashboard-calendar.test.ts`.
+   `tests/qa-2026-11-24-dashboard-calendar.test.ts`,
+   `tests/yearless-birthday-on-calendar.test.ts`.
 6. **No stale overwrite.** Don't merge an older row over a newer one
    (`isOlderRow` in `client/src/lib/cache-patch.ts`). Don't do a client
    read-modify-write of a whole array (tags, lists): add a server endpoint
@@ -1742,6 +1748,13 @@ a minute. A list nobody else wrote is still trusted for three minutes — do not
 old balance until a reload.) Measured on production: with the writer's token
 the server is coherent (0 stale of 384 reads); a device without it can be
 ~2 s behind (`VERSION_MEMO_MS`).
+A read answered from BEHIND what the tab has already seen is read again
+(`domainsBehind`, `client/src/lib/server-versions.ts`): on a reload the lists
+go out with the version check, and one could come back from an instance whose
+memo lagged, without the other device's write, after that domain had already
+been invalidated — and was trusted (2026-11-29, preview, one run in ten). The
+server's `X-Server-Data-Version` is what the answer was BUILT from (its memo
+merged with the client's token), so the re-read cannot loop.
 *Guard:* `tests/server-versions.test.ts`. *Live:* `browser.written-elsewhere`.
 **I10. A payment is named by its key.** `POST /api/liabilities/:id/payments`
 takes an idempotency key (`Idempotency-Key` header or `idempotencyKey`; the

@@ -738,6 +738,26 @@ const CANONICAL_SINGLETON_FIELD = /^(dateofbirth|anniversary)$/;
 
 const DATEISH_TOKEN = /\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}|[A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9}\.?,?\s+\d{4}/g;
 
+/** The year a month-and-day birthday or anniversary is anchored in (a leap year). */
+export const YEARLESS_ANCHOR_YEAR = 2000;
+const MONTH_NUM: Record<string, string> = {
+  jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", sept: "09", oct: "10", nov: "11", dec: "12",
+};
+/**
+ * "December 30", "Dec 30th", "30 December" → "12-30" (MM-DD); anything else
+ * (a year, a time, prose, a day the month never has) → null.
+ */
+export function yearlessMonthDay(value: unknown): string | null {
+  const t = String(value ?? "").trim().toLowerCase().replace(/,/g, "");
+  const m = /^([a-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?$/.exec(t) || /^(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([a-z]{3,9})\.?$/.exec(t);
+  if (!m) return null;
+  const [word, dayStr] = /^\d/.test(m[1]) ? [m[2], m[1]] : [m[1], m[2]];
+  const key = Object.keys(MONTH_NUM).find((k) => word === k || (word.startsWith(k) && MONTH_WORD.test(word)));
+  if (!key) return null;
+  const mm = MONTH_NUM[key], dd = dayStr.padStart(2, "0");
+  return isRealDay(`${YEARLESS_ANCHOR_YEAR}-${mm}-${dd}`) ? `${mm}-${dd}` : null;
+}
+
 export function bareDateOf(value: unknown): string | null {
   const t = String(value ?? "").trim();
   if (!t) return null;
@@ -886,7 +906,21 @@ export function scanEntityDates(
       // The value must BE a date, not merely mention one — the same question
       // the write path asks, so a field holding "Expires 30 days after
       // 6/4/2029" does not quietly become an important date on 4 June.
-      const iso = bareDateOf(raw);
+      let iso = bareDateOf(raw);
+      // A birthday or anniversary is often known without its year ("December
+      // 30"). It is still a yearly date: read it as that month and day, anchored
+      // in a placeholder leap year (Feb 29 stays valid). Nothing is stored and
+      // nothing reads an age from a rule; only these two yearly kinds may do
+      // this. (Chat saved "Robin's birthday is on December 30" as the profile's
+      // `birthday` field, answered "Saved", and the Calendar never showed it —
+      // equivalence.event on the preview, 2026-11-29.)
+      if (!iso) {
+        const md = yearlessMonthDay(raw);
+        if (md) {
+          const yearly = classifyDateField(key, `${ctx.contextKey ?? ""} ${path}`).ruleType;
+          if (yearly === "birthday" || yearly === "anniversary") iso = `${YEARLESS_ANCHOR_YEAR}-${md}`;
+        }
+      }
       if (!iso) continue;
 
       // A reporting period's own boundaries (`statementPeriod.endDate`) are the
