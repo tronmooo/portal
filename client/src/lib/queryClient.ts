@@ -3,7 +3,7 @@ import { QueryClient, QueryFunction } from "@tanstack/react-query";
 import { decodeSessionUserId, selectHydratableEntries } from "./cache-isolation";
 import { bootstrapSeedEntries, projectBootstrapShell } from "./bootstrap-seed-keys";
 import { writeStarted, writeSettled } from "./write-clock";
-import { observeServerVersions, resetServerVersions, restoreServerVersions, serverVersionsSnapshot, SERVER_VERSION_HEADER } from "./server-versions";
+import { observeServerVersions, domainsBehind, resetServerVersions, restoreServerVersions, serverVersionsSnapshot, SERVER_VERSION_HEADER } from "./server-versions";
 import { getProfileFilterSnapshot } from "./profileFilter";
 import { ACTIVE_PROFILE_HEADER } from "@shared/active-scope";
 import { decodeVersionMap, encodeVersionMap, EPOCH_KEY } from "@shared/cache-domains";
@@ -76,8 +76,22 @@ export function noteDataVersion(version: unknown): void {
  * another device are read again (lib/server-versions.ts); and the map is noted,
  * so this tab's next reads are keyed past any pre-write cache entry.
  */
-export function noteServerVersions(raw: unknown, ownDomains?: readonly string[] | null): void {
+export function noteServerVersions(raw: unknown, ownDomains?: readonly string[] | null, opts: { read?: boolean } = {}): void {
   if (raw === null || raw === undefined || raw === "") return;
+  if (opts.read) {
+    // A read answered from behind what this tab has seen may predate another
+    // device's write (server-versions.ts domainsBehind): read those domains
+    // again — after this answer is stored, or the invalidation is absorbed by
+    // the very fetch it should repeat.
+    let behind: string[] = [];
+    try { behind = domainsBehind(raw); } catch { behind = []; }
+    if (behind.length > 0) {
+      syncLog("invalidate", "a read answered from before a known write", { domains: behind });
+      setTimeout(() => {
+        void import("./cache-bus").then(({ invalidateDomainsFromServer }) => invalidateDomainsFromServer(behind)).catch(() => undefined);
+      }, 50);
+    }
+  }
   let moved: string[] = [];
   try { moved = observeServerVersions(raw, { ownDomains }); } catch { return; }
   noteDataVersion(raw);
@@ -272,7 +286,7 @@ async function sendApiRequest(
     //     change appears everywhere immediately instead of after a round trip.
     // Both are best-effort by construction: a response we do not recognise is
     // left completely alone.
-    if (method.toUpperCase() === "GET") noteServerVersions(res.headers?.get?.(SERVER_VERSION_HEADER));
+    if (method.toUpperCase() === "GET") noteServerVersions(res.headers?.get?.(SERVER_VERSION_HEADER), null, { read: true });
     if (method.toUpperCase() !== "GET") {
       noteDataVersion(res.headers.get("X-Data-Version"));
       try {
@@ -401,7 +415,7 @@ export const getQueryFn: <T>(options: {
 
     await throwIfResNotOk(res);
     noteDataVersion(res.headers.get("X-Data-Version"));
-    noteServerVersions(res.headers?.get?.(SERVER_VERSION_HEADER));
+    noteServerVersions(res.headers?.get?.(SERVER_VERSION_HEADER), null, { read: true });
     const payload = await res.json();
     // A response that predates a delete — already in flight when the row was
     // removed, or served from a server cache that had not been busted yet —

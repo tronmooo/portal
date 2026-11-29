@@ -1769,10 +1769,16 @@ export async function registerRoutes(
     const token = decodeVersionMap(req.headers[DATA_VERSION_HEADER]);
     currentVersions(uid)
       .then((own) => {
-        (req as any).__dataVersions = mergeVersionMaps(own, token);
-        // What the account is at now, as this instance knows it — so a tab can
-        // tell that ANOTHER device wrote (client: lib/server-versions.ts).
-        try { const enc = encodeVersionMap(own); if (enc) res.setHeader(SERVER_DATA_VERSION_HEADER, enc); } catch { /* headers sent */ }
+        const merged = mergeVersionMaps(own, token);
+        (req as any).__dataVersions = merged;
+        // What the account is at now — so a tab can tell that ANOTHER device
+        // wrote (client: lib/server-versions.ts) — and what THIS answer was
+        // built from: its cache key is the merge of this instance's memo and
+        // the client's token, so the header is that merge. It used to be the
+        // memo alone, and an instance whose 2 s memo lagged said "tasks 8765"
+        // about a list read at 8766; a tab could not tell a stale answer from
+        // a current one (browser.written-elsewhere, preview, 2026-11-29).
+        try { const enc = encodeVersionMap(merged); if (enc) res.setHeader(SERVER_DATA_VERSION_HEADER, enc); } catch { /* headers sent */ }
         next();
       })
       .catch(() => next());

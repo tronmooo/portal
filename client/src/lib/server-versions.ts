@@ -22,6 +22,32 @@ let seen: Record<string, number> | null = null;
 let restoredBlind = false;
 
 /**
+ * The domains a READ answered from behind what this tab has already seen.
+ *
+ * A read that left before this tab learned of another device's write (the
+ * version check and the lists go out together on a reload) is answered from
+ * the server's view before that write: its data may lack the change. The
+ * version check had already invalidated the domain, so the stale answer used
+ * to land afterwards and be trusted for three minutes (browser.written-elsewhere
+ * on the preview, about one run in ten, 2026-11-29: the data-version answer
+ * said tasks 8766, then GET /api/tasks answered at 8765 without the task, and
+ * nothing asked again). Ask BEFORE `observeServerVersions` records the map.
+ * The re-read carries the newer token, and the server answers it from at
+ * least that version (its header is what the answer was built from), so this
+ * cannot repeat.
+ */
+export function domainsBehind(raw: unknown): string[] {
+  if (!seen) return [];
+  const incoming = decodeVersionMap(raw);
+  const out: string[] = [];
+  for (const [d, v] of Object.entries(incoming)) {
+    if (d === EPOCH_KEY || !Number.isFinite(v)) continue;
+    if (v < (seen[d] ?? 0)) out.push(d);
+  }
+  return out;
+}
+
+/**
  * Take a version map the server sent. Answers the domains that moved because
  * of SOMEONE ELSE: a counter this tab has seen lower, that this tab's own
  * write (its `ownDomains`, each expected to rise by exactly one) does not

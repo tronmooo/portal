@@ -4,7 +4,8 @@
 // an open loan's header on the old balance until a reload.
 import { describe, it, expect, beforeEach, afterAll, beforeAll } from "vitest";
 import fs from "node:fs";
-import { observeServerVersions, resetServerVersions, ALL_DOMAINS, SERVER_VERSION_HEADER } from "../client/src/lib/server-versions";
+import { observeServerVersions, domainsBehind, resetServerVersions, ALL_DOMAINS, SERVER_VERSION_HEADER } from "../client/src/lib/server-versions";
+import { encodeVersionMap } from "../shared/cache-domains";
 import { startHarness, type Harness } from "./helpers/route-harness";
 
 beforeEach(() => resetServerVersions());
@@ -73,11 +74,45 @@ describe("the server says where the account is on every read", () => {
   });
 });
 
+// browser.written-elsewhere on the preview, 2026-11-29 (one run in ten): after
+// a reload the version check said tasks 8766, then GET /api/tasks — sent before
+// that answer — came back from an instance at 8765 without the task, and the
+// tab trusted it. The stale answer is now read again, and the server's header
+// says what each answer was built from, so the re-read cannot loop.
+describe("a read answered from before a write this tab already knows of", () => {
+  it("names the domains it is behind in, and nothing else", () => {
+    observeServerVersions("epoch:40,tasks:8766,events:12");
+    expect(domainsBehind("epoch:39,tasks:8765,events:12")).toEqual(["tasks"]);
+    expect(domainsBehind("epoch:40,tasks:8766,events:13")).toEqual([]);
+  });
+  it("is never asked about before a baseline exists", () => {
+    expect(domainsBehind("tasks:1")).toEqual([]);
+  });
+});
+
+describe("the server's header is what the answer was built from", () => {
+  let h: Harness;
+  beforeAll(async () => { h = await startHarness({ domainVersions: { epoch: 12, tasks: 5 } } as any); });
+  afterAll(async () => { await h.close(); });
+  it("a read carrying a newer token is answered — and labelled — at that version", async () => {
+    const r = await h.api("GET", "/api/tasks", undefined, { "X-Data-Version": encodeVersionMap({ epoch: 12, tasks: 9 })! });
+    expect(r.status).toBe(200);
+    expect(r.headers[SERVER_VERSION_HEADER.toLowerCase()]).toMatch(/tasks:9/);
+  });
+});
+
 describe("wiring", () => {
+  it("both read paths ask whether the answer is behind", () => {
+    const qc = read("client/src/lib/queryClient.ts");
+    expect(qc.match(/noteServerVersions\(res\.headers\?\.get\?\.\(SERVER_VERSION_HEADER\), null, \{ read: true \}\)/g)?.length).toBe(2);
+  });
   const read = (rel: string) => fs.readFileSync(`${process.cwd()}/${rel}`, "utf8");
   it("every response the client reads is offered to the observer, and a write names its own domains", () => {
     const qc = read("client/src/lib/queryClient.ts");
-    expect(qc.match(/noteServerVersions\(res\.headers\?\.get\?\.\(SERVER_VERSION_HEADER\)\)/g)?.length).toBe(2);
+    // Both read paths now also pass `{ read: true }` (2026-11-29: an answer
+    // behind what the tab has seen is read again); they still offer every
+    // response to the observer.
+    expect(qc.match(/noteServerVersions\(res\.headers\?\.get\?\.\(SERVER_VERSION_HEADER\)(, null, \{ read: true \})?\)/g)?.length).toBe(2);
     expect(qc).toMatch(/noteServerVersions\(res\.headers\.get\("X-Data-Version"\), Array\.isArray\(\(manifest as any\)\?\.domains\)/);
     expect(qc).toMatch(/resetServerVersions\(\);/); // sign-out
   });
