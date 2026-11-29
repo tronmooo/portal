@@ -316,15 +316,15 @@ export function AiAccessLine({ app, onChange }: { app: WorkspaceAiApp; onChange:
 // ── AI conversation ──────────────────────────────────────────────────────────
 
 export interface ConversationReply { answer: string; note?: string; /** What the AI kept from this exchange. */ remembered?: string[]; /** Something for `renderCard` to draw under this reply (a proposed change to review). */ card?: unknown }
-interface MemoryView extends AiMemory { remember: boolean; name: string }
-const memoryQueryKey = (app: MemoryApp) => [`/api/workspace/memory/${app}`];
+export interface MemoryView extends AiMemory { remember: boolean; name: string }
+export const memoryQueryKey = (app: MemoryApp) => [`/api/workspace/memory/${app}`];
 
 /**
  * What the AI remembers, for the person to read and change: every memory is
  * listed, any one can be removed (two taps), their own can be added, and
  * "Forget everything" clears the memories and the conversation.
  */
-export function MemoryPanel({ app, view, onChanged, onClose }: { app: MemoryApp; view: MemoryView; onChanged: (next: MemoryView) => void; onClose: () => void }) {
+export function MemoryPanel({ app, view, onChanged, onClose }: { app: MemoryApp; view: MemoryView; onChanged: (next: MemoryView) => void; /** Absent on a page of its own (a mode's Memory tab): there is nothing to close. */ onClose?: () => void }) {
   const { toast } = useToast();
   const { confirm, isArmed } = useConfirmArm();
   const [text, setText] = useState("");
@@ -347,7 +347,7 @@ export function MemoryPanel({ app, view, onChanged, onClose }: { app: MemoryApp;
       <div className="flex items-center gap-2">
         <Brain className="h-4 w-4 text-primary shrink-0" />
         <p className="text-sm font-semibold flex-1">What I remember about you · {view.memories.length}</p>
-        <button type="button" onClick={onClose} className="text-xs underline text-muted-foreground">Done</button>
+        {onClose && <button type="button" onClick={onClose} className="text-xs underline text-muted-foreground">Done</button>}
       </div>
       <p className="text-[11px] text-muted-foreground mt-1">
         Things you told me, kept on your account so I don't make you repeat yourself. Only this assistant reads them. Remove anything that is wrong or that you'd rather I didn't keep.
@@ -461,6 +461,15 @@ export function AiConversation({
     if (view.remember && view.turns.length) setTurns((now) => (now.length ? now : view.turns.map(({ role, content }) => ({ role, content }))));
   }, [view]);
   const setView = (next: MemoryView) => { if (memoryApp) qc.setQueryData(memoryQueryKey(memoryApp), next); };
+  // The saved conversation was cleared somewhere else on this screen (a mode's
+  // Memory tab → Forget everything): what is drawn here goes with it.
+  const savedTurns = useRef(0);
+  useEffect(() => {
+    const n = view?.turns.length ?? 0;
+    if (savedTurns.current > 0 && n === 0 && !busy) { setTurns([]); setError(null); }
+    savedTurns.current = n;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view?.turns.length]);
 
   const send = async (value: string) => {
     const q = value.trim();

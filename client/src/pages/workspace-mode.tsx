@@ -19,7 +19,7 @@
 // A tab is a view: once opened it stays mounted (WA1), so a conversation is
 // not lost by looking at another tab. Opening any tab writes nothing (Rule 3).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, Copy, Download, LayoutGrid, Loader2, MessageCircle, Pin, PinOff, Settings, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
+import { Brain, ChevronLeft, Copy, Download, LayoutGrid, Loader2, MessageCircle, Pin, PinOff, Settings, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { hashNavigate } from "@/lib/hashNavigate";
 import { useToast } from "@/hooks/use-toast";
@@ -27,13 +27,13 @@ import { useConfirmArm } from "@/hooks/useConfirmArm";
 import { getUserToday } from "@shared/timezone";
 import { useAiModes, MODES_ROUTE, modeRoute } from "@/lib/ai-modes-client";
 import { aiErrorText, useUnsavedWarning } from "@/components/workspace/WorkspaceShell";
-import { AiConversation, LoadError, TabPage, WorkspaceTabs, rememberLastOpened } from "@/components/workspace/WorkspaceApp";
+import { AiConversation, LoadError, MemoryPanel, TabPage, WorkspaceTabs, memoryQueryKey, rememberLastOpened, type MemoryView } from "@/components/workspace/WorkspaceApp";
 import { ExecWidgetBody } from "@/components/dashboard/ExecWidgetBody";
 import { ModeFrame } from "@/components/modes/ModeFrame";
 import { MODE_ICON_COMPONENTS, ModeGlyph, modeHsl } from "@/components/modes/ModeIcon";
 import { ModeEditor } from "@/components/modes/ModeEditor";
 import { ChartsTab, LogTab, RemindersPanel } from "@/components/modes/ModeParts";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MAX_PINNED_MODES, MODE_SOURCE_LABELS, describeModeChanges, exportModeTemplate, modeGreeting, modeMemoryApp, parseModeDigest, sanitizeAiMode,
   type AiMode, type ModeDigest, type ModeInsight, type ModeTab,
@@ -51,6 +51,7 @@ const when = (iso: string) => new Date(iso).toLocaleDateString(undefined, { week
 import type { ExecWidget } from "@shared/exec-widgets";
 
 const SETTINGS = "__settings";
+const MEMORY = "__memory";
 
 function readsLine(mode: AiMode): string {
   return mode.access.length ? `Reads: ${mode.access.map((s) => MODE_SOURCE_LABELS[s].label).join(" · ")}.` : "Reads nothing on file — only what you tell it.";
@@ -71,11 +72,29 @@ function Cards({ widgets, mode }: { widgets: ExecWidget[]; mode: AiMode }) {
   );
 }
 
+/**
+ * The last answer an analysis tab gave, kept on this device so the tab is not
+ * blank when it is opened again: a convenience, shown with its date and an
+ * Update button — never presented as current. It is dropped when the tab's
+ * question changes. (The account's own copy is the check-in digest.)
+ */
+const insightKey = (modeId: string, tabId: string) => `portol_mode_insight:${modeId}:${tabId}`;
+type KeptInsight = { at: string; focus: string; items: ModeInsight[]; read: string[] };
+function readKeptInsight(modeId: string, tab: ModeTab): KeptInsight | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(insightKey(modeId, tab.id)) || "null");
+    return v && v.focus === (tab.focus ?? "") && Array.isArray(v.items) && typeof v.at === "string" ? v : null;
+  } catch { return null; }
+}
+function keepInsight(modeId: string, tab: ModeTab, kept: KeptInsight) {
+  try { localStorage.setItem(insightKey(modeId, tab.id), JSON.stringify(kept)); } catch { /* shown this sitting only */ }
+}
+
 function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
   const digest = useDigest(mode.id);
   const checkin = mode.checkins.find((c) => c.tabId === tab.id && c.enabled);
   const lastRun = digest.data?.runs[tab.id];
-  const [state, setState] = useState<{ items: ModeInsight[]; read: string[] } | null>(null);
+  const [state, setState] = useState<{ items: ModeInsight[]; read: string[]; at?: string } | null>(() => readKeptInsight(mode.id, tab));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async () => {
@@ -84,7 +103,9 @@ function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
       const r = await apiRequest("POST", "/api/workspace/modes/insights", { modeId: mode.id, tabId: tab.id });
       const j = await r.json();
       if (!j || !Array.isArray(j.items)) throw new Error("The AI did not return a usable answer.");
-      setState({ items: j.items, read: Array.isArray(j.read) ? j.read : [] });
+      const kept = { at: new Date().toISOString(), focus: tab.focus ?? "", items: j.items as ModeInsight[], read: Array.isArray(j.read) ? j.read : [] };
+      keepInsight(mode.id, tab, kept);
+      setState(kept);
     } catch (err) { setError(aiErrorText(err)); } finally { setBusy(false); }
   };
   return (
@@ -96,7 +117,7 @@ function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
         <button type="button" onClick={() => void run()} disabled={busy}
           className="mt-3 h-9 px-4 rounded-full text-sm font-semibold text-white flex items-center gap-1.5 disabled:opacity-60" style={{ background: `hsl(${modeHsl(mode.color)})` }}
           data-testid={`mode-insights-run-${tab.id}`}>
-          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Looking at your records…</> : <><Sparkles className="h-4 w-4" /> {state ? "Look again" : "Analyze"}</>}
+          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Looking at your records…</> : <><Sparkles className="h-4 w-4" /> {state ? "Update" : "Analyze"}</>}
         </button>
       </div>
       {checkin && (
@@ -122,6 +143,7 @@ function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
           <p className="text-sm text-muted-foreground mt-3" data-testid={`mode-insights-empty-${tab.id}`}>Your records don't say enough about this yet. As you add more, ask again.</p>
         ) : (
           <ul className="space-y-2 mt-3" data-testid={`mode-insights-items-${tab.id}`}>
+            {state.at && <li className="text-[11px] text-muted-foreground" data-testid={`mode-insights-when-${tab.id}`}>From {when(state.at)}. Your records may have changed since — tap Update to look again.</li>}
             {state.items.map((it, i) => (
               <li key={i} className="bubble p-3">
                 <p className="text-sm font-semibold">{it.title}</p>
@@ -174,6 +196,38 @@ function OverviewTab({ mode, tab, onPrompt, onSettings, onTab }: { mode: AiMode;
       )}
       {(tab.widgets ?? []).length > 0 && <section className="mt-4"><Cards widgets={tab.widgets ?? []} mode={mode} /></section>}
       <RemindersPanel mode={mode} />
+    </TabPage>
+  );
+}
+
+/**
+ * Everything this mode has learned about the person, on a tab of its own:
+ * read it, add to it, forget one thing or everything (two taps). The same
+ * store the conversation uses (WA13) — a failed read is an error with a
+ * retry, never "nothing remembered" (Rule 7).
+ */
+function MemoryTab({ mode, onSettings }: { mode: AiMode; onSettings: () => void }) {
+  const qc = useQueryClient();
+  const app = modeMemoryApp(mode.id);
+  const mem = useQuery<MemoryView>({ queryKey: memoryQueryKey(app) });
+  const view = mem.data && Array.isArray((mem.data as any).memories) && Array.isArray((mem.data as any).turns) ? mem.data : null;
+  return (
+    <TabPage testId="mode-memory">
+      {mem.isError ? <LoadError what={`what ${mode.name} remembers`} onRetry={() => void mem.refetch()} testId="mode-memory-error" />
+        : !view ? <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>
+        : (
+          <>
+            {!mode.remember && (
+              <p className="text-[13px] rounded-xl border border-border bg-muted/40 px-3 py-2 mb-3" data-testid="mode-memory-off">
+                Remembering is off for this mode: nothing is saved from your conversations and nothing below is used. <button type="button" className="underline" onClick={onSettings}>Turn it on in Settings</button>
+              </p>
+            )}
+            <MemoryPanel app={app} view={view} onChanged={(next) => qc.setQueryData(memoryQueryKey(app), next)} />
+            <p className="text-[11px] text-muted-foreground mt-3">
+              {view.turns.length > 0 ? `Your conversation with ${mode.name} is saved too (${view.turns.length} messages), so it can pick up where you left off.` : "No conversation is saved yet."} Only {mode.name} reads this — no other mode or assistant.
+            </p>
+          </>
+        )}
     </TabPage>
   );
 }
@@ -371,7 +425,7 @@ function ModeWorkspace({ id }: { id: string }) {
   const dirty = !!(mode && draft && JSON.stringify(draft) !== JSON.stringify(mode));
   useUnsavedWarning(dirty);
 
-  const tabIds = useMemo(() => (mode ? [...mode.tabs.map((t) => t.id), SETTINGS] : []), [mode]);
+  const tabIds = useMemo(() => (mode ? [...mode.tabs.map((t) => t.id), MEMORY, SETTINGS] : []), [mode]);
   const chatTab = mode?.tabs.find((t) => t.kind === "chat");
   const current = tabIds.includes(active) ? active : (chatTab?.id ?? mode?.tabs[0]?.id ?? SETTINGS);
   useEffect(() => { if (mode) setVisited((v) => (v.has(current) ? v : new Set(v).add(current))); }, [current, mode]);
@@ -441,7 +495,7 @@ function ModeWorkspace({ id }: { id: string }) {
       onClose={async () => { if (!(await save())) return false; hashNavigate("/chat"); }}
       tabs={<WorkspaceTabs label={`${mode.name} tabs`} active={current} onPick={pick}
         // The conversation leads the strip; the stored order (Chat last) is unchanged.
-        tabs={[...mode.tabs.filter((t) => t.kind === "chat"), ...mode.tabs.filter((t) => t.kind !== "chat")].map((t) => ({ id: t.id, label: t.title })).concat([{ id: SETTINGS, label: "Settings", icon: Settings } as any])} />}
+        tabs={[...mode.tabs.filter((t) => t.kind === "chat"), ...mode.tabs.filter((t) => t.kind !== "chat")].map((t) => ({ id: t.id, label: t.title })).concat([{ id: MEMORY, label: "Memory", icon: Brain } as any, { id: SETTINGS, label: "Settings", icon: Settings } as any])} />}
     >
       {mode.tabs.map((t) => {
         if (!visited.has(t.id) && t.id !== current) return null;
@@ -496,6 +550,8 @@ function ModeWorkspace({ id }: { id: string }) {
           </div>
         );
       })}
+      {/* Mounted only while it shows, so it reads what the conversation last kept. */}
+      {current === MEMORY && <div className="flex-1 min-h-0 flex flex-col"><MemoryTab mode={mode} onSettings={() => pick(SETTINGS)} /></div>}
       {(visited.has(SETTINGS) || current === SETTINGS) && (
         <div className={current === SETTINGS ? "flex-1 min-h-0 flex flex-col" : "hidden"}>
           <SettingsTab mode={mode} draft={draft} setDraft={setDraft} saving={saving} onSave={save} onUndo={() => setDraft(mode)} onDeleted={() => hashNavigate(MODES_ROUTE)} />

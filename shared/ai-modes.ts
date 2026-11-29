@@ -857,11 +857,13 @@ export function inferModeFromText(text: string, existing: readonly AiMode[], now
     name, icon: "sparkles", color: lookFromWords(said).color ?? "violet", theme: lookFromWords(said), tagline: clip(said, 120), personality: "Helpful, clear and concise",
     instructions: `Help me with this: ${said}\nUse only what is on file about me, and say when something is missing.`,
     access: ["profile", "tasks", "calendar", "notes"],
+    // Its own workspace around the conversation: what is on file, an analysis
+    // named for its subject, what stands out, and how things have moved.
     tabs: [
-      { title: "Overview", kind: "overview", widgets: [card] },
-      { title: "Insights", kind: "insights", focus: `Looking at my records, what stands out for: ${said}` },
-      { title: "Plan", kind: "insights", focus: `Suggest a simple plan for: ${said}` },
-      { title: "Records", kind: "widgets", widgets: [{ title: "Open tasks", source: "tasks", icon: "check", limit: 5 }] },
+      { title: "Overview", kind: "overview", widgets: [card, { title: "Open tasks", source: "tasks", icon: "check", limit: 5 }] },
+      { title: clip(`${words[0] ? `${words[0][0].toUpperCase()}${words[0].slice(1)} ` : ""}Analysis`, 24), kind: "insights", focus: `Analyse my records for this and tell me what they show: ${said}` },
+      { title: "Insights", kind: "insights", focus: `Looking at my records, what stands out and what would you recommend for: ${said}` },
+      { title: "Progress", kind: "insights", focus: `How have things changed over time, where have I improved and where have I slipped, for: ${said}` },
       { title: "Chat", kind: "chat" },
     ],
     prompts: [`Where should I start with ${core.toLowerCase().slice(0, 80) || "this"}?`, "What do you need to know about me?"],
@@ -880,8 +882,26 @@ export function inferModeFromText(text: string, existing: readonly AiMode[], now
 export function reviseModeByRules(mode: AiMode, instruction: string, now: Date): AiMode | null {
   const said = clip(instruction, 400);
   let m: RegExpMatchArray | null;
-  if ((m = said.match(/\b(?:rename|call)\s+(?:it|this|the mode|this mode|yourself)?\s*(?:to|as)?\s*["“]?([^"”]{2,40})["”]?$/i)) || (m = said.match(/\bchange your name to\s+["“]?([^"”]{2,40})["”]?$/i))) {
+  // A tab's name is the tab's (below), never the mode's.
+  if (!/\btab\b/i.test(said) && ((m = said.match(/\b(?:rename|call)\s+(?:it|this|the mode|this mode|yourself)?\s*(?:to|as)?\s*["“]?([^"”]{2,40})["”]?$/i)) || (m = said.match(/\bchange your name to\s+["“]?([^"”]{2,40})["”]?$/i)))) {
     return applyModePatch(mode, { name: m[1].trim() }, now);
+  }
+  if ((m = said.match(/\brename\s+(?:the\s+|my\s+)?["“]?([^"”]+?)["”]?\s+tab\s+(?:to|as)\s+["“]?([^"”]{2,24})["”]?\.?$/i))) {
+    const from = m[1].trim().toLowerCase();
+    const to = clip(m[2].replace(/[.!]+$/, ""), 24);
+    if (!mode.tabs.some((t) => t.title.toLowerCase() === from) || to.length < 2) return null;
+    // The id stays, so a check-in and what the tab last found stay with it.
+    return applyModePatch(mode, { tabs: mode.tabs.map((t) => (t.title.toLowerCase() === from ? { ...t, title: to } : t)) }, now);
+  }
+  if ((m = said.match(/\b(?:add|create|make|give me)\s+(?:me\s+)?(?:an?\s+)?(?:new\s+)?tab\s+(?:called|named)\s+["“]?([^"”]{2,24}?)["”]?(?:\s+(?:that|to|for|about)\s+(.{3,280}))?\.?$/i))
+    || (m = said.match(/\b(?:add|create|make|give me)\s+(?:me\s+)?(?:an?\s+)?(?:new\s+)?tab\s+(?:for|about|on|that (?:shows|tracks|analy[sz]es|looks at|compares))\s+()(.{3,280})$/i))) {
+    if (mode.tabs.length >= MAX_MODE_TABS) return null;
+    const about = (m[2] || m[1] || "").replace(/[.!]+$/, "").trim();
+    const title = clip(m[1] || about.replace(/^(?:my|the|how|what)\s+/i, "").split(/\s+/).slice(0, 3).map((x) => x[0]?.toUpperCase() + x.slice(1)).join(" "), 24);
+    if (title.length < 2 || mode.tabs.some((t) => t.title.toLowerCase() === title.toLowerCase())) return null;
+    const chatAt = mode.tabs.findIndex((t) => t.kind === "chat");
+    const tab = { title, kind: "insights", focus: clip(`Look at my records for ${about} and tell me what they show.`, 300) };
+    return applyModePatch(mode, { tabs: [...mode.tabs.slice(0, chatAt), tab, ...mode.tabs.slice(chatAt)] }, now);
   }
   if ((m = said.match(/\b(?:remove|delete|drop)\s+(?:the\s+)?["“]?([^"”]+?)["”]?\s+tab\b/i))) {
     const name = m[1].trim().toLowerCase();
@@ -957,6 +977,8 @@ export function isModeChangeRequest(message: string): boolean {
     new RegExp(`${lead}make\\s+(?:your|the)\\s+(?:background|appearance|look|colou?rs?|theme)\\b`, "i"),
     new RegExp(`${lead}(?:rename yourself|call yourself|change your name)\\b`, "i"),
     /\bfrom now on\b.*\b(?:you|your)\b/i,
+    // Its tabs are part of it: "add a tab for my sleep", "remove the Goals tab", "rename the Patterns tab to Habits".
+    new RegExp(`${lead}(?:add|create|make|give me|remove|delete|drop|rename|get rid of)\\b[^.?!]{0,80}\\btab\\b`, "i"),
   ];
   return tests.some((re) => re.test(said));
 }
@@ -981,9 +1003,15 @@ export function describeModeChanges(before: AiMode, after: AiMode): string[] {
   const titles = (m: AiMode) => m.tabs.map((t) => t.title);
   const newTabs = titles(after).filter((t) => !titles(before).includes(t));
   const goneTabs = titles(before).filter((t) => !titles(after).includes(t));
-  if (newTabs.length) out.push(`New tab${newTabs.length > 1 ? "s" : ""}: ${newTabs.join(", ")}`);
-  if (goneTabs.length) out.push(`Removed tab${goneTabs.length > 1 ? "s" : ""}: ${goneTabs.join(", ")}`);
-  if (!newTabs.length && !goneTabs.length && JSON.stringify(before.tabs) !== JSON.stringify(after.tabs)) out.push("Tabs rearranged or changed");
+  // The same tab under a new name is a rename, not one tab gone and another added.
+  const renamed = after.tabs.map((t) => ({ t, was: before.tabs.find((b) => b.id === t.id) })).filter((x) => x.was && x.was.title !== x.t.title);
+  for (const r of renamed) out.push(`Tab renamed: ${r.was!.title} → ${r.t.title}`);
+  const renamedTitles = new Set(renamed.flatMap((r) => [r.was!.title, r.t.title]));
+  const newOnes = newTabs.filter((t) => !renamedTitles.has(t));
+  const goneOnes = goneTabs.filter((t) => !renamedTitles.has(t));
+  if (newOnes.length) out.push(`New tab${newOnes.length > 1 ? "s" : ""}: ${newOnes.join(", ")}`);
+  if (goneOnes.length) out.push(`Removed tab${goneOnes.length > 1 ? "s" : ""}: ${goneOnes.join(", ")}`);
+  if (!newTabs.length && !goneTabs.length && !renamed.length && JSON.stringify(before.tabs) !== JSON.stringify(after.tabs)) out.push("Tabs rearranged or changed");
   if (JSON.stringify(before.prompts) !== JSON.stringify(after.prompts)) out.push("Suggested conversations changed");
   return out;
 }
@@ -1008,7 +1036,10 @@ export const MODE_SCHEMA_PROMPT =
   `"prompts": up to ${MAX_MODE_PROMPTS} suggested first messages, "suggestJournal": true only if reading the user's journal is central to the purpose.\n` +
   `"reminders": up to ${MAX_MODE_REMINDERS} of {"title":"Log today's workout","freq":"daily"|"weekly"|"monthly","time":"HH:MM optional"} (offered, the user turns them on), ` +
   `"checkins": up to ${MAX_MODE_CHECKINS} of {"tabId":"<the id of an insights tab, its title in lower-case-with-dashes>","freq":"daily"|"weekly"} (the AI runs that tab on a schedule).\n` +
-  `Tab titles are one or two words. Nothing else: no code, no markup, no other keys.`;
+  `THE TABS ARE THE MODE'S WORKSPACE, built for ITS purpose — never a generic set. Around the conversation give it: an overview tab (cards over the records that matter to it); ` +
+  `one or two ANALYSIS tabs (insights kind) named for what they analyse ("Nutrition Analysis", "Eating Patterns", "Business Analysis", "Opportunities", "Strategy"), each with a sharp focus question; ` +
+  `a tab of observations and recommendations (insights kind); and a PROGRESS tab — charts when the user's trackers or measurements can draw it, otherwise an insights tab about how things have changed over time. ` +
+  `Every tab does different work. Tab titles are one to three words (at most 24 characters), specific to this mode. (Memory and Settings are added by the app — never include them.) Nothing else: no code, no markup, no other keys.`;
 
 /** Pull the first JSON object out of a model answer. */
 export function extractJson(raw: string): unknown {

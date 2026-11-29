@@ -1621,7 +1621,7 @@ greeting, else its name and line; someone returning to a mode that remembers
 is welcomed back by first name) and carries NO suggestion chips. The builder
 writes the greeting; each template has one (`TEMPLATE_GREETINGS`); Settings
 edits it. Do not add quick actions, check-in strips or status panels to a
-mode: the other tabs stay behind the conversation. More → **Create Your Own
+mode: its tabs are its workspace (AM14), behind the conversation. More → **Create Your Own
 AI** (`CreateYourOwn`, `AiModesMenu.tsx`) takes the description where the
 person is and hands it to the builder, which shows a proposal (AM4); there are
 no categories to pick from.
@@ -1646,13 +1646,34 @@ a new pair of colors), and a new name.
 2026-11-29). The server refuses a sixth pin with the reason and writes
 nothing (`updateMode`); every other mode is under More. The row draws at most
 five.
+**AM14. Chat at the center, its own workspace around it** (owner, 2026-11-29:
+"Keep the additional tabs … Chat should be the default experience, but not the
+entire experience"). The strip is Chat, the mode's OWN tabs, then **Memory**
+and **Settings** (both the app's, never stored on the mode). The builder
+names the tabs for the mode's subject — an overview, one or two analyses
+("Nutrition Analysis", "Eating Patterns"), observations and recommendations,
+and progress (charts when the person's trackers can draw it, else an analysis
+of change over time) — never a generic set (`MODE_SCHEMA_PROMPT`; the fixed
+rules build Overview / "<Subject> Analysis" / Insights / Progress for a
+description no template fits). Every tab is one of the approved kinds (AM1):
+cards and charts read the live lists, so they move with every change in
+Portol. An analysis is still asked for on a tap (WA3) or by its check-in; its
+last answer is kept on the device (`readKeptInsight`, `workspace-mode.tsx`) and
+shown DATED with Update — never as current — and dropped when the tab's
+question changes. The Memory tab (`MemoryTab`) is the mode's own memory store
+(WA13): listed, added to, forgotten (two taps); a failed read is an error with
+a retry; with remembering off it says so. Tabs are changed by talking, in
+Settings or in the conversation (AM12: "add a tab for my sleep", "rename the
+Patterns tab to Habits", "remove the Goals tab"): a rename keeps the tab's id,
+so its question and check-in stay with it, and is listed as a rename; the
+Chat tab is never removed; a name already taken is refused, not suffixed.
 *Guards:* `tests/ai-mode-looks.test.ts`, `tests/ai-modes-intel.test.ts`,
 `tests/ai-modes.dom.test.tsx`.
-*Not built (2026-11-29):* an AI-generated picture as a mode's avatar or
+*Not built (2026-11-29):* an analysis that re-runs itself after each
+conversation (it runs on a tap or its check-in); an AI-generated picture as a mode's avatar or
 background (its identity is its icon, colors and drawn scene); a mode that
 changes records itself (it hands the request to the main chat, AM5/AM9);
-more than `MAX_MODES` (40) modes; a builder that makes a chat-only mode with
-no other tabs; sizes and drag-to-arrange for a mode's cards.
+more than `MAX_MODES` (40) modes; sizes and drag-to-arrange for a mode's cards.
 *Not built (2026-11-27):* premium (paid) modes; a mode that creates forms
 other than a tracker log, or a dashboard outside its own tabs; editing an
 installed mode's published original; moderation beyond reports.

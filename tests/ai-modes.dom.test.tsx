@@ -129,7 +129,7 @@ describe("a mode is its own app", () => {
     await screen.findByTestId("workspace-tab-progress");
     const tabs = screen.getAllByRole("tab").map((t) => t.textContent?.trim());
     // Chat leads the strip and is what opens (owner, 2026-11-29: chat first).
-    expect(tabs).toEqual(["Chat", "Progress", "Workouts", "Recovery", "Plans", "Settings"]);
+    expect(tabs).toEqual(["Chat", "Progress", "Workouts", "Recovery", "Plans", "Memory", "Settings"]);
     expect(screen.getByTestId("workspace-tab-chat").getAttribute("aria-selected")).toBe("true");
     for (const id of ["workouts", "recovery", "plans", "chat", "__settings", "progress"]) fireEvent.click(screen.getByTestId(`workspace-tab-${id}`));
     await screen.findByTestId("mode-insights-progress");
@@ -395,5 +395,76 @@ describe("chat first, and changed by talking (owner, 2026-11-29)", () => {
     expect(await screen.findByText("Tell me about your day.")).toBeTruthy();
     expect(screen.queryByTestId("mode-chat-change")).toBeNull();
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("the workspace around the conversation (owner, 2026-11-29)", () => {
+  const coach = () => modeFromTemplate(MODE_TEMPLATES.find((t) => t.key === "life-coach")!, [], new Date());
+
+  it("Memory is a tab: what the mode has learned is listed there, and opening it writes nothing", async () => {
+    const m = coach();
+    modes = [m];
+    answers[`/api/workspace/memory/mode-${m.id}`] = { memories: [{ id: "m1", text: "Works nights at the hospital", by: "ai", at: new Date().toISOString() }], turns: [{ role: "user", content: "hi" }, { role: "assistant", content: "hello" }], lastTalked: null, remember: true, name: "Sam" };
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async ({ queryKey }) => {
+      const key = String(queryKey[0]);
+      if (key in answers) return answers[key];
+      return [];
+    } } } });
+    render(<QueryClientProvider client={client}><ModeWorkspacePage params={{ id: m.id }} /></QueryClientProvider>);
+    const tabs = (await screen.findAllByRole("tab")).map((t) => t.textContent?.trim());
+    expect(tabs.slice(-2)).toEqual(["Memory", "Settings"]);
+    expect(tabs[0]).toBe("Chat");
+    fireEvent.click(screen.getByTestId("workspace-tab-__memory"));
+    const page = await screen.findByTestId("mode-memory");
+    await waitFor(() => expect(page.textContent).toContain("Works nights at the hospital"));
+    expect(page.textContent).toContain("2 messages");
+    expect(screen.queryByTestId("mode-memory-off")).toBeNull();
+    expect(writes()).toEqual([]);
+  });
+
+  it("a memory that could not be loaded is an error with a retry, never 'nothing remembered'", async () => {
+    const m = coach();
+    modes = [m];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async ({ queryKey }) => {
+      if (String(queryKey[0]).startsWith("/api/workspace/memory/")) throw new Error("500: boom");
+      return [];
+    } } } });
+    render(<QueryClientProvider client={client}><ModeWorkspacePage params={{ id: m.id }} /></QueryClientProvider>);
+    fireEvent.click(await screen.findByTestId("workspace-tab-__memory"));
+    expect(await screen.findByTestId("mode-memory-error")).toBeTruthy();
+    expect(screen.queryByTestId("memory-empty")).toBeNull();
+  });
+
+  it("with remembering off, the Memory tab says so and points at Settings", async () => {
+    const m = { ...coach(), remember: false };
+    modes = [m];
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-__memory"));
+    expect((await screen.findByTestId("mode-memory-off")).textContent).toContain("Remembering is off");
+  });
+
+  it("an analysis tab keeps its last answer, dated, for the next time it is opened; a changed question drops it", async () => {
+    const m = coach();
+    modes = [m];
+    answers["/api/workspace/modes/insights"] = { items: [{ title: "Mornings work", detail: "Most finished tasks are before noon.", sources: ["tasks"] }], read: ["tasks"] };
+    const first = mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
+    expect(screen.queryByTestId("mode-insights-items-patterns")).toBeNull();
+    fireEvent.click(await screen.findByTestId("mode-insights-run-patterns"));
+    expect((await screen.findByTestId("mode-insights-items-patterns")).textContent).toContain("Most finished tasks are before noon.");
+    first.unmount();
+    calls.length = 0;
+    const second = mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
+    expect((await screen.findByTestId("mode-insights-items-patterns")).textContent).toContain("Most finished tasks are before noon.");
+    expect(screen.getByTestId("mode-insights-when-patterns").textContent).toContain("tap Update");
+    // Shown from the device: nothing was asked of the AI by opening the tab (WA3).
+    expect(calls.filter((c) => c.url === "/api/workspace/modes/insights")).toEqual([]);
+    second.unmount();
+    modes = [{ ...m, tabs: m.tabs.map((t) => (t.id === "patterns" ? { ...t, focus: "A different question entirely?" } : t)) }];
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
+    await screen.findByTestId("mode-insights-run-patterns");
+    expect(screen.queryByTestId("mode-insights-items-patterns")).toBeNull();
   });
 });

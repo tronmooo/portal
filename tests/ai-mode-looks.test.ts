@@ -176,3 +176,62 @@ describe("a wish about the mode itself, said in its conversation", () => {
 
   it("five modes sit in the main row", () => { expect(MAX_PINNED_MODES).toBe(5); });
 });
+
+describe("a mode's tabs are its own workspace, changed by talking (owner, 2026-11-29)", () => {
+  it("a described mode with no template gets a workspace named for its subject, with chat still there", () => {
+    const { mode } = inferModeFromText("An AI that teaches me Spanish through conversations", [], now);
+    const titles = mode.tabs.map((t) => t.title);
+    expect(titles[0]).toBe("Overview");
+    expect(titles.some((t) => /Analysis$/.test(t) && t !== "Analysis")).toBe(true);
+    expect(titles).toContain("Insights");
+    expect(titles).toContain("Progress");
+    expect(mode.tabs[mode.tabs.length - 1].kind).toBe("chat");
+    // Every analysis tab has a question of its own to answer from the records.
+    const focuses = mode.tabs.filter((t) => t.kind === "insights").map((t) => t.focus);
+    expect(new Set(focuses).size).toBe(focuses.length);
+    expect(focuses.every((f) => (f ?? "").includes("Spanish"))).toBe(true);
+  });
+
+  it("asking for a tab in the conversation is a wish about the mode", () => {
+    for (const said of ["Add a tab for my sleep", "Remove the Goals tab", "Rename the Patterns tab to Habits", "Can you add a tab called Money", "Please get rid of the Growth tab", "Create a new tab that tracks my protein"]) {
+      expect(isModeChangeRequest(said), said).toBe(true);
+    }
+    expect(isModeChangeRequest("I left a browser tab open all night")).toBe(false);
+    expect(isModeChangeRequest("Should I add a tab for sleep?")).toBe(false);
+  });
+
+  it("rename keeps the tab itself (its id, its question, its check-in) and is listed as a rename", () => {
+    const before = coach();
+    const after = reviseModeByRules(before, "Rename the Patterns tab to Habits", now)!;
+    const was = before.tabs.find((t) => t.title === "Patterns")!;
+    const is = after.tabs.find((t) => t.title === "Habits")!;
+    expect(is.id).toBe(was.id);
+    expect(is.focus).toBe(was.focus);
+    expect(after.checkins).toEqual(before.checkins);
+    expect(after.tabs.length).toBe(before.tabs.length);
+    expect(describeModeChanges(before, after)).toEqual(["Tab renamed: Patterns → Habits"]);
+    expect(reviseModeByRules(before, "Rename the Nonexistent tab to Habits", now)).toBeNull();
+  });
+
+  it("add: by name, or by what it is for — placed before Chat, with its own question", () => {
+    const before = coach();
+    const named = reviseModeByRules(before, "Add a tab called Money that looks at my spending against my goals", now)!;
+    const money = named.tabs.find((t) => t.title === "Money")!;
+    expect(money.kind).toBe("insights");
+    expect(money.focus).toContain("my spending against my goals");
+    expect(named.tabs[named.tabs.length - 1].kind).toBe("chat");
+    expect(describeModeChanges(before, named)).toEqual(["New tab: Money"]);
+    const about = reviseModeByRules(before, "Add a tab for my sleep", now)!;
+    expect(about.tabs.some((t) => t.title === "Sleep" && (t.focus ?? "").includes("my sleep"))).toBe(true);
+    // The same name twice is refused, not suffixed.
+    expect(reviseModeByRules(named, "Add a tab called Money", now)).toBeNull();
+  });
+
+  it("remove takes the tab out; the Chat tab can never be removed", () => {
+    const before = coach();
+    const after = reviseModeByRules(before, "Remove the Goals tab", now)!;
+    expect(after.tabs.some((t) => t.title === "Goals")).toBe(false);
+    expect(describeModeChanges(before, after)).toEqual(["Removed tab: Goals"]);
+    expect(reviseModeByRules(before, "Remove the Chat tab", now)).toBeNull();
+  });
+});
