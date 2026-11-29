@@ -679,6 +679,7 @@ export default defineConfig({
       'tests/same-time-different-events.test.ts',
       'tests/yearless-birthday-on-calendar.test.ts',
       'tests/chat-yearless-birthday-is-yearly-event.test.ts',
+      'tests/read-after-write-in-one-request.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,

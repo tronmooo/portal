@@ -2178,8 +2178,14 @@ export async function registerRoutes(
       // had no action-type mapping busted nothing at all, server-side, and the
       // stale response cache outlived the write.
       const mutations: any[] = Array.isArray((result as any)?.mutations) ? (result as any).mutations : [];
+      // …or anything the write journal saw: a write is a write however the
+      // turn reported it. A tool that wrote and then reported an error left
+      // the turn "read-only", so no version moved and every instance kept
+      // serving its pre-write list (2026-11-29: a task filed under a person
+      // missing from that person's list).
       const turnMutated = mutations.length > 0
-        || actions.some(a => a?.type && !READ_ONLY_ACTION_TYPES.has(String(a.type)));
+        || actions.some(a => a?.type && !READ_ONLY_ACTION_TYPES.has(String(a.type)))
+        || !!writeJournalContext.getStore()?.dirty;
       res.locals.chatMutated = turnMutated;
       // Bug fix: chat may have created/updated profiles, trackers, expenses etc. via
       // internal AI tool calls. Bust the response cache BEFORE sending the response so

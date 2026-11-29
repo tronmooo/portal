@@ -1911,6 +1911,16 @@ seen, so the first map after a reload invalidates what another device moved
 `tests/ai-unavailable-routes.test.ts`, `tests/document-fields-key-level.test.ts`,
 `tests/fixed-overlays-not-shifted.test.ts`, `tests/sync-devices-reload-and-double-submit.test.ts`.
 
+**I22. A read after a write in one request sees the write; a write is a write
+however it was reported.** The storage proxy drops the per-request read memo
+after every journaled write (`server/storage.ts`), and a chat turn whose write
+journal is dirty counts as mutated (versions move, caches bust) even when the
+tool answered with an error. (2026-11-29: link_entities filed a task under a
+person, read it back from the memo as unfiled, said "could NOT be filed", and
+the person's list kept the pre-write copy.)
+*Guard:* `tests/read-after-write-in-one-request.test.ts`; live:
+`chat-tools.task-linked-to-person`.
+
 **I21. Found by the 2026-11-28 runs.** A screen is a file the app LOADS: the
 coverage map counts only client files reachable from `main.tsx`
 (`reachableClientFiles`, `scripts/workflow-inventory.ts`) — OnboardingWizard and
