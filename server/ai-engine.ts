@@ -193,6 +193,7 @@ import {
 import { pleasantryReply } from "@shared/chat-pleasantry";
 import { recordsAnOccurrence, whyNotReported } from "@shared/not-reported";
 import { toUserFacingError, stripInternalText, isInternalDirective } from "@shared/ai-message-kinds";
+import { existsClaimForAnotherName, existsClaimRetryInstruction } from "@shared/exists-claim";
 import { checkClaims, shouldRetryUnbackedWriteClaim, isRetryBackTalk, UNBACKED_WRITE_RETRY_INSTRUCTION, honestFailureReply, groundedSummary, describeMismatch, stripStaleCapabilityClaims, type ExecutedOperation } from "@shared/ai-claim-check";
 import { recordChatFailure } from "./ai-failure-log";
 import { detectMoodFromText } from "@shared/mood-detect";
@@ -6676,6 +6677,7 @@ CREATE VS UPDATE SAFETY (NEVER VIOLATE):
 - "Create/add/make/register a <thing>" is a CREATE. The default operation is CREATE and it does not change because a record with a similar name already exists.
 - Switch to update ONLY when the user's own words ask for one: "update", "change", "edit", "modify", "set", "correct", "my existing X", "the X I already have", "the X I just made".
 - If the user said CREATE and a matching record already exists, and a duplicate would be harmful, ASK ONE SHORT QUESTION ("You already have a Dodge Ram 2025 — add a second one, or update that one?") and call nothing. Never silently update instead, and never describe an update as a creation.
+- "Matching" means the SAME NAME (ignoring case). A name that differs in any character — "Civic C" beside "Civic M", "Civic AB12" beside "Civic AB13" — is a DIFFERENT record: create it, even when every other detail is the same. Never answer a create with "that already exists" and stop: either create it or ask the one question above.
 - Never widen a request: a create for one entity is not permission to write a different entity "while you're there".
 
 ONE REQUEST CREATES ONE RECORD (NEVER VIOLATE — the server blocks the second call):
@@ -18723,6 +18725,18 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           logger.warn("ai", `[turn ${turnId.slice(0, 8)}] reply claimed a write with zero tool calls — retrying with a tool instruction. msg="${(userMessage || "").slice(0, 80)}"`);
           messages.push({ role: "assistant", content: response.content as any });
           messages.push({ role: "user", content: UNBACKED_WRITE_RETRY_INSTRUCTION });
+          textReply = "";
+          continue;
+        }
+        // "<another record> already exists" for a name the person never
+        // wrote: it answered a different request (shared/exists-claim.ts).
+        const otherName = toolUses.length === 0 && totalToolCalls === 0 && !unbackedWriteRetried && turnScope.allowedMutations !== "none"
+          ? existsClaimForAnotherName(userMessage, textReply) : null;
+        if (otherName) {
+          unbackedWriteRetried = true;
+          logger.warn("ai", `[turn ${turnId.slice(0, 8)}] reply said "${otherName.slice(0, 40)}" already exists, a name the user never gave — retrying. msg="${(userMessage || "").slice(0, 80)}"`);
+          messages.push({ role: "assistant", content: response.content as any });
+          messages.push({ role: "user", content: existsClaimRetryInstruction(otherName) });
           textReply = "";
           continue;
         }

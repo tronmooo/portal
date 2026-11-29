@@ -1856,8 +1856,14 @@ update never renames one record into another the user is ADDING
 renamed the person's Civic M), and `link_entities` resolves each id it is
 handed to ONE stored row or writes nothing (`resolveIdRef`, `shared/id-ref.ts`:
 it stored a link to the 8-character short id).
+Nor does chat answer an add with "<another record> already exists": a reply
+that says so about a name the person never wrote, with no tool run, gets one
+more round told the names differ (`existsClaimForAnotherName`,
+`shared/exists-claim.ts`; 2026-11-29: "Civic …M already exists" for "Add my
+car Civic …C", nothing saved).
 *Guards:* `tests/chat-screen-equivalence-2026-11-28.test.ts`,
-`tests/chat-add-is-not-rename.test.ts`, `tests/chat-link-short-id.test.ts`.
+`tests/chat-add-is-not-rename.test.ts`, `tests/chat-link-short-id.test.ts`,
+`tests/chat-exists-claim-other-name.test.ts`.
 **I20. Small rules the integrity runs set (2026-11-28).** Money is rounded half
 up as written in decimal (`roundCents`, `shared/liability-calc.ts`: $59.475
 of interest is $59.48; `+Number.EPSILON` is not enough at dollar sizes). The
