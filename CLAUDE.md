@@ -1658,6 +1658,9 @@ so its question and check-in stay with it, and is listed as a rename; the
 Chat tab is never removed; a name already taken is refused, not suffixed.
 *Guards:* `tests/ai-mode-looks.test.ts`, `tests/ai-modes-intel.test.ts`,
 `tests/ai-modes.dom.test.tsx`.
+*Live check for AM10–AM14 (smoke account, phone touch; the deployed app or the
+isolated stack — with no AI model it says which checks it skipped):*
+`npx tsx tests/live-ai-mode-workspace-check.ts`.
 *Not built (2026-11-29):* an analysis that re-runs itself after each
 conversation (it runs on a tap or its check-in); an AI-generated picture as a mode's avatar or
 background (its identity is its icon, colors and drawn scene); a mode that
