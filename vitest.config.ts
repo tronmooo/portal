@@ -676,6 +676,7 @@ export default defineConfig({
       'tests/offline-save-not-claimed.dom.test.tsx',
       'tests/chat-exists-claim-other-name.test.ts',
       'tests/self-profile-before-first-answer.test.ts',
+      'tests/same-time-different-events.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,
