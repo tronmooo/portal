@@ -105,11 +105,29 @@ export async function acquireGateLock(io: GateLockIo, opts: GateLockOptions): Pr
   };
 }
 
+/** Waits before retrying a lock read/write that met a transient gateway error. */
+export const LOCK_IO_RETRY_MS: readonly number[] = [2_000, 5_000, 10_000];
+
 /** Lock I/O over the app's preferences API, for any authenticated fetcher. */
 export function preferenceLockIo(
   call: (method: "GET" | "PUT", path: string, body?: any) => Promise<{ ok: boolean; status: number; data: any }>,
 ): GateLockIo {
   const path = `/preferences/${GATE_LOCK_KEY}`;
+  // Reading or writing the lock is safe to repeat. A gateway timeout right
+  // after a deploy (cold functions) used to end the whole gate before it
+  // tested anything: Live E2E on 03bdcfd9, 2026-11-29 — "[gate-lock] read
+  // failed: 504". A transient 502/503/504 is tried again, a few times.
+  const transient = (status: number) => status === 502 || status === 503 || status === 504;
+  const once = call;
+  call = async (method, p, body) => {
+    let r = await once(method, p, body);
+    for (const wait of LOCK_IO_RETRY_MS) {
+      if (!transient(r.status)) break;
+      await new Promise((res) => setTimeout(res, wait));
+      r = await once(method, p, body);
+    }
+    return r;
+  };
   return {
     async read() {
       const r = await call("GET", path);
