@@ -23,11 +23,10 @@
 //   AiConversation) is drawn only once the conversation has turns, and a turn
 //   exists only after an AI reply; the isolated stack has no AI provider.
 import zlib from "node:zlib";
-import { createHash } from "node:crypto";
 import { scenario, must, type Ctx } from "../framework";
 import * as O from "../oracle";
 import { SB_URL, API_BASE } from "../../smoke/fixture/account";
-import { fetchWithRateLimitRetry, getSmokeToken } from "../../smoke/fixture/api";
+import { fetchWithRateLimitRetry } from "../../smoke/fixture/api";
 
 const t = (id: string) => `[data-testid="${id}"]`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -416,13 +415,6 @@ function makePdf(text: string): Buffer {
  * token is refused by its policy), so this reads with the isolated stack's
  * service key — and refuses to guess without one.
  */
-/** The file as the app serves it to its owner (GET /api/documents/:id/file); null when it answers that there is none. */
-async function fileThroughApp(id: string): Promise<Buffer | null> {
-  const { response } = await fetchWithRateLimitRetry(`${API_BASE}/documents/${id}/file`, { headers: { Authorization: `Bearer ${await getSmokeToken()}` } });
-  if (response.status === 404 || response.status === 410) return null;
-  if (!response.ok) throw new Error(`GET /documents/${id}/file → ${response.status}`);
-  return Buffer.from(await response.arrayBuffer());
-}
 async function storedFile(path: string): Promise<Buffer | null> {
   const key = process.env.ISOLATED_SERVICE_KEY;
   if (!key) throw new Error("reading the documents bucket needs ISOLATED_SERVICE_KEY (the isolated stack)");
@@ -438,24 +430,6 @@ async function artifactStats(s: any) {
   // the tiles read "…" until both lists have loaded
   for (let i = 0; i < 30; i++) { if (/\d/.test(await vis(s, t("artifacts-stat-showing")).innerText().catch(() => ""))) break; await sleep(400); }
   return { total: await statNum(s, "artifacts-stat-showing"), files: await statNum(s, "artifacts-stat-files"), made: await statNum(s, "artifacts-stat-artifacts"), starred: await statNum(s, "artifacts-stat-starred") };
-}
-/**
- * The tab's counts once they have settled: the same reading twice across the
- * app's version-check window (I9: an in-app navigation asks, and asks again 3 s
- * later). A file another session purged a moment ago (the previous scenario's
- * cleanup) is still counted for those seconds; taking that as the baseline
- * made every later count look one off (Integrity (deployed app), 2026-11-28).
- * Only the BASELINE waits; every check after an action stays as strict.
- */
-async function settledStats(s: any) {
-  let prev = await artifactStats(s);
-  for (let i = 0; i < 6; i++) {
-    await sleep(3500);
-    const cur = await artifactStats(s);
-    if (JSON.stringify(cur) === JSON.stringify(prev)) return cur;
-    prev = cur;
-  }
-  return prev;
 }
 async function waitStats(s: any, ok: (x: Awaited<ReturnType<typeof artifactStats>>) => boolean, ms = 12000) {
   const until = Date.now() + ms;
@@ -484,20 +458,14 @@ scenario({
       const renamed = `${ctx.tag} ${s.surface} renamed ${isPhone ? "lease" : "warranty"}`;
       const soon = O.addDays(ctx.today, ctx.int(5, 12));
       const later = O.addDays(ctx.today, ctx.int(300, 340));
-      // The upload is found by the content hash the server stores with it, not
-      // by its name: a document the classifier can read is filed under its
-      // content's title ("Lease"), by design — only an unreadable one keeps the
-      // file's name (shared/upload-title.ts). Looking it up by file name found
-      // nothing on a deployed app with a model (2026-11-28).
-      const hashTag = `sha256:${createHash("sha256").update(bytes.toString("base64")).digest("hex").slice(0, 32)}`;
-      const q = `tags=cs.${enc(JSON.stringify([hashTag]))}&deleted_at=is.null`;
+      const q = `name=eq.${enc(fileName)}&deleted_at=is.null`;
       const dbFiles0 = await ctx.db.count("documents", "deleted_at=is.null");
 
       await goto(s, "/dashboard", "page-dashboard");
       await goto(s, "/artifacts", "");
       const reloads = watchReloads(s);
       s.problems();
-      const st0 = await settledStats(s);
+      const st0 = await artifactStats(s);
       ctx.check("derived", st0.total === st0.files + st0.made, L(`Artifacts: Total = Files + Notes & reports (${st0.total} = ${st0.files} + ${st0.made}) (AR4)`), JSON.stringify(st0));
 
       // a dropped upload stores nothing and shows nothing
@@ -525,13 +493,8 @@ scenario({
       ctx.check("db", rows.length === 1 && rows[0].mime_type === mimeType && !!rows[0].storage_path, L(`one document row, ${mimeType}, with a storage path`), JSON.stringify(rows.map((r: any) => [r.mime_type, r.storage_path])));
       const doc = rows[0];
       if (!doc) { endSurface(ctx, s, L, reloads, ""); continue; }
-      // The bucket is the server's: read straight from it where the stack's
-      // service key exists (isolated); on a deployed app the bytes are read
-      // back through the app's own file route instead — an action check, not
-      // claimed as a database one.
-      const direct = !!process.env.ISOLATED_SERVICE_KEY;
-      const blob = direct ? await storedFile(doc.storage_path) : await fileThroughApp(doc.id);
-      ctx.check(direct ? "db" : "action", !!blob && blob.equals(bytes), L(`${direct ? "the bucket holds" : "the app serves back"} the uploaded file byte for byte (${bytes.length} bytes)`), blob ? `${blob.length} bytes, equal=${blob.equals(bytes)}` : "no object");
+      const blob = await storedFile(doc.storage_path);
+      ctx.check("db", !!blob && blob.equals(bytes), L(`the bucket holds the uploaded file byte for byte (${bytes.length} bytes)`), blob ? `${blob.length} bytes, equal=${blob.equals(bytes)}` : "no object");
       ctx.same("derived", await ctx.db.count("documents", "deleted_at=is.null"), dbFiles0 + 1, L("one more document on the account"));
       ctx.check("screen", await seen(vis(s, t(`global-doc-${doc.id}`)), 12000), L("the Documents tab lists it without a reload"));
       await goto(s, "/artifacts", "");
@@ -549,7 +512,7 @@ scenario({
       await vis(s, `input${t("heading-doc-name")}`).press("Escape");
       await sleep(1200);
       const r1 = await ctx.db.row("documents", doc.id);
-      ctx.check("db", r1?.name === docRow0?.name && r1?.updated_at === docRow0?.updated_at, L("Escape writes nothing; opening the document wrote nothing (Rule 3)"), JSON.stringify({ n: r1?.name, u: r1?.updated_at, was: docRow0?.updated_at }));
+      ctx.check("db", r1?.name === fileName && r1?.updated_at === docRow0?.updated_at, L("Escape writes nothing; opening the document wrote nothing (Rule 3)"), JSON.stringify({ n: r1?.name, u: r1?.updated_at, was: docRow0?.updated_at }));
       await tapIt(s, vis(s, t("button-edit-heading-doc-name")));
       await typeInto(s, `input${t("heading-doc-name")}`, renamed);
       await vis(s, `input${t("heading-doc-name")}`).press("Enter");
@@ -605,8 +568,8 @@ scenario({
       const d = await waitRow(ctx, "documents", doc.id, (r) => r == null || r.deleted_at != null);
       ctx.check("db", d == null || d.deleted_at != null, L("Delete removes the document row from the account"));
       let after: Buffer | null = blob;
-      for (let i = 0; i < 16 && after; i++) { after = direct ? await storedFile(doc.storage_path) : await fileThroughApp(doc.id); if (after) await sleep(500); }
-      const fileGone = ctx.check(direct ? "db" : "action", after == null, L(`the stored file is gone, as the dialog said ("${promise.slice(0, 90)}")`), `${after?.length} bytes still in the bucket`);
+      for (let i = 0; i < 16 && after; i++) { after = await storedFile(doc.storage_path); if (after) await sleep(500); }
+      const fileGone = ctx.check("db", after == null, L(`the stored file is gone, as the dialog said ("${promise.slice(0, 90)}")`), `${after?.length} bytes still in the bucket`);
       if (!fileGone) ctx.finding({ severity: "bug", title: "Deleting a file from the Artifacts tab keeps its bytes in storage", detail: `${s.surface}: the confirmation reads "${promise.slice(0, 140)}", but DELETE /api/documents/:id only soft-deletes (server/supabase-storage.ts deleteDocument keeps the blob until purgeDocument) and no screen offers a restore or a purge: the file stays in the bucket for good.` });
       ctx.same("derived", await ctx.db.count("documents", "deleted_at=is.null"), dbFiles0, L("the account's document count is back where it started"));
       ctx.check("screen", await gone(vis(s, t(`artifact-card-${doc.id}`))), L("it leaves the Artifacts tab without a reload"));
@@ -656,7 +619,7 @@ scenario({
       await goto(s, "/artifacts", "");
       const reloads = watchReloads(s);
       s.problems();
-      const st0 = await settledStats(s);
+      const st0 = await artifactStats(s);
 
       // opening writes nothing (W3)
       await goto(s, "/workspace/notes?tab=editor", "workspace-notes");
@@ -898,7 +861,7 @@ scenario({
       await goto(s, "/artifacts", "");
       const reloads = watchReloads(s);
       s.problems();
-      const st0 = await settledStats(s);
+      const st0 = await artifactStats(s);
 
       // create in Word
       await goto(s, "/workspace/word?tab=documents", "workspace-document");

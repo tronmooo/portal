@@ -58,24 +58,10 @@ export async function openSignedIn(browser: any, surface: Surface, shots = false
     await (phone ? tab.tap({ timeout: 5000 }) : tab.click({ timeout: 5000 })).catch(() => undefined);
   }
   await email.waitFor({ timeout: 30000 });
-  // The sign-in route allows 10 attempts a minute per address. Parallel runs
-  // on one machine share that address, so a refusal here is contention, not a
-  // fault: wait out the window and sign in again (like fetchWithRateLimitRetry
-  // for the API). The product's limit is left as it is. A refusal for any
-  // other reason still fails at the dashboard wait.
-  for (let attempt = 0; ; attempt++) {
-    await email.fill(LIVE_EMAIL);
-    await page.fill(t("input-signin-password"), LIVE_PASSWORD);
-    await press(t("button-signin"));
-    const limited = page.getByText(/too many attempts/i).first();
-    const outcome = await Promise.race([
-      page.waitForSelector(t("page-dashboard"), { timeout: 30000 }).then(() => "in" as const),
-      limited.waitFor({ timeout: 30000 }).then(() => "limited" as const),
-    ]);
-    if (outcome === "in") break;
-    if (attempt >= 3) throw new Error("sign-in still rate limited after 4 tries");
-    await page.waitForTimeout(65000);
-  }
+  await email.fill(LIVE_EMAIL);
+  await page.fill(t("input-signin-password"), LIVE_PASSWORD);
+  await press(t("button-signin"));
+  await page.waitForSelector(t("page-dashboard"), { timeout: 30000 });
   return {
     page, surface, press,
     open: async (route) => { await page.goto(`${UI_BASE}/#${route}`); },

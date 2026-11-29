@@ -64,12 +64,5 @@ INTEGRITY_NO_AI=1
 INTEGRITY_ISOLATED=1
 ISOLATED_SERVICE_KEY=$ISOLATED_SERVICE_KEY
 ISOLATED_MAIL_API=http://127.0.0.1:54325
-# Placeholder TEST-mode Stripe keys: they make the connected-bank section of
-# Finance render (GET /api/finance/connections answers configured) so its
-# screens can be driven over rows seeded in this throwaway database. Nothing on
-# those screens calls Stripe; a call that did would be refused (not a real key).
-STRIPE_SECRET_KEY=sk_test_isolated_placeholder
-STRIPE_PUBLISHABLE_KEY=pk_test_isolated_placeholder
-INTEGRITY_FINANCE_CONNECTED=1
 ENV
 echo "isolated stack is up. App + test environment: tests/isolated/.run/app.env"

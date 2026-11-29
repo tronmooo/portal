@@ -512,7 +512,7 @@ export default function ArtifactsPage() {
   const actions: CardActions = {
     onOpen: handleSelect,
     onTogglePin: (item) => { if (item.isArtifact) pinMut.mutate({ id: item.id, pinned: !item.pinned }); },
-    onDelete: (item) => { deleteMut.reset(); setPendingDelete(item); },
+    onDelete: (item) => setPendingDelete(item),
   };
 
   // Fetch all three data sources in parallel
@@ -1059,14 +1059,6 @@ export default function ArtifactsPage() {
             <AlertDialogDescription>
               This permanently removes the file and any history. This cannot be undone.
             </AlertDialogDescription>
-            {/* A failed delete says so: the card is put back and nothing was
-                removed (integrity run ui-gaps-a.document-purge, 2026-11-28 —
-                the dialog used to just re-enable its button in silence). */}
-            {deleteMut.isError && deleteMut.variables?.id === pendingDelete?.id && (
-              <p role="alert" className="text-sm text-destructive" data-testid="artifact-delete-error">
-                Couldn't delete it — nothing was removed. Check your connection and try again.
-              </p>
-            )}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteMut.isPending}>Cancel</AlertDialogCancel>

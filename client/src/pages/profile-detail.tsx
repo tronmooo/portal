@@ -1,6 +1,4 @@
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
-import { linkableTrackers } from "@/lib/linkable-trackers";
-import { stillOnDeletedRecord } from "@/lib/leave-deleted";
 import { DetailValueCells } from "@/components/details/DetailValueCells";
 import { AddFieldPanel } from "@/components/AddFieldPanel";
 import { AssetOverviewBody, AssetAlertMenuItems, AssetHeroValue, AssetAddDateDialog } from "@/components/asset/AssetOverviewLayout";
@@ -6500,8 +6498,7 @@ function TrackersTab({
   });
 
   const linkedIds = new Set(trackers.map(t => t.id));
-  // Only a tracker that belongs to nobody can be linked (one owner per tracker).
-  const unlinkableTrackers = linkableTrackers(allTrackers || [], profileId).filter(t => !linkedIds.has(t.id));
+  const unlinkableTrackers = (allTrackers || []).filter(t => !linkedIds.has(t.id));
 
   // PR H: every new tracker carries a metric definition. We start from the
   // canonical category default (unit, dataType, aggregation, cadence,
@@ -13254,7 +13251,7 @@ export default function ProfileDetailPage() {
       toast({ title: `Profile deleted`, description: "All linked data has been removed" });
       // Cascade: profile delete also removes linked obligations, events, expenses, etc.
       invalidateDomains("profiles", "obligations", "events", "expenses", "tasks", "trackers");
-      if (stillOnDeletedRecord(id)) navigate("/profiles");
+      navigate("/profiles");
     },
     onError: (err: Error) => {
       toast({ title: "Delete failed", description: formatApiError(err), variant: "destructive" });
