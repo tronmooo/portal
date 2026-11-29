@@ -151,7 +151,21 @@ async function run(browser: any, mode: "desktop" | "phone", routes: Array<{ path
     await page.goto(`${UI_BASE}/#${r.path}`);
     lastActivity = Date.now();
     const stillOpen = await settle();
-    const ms = Date.now() - t0 - 400; // the quiet window itself is not load time
+    // Quiet API traffic is not a drawn page: a screen whose code is still
+    // downloading shows only its spinner, and the check used to judge it then
+    // ("New document … nearly blank (27 characters)" in 16 ms, 2026-11-29).
+    // Wait for content, within the same 12 s cap; the wait counts as load time,
+    // so a slow download is still SLOW and a page that never draws still fails.
+    const quietAt = Date.now();
+    let waitedForDraw = false;
+    while (Date.now() - t0 < 12000) {
+      const n = await page.evaluate(() => (document.body.innerText || "").trim().length).catch(() => 0);
+      if (n >= 40) break;
+      waitedForDraw = true;
+      await page.waitForTimeout(100);
+    }
+    // the quiet window itself is not load time; a wait for the page to draw is
+    const ms = waitedForDraw ? Date.now() - t0 : quietAt - t0 - 400;
     const state = await page.evaluate(() => {
       // A workspace is mounted on <body>, outside <main> (W1), so read the whole page.
       const text = document.body.innerText || "";
