@@ -43,6 +43,8 @@ export interface FakeDb {
    *  read-only chat turn does NOT globally invalidate the dashboard caches. */
   bumpDataVersionCalls: number;
   domainVersions: Record<string, number>;
+  /** The version lookup fails (a database under load): getDataVersions throws. */
+  failDataVersions?: boolean;
   lastBumpedDomains: string[];
   /** The preferences table (key → value), which record details live in. */
   preferences?: Record<string, string>;
@@ -132,7 +134,10 @@ export function makeFakeStorage(db: FakeDb) {
     // Per-domain versions (migration 20260825). A write bumps only the domains
     // it touched; an empty list means "could not classify", which moves the
     // account-wide epoch and therefore invalidates every cache key.
-    getDataVersions: async () => ({ epoch: db.bumpDataVersionCalls, ...db.domainVersions }),
+    getDataVersions: async () => {
+      if (db.failDataVersions) throw new Error("version lookup failed");
+      return { epoch: db.bumpDataVersionCalls, ...db.domainVersions };
+    },
     bumpDataVersions: async (domains: string[] = []) => {
       db.bumpDataVersionCalls++;
       db.lastBumpedDomains = [...domains];
