@@ -18,7 +18,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { hashNavigate } from "@/lib/hashNavigate";
 import { MODES_ROUTE, modeRoute } from "@/lib/ai-modes-client";
 import { WORKSPACES, type WorkspaceKind } from "@/components/workspace/WorkspaceShell";
-import type { AiMode } from "@shared/ai-modes";
+import { MAX_PINNED_MODES, type AiMode } from "@shared/ai-modes";
 import { ModeGlyph, MODE_ICON_COMPONENTS, modeHsl } from "./ModeIcon";
 import { CHAT_APPS } from "@/components/chat/chat-apps";
 
@@ -93,13 +93,7 @@ export function ModesSheet({ open, onOpenChange, state, onOpenWorkspace, onOpenA
             )}
           </section>
 
-          <button type="button" onClick={() => go(`${MODES_ROUTE}?new=1`)} className="aurora-tile pressable w-full p-3 rounded-2xl flex items-start gap-3 text-left" data-testid="modes-sheet-create">
-            <span className="h-9 w-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0"><Plus className="h-5 w-5" /></span>
-            <span className="min-w-0">
-              <span className="text-sm font-bold block">Create Mode</span>
-              <span className="text-[12px] text-muted-foreground block">Build your own AI mode. Describe what you want your AI to do — we'll build a workspace around it.</span>
-            </span>
-          </button>
+          <CreateYourOwn onGo={go} />
 
           <section aria-label="Pages">
             <p className="text-sm font-bold mb-2">Go to</p>
@@ -118,12 +112,49 @@ export function ModesSheet({ open, onOpenChange, state, onOpenWorkspace, onOpenA
   );
 }
 
+const CREATE_EXAMPLES = [
+  "An AI that helps me become more disciplined",
+  "A business strategist that challenges my ideas",
+  "An AI that teaches me Spanish through conversation",
+  "A mechanic that knows my vehicles and their maintenance",
+];
+
+/**
+ * Create Your Own AI (owner, 2026-11-29): say what you want in your own words
+ * — any kind of specialist, no categories. What is typed goes to the builder,
+ * which shows a PROPOSAL to review; nothing is saved from here (AM4).
+ */
+function CreateYourOwn({ onGo }: { onGo: (href: string) => void }) {
+  const [text, setText] = useState("");
+  const said = text.trim();
+  const build = (words: string) => onGo(words ? `${MODES_ROUTE}?new=1&describe=${encodeURIComponent(words)}` : `${MODES_ROUTE}?new=1`);
+  return (
+    <section aria-label="Create your own AI" className="aurora-card p-3.5" data-testid="modes-sheet-create-card">
+      <p className="text-sm font-bold flex items-center gap-1.5"><Sparkles className="h-4 w-4 text-primary" /> Create Your Own AI</p>
+      <p className="text-[12px] text-muted-foreground mt-0.5">Describe the AI you want. Portol builds it — its name, personality, look and what it knows about you — for you to review.</p>
+      <form className="mt-2.5 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); build(said); }}>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={1500} aria-label="Describe the AI you want" placeholder="Create an AI that…"
+          className="flex-1 min-w-0 rounded-2xl border border-border bg-background px-3 py-2 text-[16px] sm:text-sm outline-none focus:border-primary/60 resize-none" data-testid="modes-sheet-describe" />
+        <button type="submit" className="h-10 px-4 rounded-full bg-primary text-primary-foreground text-sm font-semibold shrink-0 flex items-center gap-1.5" data-testid="modes-sheet-create">
+          <Plus className="h-4 w-4" /> {said ? "Create" : "Start"}
+        </button>
+      </form>
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar mt-2.5 -mx-1 px-1" data-swipe-ignore>
+        {CREATE_EXAMPLES.map((ex) => (
+          <button key={ex} type="button" onClick={() => setText(ex)} className="shrink-0 text-[11.5px] rounded-full border border-border px-2.5 py-1 text-muted-foreground" data-testid="modes-sheet-example">{ex}</button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const MODE_TILE = "aurora-mode pressable shrink-0 min-w-[68px] px-2.5 py-2.5 rounded-2xl text-[11.5px] font-medium flex flex-col items-center justify-center gap-1.5";
 
 /** The home's AI Modes row. Chat focuses the box; the rest open their own app. */
 export function ModeTiles({ state, onOpenWorkspace, onFocusChat }: { state: ModesState; onOpenWorkspace: (kind: WorkspaceKind) => void; onFocusChat?: () => void }) {
   const [open, setOpen] = useState(false);
-  const pinned = (state.modes ?? []).filter((m) => m.pinned);
+  // Five in the row; every other mode is under More.
+  const pinned = (state.modes ?? []).filter((m) => m.pinned).slice(0, MAX_PINNED_MODES);
   return (
     <>
       <div className="flex items-stretch gap-2 overflow-x-auto no-scrollbar -mx-4 px-4 pb-1" data-swipe-ignore>

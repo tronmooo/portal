@@ -9,6 +9,13 @@
 // Plus Settings, where every part can be changed — by hand, or by saying what
 // to change (a proposal to review and apply, W5).
 //
+// Chat first (owner, 2026-11-29: "the conversation should remain the central
+// experience"): a mode OPENS on its conversation, which begins with the
+// mode's own greeting and carries no shortcut buttons; the other tabs sit
+// after it. A wish about the mode itself said in that conversation ("be more
+// direct with me") comes back as a change to review under the reply; Apply
+// writes it to the mode's setup, so it holds in every later conversation.
+//
 // A tab is a view: once opened it stays mounted (WA1), so a conversation is
 // not lost by looking at another tab. Opening any tab writes nothing (Rule 3).
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,15 +27,15 @@ import { useConfirmArm } from "@/hooks/useConfirmArm";
 import { getUserToday } from "@shared/timezone";
 import { useAiModes, MODES_ROUTE, modeRoute } from "@/lib/ai-modes-client";
 import { aiErrorText, useUnsavedWarning } from "@/components/workspace/WorkspaceShell";
-import { AiConversation, LoadError, TabPage, WorkspaceTabs, readLastOpened, rememberLastOpened } from "@/components/workspace/WorkspaceApp";
+import { AiConversation, LoadError, TabPage, WorkspaceTabs, rememberLastOpened } from "@/components/workspace/WorkspaceApp";
 import { ExecWidgetBody } from "@/components/dashboard/ExecWidgetBody";
 import { ModeFrame } from "@/components/modes/ModeFrame";
-import { MODE_ICON_COMPONENTS, modeHsl } from "@/components/modes/ModeIcon";
+import { MODE_ICON_COMPONENTS, ModeGlyph, modeHsl } from "@/components/modes/ModeIcon";
 import { ModeEditor } from "@/components/modes/ModeEditor";
 import { ChartsTab, LogTab, RemindersPanel } from "@/components/modes/ModeParts";
 import { useQuery } from "@tanstack/react-query";
 import {
-  MODE_SOURCE_LABELS, describeModeChanges, exportModeTemplate, modeMemoryApp, parseModeDigest, sanitizeAiMode,
+  MAX_PINNED_MODES, MODE_SOURCE_LABELS, describeModeChanges, exportModeTemplate, modeGreeting, modeMemoryApp, parseModeDigest, sanitizeAiMode,
   type AiMode, type ModeDigest, type ModeInsight, type ModeTab,
 } from "@shared/ai-modes";
 
@@ -288,7 +295,7 @@ function SettingsTab({ mode, draft, setDraft, saving, onSave, onUndo, onDeleted 
       <section className="mt-4 flex flex-wrap gap-2">
         <button type="button" onClick={() => void m.update(mode.id, { pinned: !mode.pinned }).catch((err) => toast({ title: "Couldn't change the pin", description: aiErrorText(err), variant: "destructive" }))}
           className="h-8 px-3 rounded-full border border-border text-xs flex items-center gap-1" data-testid="mode-settings-pin">
-          {mode.pinned ? <><PinOff className="h-3.5 w-3.5" /> Unpin from the Chat page</> : <><Pin className="h-3.5 w-3.5" /> Pin to the Chat page</>}
+          {mode.pinned ? <><PinOff className="h-3.5 w-3.5" /> Unpin from the Chat page</> : <><Pin className="h-3.5 w-3.5" /> Pin to the Chat page ({(m.modes ?? []).filter((x) => x.pinned).length} of {MAX_PINNED_MODES})</>}
         </button>
         <button type="button" onClick={() => void m.duplicate(mode.id).then((copy) => { if (copy) hashNavigate(modeRoute(copy.id)); }).catch((err) => toast({ title: "Couldn't duplicate it", description: aiErrorText(err), variant: "destructive" }))}
           className="h-8 px-3 rounded-full border border-border text-xs flex items-center gap-1"><Copy className="h-3.5 w-3.5" /> Duplicate</button>
@@ -307,6 +314,33 @@ function SettingsTab({ mode, draft, setDraft, saving, onSave, onUndo, onDeleted 
   );
 }
 
+/**
+ * A change to the mode asked for in its own conversation. Nothing is written
+ * until Apply; after it the mode's setup holds the change for good.
+ */
+function ModeChangeCard({ proposal, blocked, onApply }: { proposal: { mode: AiMode; changes: string[] }; blocked: boolean; onApply: (next: AiMode) => Promise<boolean> }) {
+  const [state, setState] = useState<"open" | "applying" | "applied" | "discarded">("open");
+  if (state === "discarded") return <p className="text-[11px] opacity-70" data-testid="mode-chat-change-discarded">Not changed.</p>;
+  return (
+    <div className="rounded-xl border border-primary/40 bg-background/60 p-2.5 text-foreground" data-testid="mode-chat-change">
+      <p className="text-xs font-bold flex items-center gap-1.5"><Wand2 className="h-3.5 w-3.5 text-primary" /> {state === "applied" ? "Saved to this mode" : "Change this mode for good?"}</p>
+      <ul className="text-[13px] list-disc pl-5 mt-1 space-y-0.5">{proposal.changes.map((c) => <li key={c}>{c}</li>)}</ul>
+      {state !== "applied" && (
+        <div className="flex flex-wrap items-center gap-2 mt-2">
+          <button type="button" disabled={state === "applying" || blocked} title={blocked ? "Save or undo your edits in Settings first" : undefined}
+            onClick={async () => { setState("applying"); setState((await onApply(proposal.mode)) ? "applied" : "open"); }}
+            className="h-8 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50 flex items-center gap-1" data-testid="mode-chat-change-apply">
+            {state === "applying" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null} Apply
+          </button>
+          <button type="button" disabled={state === "applying"} onClick={() => setState("discarded")} className="h-8 px-3 rounded-full border border-border text-xs" data-testid="mode-chat-change-discard">Not now</button>
+          {blocked && <span className="text-[11px] text-muted-foreground">Save or undo your edits in Settings first.</span>}
+        </div>
+      )}
+      {state === "applied" && <p className="text-[11px] text-muted-foreground mt-1">It holds in every conversation from here. Change it back any time in Settings.</p>}
+    </div>
+  );
+}
+
 /** One mode per mount: hopping to another mode from the strip starts its own tabs, draft and conversation. */
 export default function ModeWorkspacePage({ params }: { params?: { id?: string } }) {
   const id = String(params?.id || "");
@@ -318,7 +352,8 @@ function ModeWorkspace({ id }: { id: string }) {
   const { toast } = useToast();
   const mode = m.modes?.find((x) => x.id === id) ?? null;
   const app = `mode:${id}`;
-  const [active, setActive] = useState<string>(() => readLastOpened(app).tab || "");
+  // A mode opens on its conversation, whatever tab was open last time.
+  const [active, setActive] = useState<string>("");
   const [visited, setVisited] = useState<Set<string>>(() => new Set());
   const [sendNow, setSendNow] = useState<{ text: string; key: number } | null>(null);
   const [draft, setDraft] = useState<AiMode | null>(null);
@@ -337,10 +372,10 @@ function ModeWorkspace({ id }: { id: string }) {
   useUnsavedWarning(dirty);
 
   const tabIds = useMemo(() => (mode ? [...mode.tabs.map((t) => t.id), SETTINGS] : []), [mode]);
-  const current = tabIds.includes(active) ? active : (mode?.tabs[0]?.id ?? SETTINGS);
+  const chatTab = mode?.tabs.find((t) => t.kind === "chat");
+  const current = tabIds.includes(active) ? active : (chatTab?.id ?? mode?.tabs[0]?.id ?? SETTINGS);
   useEffect(() => { if (mode) setVisited((v) => (v.has(current) ? v : new Set(v).add(current))); }, [current, mode]);
   const pick = (t: string) => { setActive(t); rememberLastOpened(app, { tab: t }); };
-  const chatTab = mode?.tabs.find((t) => t.kind === "chat");
 
   const save = async (): Promise<boolean> => {
     if (!mode || !draft || !dirty) return true;
@@ -405,7 +440,8 @@ function ModeWorkspace({ id }: { id: string }) {
       sub={mode.tagline || "Custom AI workspace"}
       onClose={async () => { if (!(await save())) return false; hashNavigate("/chat"); }}
       tabs={<WorkspaceTabs label={`${mode.name} tabs`} active={current} onPick={pick}
-        tabs={[...mode.tabs.map((t) => ({ id: t.id, label: t.title })), { id: SETTINGS, label: "Settings", icon: Settings }]} />}
+        // The conversation leads the strip; the stored order (Chat last) is unchanged.
+        tabs={[...mode.tabs.filter((t) => t.kind === "chat"), ...mode.tabs.filter((t) => t.kind !== "chat")].map((t) => ({ id: t.id, label: t.title })).concat([{ id: SETTINGS, label: "Settings", icon: Settings } as any])} />}
     >
       {mode.tabs.map((t) => {
         if (!visited.has(t.id) && t.id !== current) return null;
@@ -417,9 +453,23 @@ function ModeWorkspace({ id }: { id: string }) {
                 testId="mode-chat"
                 memoryApp={modeMemoryApp(mode.id)}
                 accessLine={<p className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap" data-testid="mode-chat-reads"><ShieldCheck className="h-3.5 w-3.5 shrink-0" />{readsLine(mode)}<button type="button" className="underline" onClick={() => pick(SETTINGS)}>Change</button></p>}
-                intro={`${mode.name}. ${mode.tagline || "Ask me anything."}`}
-                suggestions={mode.prompts}
+                intro={modeGreeting(mode)}
+                greet={(who) => modeGreeting(mode, { name: who.name, since: who.since })}
+                // No shortcut buttons in the conversation: it starts with the mode's greeting and the box.
+                suggestions={[]}
+                openingAs="bubble"
+                avatar={<ModeGlyph icon={mode.icon} color={mode.color} theme={mode.theme} size="sm" />}
                 placeholder={`Talk to ${mode.name}…`}
+                renderCard={(card) => (
+                  <ModeChangeCard proposal={card as { mode: AiMode; changes: string[] }} blocked={dirty}
+                    onApply={async (next) => {
+                      try {
+                        const { id: _i, createdAt: _c, updatedAt: _u, pinned: _p, ...patch } = next;
+                        await m.update(mode.id, patch);
+                        return true;
+                      } catch (err) { toast({ title: "Couldn't apply that change", description: aiErrorText(err), variant: "destructive" }); return false; }
+                    }} />
+                )}
                 sendNow={sendNow}
                 onHandoff={(text) => {
                   // The main chat is where records are written (it has the app's
@@ -431,7 +481,10 @@ function ModeWorkspace({ id }: { id: string }) {
                   const r = await apiRequest("POST", "/api/workspace/modes/chat", { modeId: mode.id, messages: turns });
                   const j = await r.json();
                   if (!j || typeof j.answer !== "string") throw new Error("The AI returned nothing.");
-                  return { answer: j.answer, note: j.note, remembered: j.remembered };
+                  // A change to the mode itself comes back as a proposal: cleaned here like any other, drawn under the reply.
+                  const proposed = j.proposal?.mode ? sanitizeAiMode(j.proposal.mode, { id: mode.id, keepJournal: true }) : null;
+                  const changes = proposed ? describeModeChanges(mode, proposed) : [];
+                  return { answer: j.answer, note: j.note, remembered: j.remembered, ...(proposed && changes.length ? { card: { mode: proposed, changes } } : {}) };
                 }}
               />
             ) : t.kind === "insights" ? <InsightsTab mode={mode} tab={t} />

@@ -195,6 +195,9 @@ export function lookFromWords(text: string): Partial<ModeTheme> & { color?: Mode
 }
 
 export const MAX_MODES = 40;
+/** How many modes sit in the main AI row; the rest are under More (owner, 2026-11-29: "five user-selected modes"). */
+export const MAX_PINNED_MODES = 5;
+export const MAX_GREETING = 240;
 export const MAX_MODE_TABS = 8;
 export const DEFAULT_MODE_TABS = 5;
 export const MAX_TAB_WIDGETS = 6;
@@ -258,6 +261,8 @@ export interface AiMode {
   theme: ModeTheme;
   /** One line under the name. */
   tagline: string;
+  /** The first thing it says when its conversation opens, in its own voice. */
+  greeting: string;
   /** How it talks ("warm and direct"). */
   personality: string;
   /** What it does and how — the system prompt's own part. */
@@ -425,6 +430,7 @@ export function sanitizeAiMode(raw: unknown, opts: { id?: string; now?: Date; ke
     id, name, icon, color,
     theme: sanitizeModeTheme(r.theme, color),
     tagline: clip(r.tagline, 120),
+    greeting: clip(r.greeting, MAX_GREETING),
     personality: clip(r.personality, 200),
     instructions: clipText(r.instructions, MAX_INSTRUCTIONS),
     access,
@@ -496,7 +502,7 @@ export function duplicateMode(modes: readonly AiMode[], id: string, now: Date): 
 }
 
 /** Fields a PATCH may change. `id`, `createdAt` never change. */
-export const MODE_PATCH_KEYS = ["name", "icon", "color", "theme", "tagline", "personality", "instructions", "access", "remember", "tabs", "prompts", "reminders", "checkins", "pinned"] as const;
+export const MODE_PATCH_KEYS = ["name", "icon", "color", "theme", "tagline", "greeting", "personality", "instructions", "access", "remember", "tabs", "prompts", "reminders", "checkins", "pinned"] as const;
 
 export function applyModePatch(mode: AiMode, patch: unknown, now: Date): AiMode | null {
   if (!patch || typeof patch !== "object") return null;
@@ -539,8 +545,9 @@ export interface ModeTemplate {
   /** Words that point at this template. */
   re: RegExp;
   suggestJournal?: boolean;
-  mode: Omit<AiMode, "id" | "pinned" | "createdAt" | "updatedAt" | "remember" | "template" | "tabs" | "reminders" | "checkins" | "theme"> & {
+  mode: Omit<AiMode, "id" | "pinned" | "createdAt" | "updatedAt" | "remember" | "template" | "tabs" | "reminders" | "checkins" | "theme" | "greeting"> & {
     theme?: ModeTheme;
+    greeting?: string;
     tabs: Array<{ title: string; kind: ModeTabKind; widgets?: W[]; focus?: string; graphs?: Array<Omit<WellnessWidget, "id">>; range?: WellnessRange; tracker?: ModeTrackerSpec }>;
     reminders?: Array<Omit<ModeReminder, "id">>;
     checkins?: Array<Omit<ModeCheckin, "id" | "enabled">>;
@@ -791,11 +798,39 @@ export const TEMPLATE_THEMES: Record<string, ModeTheme> = {
   research: { scene: "prism", accent2: "cyan", motion: "still", glow: true },
   productivity: { scene: "grid", accent2: "gold", motion: "calm", glow: true },
 };
+/** What each built-in template says first: one open question in its own voice, never a menu. */
+export const TEMPLATE_GREETINGS: Record<string, string> = {
+  "life-coach": "What's something in your life you'd like to change but haven't quite figured out how to yet?",
+  reflection: "I'm glad you're here. What's been on your mind today?",
+  finance: "What's the money question that's been sitting at the back of your mind?",
+  fitness: "How is your body feeling today — and what are we training for?",
+  nutrition: "What did eating look like for you today?",
+  business: "What's the decision in your business you keep going back and forth on?",
+  vehicle: "Which vehicle are we looking at, and what's it doing?",
+  career: "Where do you want your work to be a year from now?",
+  learning: "What are you trying to learn, and how much do you already know?",
+  travel: "Where are you thinking of going?",
+  research: "What question are we trying to answer?",
+  productivity: "What's the one thing that would make today a good day if it got done?",
+};
+
+/**
+ * What a mode says when its conversation opens. Its own greeting; else its
+ * name and line. `since` is how long ago they last talked ("3 days ago"),
+ * when the mode remembers: someone returning is welcomed back.
+ */
+export function modeGreeting(mode: Pick<AiMode, "name" | "tagline" | "greeting">, who: { name?: string; since?: string | null } = {}): string {
+  const first = (who.name || "").trim().split(/\s+/)[0] || "";
+  const base = mode.greeting || `I'm ${mode.name}. ${mode.tagline ? `${mode.tagline.replace(/[.!?]+$/, "")}. ` : ""}What would you like to talk about?`;
+  if (who.since) return `Good to see you again${first ? `, ${first}` : ""}. ${base}`;
+  return first && !mode.greeting ? `Hi ${first}. ${base}` : base;
+}
+
 export const templateTheme = (t: ModeTemplate): ModeTheme => sanitizeModeTheme(t.mode.theme ?? TEMPLATE_THEMES[t.key], t.mode.color);
 
 /** A template → a new mode (not saved). */
 export function modeFromTemplate(t: ModeTemplate, existing: readonly AiMode[], now: Date): AiMode {
-  return sanitizeAiMode({ ...t.mode, theme: templateTheme(t), template: t.key, remember: true, pinned: false }, { id: newModeId(existing, t.mode.name), now, keepJournal: false })!;
+  return sanitizeAiMode({ ...t.mode, theme: templateTheme(t), greeting: t.mode.greeting ?? TEMPLATE_GREETINGS[t.key], template: t.key, remember: true, pinned: false }, { id: newModeId(existing, t.mode.name), now, keepJournal: false })!;
 }
 
 const NAME_FILLER = /^(?:an?|the|my)\s+(?:ai|assistant|mode|app)?\s*(?:that|which|who|to)?\s*(?:helps?|lets?)?\s*(?:me)?\s*(?:to)?\s*/i;
@@ -845,7 +880,7 @@ export function inferModeFromText(text: string, existing: readonly AiMode[], now
 export function reviseModeByRules(mode: AiMode, instruction: string, now: Date): AiMode | null {
   const said = clip(instruction, 400);
   let m: RegExpMatchArray | null;
-  if ((m = said.match(/\b(?:rename|call)\s+(?:it|this|the mode|this mode)?\s*(?:to|as)?\s*["“]?([^"”]{2,40})["”]?$/i))) {
+  if ((m = said.match(/\b(?:rename|call)\s+(?:it|this|the mode|this mode|yourself)?\s*(?:to|as)?\s*["“]?([^"”]{2,40})["”]?$/i)) || (m = said.match(/\bchange your name to\s+["“]?([^"”]{2,40})["”]?$/i))) {
     return applyModePatch(mode, { name: m[1].trim() }, now);
   }
   if ((m = said.match(/\b(?:remove|delete|drop)\s+(?:the\s+)?["“]?([^"”]+?)["”]?\s+tab\b/i))) {
@@ -865,6 +900,18 @@ export function reviseModeByRules(mode: AiMode, instruction: string, now: Date):
     const tabs = [...mode.tabs.slice(0, chatAt), tab, ...mode.tabs.slice(chatAt)];
     return applyModePatch(mode, { tabs }, now);
   }
+  // "Change your appearance" with nothing named: the next scene and a fresh pair of colors, for the person to review.
+  if (/\b(change|switch|new|different|refresh|another)\b[^.]*\b(appearance|look|background|theme|scene)\b/i.test(said) && Object.keys(lookFromWords(said)).length === 0 && !/\blook(s|ing)?\s+(like|at)\b/i.test(said)) {
+    const scene = MODE_SCENES[(MODE_SCENES.indexOf(mode.theme.scene) + 1) % (MODE_SCENES.length - 1)]; // never lands on "plain"
+    const color = MODE_COLOR_NAMES[(MODE_COLOR_NAMES.indexOf(mode.color) + 3) % MODE_COLOR_NAMES.length];
+    return applyModePatch(mode, { color, theme: { ...mode.theme, scene, accent2: defaultModeTheme(color).accent2 } }, now);
+  }
+  // What it should pay attention to: added to its instructions, word for word.
+  if ((m = said.match(/\b(?:focus|concentrate|pay (?:more )?attention)\s+(?:more\s+|less\s+|mainly\s+|mostly\s+)?on\s+(.{3,200})$/i))) {
+    const line = `Focus ${/\bless\b/i.test(said) ? "less" : "more"} on ${m[1].replace(/[.!]+$/, "").trim()}.`;
+    if (mode.instructions.includes(line)) return null;
+    return applyModePatch(mode, { instructions: clipText(`${mode.instructions}\n${line}`, MAX_INSTRUCTIONS) }, now);
+  }
   // How it looks: only when the words are about the look, so "be more intense" stays a matter of tone.
   if (/\b(background|backdrop|look(?:s|ing)?|theme|colou?rs?|animation|motion|appearance|vibe|glow|gradient|visual|scene|wallpaper)\b/i.test(said)) {
     const look = lookFromWords(said);
@@ -877,10 +924,41 @@ export function reviseModeByRules(mode: AiMode, instruction: string, now: Date):
     }
     return null;
   }
-  if (/\b(be|sound|talk|act)\s+(more|less)\b/i.test(said) || /\b(tone|personality)\b/i.test(said) || /\bmake\s+(?:it|this|the)\b.*\b(more|less)\b/i.test(said)) {
-    return applyModePatch(mode, { personality: clip(`${mode.personality}; ${said}`, 200) }, now);
+  if (/\b(be|sound|talk|act|speak)\s+(more|less)\b/i.test(said) || /\b(tone|personality)\b/i.test(said) || /\bmake\s+(?:it|this|the)\b.*\b(more|less)\b/i.test(said)
+    || /^(?:please\s+)?(?:stop|don't|do not|quit)\s+(?:being|asking|using|giving)\b/i.test(said)) {
+    // The newest wish leads, so a long history of wishes never pushes it out of the line.
+    const wish = said.replace(/[.!]+$/, "").replace(/\s+with me\b/i, "");
+    return applyModePatch(mode, { personality: clip([wish, ...mode.personality.split(/;\s*/).filter((x) => x && x.toLowerCase() !== wish.toLowerCase())].join("; "), 200) }, now);
   }
   return null;
+}
+
+/**
+ * Is this message, said IN a mode's own conversation, an instruction about
+ * the mode itself — how it talks, looks, what it is called or what it pays
+ * attention to — rather than something to talk about? ("Be more direct with
+ * me", "Change your appearance", "Focus more on my financial progress".)
+ * Such a wish is a change to the mode's saved setup, proposed for the person
+ * to apply (AM4), never a mood that lasts one reply. Deliberately narrow: the
+ * message must address the mode ("you", "your", an imperative), so "I want to
+ * focus more on my health" is still just conversation. Asking it to REMEMBER
+ * something is its memory's business (`explicitMemoryRequest`), not this.
+ */
+export function isModeChangeRequest(message: string): boolean {
+  const said = clip(message, 400);
+  if (said.length < 6 || said.length > 300 || /\?\s*$/.test(said)) return false;
+  if (/^(?:please\s+|can you\s+|could you\s+)?remember\b/i.test(said)) return false;
+  const lead = "^(?:ok(?:ay)?[,.]?\\s+|hey[,.]?\\s+|please\\s+|can you\\s+|could you\\s+|i(?:'d| would) like you to\\s+|i want you to\\s+|i need you to\\s+|from now on[,]?\\s+(?:please\\s+)?|going forward[,]?\\s+(?:please\\s+)?)*";
+  const tests = [
+    new RegExp(`${lead}(?:be|sound|talk|act|speak)\\s+(?:a (?:bit|little)\\s+|much\\s+|way\\s+)?(?:more|less)\\b`, "i"),
+    new RegExp(`${lead}(?:stop|don't|do not|quit)\\s+(?:being|asking|using|giving|sugar-?coating)\\b`, "i"),
+    new RegExp(`${lead}(?:focus|concentrate)\\s+(?:more\\s+|less\\s+|mainly\\s+|mostly\\s+)?on\\b`, "i"),
+    new RegExp(`${lead}(?:change|switch|update|refresh)\\s+(?:your|the)\\s+(?:appearance|look|background|theme|colou?rs?|icon|name|greeting|personality|tone|style)\\b`, "i"),
+    new RegExp(`${lead}make\\s+(?:your|the)\\s+(?:background|appearance|look|colou?rs?|theme)\\b`, "i"),
+    new RegExp(`${lead}(?:rename yourself|call yourself|change your name)\\b`, "i"),
+    /\bfrom now on\b.*\b(?:you|your)\b/i,
+  ];
+  return tests.some((re) => re.test(said));
 }
 
 /** One line per difference between two versions of a mode, for the person to review before applying. */
@@ -893,6 +971,7 @@ export function describeModeChanges(before: AiMode, after: AiMode): string[] {
   if (before.theme.motion !== after.theme.motion) out.push(`Animation: ${MODE_MOTION_LABELS[before.theme.motion]} → ${MODE_MOTION_LABELS[after.theme.motion]}`);
   if (before.theme.glow !== after.theme.glow) out.push(after.theme.glow ? "Icon glow on" : "Icon glow off");
   if (before.tagline !== after.tagline) out.push("Tagline changed");
+  if (before.greeting !== after.greeting) out.push(`Greeting: ${after.greeting || "(its name and line)"}`);
   if (before.personality !== after.personality) out.push(`Personality: ${after.personality || "(none)"}`);
   if (before.instructions !== after.instructions) out.push("Instructions changed");
   const added = after.access.filter((s) => !before.access.includes(s));
@@ -915,7 +994,7 @@ export function describeModeChanges(before: AiMode, after: AiMode): string[] {
 export const MODE_SCHEMA_PROMPT =
   `A mode is JSON: {"name": "2–40 chars", "icon": one of ${JSON.stringify(MODE_ICONS)}, "color": one of ${JSON.stringify(MODE_COLOR_NAMES)}, ` +
   `"theme": {"scene": one of ${JSON.stringify(MODE_SCENES)} (${MODE_SCENES.map((k) => `${k}: ${MODE_SCENE_LABELS[k].mood}`).join("; ")}), "accent2": a second color from the same list that makes a good gradient with "color", "motion": "calm"|"lively"|"still", "glow": true|false} — the look should fit the mode's purpose and personality, ` +
-  `"tagline": "one line", "personality": "how it talks, one line", "instructions": "what it does and how, in the first person of the user ('Help me …'), under 1500 chars", ` +
+  `"tagline": "one line", "greeting": "the FIRST thing it says when its conversation opens: one open question or line in its own voice, under 200 chars, specific to its purpose (never a list of options, never the user's name)", "personality": "how it talks, one line", "instructions": "what it does and how, in the first person of the user ('Help me …'), under 1500 chars", ` +
   `"access": a list from ${JSON.stringify(MODE_SOURCES.filter((s) => s !== "journal"))} — only what the purpose needs, ` +
   `"tabs": ${DEFAULT_MODE_TABS} tabs by default (at most ${MAX_MODE_TABS}), the LAST one {"title":"Chat","kind":"chat"}; every other tab is one of:\n` +
   `  {"title":"…","kind":"overview","widgets":[CARD,…]}  (what it's for, suggested conversations, cards)\n` +

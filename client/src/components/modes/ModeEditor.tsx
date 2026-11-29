@@ -245,6 +245,11 @@ export function ModeEditor({ value, onChange, suggestJournal }: { value: AiMode;
           <input id="mode-personality" value={value.personality} maxLength={200} onChange={(e) => set({ personality: e.target.value })} className={field} data-testid="mode-personality" />
         </div>
         <div>
+          <label className={label} htmlFor="mode-greeting">Greeting — the first thing it says</label>
+          <textarea id="mode-greeting" value={value.greeting} maxLength={240} rows={2} onChange={(e) => set({ greeting: e.target.value })}
+            placeholder="Left empty, it opens with its name and line." className={`${field} resize-y`} data-testid="mode-greeting" />
+        </div>
+        <div>
           <label className={label} htmlFor="mode-instructions">Instructions — what it does for you</label>
           <textarea id="mode-instructions" value={value.instructions} maxLength={2000} rows={5} onChange={(e) => set({ instructions: e.target.value })}
             className={`${field} resize-y`} data-testid="mode-instructions" />

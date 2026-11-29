@@ -315,7 +315,7 @@ export function AiAccessLine({ app, onChange }: { app: WorkspaceAiApp; onChange:
 
 // ── AI conversation ──────────────────────────────────────────────────────────
 
-export interface ConversationReply { answer: string; note?: string; /** What the AI kept from this exchange. */ remembered?: string[] }
+export interface ConversationReply { answer: string; note?: string; /** What the AI kept from this exchange. */ remembered?: string[]; /** Something for `renderCard` to draw under this reply (a proposed change to review). */ card?: unknown }
 interface MemoryView extends AiMemory { remember: boolean; name: string }
 const memoryQueryKey = (app: MemoryApp) => [`/api/workspace/memory/${app}`];
 
@@ -394,8 +394,14 @@ export function MemoryPanel({ app, view, onChanged, onClose }: { app: MemoryApp;
  * this sitting only, and the screen says which.
  */
 export function AiConversation({
-  app, ask, intro, suggestions, placeholder, boundary, testId, footer, memoryApp, greet, wrapUp, onSaveReply, accessLine, sendNow, onHandoff,
+  app, ask, intro, suggestions, placeholder, boundary, testId, footer, memoryApp, greet, wrapUp, onSaveReply, accessLine, sendNow, onHandoff, renderCard, openingAs = "line", avatar,
 }: {
+  /** Draws a reply's `card` under it (this sitting only; it is never part of the saved conversation). */
+  renderCard?: (card: unknown) => ReactNode;
+  /** "bubble": the opening is the AI's first message, drawn like one (a chat-first screen). */
+  openingAs?: "line" | "bubble";
+  /** Shown beside the AI's messages. */
+  avatar?: ReactNode;
   /** Offers "Do this in Portol chat" under each reply: hands the question that led to it to the main chat, which can act on records. */
   onHandoff?: (text: string) => void;
   /** In place of the workspace AI-access line (a custom AI Mode carries its own switches). */
@@ -420,7 +426,7 @@ export function AiConversation({
   /** The opening line, once it is known who is here and when they last talked. */
   greet?: (who: { name: string; since: string | null; memories: number }) => string;
 }) {
-  type Shown = ChatTurn & { note?: string; remembered?: string[] };
+  type Shown = ChatTurn & { note?: string; remembered?: string[]; card?: unknown };
   const qc = useQueryClient();
   const { toast } = useToast();
   const { confirm, isArmed } = useConfirmArm();
@@ -466,7 +472,7 @@ export function AiConversation({
     setBusy(true);
     try {
       const reply = await ask(next.map(({ role, content }) => ({ role, content })));
-      setTurns((t) => [...t, { role: "assistant", content: reply.answer, note: reply.note, remembered: reply.remembered }]);
+      setTurns((t) => [...t, { role: "assistant", content: reply.answer, note: reply.note, remembered: reply.remembered, card: reply.card }]);
       // The server saved the exchange and anything it kept: read it back.
       if (memoryApp) void qc.invalidateQueries({ queryKey: memoryQueryKey(memoryApp) });
     } catch (err) {
@@ -528,7 +534,12 @@ export function AiConversation({
           )}
           {turns.length === 0 && (
             <div className="pt-2">
-              <p className="text-sm text-muted-foreground" data-testid={`${testId}-opening`}>{opening}</p>
+              {openingAs === "bubble" ? (
+                <div className="flex items-end gap-2 justify-start">
+                  {avatar}
+                  <p className="max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[15px] leading-relaxed bg-muted" data-testid={`${testId}-opening`}>{opening}</p>
+                </div>
+              ) : <p className="text-sm text-muted-foreground" data-testid={`${testId}-opening`}>{opening}</p>}
               <div className="flex flex-wrap gap-1.5 mt-3">
                 {suggestions.map((s) => (
                   <button key={s} type="button" disabled={busy} onClick={() => void send(s)}
@@ -540,7 +551,8 @@ export function AiConversation({
             </div>
           )}
           {turns.map((t, i) => (
-            <div key={i} className={`flex ${t.role === "user" ? "justify-end" : "justify-start"}`}>
+            <div key={i} className={`flex items-end gap-2 ${t.role === "user" ? "justify-end" : "justify-start"}`}>
+              {t.role === "assistant" && avatar}
               <div className={`max-w-[88%] rounded-2xl px-3 py-2 text-sm whitespace-pre-wrap break-words ${t.role === "user" ? "bg-primary text-primary-foreground" : "bg-muted"}`} data-testid={`${testId}-${t.role}`}>
                 {t.content}
                 {t.remembered && t.remembered.length > 0 && (
@@ -561,6 +573,7 @@ export function AiConversation({
                     {savedReplies[i] === "saved" ? "Saved to your journal" : savedReplies[i] === "saving" ? "Saving…" : "Save this to my journal"}
                   </button>
                 )}
+                {t.role === "assistant" && t.card != null && renderCard && <div className="mt-2 whitespace-normal">{renderCard(t.card)}</div>}
               </div>
             </div>
           ))}

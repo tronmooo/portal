@@ -1610,9 +1610,49 @@ personality; words that name nothing known are refused, never guessed. Each
 built-in template has its own look (`TEMPLATE_THEMES`); a shared template
 carries it.
 *Guards:* `tests/ai-mode-looks.test.ts`, `tests/ai-modes.dom.test.tsx`.
-*Not built (2026-11-29):* quick-action buttons, a check-in strip and a status
-panel on the Overview; sizes and drag-to-arrange for a mode's cards; the
-describe box inside the More sheet; AI-generated pictures as backgrounds.
+**AM11. Chat first, and no shortcut buttons** (owner, 2026-11-29: "not a
+collection of quick-action buttons … The conversation should remain the
+central experience. No quick-action buttons, shortcuts, or unnecessary widgets
+cluttering the interface"). A mode OPENS on its conversation, whatever tab was
+open last, and Chat leads its tab strip (the stored order, Chat last, is
+unchanged — AM1). The conversation starts with the mode's own GREETING as its
+first message (`AiMode.greeting`; `modeGreeting`, `shared/ai-modes.ts`: its
+greeting, else its name and line; someone returning to a mode that remembers
+is welcomed back by first name) and carries NO suggestion chips. The builder
+writes the greeting; each template has one (`TEMPLATE_GREETINGS`); Settings
+edits it. Do not add quick actions, check-in strips or status panels to a
+mode: the other tabs stay behind the conversation. More → **Create Your Own
+AI** (`CreateYourOwn`, `AiModesMenu.tsx`) takes the description where the
+person is and hands it to the builder, which shows a proposal (AM4); there are
+no categories to pick from.
+**AM12. A wish about the mode, said to the mode, is a change to its setup**
+(owner, 2026-11-29: "update the mode's persistent configuration rather than
+treating these instructions as temporary conversation requests"). In a mode's
+conversation, a message that addresses the mode itself — how it talks, looks,
+is named or what it attends to (`isModeChangeRequest`: "Be more direct with
+me", "Change your appearance", "Focus more on my financial progress") — is run
+through the same reviser as Settings (`proposeChangeFromChat` →
+`reviseMode`), and the change comes back BESIDE the reply (`proposal`), drawn
+under it (`ModeChangeCard`) as its differences with Apply / Not now. Only
+Apply writes (AM4); the reply is told a change is on offer and never says it
+is saved. The proposal keeps the stored id, date, pin and journal switch. The
+detector is narrow on purpose — "I want to focus more on my health" and any
+question are conversation — and "remember …" is the memory's business (WA13),
+not a setup change. The fixed rules cover tone (the newest wish leads the
+personality line, so it is never the part cut off), focus (a line added to
+the instructions, once), a bare "change your appearance" (the next scene and
+a new pair of colors), and a new name.
+**AM13. Five modes in the main AI row** (`MAX_PINNED_MODES`; owner,
+2026-11-29). The server refuses a sixth pin with the reason and writes
+nothing (`updateMode`); every other mode is under More. The row draws at most
+five.
+*Guards:* `tests/ai-mode-looks.test.ts`, `tests/ai-modes-intel.test.ts`,
+`tests/ai-modes.dom.test.tsx`.
+*Not built (2026-11-29):* an AI-generated picture as a mode's avatar or
+background (its identity is its icon, colors and drawn scene); a mode that
+changes records itself (it hands the request to the main chat, AM5/AM9);
+more than `MAX_MODES` (40) modes; a builder that makes a chat-only mode with
+no other tabs; sizes and drag-to-arrange for a mode's cards.
 *Not built (2026-11-27):* premium (paid) modes; a mode that creates forms
 other than a tracker log, or a dashboard outside its own tabs; editing an
 installed mode's published original; moderation beyond reports.

@@ -12,6 +12,7 @@
 //  - A shared template carries the look; every built-in template has one.
 import { describe, it, expect } from "vitest";
 import {
+  MAX_PINNED_MODES, TEMPLATE_GREETINGS, isModeChangeRequest, modeGreeting,
   MODE_COLOR_NAMES, MODE_ICONS, MODE_SCENES, MODE_TEMPLATES, TEMPLATE_THEMES, applyModePatch, defaultModeTheme, describeModeChanges, exportModeTemplate,
   importModeTemplate, inferModeFromText, lookFromWords, modeFromTemplate, parseAiModes, reviseModeByRules, sanitizeAiMode, sanitizeModeTheme, serializeAiModes,
 } from "../shared/ai-modes";
@@ -103,4 +104,75 @@ describe("changing the look by talking, with no model", () => {
     expect(p.mode.theme.scene).toBe("grid");
     expect(sanitizeAiMode(p.mode, { keepJournal: false })!.theme).toEqual(p.mode.theme);
   });
+});
+
+describe("its own greeting (owner, 2026-11-29: a personalized greeting, chat first)", () => {
+  it("every built-in template opens with one question of its own; a patch may change it", () => {
+    for (const t of MODE_TEMPLATES) {
+      const m = modeFromTemplate(t, [], now);
+      expect(m.greeting, t.key).toBe(TEMPLATE_GREETINGS[t.key]);
+      expect(m.greeting.endsWith("?"), t.key).toBe(true);
+    }
+    expect(applyModePatch(coach(), { greeting: "  Ready when you are.  " }, now)!.greeting).toBe("Ready when you are.");
+    expect(applyModePatch(coach(), { greeting: "x".repeat(900) }, now)!.greeting.length).toBe(240);
+  });
+
+  it("a mode with no greeting opens with its name and line; someone returning is welcomed back by first name", () => {
+    const bare = { name: "Mechanic", tagline: "Knows my cars.", greeting: "" };
+    expect(modeGreeting(bare)).toBe("I'm Mechanic. Knows my cars. What would you like to talk about?");
+    expect(modeGreeting(bare, { name: "Sam Lee" })).toBe("Hi Sam. I'm Mechanic. Knows my cars. What would you like to talk about?");
+    const m = coach();
+    expect(modeGreeting(m, { name: "Sam Lee", since: null })).toBe(m.greeting);
+    expect(modeGreeting(m, { name: "Sam Lee", since: "3 days ago" })).toBe(`Good to see you again, Sam. ${m.greeting}`);
+  });
+
+  it("a greeting change is listed for review", () => {
+    const before = coach();
+    const after = applyModePatch(before, { greeting: "What are we working on?" }, now)!;
+    expect(describeModeChanges(before, after)).toContain("Greeting: What are we working on?");
+  });
+});
+
+describe("a wish about the mode itself, said in its conversation", () => {
+  it("is recognised when it addresses the mode", () => {
+    for (const said of [
+      "Be more direct with me", "Please be less formal", "Change your appearance", "Focus more on my financial progress",
+      "From now on, be more strict", "Make your background more futuristic", "Stop sugarcoating things", "Call yourself Max",
+      "I want you to be more blunt", "Can you talk less like a textbook",
+    ]) expect(isModeChangeRequest(said), said).toBe(true);
+  });
+
+  it("ordinary conversation, a question, and a request to remember are not", () => {
+    for (const said of [
+      "I want to focus more on my health", "I've been having trouble staying consistent lately", "Should I be more direct with my boss?",
+      "Remember my long-term ambitions", "Please remember that I work nights", "What does my week look like?", "I changed my appearance last year",
+      "My manager told me to be more assertive in meetings and I don't know how",
+    ]) expect(isModeChangeRequest(said), said).toBe(false);
+  });
+
+  it("the fixed rules turn each wish into a change to the saved setup", () => {
+    const m = coach();
+    const direct = reviseModeByRules(m, "Be more direct with me", now)!;
+    expect(direct.personality.startsWith("Be more direct")).toBe(true);
+    expect(direct.personality).toContain("Warm");
+    const focus = reviseModeByRules(m, "Focus more on my financial progress", now)!;
+    expect(focus.instructions).toContain("Focus more on my financial progress.");
+    expect(focus.instructions.startsWith(m.instructions)).toBe(true);
+    expect(reviseModeByRules(focus, "Focus more on my financial progress", now)).toBeNull();
+    const look = reviseModeByRules(m, "Change your appearance", now)!;
+    expect(look.theme.scene).not.toBe(m.theme.scene);
+    expect(look.theme.scene).not.toBe("plain");
+    expect(look.color).not.toBe(m.color);
+    expect(look.instructions).toBe(m.instructions);
+    expect(reviseModeByRules(m, "Call yourself Max", now)!.name).toBe("Max");
+  });
+
+  it("the newest wish about tone leads, so it is never the part that gets cut off", () => {
+    let m = coach();
+    for (const wish of ["be more direct", "be less formal", "be more playful", "be more demanding", "be less wordy", "be more curious", "be more blunt"]) m = reviseModeByRules(m, wish, now)!;
+    expect(m.personality.startsWith("be more blunt")).toBe(true);
+    expect(m.personality.length).toBeLessThanOrEqual(200);
+  });
+
+  it("five modes sit in the main row", () => { expect(MAX_PINNED_MODES).toBe(5); });
 });
