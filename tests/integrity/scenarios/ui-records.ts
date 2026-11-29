@@ -137,12 +137,26 @@ scenario({
       ctx.check("db", !!row0 && row0.deleted_at == null, L("set-up: the tracker row exists"));
       const count0 = await ctx.db.count("trackers", "deleted_at=is.null");
 
+      // what the tab asked the server while it should have learned of the tracker, for a failure's detail
+      const traffic: string[] = [];
+      const t0 = Date.now();
+      const onResponse = (r: any) => {
+        try {
+          const u = new URL(r.url());
+          if (!u.pathname.startsWith("/api/")) return;
+          const v = String(r.headers()["x-server-data-version"] || "").replace(/epoch:\d+,?/, "");
+          traffic.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${r.request().method()} ${u.pathname} ${r.status()}${v ? ` [${v.slice(0, 120)}]` : ""}`);
+        } catch { /* not a URL */ }
+      };
+      s.page.on("response", onResponse);
       await goto(s, "/dashboard", "page-dashboard");
       await goto(s, "/trackers", "page-trackers");
       const reloads = watchReloads(s);
       s.problems();
       const card = vis(s, t(`card-tracker-${tr.id}`));
-      ctx.check("screen", await seen(card, 15000), L("Trackers lists the tracker made elsewhere (in-app navigation)"));
+      const listed = await seen(card, 15000);
+      s.page.off("response", onResponse);
+      ctx.check("screen", listed, L("Trackers lists the tracker made elsewhere (in-app navigation)"), listed ? undefined : (traffic.slice(-40).join(" | ") || "the tab asked the server nothing"));
       const cardText = (await card.innerText().catch(() => "")).replace(/\s+/g, " ");
       ctx.check("screen", cardText.includes(String(minutes)), L(`its card shows the latest reading, ${minutes}`), cardText.slice(0, 160));
 

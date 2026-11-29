@@ -107,6 +107,7 @@ export default defineConfig({
       'tests/ai-modes-connected.test.ts',
       'tests/ai-mode-looks.test.ts',
       'tests/mode-glance.test.ts',
+      'tests/stale-route-query.dom.test.ts',
       'tests/word-workspace.dom.test.tsx',
       'tests/chat-journal-read.test.ts',
       'tests/tracker-card-calories.dom.test.tsx',
