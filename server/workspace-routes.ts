@@ -78,7 +78,7 @@ export function registerWorkspaceRoutes(app: Express, rateLimit: Limiter): void 
   // mode's access, never anything the client sends.
   app.post(WORKSPACE_AI_PATHS[8], guard(async (req) => (await modes()).generateMode(str(req.body?.description, 2000))));
   app.post(WORKSPACE_AI_PATHS[9], guard(async (req) => (await modes()).reviseMode(str(req.body?.modeId, 40), str(req.body?.instruction, 2000))));
-  app.post(WORKSPACE_AI_PATHS[10], guard(async (req) => (await modes()).modeInsights({ modeId: req.body?.modeId, tabId: req.body?.tabId })));
+  app.post(WORKSPACE_AI_PATHS[10], guard(async (req) => (await modes()).modeInsights({ modeId: req.body?.modeId, tabId: req.body?.tabId, force: req.body?.force === true })));
   app.post("/api/workspace/modes/chat", guard(async (req) => (await modes()).modeChat({ modeId: req.body?.modeId, messages: req.body?.messages })));
 
   // The list itself: every change is applied to the stored row (Rule 6).

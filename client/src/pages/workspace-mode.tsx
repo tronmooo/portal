@@ -33,6 +33,8 @@ import { ModeFrame } from "@/components/modes/ModeFrame";
 import { MODE_ICON_COMPONENTS, ModeGlyph, modeHsl } from "@/components/modes/ModeIcon";
 import { ModeEditor } from "@/components/modes/ModeEditor";
 import { ChartsTab, LogTab, RemindersPanel } from "@/components/modes/ModeParts";
+import { AnalysisTab, ModeDashboardSection } from "@/components/modes/ModeWorkspaceTabs";
+import type { HomeTarget } from "@shared/chat-home";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MAX_PINNED_MODES, MODE_SOURCE_LABELS, describeModeChanges, exportModeTemplate, modeGreeting, modeMemoryApp, parseModeDigest, sanitizeAiMode,
@@ -72,130 +74,33 @@ function Cards({ widgets, mode }: { widgets: ExecWidget[]; mode: AiMode }) {
   );
 }
 
-/**
- * The last answer an analysis tab gave, kept on this device so the tab is not
- * blank when it is opened again: a convenience, shown with its date and an
- * Update button — never presented as current. It is dropped when the tab's
- * question changes. (The account's own copy is the check-in digest.)
- */
-const insightKey = (modeId: string, tabId: string) => `portol_mode_insight:${modeId}:${tabId}`;
-type KeptInsight = { at: string; focus: string; items: ModeInsight[]; read: string[] };
-function readKeptInsight(modeId: string, tab: ModeTab): KeptInsight | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(insightKey(modeId, tab.id)) || "null");
-    return v && v.focus === (tab.focus ?? "") && Array.isArray(v.items) && typeof v.at === "string" ? v : null;
-  } catch { return null; }
-}
-function keepInsight(modeId: string, tab: ModeTab, kept: KeptInsight) {
-  try { localStorage.setItem(insightKey(modeId, tab.id), JSON.stringify(kept)); } catch { /* shown this sitting only */ }
-}
-
-function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
+function OverviewTab({ mode, tab, onSettings, onTab, onTarget }: { mode: AiMode; tab: ModeTab; onSettings: () => void; onTab: (id: string) => void; onTarget: (t: HomeTarget) => void }) {
   const digest = useDigest(mode.id);
-  const checkin = mode.checkins.find((c) => c.tabId === tab.id && c.enabled);
-  const lastRun = digest.data?.runs[tab.id];
-  const [state, setState] = useState<{ items: ModeInsight[]; read: string[]; at?: string } | null>(() => readKeptInsight(mode.id, tab));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const run = async () => {
-    setBusy(true); setError(null);
-    try {
-      const r = await apiRequest("POST", "/api/workspace/modes/insights", { modeId: mode.id, tabId: tab.id });
-      const j = await r.json();
-      if (!j || !Array.isArray(j.items)) throw new Error("The AI did not return a usable answer.");
-      const kept = { at: new Date().toISOString(), focus: tab.focus ?? "", items: j.items as ModeInsight[], read: Array.isArray(j.read) ? j.read : [] };
-      keepInsight(mode.id, tab, kept);
-      setState(kept);
-    } catch (err) { setError(aiErrorText(err)); } finally { setBusy(false); }
-  };
-  return (
-    <TabPage testId={`mode-insights-${tab.id}`}>
-      <div className="bubble p-3">
-        <p className="micro-label text-muted-foreground">What this tab looks at</p>
-        <p className="text-sm mt-1">{tab.focus}</p>
-        <p className="text-[11px] text-muted-foreground mt-1.5 flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5" /> {readsLine(mode)}</p>
-        <button type="button" onClick={() => void run()} disabled={busy}
-          className="mt-3 h-9 px-4 rounded-full text-sm font-semibold text-white flex items-center gap-1.5 disabled:opacity-60" style={{ background: `hsl(${modeHsl(mode.color)})` }}
-          data-testid={`mode-insights-run-${tab.id}`}>
-          {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Looking at your records…</> : <><Sparkles className="h-4 w-4" /> {state ? "Update" : "Analyze"}</>}
-        </button>
-      </div>
-      {checkin && (
-        <p className="text-[11px] text-muted-foreground mt-2" data-testid={`mode-checkin-note-${tab.id}`}>
-          Runs on its own {checkin.freq === "daily" ? "every day" : "every week"}; you get a notification when it has something.
-          {lastRun ? ` Last check-in: ${when(lastRun.at)}.` : " It hasn't run yet."}
-        </p>
-      )}
-      {!state && lastRun && lastRun.items.length > 0 && (
-        <ul className="space-y-2 mt-3" data-testid={`mode-checkin-items-${tab.id}`}>
-          {lastRun.items.map((it, i) => (
-            <li key={i} className="bubble p-3">
-              <p className="text-sm font-semibold">{it.title}</p>
-              <p className="text-[13px] mt-1 whitespace-pre-wrap">{it.detail}</p>
-              <p className="text-[11px] text-muted-foreground mt-1.5">From: {it.sources.map((s) => MODE_SOURCE_LABELS[s]?.label ?? s).join(", ")} · check-in of {when(lastRun.at)}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {error && <div role="alert" className="text-xs rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-2 mt-3" data-testid={`mode-insights-error-${tab.id}`}>{error} <button type="button" className="underline ml-1" onClick={() => void run()}>Try again</button></div>}
-      {state && (
-        state.items.length === 0 ? (
-          <p className="text-sm text-muted-foreground mt-3" data-testid={`mode-insights-empty-${tab.id}`}>Your records don't say enough about this yet. As you add more, ask again.</p>
-        ) : (
-          <ul className="space-y-2 mt-3" data-testid={`mode-insights-items-${tab.id}`}>
-            {state.at && <li className="text-[11px] text-muted-foreground" data-testid={`mode-insights-when-${tab.id}`}>From {when(state.at)}. Your records may have changed since — tap Update to look again.</li>}
-            {state.items.map((it, i) => (
-              <li key={i} className="bubble p-3">
-                <p className="text-sm font-semibold">{it.title}</p>
-                <p className="text-[13px] mt-1 whitespace-pre-wrap">{it.detail}</p>
-                <p className="text-[11px] text-muted-foreground mt-1.5">From: {it.sources.map((s) => MODE_SOURCE_LABELS[s]?.label ?? s).join(", ")}</p>
-              </li>
-            ))}
-          </ul>
-        )
-      )}
-      <p className="text-[11px] text-muted-foreground mt-3">Asked only when you tap. It reads your records and changes nothing. General information, not professional advice.</p>
-    </TabPage>
-  );
-}
-
-function OverviewTab({ mode, tab, onPrompt, onSettings, onTab }: { mode: AiMode; tab: ModeTab; onPrompt: (text: string) => void; onSettings: () => void; onTab: (id: string) => void }) {
-  const digest = useDigest(mode.id);
-  const latest = Object.entries(digest.data?.runs ?? {}).filter(([, r]) => r.items.length > 0).sort((a, b) => b[1].at.localeCompare(a[1].at))[0];
+  const latest = Object.entries(digest.data?.runs ?? {}).filter(([id, r]) => r.items.length > 0 && mode.tabs.some((t) => t.id === id)).sort((a, b) => b[1].at.localeCompare(a[1].at))[0];
   return (
     <TabPage testId={`mode-overview-${tab.id}`}>
-      {/* The name, line and icon are the hero's; this card says what the mode does and reads. */}
-      <div className="aurora-card p-4" data-testid="mode-about">
-        <p className="micro-label text-muted-foreground">What {mode.name} does</p>
-        {mode.personality && <p className="text-[13px] font-semibold mt-1">{mode.personality}</p>}
-        {mode.instructions && <p className="text-[13px] mt-1.5 whitespace-pre-wrap line-clamp-5">{mode.instructions}</p>}
-        <p className="text-[11px] text-muted-foreground mt-2 flex items-center gap-1 flex-wrap">
-          <ShieldCheck className="h-3.5 w-3.5" /> {readsLine(mode)}
-          <button type="button" className="underline" onClick={onSettings}>Change</button>
-        </p>
-      </div>
-      {mode.prompts.length > 0 && (
-        <section className="mt-4">
-          <p className="text-sm font-bold mb-2">Suggested conversations</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {mode.prompts.map((p) => (
-              <button key={p} type="button" onClick={() => onPrompt(p)} className="mode-prompt-tile rounded-2xl px-3 py-2.5 text-left text-sm flex items-center gap-2.5 pressable" data-testid="mode-prompt">
-                <MessageCircle className="h-4 w-4 shrink-0 text-primary" /> <span className="flex-1">{p}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
+      {/* The person's own figures for what this mode may read (shared/mode-glance.ts). */}
+      <ModeDashboardSection mode={mode} onTarget={onTarget} />
       {latest && (
         <section className="mt-4 bubble p-3" data-testid="mode-noticed">
           <p className="micro-label text-muted-foreground">What I've noticed · {when(latest[1].at)}</p>
           <p className="text-sm font-semibold mt-1">{latest[1].items[0].title}</p>
           <p className="text-[13px] mt-0.5 line-clamp-3">{latest[1].items[0].detail}</p>
-          <button type="button" className="text-xs underline mt-1.5" onClick={() => onTab(latest[0])}>See the whole check-in</button>
+          <button type="button" className="text-xs underline mt-1.5" onClick={() => onTab(latest[0])}>See everything on {mode.tabs.find((t) => t.id === latest[0])?.title}</button>
         </section>
       )}
       {(tab.widgets ?? []).length > 0 && <section className="mt-4"><Cards widgets={tab.widgets ?? []} mode={mode} /></section>}
       <RemindersPanel mode={mode} />
+      {/* The name, line and icon are the hero's; this says what the mode does and reads. */}
+      <div className="bubble p-3 mt-4" data-testid="mode-about">
+        <p className="micro-label text-muted-foreground">What {mode.name} does</p>
+        {mode.personality && <p className="text-[13px] font-semibold mt-1">{mode.personality}</p>}
+        {mode.instructions && <p className="text-[13px] mt-1.5 whitespace-pre-wrap line-clamp-4">{mode.instructions}</p>}
+        <p className="text-[11px] text-muted-foreground mt-2 flex items-center gap-1 flex-wrap">
+          <ShieldCheck className="h-3.5 w-3.5" /> {readsLine(mode)}
+          <button type="button" className="underline" onClick={onSettings}>Change</button>
+        </p>
+      </div>
     </TabPage>
   );
 }
@@ -464,6 +369,13 @@ function ModeWorkspace({ id }: { id: string }) {
     );
   }
 
+  // A finding taken into the conversation: the Chat tab opens and the words are sent.
+  const discuss = (text: string) => { if (chatTab) { pick(chatTab.id); setSendNow({ text, key: Date.now() }); } };
+  // A dashboard tile: its page (saving first, like the X), or its words handed to Portol's main chat, which can act on records (AM9).
+  const target = (t: HomeTarget) => {
+    if (t.prompt != null) { try { sessionStorage.setItem("portol_chat_prefill", t.prompt); } catch { /* the chat opens empty */ } void leaveTo("/chat"); }
+    else if (t.href) void leaveTo(t.href);
+  };
   // Leaving for another mode saves first, like the X (W2): a failed save keeps this one open.
   const leaveTo = async (href: string) => { if (await save()) hashNavigate(href); };
   // The strip: the way back to the list, this mode, the pinned ones, and a new one.
@@ -541,11 +453,13 @@ function ModeWorkspace({ id }: { id: string }) {
                   return { answer: j.answer, note: j.note, remembered: j.remembered, ...(proposed && changes.length ? { card: { mode: proposed, changes } } : {}) };
                 }}
               />
-            ) : t.kind === "insights" ? <InsightsTab mode={mode} tab={t} />
+            ) : t.kind === "insights" ? (
+              <AnalysisTab mode={mode} tab={t} reads={readsLine(mode)} onDiscuss={discuss}
+                checkinNote={mode.checkins.some((c) => c.tabId === t.id && c.enabled) ? `Also runs on its own ${mode.checkins.find((c) => c.tabId === t.id)?.freq === "daily" ? "every day" : "every week"}; you get a notification when it has something.` : undefined} />
+            )
               : t.kind === "charts" ? <ChartsTab tab={t} />
               : t.kind === "log" && t.tracker ? <LogTab tab={t} />
-              : t.kind === "overview" ? <OverviewTab mode={mode} tab={t} onSettings={() => pick(SETTINGS)} onTab={pick}
-                  onPrompt={(text) => { if (chatTab) { pick(chatTab.id); setSendNow({ text, key: Date.now() }); } }} />
+              : t.kind === "overview" ? <OverviewTab mode={mode} tab={t} onSettings={() => pick(SETTINGS)} onTab={pick} onTarget={target} />
               : <TabPage testId={`mode-widgets-${t.id}`}><Cards widgets={t.widgets ?? []} mode={mode} /></TabPage>}
           </div>
         );

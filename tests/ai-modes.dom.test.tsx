@@ -133,23 +133,37 @@ describe("a mode is its own app", () => {
     expect(screen.getByTestId("workspace-tab-chat").getAttribute("aria-selected")).toBe("true");
     for (const id of ["workouts", "recovery", "plans", "chat", "__settings", "progress"]) fireEvent.click(screen.getByTestId(`workspace-tab-${id}`));
     await screen.findByTestId("mode-insights-progress");
-    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
-    fireEvent.click(screen.getByTestId("mode-insights-run-progress"));
+    // Owner, 2026-11-29 (later than this test): an analysis tab is a page of
+    // findings, not a question with an Analyze button — it fills itself when
+    // opened (the server answers from its kept run; that is the only request).
     expect((await screen.findByTestId("mode-insights-items-progress")).textContent).toContain("Four runs a week.");
+    const asked = calls.filter((c) => c.method !== "GET");
+    expect(asked.every((c) => c.url === "/api/workspace/modes/insights" && c.body.force === undefined)).toBe(true);
+    // One request per analysis tab that was opened — never two for the same tab.
+    const analysisTabs = modes[0].tabs.filter((t) => t.kind === "insights").map((t) => t.id).sort();
+    expect(asked.map((c) => c.body.tabId).sort()).toEqual(analysisTabs);
+    expect(analysisTabs).toContain("progress");
     expect(writes()).toEqual([]);
   });
 
-  it("a suggested conversation on the Overview goes to Chat and is sent", async () => {
+  it("a finding can be taken into the conversation: Chat opens and it is sent", async () => {
+    // (Was: "a suggested conversation on the Overview goes to Chat". The owner
+    // removed stored prompts from the Overview on 2026-11-29: "a collection of
+    // predefined prompts with an Analyze button … is not a fully developed AI mode".)
     const coach = modeFromTemplate(MODE_TEMPLATES.find((t) => t.key === "life-coach")!, [], new Date());
     modes = [coach];
+    answers["/api/workspace/modes/insights"] = { at: new Date().toISOString(), items: [{ kind: "watch", title: "Late nights", detail: "Three nights under six hours.", sources: ["health"] }], read: ["health"] };
     answers["/api/workspace/modes/chat"] = { answer: "Let's look at it together.", note: "Read: Tasks.", remembered: [] };
     mount(<ModeWorkspacePage params={{ id: "life-coach" }} />);
-    // The Overview is a tab behind the conversation now (chat first, 2026-11-29).
     fireEvent.click(await screen.findByTestId("workspace-tab-overview"));
-    fireEvent.click((await screen.findAllByTestId("mode-prompt"))[0]);
+    await screen.findByTestId("mode-about");
+    expect(screen.queryByTestId("mode-prompt")).toBeNull();
+    fireEvent.click(screen.getByTestId("workspace-tab-patterns"));
+    fireEvent.click(await screen.findByTestId("mode-insight-discuss"));
     expect(await screen.findByText("Let's look at it together.")).toBeTruthy();
+    expect(screen.getByTestId("workspace-tab-chat").getAttribute("aria-selected")).toBe("true");
     const chat = calls.find((c) => c.url === "/api/workspace/modes/chat")!;
-    expect(chat.body).toEqual({ modeId: "life-coach", messages: [{ role: "user", content: coach.prompts[0] }] });
+    expect(chat.body).toEqual({ modeId: "life-coach", messages: [{ role: "user", content: "Let's talk about this: Late nights. Three nights under six hours." }] });
     // What it may read is not something the screen sends.
     expect(chat.body.access).toBeUndefined();
   });
@@ -443,28 +457,42 @@ describe("the workspace around the conversation (owner, 2026-11-29)", () => {
     expect((await screen.findByTestId("mode-memory-off")).textContent).toContain("Remembering is off");
   });
 
-  it("an analysis tab keeps its last answer, dated, for the next time it is opened; a changed question drops it", async () => {
+  it("an analysis tab fills itself: findings grouped by kind, dated, with Refresh — never a blank page with an Analyze button", async () => {
     const m = coach();
     modes = [m];
-    answers["/api/workspace/modes/insights"] = { items: [{ title: "Mornings work", detail: "Most finished tasks are before noon.", sources: ["tasks"] }], read: ["tasks"] };
-    const first = mount(<ModeWorkspacePage params={{ id: m.id }} />);
-    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
-    expect(screen.queryByTestId("mode-insights-items-patterns")).toBeNull();
-    fireEvent.click(await screen.findByTestId("mode-insights-run-patterns"));
-    expect((await screen.findByTestId("mode-insights-items-patterns")).textContent).toContain("Most finished tasks are before noon.");
-    first.unmount();
-    calls.length = 0;
-    const second = mount(<ModeWorkspacePage params={{ id: m.id }} />);
-    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
-    expect((await screen.findByTestId("mode-insights-items-patterns")).textContent).toContain("Most finished tasks are before noon.");
-    expect(screen.getByTestId("mode-insights-when-patterns").textContent).toContain("tap Update");
-    // Shown from the device: nothing was asked of the AI by opening the tab (WA3).
-    expect(calls.filter((c) => c.url === "/api/workspace/modes/insights")).toEqual([]);
-    second.unmount();
-    modes = [{ ...m, tabs: m.tabs.map((t) => (t.id === "patterns" ? { ...t, focus: "A different question entirely?" } : t)) }];
+    const at = new Date().toISOString();
+    answers["/api/workspace/modes/insights"] = (body: any) => ({ at, items: [
+      { kind: "next", title: body.force ? "Refreshed step" : "Book the dentist", detail: "It has been on the list for two weeks.", sources: ["tasks"] },
+      { kind: "pattern", title: "Mornings work", detail: "Most finished tasks are before noon.", sources: ["tasks"] },
+    ], read: ["tasks"] });
     mount(<ModeWorkspacePage params={{ id: m.id }} />);
     fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
-    await screen.findByTestId("mode-insights-run-patterns");
-    expect(screen.queryByTestId("mode-insights-items-patterns")).toBeNull();
+    const page = await screen.findByTestId("mode-insights-patterns");
+    await waitFor(() => expect(page.textContent).toContain("Most finished tasks are before noon."));
+    // Patterns lead, next steps close, whatever order the model answered in.
+    expect(page.textContent!.indexOf("Patterns")).toBeLessThan(page.textContent!.indexOf("Next steps"));
+    expect(screen.getByTestId("mode-insights-group-patterns-pattern")).toBeTruthy();
+    expect(screen.getByTestId("mode-insights-group-patterns-next")).toBeTruthy();
+    expect(screen.getByTestId("mode-insights-when-patterns").textContent).toContain("Updated");
+    expect(page.textContent).not.toContain("Analyze");
+    // One request to fill it; looking away and back asks nothing more.
+    fireEvent.click(screen.getByTestId("workspace-tab-chat"));
+    fireEvent.click(screen.getByTestId("workspace-tab-patterns"));
+    expect(calls.filter((c) => c.url === "/api/workspace/modes/insights")).toHaveLength(1);
+    // Refresh asks now, and says so to the server.
+    fireEvent.click(screen.getByTestId("mode-insights-run-patterns"));
+    await waitFor(() => expect(page.textContent).toContain("Refreshed step"));
+    expect(calls.filter((c) => c.url === "/api/workspace/modes/insights").map((c) => c.body.force)).toEqual([undefined, true]);
+    expect(writes()).toEqual([]);
+  });
+
+  it("an analysis that cannot be worked out is an error with a retry, never an empty page", async () => {
+    const m = coach();
+    modes = [m];
+    answers["/api/workspace/modes/insights"] = { error: "nope" };
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
+    expect((await screen.findByTestId("mode-insights-error-patterns")).textContent).toContain("Try again");
+    expect(screen.queryByTestId("mode-insights-empty-patterns")).toBeNull();
   });
 });

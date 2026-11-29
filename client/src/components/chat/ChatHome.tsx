@@ -44,7 +44,7 @@ import { WORKSPACES, type WorkspaceKind } from "@/components/workspace/Workspace
 
 // ── Looks ────────────────────────────────────────────────────────────────────
 
-const ICONS: Record<HomeIcon, LucideIcon> = {
+export const HOME_ICONS: Record<HomeIcon, LucideIcon> = {
   activity: Activity, sleep: Moon, heart: HeartPulse, weight: Scale, spending: Wallet, networth: BarChart3,
   tasks: CheckSquare, event: CalendarDays, bill: Receipt, document: FileText, workout: Dumbbell, water: Droplet,
   wellness: HeartPulse, finance: Coins, mindset: Brain, assets: Car, tracker: LineChart, nutrition: Utensils,
@@ -198,7 +198,7 @@ function Delta({ d }: { d: NonNullable<HomeKpi["delta"]> }) {
 }
 
 function KpiTile({ k, go }: { k: HomeKpi; go: (t: HomeTarget) => void }) {
-  const Icon = ICONS[k.icon];
+  const Icon = HOME_ICONS[k.icon];
   const quiet = k.state !== "ready";
   return (
     <button
@@ -223,7 +223,7 @@ function KpiTile({ k, go }: { k: HomeKpi; go: (t: HomeTarget) => void }) {
 }
 
 function SummaryLine({ l, go }: { l: HomeLine; go: (t: HomeTarget) => void }) {
-  const Icon = l.icon === "activity" ? (l.tone === "good" ? TrendingUp : TrendingDown) : ICONS[l.icon];
+  const Icon = l.icon === "activity" ? (l.tone === "good" ? TrendingUp : TrendingDown) : HOME_ICONS[l.icon];
   return (
     <button
       type="button"
@@ -239,7 +239,7 @@ function SummaryLine({ l, go }: { l: HomeLine; go: (t: HomeTarget) => void }) {
 }
 
 function InsightCard({ x, go }: { x: HomeInsight; go: (t: HomeTarget) => void }) {
-  const Icon = ICONS[x.icon];
+  const Icon = HOME_ICONS[x.icon];
   return (
     <button
       type="button"
@@ -258,7 +258,7 @@ function InsightCard({ x, go }: { x: HomeInsight; go: (t: HomeTarget) => void })
 }
 
 function GlanceChip({ g, go }: { g: HomeGlance; go: (t: HomeTarget) => void }) {
-  const Icon = ICONS[g.icon];
+  const Icon = HOME_ICONS[g.icon];
   return (
     <button
       type="button"

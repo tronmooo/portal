@@ -152,11 +152,29 @@ async function main() {
       await page.tap(t("workspace-tab-__memory"));
       await page.waitForSelector(t(`memory-panel-mode-${id}`), { timeout: 20000 });
       check(await page.locator(t("mode-memory-error")).count() === 0, "the Memory tab shows what the mode remembers");
+      // The Overview is a dashboard of the person's own figures — only for what this mode may read.
       await page.tap(t("workspace-tab-overview"));
       await page.waitForSelector(t("mode-about"), { timeout: 15000 });
+      await page.waitForSelector(t("mode-glance-tasks"), { timeout: 20000 });
+      check(true, "the Overview shows the person's tasks at a glance (this mode reads tasks)");
+      check(await page.locator(t("mode-kpi-spending")).count() === 0 && await page.locator(t("mode-glance-bills")).count() === 0, "…and no money: this mode may not read finance");
+      check(await page.locator(t("mode-prompt")).count() === 0, "no stored prompts on the Overview");
+      // An analysis tab fills itself: findings, or (with no AI model) the reason and a retry — never a blank page behind an Analyze button.
       await page.tap(t("workspace-tab-patterns"));
-      await page.waitForSelector(t("mode-insights-run-patterns"), { timeout: 15000 });
-      check(writes.length === 0, `walking through its tabs writes nothing (${writes.join(", ") || "no writes"})`);
+      await page.waitForSelector(`${t("mode-insights-items-patterns")}, ${t("mode-insights-empty-patterns")}, ${t("mode-insights-error-patterns")}`, { timeout: 90000 });
+      const analysis = await page.locator(t("mode-insights-patterns")).innerText();
+      check(!/\bAnalyze\b/.test(analysis), "the analysis tab has no Analyze button to press first");
+      if (await page.locator(t("mode-insights-error-patterns")).count()) skip("no AI model here: the analysis tab showed its error and retry; its findings were not exercised");
+      else {
+        check(await page.locator(t("mode-insights-when-patterns")).count() === 1, "…its findings are there on opening, dated");
+        if (await page.locator(t("mode-insight-discuss")).count()) {
+          await page.locator(t("mode-insight-discuss")).first().tap();
+          await page.waitForSelector(t("mode-chat-user"), { timeout: 15000 });
+          check(await page.locator(t("workspace-tab-chat")).getAttribute("aria-selected") === "true", "a finding can be taken into the conversation");
+        }
+      }
+      const tabWrites = writes.filter((w) => !/\/modes\/(insights|chat)$/.test(w));
+      check(tabWrites.length === 0, `walking through its tabs writes none of the person's records (${tabWrites.join(", ") || "no writes"})`);
 
       // Appearance: seen at once, written by Save.
       await page.tap(t("workspace-tab-__settings"));

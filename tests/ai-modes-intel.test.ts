@@ -116,7 +116,7 @@ describe("what a mode reads is the stored mode's switch", () => {
   });
 });
 
-describe("analysis is grounded and writes nothing", () => {
+describe("analysis is grounded, and keeps only its own answer", () => {
   it("an item naming a source that was not sent is dropped", async () => {
     store([coach(["tasks", "finance"])]);
     db.prefWrites = [];
@@ -127,7 +127,66 @@ describe("analysis is grounded and writes nothing", () => {
     const r = ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns" }));
     expect(r.items.map((i) => i.title)).toEqual(["Groceries lead"]);
     expect(r.read).toEqual(["tasks", "finance"]);
-    expect(db.prefWrites).toEqual([]);
+    // Owner, 2026-11-29: an analysis page fills itself, so its answer is kept —
+    // in the mode's own digest row and nowhere else (it wrote nothing before).
+    expect(db.prefWrites).toEqual(["ai_mode_digest:life-coach"]);
+    expect(db.writes).toEqual([]);
+  });
+
+  it("opening the tab again within a day answers from the kept run: the model is not asked", async () => {
+    store([coach(["tasks"])]);
+    modelReply = JSON.stringify({ items: [{ kind: "win", title: "Dentist is booked in", detail: "It is on your list for this week.", sources: ["tasks"] }, { kind: "made-up", title: "Second", detail: "Also on the list.", sources: ["tasks"] }] });
+    const t0 = new Date("2026-11-29T10:00:00Z");
+    const first = ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now: t0 }));
+    expect(first.kept).toBe(false);
+    expect(first.items.map((i) => i.kind)).toEqual(["win", "pattern"]);
+    expect(modelCalls).toHaveLength(1);
+    const again = ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now: new Date("2026-11-29T21:00:00Z") }));
+    expect(again.kept).toBe(true);
+    expect(again.at).toBe(t0.toISOString());
+    expect(again.items).toEqual(first.items);
+    expect(modelCalls).toHaveLength(1);
+    // A day later it is worked out again.
+    const next = ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now: new Date("2026-11-30T10:00:01Z") }));
+    expect(next.kept).toBe(false);
+    expect(modelCalls).toHaveLength(2);
+  });
+
+  it("Refresh asks now — but never twice within half a minute, however often it is pressed", async () => {
+    store([coach(["tasks"])]);
+    modelReply = JSON.stringify({ items: [{ title: "One", detail: "A finding.", sources: ["tasks"] }] });
+    const t0 = new Date("2026-11-29T10:00:00Z");
+    ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now: t0 }));
+    for (let i = 1; i <= 20; i++) ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", force: true, now: new Date(t0.getTime() + i * 1000) }));
+    expect(modelCalls).toHaveLength(1);
+    const later = ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", force: true, now: new Date(t0.getTime() + 31_000) }));
+    expect(later.kept).toBe(false);
+    expect(modelCalls).toHaveLength(2);
+  });
+
+  it("a changed question is not answered with the old answer", async () => {
+    const m = coach(["tasks"]);
+    store([m]);
+    modelReply = JSON.stringify({ items: [{ title: "Old", detail: "About the old question.", sources: ["tasks"] }] });
+    const t0 = new Date("2026-11-29T10:00:00Z");
+    ok(await modes.modeInsights({ modeId: m.id, tabId: "patterns", now: t0 }));
+    store([{ ...m, tabs: m.tabs.map((t) => (t.id === "patterns" ? { ...t, focus: "A different question entirely?" } : t)) }]);
+    modelReply = JSON.stringify({ items: [{ title: "New", detail: "About the new question.", sources: ["tasks"] }] });
+    const r = ok(await modes.modeInsights({ modeId: m.id, tabId: "patterns", now: new Date(t0.getTime() + 60_000) }));
+    expect(r.kept).toBe(false);
+    expect(r.items[0].title).toBe("New");
+  });
+
+  it("with no model, a kept answer is still shown; with none kept it says so plainly", async () => {
+    store([coach(["tasks"])]);
+    modelReply = JSON.stringify({ items: [{ title: "One", detail: "A finding.", sources: ["tasks"] }] });
+    const t0 = new Date("2026-11-29T10:00:00Z");
+    ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now: t0 }));
+    const key = process.env.ANTHROPIC_API_KEY; delete process.env.ANTHROPIC_API_KEY;
+    try {
+      expect(ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now: new Date(t0.getTime() + 3_600_000) })).kept).toBe(true);
+      expect(await modes.modeInsights({ modeId: "life-coach", tabId: "growth", now: t0 })).toMatchObject({ ok: false, status: 503 });
+    } finally { process.env.ANTHROPIC_API_KEY = key; }
   });
 
   it("a mode with nothing to read says so instead of asking the model", async () => {

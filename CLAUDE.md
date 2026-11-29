@@ -1544,7 +1544,8 @@ is its own row (`ai_memory:mode-<id>`, WA13's rules): it never reaches
 another assistant, and with `remember` off nothing is saved or recalled.
 **AM6. A mode is an app (W1, WA1).** `#/workspace/mode/<id>` is full screen
 (`ModeFrame`), with its tabs and Settings. A tab stays mounted once opened;
-opening any tab writes nothing (Rule 3); an analysis is asked for on a tap.
+opening any tab writes none of the person's records (Rule 3); an analysis tab
+fills itself (AM15).
 Settings edits a DRAFT (Save / Undo; the X saves first and warns when it
 can't). A shared template (`exportModeTemplate`) carries the setup only — no
 id, dates, pin, conversation, memories, records or journal switch.
@@ -1657,23 +1658,62 @@ of change over time) — never a generic set (`MODE_SCHEMA_PROMPT`; the fixed
 rules build Overview / "<Subject> Analysis" / Insights / Progress for a
 description no template fits). Every tab is one of the approved kinds (AM1):
 cards and charts read the live lists, so they move with every change in
-Portol. An analysis is still asked for on a tap (WA3) or by its check-in; its
-last answer is kept on the device (`readKeptInsight`, `workspace-mode.tsx`) and
-shown DATED with Update — never as current — and dropped when the tab's
-question changes. The Memory tab (`MemoryTab`) is the mode's own memory store
+Portol. An analysis tab fills itself (AM15). The Memory tab (`MemoryTab`) is the mode's own memory store
 (WA13): listed, added to, forgotten (two taps); a failed read is an error with
 a retry; with remembering off it says so. Tabs are changed by talking, in
 Settings or in the conversation (AM12: "add a tab for my sleep", "rename the
 Patterns tab to Habits", "remove the Goals tab"): a rename keeps the tab's id,
 so its question and check-in stay with it, and is listed as a rename; the
 Chat tab is never removed; a name already taken is refused, not suffixed.
+**AM15. A tab is an interface, not a stored question** (owner, 2026-11-29:
+"the AI mode is essentially a collection of predefined prompts with an Analyze
+button … It's just a chatbot disguised as multiple tabs. I want each AI mode
+… to feel like its own intelligent application, with meaningful interfaces,
+personalized information, and interactive features").
+- **The Overview is a dashboard of the person's own figures**
+  (`ModeDashboardSection`, `components/modes/ModeWorkspaceTabs.tsx`). It owns
+  none of them (Rule 1, CH1): they are the chat home's tiles, rows and lines
+  (`useChatHome`), kept only for the sources the mode may read
+  (`modeDashboard`, `shared/mode-glance.ts` — a mode that may not read money
+  shows no money; a line with nothing behind it is not shown). Every tile goes
+  somewhere (CH3): its page, saving the mode first (W2), or its words handed
+  to Portol's main chat (AM9). Loading, failed and zero are three things (CH2).
+  The stored `prompts` are NOT drawn on the Overview: do not bring back a list
+  of suggested conversations there.
+- **An analysis tab fills itself** (`AnalysisTab`). Opening it asks
+  `POST /api/workspace/modes/insights` through a query (no Analyze button to
+  press first, and no write in a mount effect). The answer is KEPT on the
+  account — the mode's digest row (`ai_mode_digest:<id>`), the AI's own
+  record, the one its check-ins write — so the tab opens on it and another
+  device sees it. The SERVER decides whether the model runs (`modeInsights`,
+  `insightStands`): a kept answer under `INSIGHT_MAX_AGE_MS` (a day, like a
+  valuation — P2) for the same question is returned as it is; Refresh
+  (`force`) asks now, but never within `INSIGHT_MIN_GAP_MS` of the last run,
+  however often it is pressed — a screen cannot drive a storm of model calls
+  (2026-11-29's incident was a screen re-asking without a bound). A changed
+  question is never answered with the old answer; with no model a kept answer
+  still shows, and with none kept the page says why, with a retry (Rule 7).
+- **Findings have a kind** (`INSIGHT_KINDS`: pattern / win / watch / next;
+  `groupInsights`): the page is laid out in that order whatever order the
+  model answered in, and a kind the model made up is a pattern. Each finding
+  can be taken into the conversation ("Talk about this": Chat opens and it is
+  sent). What the page looks at and reads is said UNDER the findings.
+- **The builder makes workspaces, not lists of questions**: at most two
+  analysis tabs; the rest are lists, graphs and a log form where the purpose
+  records something (`MODE_SCHEMA_PROMPT`).
+A new kind of tab is still a new approved kind with a renderer (AM1).
+*Guards:* `tests/mode-glance.test.ts`, `tests/ai-modes-intel.test.ts`,
+`tests/ai-modes.dom.test.tsx`.
 *Guards:* `tests/ai-mode-looks.test.ts`, `tests/ai-modes-intel.test.ts`,
 `tests/ai-modes.dom.test.tsx`.
-*Live check for AM10–AM14 (smoke account, phone touch; the deployed app or the
+*Live check for AM10–AM15 (smoke account, phone touch; the deployed app or the
 isolated stack — with no AI model it says which checks it skipped):*
 `npx tsx tests/live-ai-mode-workspace-check.ts`.
 *Not built (2026-11-29):* an analysis that re-runs itself after each
-conversation (it runs on a tap or its check-in); an AI-generated picture as a mode's avatar or
+conversation (it refreshes once a day when opened, on Refresh, or by its
+check-in); tabs with their own purpose-built screens beyond the six kinds (a
+meal planner, a workout builder, a budget editor); figures inside a finding
+drawn as a chart; an AI-generated picture as a mode's avatar or
 background (its identity is its icon, colors and drawn scene); a mode that
 changes records itself (it hands the request to the main chat, AM5/AM9);
 more than `MAX_MODES` (40) modes; sizes and drag-to-arrange for a mode's cards.

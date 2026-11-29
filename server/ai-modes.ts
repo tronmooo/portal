@@ -26,7 +26,7 @@ import { splitReplyAndMemories } from "@shared/ai-memory";
 import { resolveAssetValue } from "@shared/asset-value";
 import { nextBillDate, rollBillsForward } from "@shared/bills-timeline";
 import {
-  AI_MODES_PREF, MAX_MODES, MAX_PINNED_MODES, describeModeChanges, isModeChangeRequest, MODE_SCHEMA_PROMPT, checkinDue, groundModeGraphs, modeDigestKey, parseModeDigest, MODE_SOURCE_LABELS, applyModePatch, duplicateMode, extractJson, inferModeFromText,
+  AI_MODES_PREF, INSIGHT_MAX_AGE_MS, INSIGHT_MIN_GAP_MS, insightStands, MAX_MODES, MAX_PINNED_MODES, describeModeChanges, isModeChangeRequest, MODE_SCHEMA_PROMPT, checkinDue, groundModeGraphs, modeDigestKey, parseModeDigest, MODE_SOURCE_LABELS, applyModePatch, duplicateMode, extractJson, inferModeFromText,
   isModeId, modeMemoryApp, newModeId, parseAiModes, parseModeInsights, reorderModes, reviseModeByRules, sanitizeAiMode, serializeAiModes,
   type AiMode, type ModeInsight, type ModeProposal, type ModeSource,
 } from "@shared/ai-modes";
@@ -337,23 +337,46 @@ export async function modeChat(input: { modeId: unknown; messages: unknown }): P
   return { ok: true, answer, read: data.read, note: readLine(data.read), remembered, memoryOn: !!convo.memory, ...(proposal ? { proposal } : {}) };
 }
 
-export interface ModeInsightsAnswer { ok: true; items: ModeInsight[]; read: ModeSource[]; focus: string }
+export interface ModeInsightsAnswer { ok: true; items: ModeInsight[]; read: ModeSource[]; focus: string; /** When this answer was worked out. */ at: string; /** Answered from the kept run, with no new model call. */ kept: boolean }
 
-export async function modeInsights(input: { modeId: unknown; tabId: unknown }): Promise<ModeInsightsAnswer | AssistFailure> {
+/**
+ * One analysis tab's findings. The answer is KEPT on the account (the mode's
+ * digest row — the AI's own record, the same one its check-ins write), so the
+ * tab opens on it and a second device sees it. Opening a tab asks without
+ * `force`: a kept answer under a day old, for the same question, is returned
+ * as it is and the model is not called. Refresh (`force`) asks again, but
+ * never within INSIGHT_MIN_GAP_MS of the last run — a screen cannot drive a
+ * storm of model calls, whatever it does.
+ */
+export async function modeInsights(input: { modeId: unknown; tabId: unknown; force?: unknown; now?: Date }): Promise<ModeInsightsAnswer | AssistFailure> {
   if (!isModeId(input.modeId)) return fail(400, "Which mode?");
   const mode = (await readModes()).find((m) => m.id === input.modeId);
   if (!mode) return fail(404, "That mode no longer exists.");
   const tab = mode.tabs.find((t) => t.id === input.tabId && t.kind === "insights");
   if (!tab) return fail(404, "That tab no longer exists.");
+  const now = input.now ?? new Date();
+  const focusNow = tab.focus || "";
+  const last = (await readDigest(mode.id).catch(() => null))?.runs[tab.id];
+  if (insightStands(last, focusNow, now, input.force === true ? INSIGHT_MIN_GAP_MS : INSIGHT_MAX_AGE_MS)) {
+    return { ok: true, items: last!.items, read: last!.read, focus: focusNow, at: last!.at, kept: true };
+  }
   if (!hasModel()) return fail(503, NO_MODEL);
   const data = await modeDataBlock(mode);
   if (data.read.length === 0) return fail(400, "There is nothing on file in what this mode may read yet. Add some records, or let it read more in Settings.");
   const system = `${modeSystem(mode, "")}\n\nYou are answering one question from the user's records and returning ONLY JSON: ` +
-    `{"items":[{"title":"short","detail":"one to four plain sentences","sources":[the section keys you used, from ${JSON.stringify(data.read)}]}]}. ` +
+    `{"items":[{"kind":"pattern"|"win"|"watch"|"next","title":"short","detail":"one to four plain sentences","sources":[the section keys you used, from ${JSON.stringify(data.read)}]}]}. ` +
+    `kind: "pattern" = something the records show; "win" = something going well; "watch" = something to keep an eye on; "next" = one concrete step to take. Name the real figures, dates and names from the records in the detail. ` +
     `At most 6 items. Every item names the sections it stands on. Say only what the records support; an empty list is a fine answer when they say nothing.`;
   const out = await askParsed("mode insights", system, `QUESTION: ${tab.focus}\n\nRECORDS:\n${data.block}`, 2200, (raw) => parseModeInsights(raw, data.read));
   if ("failed" in out) return fail(502, out.failed === "model" ? MODEL_FAILED : "The AI did not return a usable answer. Please try again.");
-  return { ok: true, items: out.value, read: data.read, focus: tab.focus || "" };
+  const at = now.toISOString();
+  // Kept for the next time the tab is opened. A failed save never fails the answer.
+  try {
+    const digest = await readDigest(mode.id);
+    digest.runs[tab.id] = { at, items: out.value, read: data.read, focus: focusNow };
+    await storage.setPreference(modeDigestKey(mode.id), JSON.stringify(digest));
+  } catch (err) { console.warn("[ai-modes] could not keep an analysis:", (err as Error)?.message); }
+  return { ok: true, items: out.value, read: data.read, focus: focusNow, at, kept: false };
 }
 
 // ── Check-ins the mode runs on its own ──────────────────────────────────────
@@ -379,12 +402,10 @@ export async function runDueCheckins(opts: { now?: Date; max?: number; deadline?
       if (ran + failed >= max || (opts.deadline && Date.now() > opts.deadline)) return { ran, failed };
       const digest = await readDigest(mode.id);
       if (!checkinDue(c, digest.runs[c.tabId]?.at, now)) continue;
-      const out = await modeInsights({ modeId: mode.id, tabId: c.tabId });
+      // The run is kept by modeInsights itself (the tab and the check-in share one answer).
+      const out = await modeInsights({ modeId: mode.id, tabId: c.tabId, force: true, now });
       if (!out.ok) { failed++; continue; }
       const tab = mode.tabs.find((t) => t.id === c.tabId);
-      const next = await readDigest(mode.id);
-      next.runs[c.tabId] = { at: now.toISOString(), items: out.items, read: out.read };
-      await storage.setPreference(modeDigestKey(mode.id), JSON.stringify(next));
       ran++;
       if (out.items.length > 0) {
         await storage.createUserNotification({

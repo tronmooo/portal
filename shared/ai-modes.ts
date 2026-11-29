@@ -1039,6 +1039,7 @@ export const MODE_SCHEMA_PROMPT =
   `THE TABS ARE THE MODE'S WORKSPACE, built for ITS purpose — never a generic set. Around the conversation give it: an overview tab (cards over the records that matter to it); ` +
   `one or two ANALYSIS tabs (insights kind) named for what they analyse ("Nutrition Analysis", "Eating Patterns", "Business Analysis", "Opportunities", "Strategy"), each with a sharp focus question; ` +
   `a tab of observations and recommendations (insights kind); and a PROGRESS tab — charts when the user's trackers or measurements can draw it, otherwise an insights tab about how things have changed over time. ` +
+  `At most TWO insights tabs: the rest of the workspace is things to look at and use — lists (widgets), graphs (charts), and a log form whenever the purpose involves recording something (workouts, meals, study time, practice, mileage). ` +
   `Every tab does different work. Tab titles are one to three words (at most 24 characters), specific to this mode. (Memory and Settings are added by the app — never include them.) Nothing else: no code, no markup, no other keys.`;
 
 /** Pull the first JSON object out of a model answer. */
@@ -1052,7 +1053,15 @@ export function extractJson(raw: string): unknown {
 
 // ── Insights: grounded in the sources that were sent ────────────────────────
 
-export interface ModeInsight { title: string; detail: string; sources: ModeSource[] }
+/**
+ * What a finding IS, so an analysis page can lay itself out instead of being
+ * one flat list: a pattern in the records, something going well, something to
+ * keep an eye on, or a step to take.
+ */
+export const INSIGHT_KINDS = ["pattern", "win", "watch", "next"] as const;
+export type InsightKind = (typeof INSIGHT_KINDS)[number];
+export const INSIGHT_KIND_LABELS: Record<InsightKind, string> = { pattern: "Patterns", win: "Going well", watch: "Worth watching", next: "Next steps" };
+export interface ModeInsight { title: string; detail: string; sources: ModeSource[]; kind: InsightKind }
 
 /**
  * The model's insight list → items that stand on something that was SENT.
@@ -1067,7 +1076,9 @@ export function parseModeInsights(raw: string, sent: readonly ModeSource[]): Mod
     const detail = clipText(it?.detail, 900);
     const sources = Array.from(new Set((Array.isArray(it?.sources) ? it.sources : []).filter((s: unknown) => isModeSource(s) && sent.includes(s as ModeSource)))) as ModeSource[];
     if (!title || !detail || sources.length === 0) continue;
-    out.push({ title, detail, sources });
+    // A kind the model made up is not a kind: the finding stays, as a pattern.
+    const kind = (INSIGHT_KINDS as readonly string[]).includes(String(it?.kind)) ? (it.kind as InsightKind) : "pattern";
+    out.push({ title, detail, sources, kind });
     if (out.length >= 6) break;
   }
   return out;
@@ -1101,7 +1112,28 @@ export function groundModeGraphs(mode: AiMode, trackers: readonly any[]): AiMode
 
 // ── Check-ins ────────────────────────────────────────────────────────────────
 
-export interface ModeDigestRun { at: string; items: ModeInsight[]; read: ModeSource[] }
+export interface ModeDigestRun { at: string; items: ModeInsight[]; read: ModeSource[]; /** The question that was answered: a changed question makes the answer old. */ focus?: string }
+
+/**
+ * How long an analysis stands before the tab asks again when it is opened
+ * (owner, 2026-11-29: a tab is a page of findings, not a question with an
+ * Analyze button). A day, like an asset's valuation (P2): each run reads the
+ * mode's records and calls the model. Refresh asks now.
+ */
+export const INSIGHT_MAX_AGE_MS = 24 * 3_600_000;
+/** The least time between two runs of one tab, however they are asked for: a screen can never drive a storm of model calls. */
+export const INSIGHT_MIN_GAP_MS = 30_000;
+/** Does the kept answer still stand for this question? */
+export function insightStands(run: ModeDigestRun | null | undefined, focus: string, now: Date, maxAgeMs = INSIGHT_MAX_AGE_MS): boolean {
+  if (!run || !Number.isFinite(Date.parse(run.at))) return false;
+  if ((run.focus ?? focus) !== focus) return false;
+  const age = now.getTime() - Date.parse(run.at);
+  return age >= 0 && age < maxAgeMs;
+}
+/** Findings in reading order: what stands out, what is going well, what to watch, what to do. */
+export function groupInsights(items: readonly ModeInsight[]): Array<{ kind: InsightKind; label: string; items: ModeInsight[] }> {
+  return INSIGHT_KINDS.map((kind) => ({ kind, label: INSIGHT_KIND_LABELS[kind], items: items.filter((i) => i.kind === kind) })).filter((g) => g.items.length > 0);
+}
 export interface ModeDigest { runs: Record<string, ModeDigestRun> }
 
 export function parseModeDigest(raw: unknown): ModeDigest {
@@ -1113,7 +1145,7 @@ export function parseModeDigest(raw: unknown): ModeDigest {
     if (!r || !isIso(r.at) || !Array.isArray(r.items)) continue;
     const read = (Array.isArray(r.read) ? r.read : []).filter(isModeSource) as ModeSource[];
     const items = parseModeInsights(JSON.stringify({ items: r.items }), read) ?? [];
-    runs[tabId] = { at: r.at, items, read };
+    runs[tabId] = { at: r.at, items, read, ...(typeof r.focus === "string" ? { focus: r.focus } : {}) };
   }
   return { runs };
 }
