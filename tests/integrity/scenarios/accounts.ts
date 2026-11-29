@@ -228,47 +228,7 @@ scenario({
     const fresh = await raw("POST", "/tasks", { title: `${ctx.tag} after the wipe` }, { token: a.token });
     ctx.check("action", list.ok && Array.isArray(list.data) && list.data.length === 0 && fresh.ok, "the account still works afterwards: an empty list, and a new task saves");
     ctx.check("db", Array.isArray(fresh.data?.linkedProfiles) && fresh.data.linkedProfiles[0] === profilesAfter[0]?.id, "and that task belongs to the new Self");
-    // Deleting the ACCOUNT itself is its own route since 2026-11-29: accounts.delete-account.
-  },
-});
-
-scenario({
-  id: "accounts.delete-account",
-  title: "Deleting the account itself: refused without the typed words or with a wrong password (nothing erased); with both, every row and the sign-in go, signing in fails, and another account is untouched",
-  area: "access", covers: ["access.delete.api", "isolation.write"], requires: ["action", "db"], isolatedOnly: true,
-  run: async (ctx) => {
-    const ip = ipFor(ctx);
-    const a = await signUp(ctx, "leaver", ip);
-    await fill(ctx, a.token);
-    const before = await counts(a.token);
-    ctx.check("db", before.tasks >= 1 && before.expenses >= 1, "the account holds records", JSON.stringify(before));
-    const smoke = await ctx.api("POST", "/tasks", { title: `${ctx.tag} someone else's` });
-    ctx.cleanup(() => ctx.api("DELETE", `/tasks/${smoke.data?.id}`));
-    const smokeTasksBefore = await ctx.db.count("tasks", "deleted_at=is.null");
-
-    const words = "DELETE MY ACCOUNT";
-    const noWords = await raw("POST", "/account/delete", { password: PASSWORD }, { token: a.token, ip });
-    const wrongPw = await raw("POST", "/account/delete", { confirmation: words, password: "not-the-password" }, { token: a.token, ip });
-    const anon = await raw("POST", "/account/delete", { confirmation: words, password: PASSWORD }, { ip });
-    ctx.check("action", noWords.status === 400 && wrongPw.status === 401 && anon.status === 401,
-      `refused without the words (${noWords.status}), with a wrong password (${wrongPw.status}) and without a session (${anon.status})`);
-    ctx.same("db", await counts(a.token), before, "and nothing was erased");
-    ctx.check("db", (await authUsers(a.email)).length === 1, "and the sign-in is still there");
-
-    const gone = await raw("POST", "/account/delete", { confirmation: words, password: PASSWORD }, { token: a.token, ip });
-    ctx.check("action", gone.ok && gone.data?.deleted === true, `with both it answers deleted (${gone.status})`, JSON.stringify(gone.data).slice(0, 200));
-    ctx.check("db", (await authUsers(a.email)).length === 0, "the auth service no longer holds the user");
-    const left: Record<string, number> = {};
-    for (const t of ["profiles", "tasks", "expenses", "events", "habits", "trackers", "tracker_entries", "journal_entries", "goals", "incomes", "memories", "preferences", "documents"]) {
-      const r = await fetch(`${SB_URL}/rest/v1/${t}?user_id=eq.${a.id}&select=id`, { headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` } });
-      left[t] = r.ok ? (await r.json()).length : -1;
-    }
-    ctx.check("db", Object.values(left).every((n) => n === 0), "no row of that account is left in any table (read with the service key)", JSON.stringify(left));
-    const again = await signIn(a.email, PASSWORD, ipFor(ctx, 7));
-    ctx.check("action", !again.ok && !again.data?.session, `signing in with the old password fails (${again.status})`);
-    const stale = await raw("GET", "/tasks", undefined, { token: a.token, ip });
-    ctx.check("action", stale.status === 401, `the deleting instance refuses the old session at once (${stale.status})`);
-    ctx.same("db", await ctx.db.count("tasks", "deleted_at=is.null"), smokeTasksBefore, "the OTHER account has exactly the rows it had");
+    ctx.finding({ severity: "gap", title: "There is no way to delete the ACCOUNT itself", detail: "DELETE /api/data/all removes every record and leaves the sign-in (auth user) in place; no route or screen removes the user. A person who asks for their account to be deleted keeps an empty one." });
   },
 });
 

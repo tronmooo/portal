@@ -682,8 +682,6 @@ export default defineConfig({
       'tests/read-after-write-in-one-request.test.ts',
       'tests/gate-lock-transient-5xx.test.ts',
       'tests/ai-summary-cached-first.test.ts',
-      'tests/account-delete-route.test.ts',
-      'tests/delete-account-section.dom.test.tsx',
       'tests/sync-version-loop.test.ts',
       'tests/read-breaker.test.ts',
       'tests/read-rate-limit.test.ts',

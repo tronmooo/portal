@@ -241,15 +241,7 @@ export async function verifyTokenLocally(token: string): Promise<ResolvedUser | 
  * requests carrying the same JWT collapses to a single GoTrue call.
  * Returns null on any verification failure (caller decides 401 vs anonymous).
  */
-/** Accounts deleted through this instance: refused at once (see deleteAuthUser). */
-const deletedUserIds = new Set<string>();
-
 async function resolveTokenToUser(token: string): Promise<ResolvedUser | null> {
-  const r = await resolveTokenToUserInner(token);
-  return r && deletedUserIds.has(r.userId) ? null : r;
-}
-
-async function resolveTokenToUserInner(token: string): Promise<ResolvedUser | null> {
   const cached = getCachedUser(token);
   if (cached) { authTokenStats.hits++; return { userId: cached.userId, email: cached.email }; }
 
@@ -905,43 +897,4 @@ export function registerAuthRoutes(app: Express) {
       supabaseAnonKey: process.env.VITE_SUPABASE_ANON_KEY || null,
     });
   });
-}
-
-// ── Permanent account deletion helpers (server/account-deletion.ts) ─────────
-/**
- * Re-check the person behind a session before something irreversible: an
- * e-mail account proves its password; an account with no password (Google)
- * proves a sign-in in the last 10 minutes. Answers why it refused, or null.
- */
-export async function reauthenticateForDeletion(token: string, password: unknown): Promise<{ userId: string; email: string | null } | { refused: string; status: number }> {
-  const supabase = getSupabaseAuth();
-  if (!supabase) return { refused: "Auth is not configured", status: 500 };
-  const { data: { user }, error } = await supabase.auth.getUser(token);
-  if (error || !user) return { refused: "Invalid session", status: 401 };
-  const provider = String((user.app_metadata as any)?.provider || "email");
-  if (provider === "email") {
-    if (typeof password !== "string" || !password) return { refused: "Your password is required to delete the account", status: 400 };
-    if (!user.email) return { refused: "Invalid session", status: 401 };
-    const { error: wrong } = await (userSessionClient() ?? supabase).auth.signInWithPassword({ email: user.email, password });
-    if (wrong) return { refused: "That password is not correct", status: 401 };
-  } else {
-    let iat = 0;
-    try { iat = Number(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")).iat) || 0; } catch { iat = 0; }
-    if (!iat || Date.now() / 1000 - iat > 600) return { refused: "Sign in again (within the last 10 minutes) to delete the account", status: 401 };
-  }
-  return { userId: user.id, email: user.email ?? null };
-}
-
-/** Remove the sign-in itself. Called only after the account's data is gone. */
-export async function deleteAuthUser(userId: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const supabase = getSupabaseAuth();
-  if (!supabase) return { ok: false, error: "Auth is not configured" };
-  const { error } = await supabase.auth.admin.deleteUser(userId);
-  if (error) return { ok: false, error: error.message };
-  // Sign every session of the account out (no refresh), and refuse it on this
-  // instance at once. An access token already issued is verified locally until
-  // it expires (≤1 h) on other instances — the client signs out immediately.
-  try { await (supabase.auth.admin as any).signOut?.(userId, "global"); } catch { /* best effort */ }
-  deletedUserIds.add(userId);
-  return { ok: true };
 }
