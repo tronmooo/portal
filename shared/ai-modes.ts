@@ -65,6 +65,10 @@ export const MODE_TAB_KIND_LABELS: Record<ModeTabKind, string> = {
 export const MODE_ICONS = [
   "sparkles", "heart", "dumbbell", "apple", "wallet", "briefcase", "car", "graduation", "plane", "search",
   "brain", "target", "book", "home", "paw", "leaf", "moon", "chart", "calendar", "compass",
+  "flame", "trophy", "zap", "star", "sun", "music", "palette", "camera", "code", "pen",
+  "lightbulb", "rocket", "shield", "smile", "users", "baby", "stethoscope", "pill", "bike", "mountain",
+  "utensils", "coffee", "cart", "piggy", "trending", "clock", "check", "globe", "gamepad", "hammer",
+  "flower", "tree", "bed", "droplet", "activity", "scale", "mic", "film", "gift", "sprout",
 ] as const;
 export type ModeIcon = (typeof MODE_ICONS)[number];
 
@@ -80,9 +84,115 @@ export const MODE_COLORS = {
   rose: "350 89% 62%",
   pink: "322 81% 65%",
   slate: "215 20% 60%",
+  indigo: "239 84% 67%",
+  purple: "280 80% 65%",
+  fuchsia: "292 84% 61%",
+  red: "0 84% 60%",
+  lime: "84 75% 48%",
+  sky: "199 89% 55%",
+  gold: "45 93% 52%",
 } as const;
 export type ModeColor = keyof typeof MODE_COLORS;
 export const MODE_COLOR_NAMES = Object.keys(MODE_COLORS) as ModeColor[];
+
+// ── How a mode looks (owner, 2026-11-29: "more pop out and more visually
+// appealing and more customization") ─────────────────────────────────────────
+//
+// A look is a DESCRIPTION too (AM1): a background scene from a fixed set, drawn
+// by the app in the mode's two colors; how much it moves; whether its icon
+// glows. No picture, URL or markup is ever stored — whatever chose the look (the
+// model, a template, the person, a shared file), an unknown part is dropped
+// and the default for the mode's color stands in.
+
+export const MODE_SCENES = ["aurora", "sunset", "starfield", "grid", "mist", "peaks", "waves", "orbs", "dawn", "ember", "prism", "plain"] as const;
+export type ModeScene = (typeof MODE_SCENES)[number];
+export const MODE_SCENE_LABELS: Record<ModeScene, { label: string; mood: string }> = {
+  aurora: { label: "Aurora", mood: "soft drifting light; general, friendly" },
+  sunset: { label: "Sunset", mood: "calm water at dusk; reflection, wellbeing" },
+  starfield: { label: "Starfield", mood: "night sky; big-picture thinking, learning" },
+  grid: { label: "Neon grid", mood: "futuristic, technical, focused" },
+  mist: { label: "Forest mist", mood: "nature, patience, slow growth" },
+  peaks: { label: "Peaks", mood: "mountains; goals, discipline, fitness" },
+  waves: { label: "Waves", mood: "flow; money moving, travel, calm energy" },
+  orbs: { label: "Orbs", mood: "playful floating light; creative, food, family" },
+  dawn: { label: "Dawn", mood: "rising sun; fresh start, habits, mornings" },
+  ember: { label: "Ember", mood: "heat and sparks; intensity, strict coaching" },
+  prism: { label: "Prism", mood: "sharp facets; business, analysis, research" },
+  plain: { label: "Plain", mood: "just the gradient; minimal" },
+};
+export const MODE_MOTIONS = ["calm", "lively", "still"] as const;
+export type ModeMotion = (typeof MODE_MOTIONS)[number];
+export const MODE_MOTION_LABELS: Record<ModeMotion, string> = { calm: "Calm", lively: "Lively", still: "Still" };
+
+export interface ModeTheme {
+  /** The background drawn behind the mode's header. */
+  scene: ModeScene;
+  /** The second color of its gradient (the first is the mode's `color`). */
+  accent2: ModeColor;
+  motion: ModeMotion;
+  /** A glowing ring around its icon. */
+  glow: boolean;
+}
+
+/** The color that sits well beside each color in a gradient. */
+const COLOR_PAIR: Record<ModeColor, ModeColor> = {
+  violet: "blue", blue: "cyan", cyan: "violet", teal: "sky", green: "teal", amber: "orange", orange: "rose", rose: "purple", pink: "violet",
+  slate: "blue", indigo: "fuchsia", purple: "pink", fuchsia: "indigo", red: "orange", lime: "teal", sky: "indigo", gold: "orange",
+};
+export const isModeColor = (v: unknown): v is ModeColor => typeof v === "string" && Object.prototype.hasOwnProperty.call(MODE_COLORS, v);
+export const defaultModeTheme = (color: ModeColor): ModeTheme => ({ scene: "aurora", accent2: COLOR_PAIR[color] ?? "blue", motion: "calm", glow: true });
+
+/** A stored or proposed look → a valid one. Each unknown part falls back to the default for the mode's color. */
+export function sanitizeModeTheme(raw: unknown, color: ModeColor): ModeTheme {
+  const base = defaultModeTheme(color);
+  if (!raw || typeof raw !== "object") return base;
+  const r = raw as Record<string, unknown>;
+  return {
+    scene: (MODE_SCENES as readonly string[]).includes(String(r.scene)) ? (r.scene as ModeScene) : base.scene,
+    accent2: isModeColor(r.accent2) ? r.accent2 : base.accent2,
+    motion: (MODE_MOTIONS as readonly string[]).includes(String(r.motion)) ? (r.motion as ModeMotion) : base.motion,
+    glow: typeof r.glow === "boolean" ? r.glow : base.glow,
+  };
+}
+
+/**
+ * What plain words say about a look ("more futuristic", "calmer, like a
+ * sunset", "make it green", "no animation") → the parts they name, by fixed
+ * rules. Empty when the words say nothing about how it looks.
+ */
+export function lookFromWords(text: string): Partial<ModeTheme> & { color?: ModeColor } {
+  const said = String(text || "").toLowerCase();
+  const out: Partial<ModeTheme> & { color?: ModeColor } = {};
+  const scenes: Array<[RegExp, ModeScene, ModeColor?, ModeColor?]> = [
+    [/\b(futuristic|sci-?fi|cyber|neon|tech|digital|matrix|synth)/, "grid", "cyan", "violet"],
+    [/\b(sunset|dusk|zen|serene|peaceful|tranquil|calm(?:er|ing)?|relax)/, "sunset"],
+    [/\b(space|stars?|starry|cosmic|galaxy|night sky|universe)/, "starfield"],
+    [/\b(forest|nature|natural|woods|mist|fog|earthy)/, "mist", "green", "teal"],
+    [/\b(mountains?|peaks?|summit|alpine)/, "peaks"],
+    [/\b(ocean|sea|water|waves?|beach|flow(?:ing)?)/, "waves", "sky", "teal"],
+    [/\b(fire|fiery|ember|flames?|intense|fierce|aggressive)/, "ember", "orange", "red"],
+    [/\b(sunrise|dawn|morning|fresh|bright(?:er)?)/, "dawn"],
+    [/\b(playful|fun|bubbl|bokeh|dreamy|whimsical)/, "orbs"],
+    [/\b(crystal|prism|geometric|sharp|professional|corporate|sleek)/, "prism"],
+    [/\b(minimal|minimalist|plain|simple|clean|no background)/, "plain"],
+    [/\b(aurora|northern lights)/, "aurora"],
+  ];
+  for (const [re, scene, c1, c2] of scenes) {
+    if (!re.test(said)) continue;
+    out.scene = scene;
+    if (c1) out.color = c1;
+    if (c2) out.accent2 = c2;
+    break;
+  }
+  // A color the words name wins over the one a scene suggests.
+  const named = MODE_COLOR_NAMES.filter((c) => new RegExp(`\\b${c}\\b`).test(said));
+  if (named[0]) { out.color = named[0]; out.accent2 = named[1] ?? COLOR_PAIR[named[0]]; }
+  if (/\b(no|without|stop|less|turn off)\s+(the\s+)?(animation|motion|movement|moving)|\b(still|static)\b/.test(said)) out.motion = "still";
+  else if (/\b(more|extra)\s+(animation|motion|movement)|\b(lively|animated|energetic|dynamic)\b/.test(said)) out.motion = "lively";
+  if (/\b(no|without|remove|turn off)\s+(the\s+)?glow/.test(said)) out.glow = false;
+  else if (/\bglow(?:ing|y)?\b/.test(said)) out.glow = true;
+  return out;
+}
 
 export const MAX_MODES = 40;
 export const MAX_MODE_TABS = 8;
@@ -144,6 +254,8 @@ export interface AiMode {
   name: string;
   icon: ModeIcon;
   color: ModeColor;
+  /** Its background scene, second color, motion and glow. */
+  theme: ModeTheme;
   /** One line under the name. */
   tagline: string;
   /** How it talks ("warm and direct"). */
@@ -311,6 +423,7 @@ export function sanitizeAiMode(raw: unknown, opts: { id?: string; now?: Date; ke
   const template = clip(r.template, 40);
   return {
     id, name, icon, color,
+    theme: sanitizeModeTheme(r.theme, color),
     tagline: clip(r.tagline, 120),
     personality: clip(r.personality, 200),
     instructions: clipText(r.instructions, MAX_INSTRUCTIONS),
@@ -383,7 +496,7 @@ export function duplicateMode(modes: readonly AiMode[], id: string, now: Date): 
 }
 
 /** Fields a PATCH may change. `id`, `createdAt` never change. */
-export const MODE_PATCH_KEYS = ["name", "icon", "color", "tagline", "personality", "instructions", "access", "remember", "tabs", "prompts", "reminders", "checkins", "pinned"] as const;
+export const MODE_PATCH_KEYS = ["name", "icon", "color", "theme", "tagline", "personality", "instructions", "access", "remember", "tabs", "prompts", "reminders", "checkins", "pinned"] as const;
 
 export function applyModePatch(mode: AiMode, patch: unknown, now: Date): AiMode | null {
   if (!patch || typeof patch !== "object") return null;
@@ -426,7 +539,8 @@ export interface ModeTemplate {
   /** Words that point at this template. */
   re: RegExp;
   suggestJournal?: boolean;
-  mode: Omit<AiMode, "id" | "pinned" | "createdAt" | "updatedAt" | "remember" | "template" | "tabs" | "reminders" | "checkins"> & {
+  mode: Omit<AiMode, "id" | "pinned" | "createdAt" | "updatedAt" | "remember" | "template" | "tabs" | "reminders" | "checkins" | "theme"> & {
+    theme?: ModeTheme;
     tabs: Array<{ title: string; kind: ModeTabKind; widgets?: W[]; focus?: string; graphs?: Array<Omit<WellnessWidget, "id">>; range?: WellnessRange; tracker?: ModeTrackerSpec }>;
     reminders?: Array<Omit<ModeReminder, "id">>;
     checkins?: Array<Omit<ModeCheckin, "id" | "enabled">>;
@@ -662,9 +776,26 @@ export function matchModeTemplate(text: string): ModeTemplate | null {
   return best?.t ?? null;
 }
 
+/** The look each built-in template starts with (hand-picked; the person can change every part). */
+export const TEMPLATE_THEMES: Record<string, ModeTheme> = {
+  "life-coach": { scene: "dawn", accent2: "amber", motion: "calm", glow: true },
+  reflection: { scene: "sunset", accent2: "violet", motion: "calm", glow: true },
+  finance: { scene: "waves", accent2: "teal", motion: "calm", glow: true },
+  fitness: { scene: "peaks", accent2: "red", motion: "lively", glow: true },
+  nutrition: { scene: "orbs", accent2: "lime", motion: "calm", glow: true },
+  business: { scene: "prism", accent2: "indigo", motion: "calm", glow: true },
+  vehicle: { scene: "grid", accent2: "sky", motion: "calm", glow: true },
+  career: { scene: "peaks", accent2: "orange", motion: "calm", glow: true },
+  learning: { scene: "starfield", accent2: "indigo", motion: "calm", glow: true },
+  travel: { scene: "waves", accent2: "sky", motion: "lively", glow: true },
+  research: { scene: "prism", accent2: "cyan", motion: "still", glow: true },
+  productivity: { scene: "grid", accent2: "gold", motion: "calm", glow: true },
+};
+export const templateTheme = (t: ModeTemplate): ModeTheme => sanitizeModeTheme(t.mode.theme ?? TEMPLATE_THEMES[t.key], t.mode.color);
+
 /** A template → a new mode (not saved). */
 export function modeFromTemplate(t: ModeTemplate, existing: readonly AiMode[], now: Date): AiMode {
-  return sanitizeAiMode({ ...t.mode, template: t.key, remember: true, pinned: false }, { id: newModeId(existing, t.mode.name), now, keepJournal: false })!;
+  return sanitizeAiMode({ ...t.mode, theme: templateTheme(t), template: t.key, remember: true, pinned: false }, { id: newModeId(existing, t.mode.name), now, keepJournal: false })!;
 }
 
 const NAME_FILLER = /^(?:an?|the|my)\s+(?:ai|assistant|mode|app)?\s*(?:that|which|who|to)?\s*(?:helps?|lets?)?\s*(?:me)?\s*(?:to)?\s*/i;
@@ -688,7 +819,7 @@ export function inferModeFromText(text: string, existing: readonly AiMode[], now
   const name = clip(words.map((x) => x[0].toUpperCase() + x.slice(1)).join(" "), 40) || "My Assistant";
   const card = inferWidgetFromText(said, "related");
   const mode = sanitizeAiMode({
-    name, icon: "sparkles", color: "violet", tagline: clip(said, 120), personality: "Helpful, clear and concise",
+    name, icon: "sparkles", color: lookFromWords(said).color ?? "violet", theme: lookFromWords(said), tagline: clip(said, 120), personality: "Helpful, clear and concise",
     instructions: `Help me with this: ${said}\nUse only what is on file about me, and say when something is missing.`,
     access: ["profile", "tasks", "calendar", "notes"],
     tabs: [
@@ -734,7 +865,19 @@ export function reviseModeByRules(mode: AiMode, instruction: string, now: Date):
     const tabs = [...mode.tabs.slice(0, chatAt), tab, ...mode.tabs.slice(chatAt)];
     return applyModePatch(mode, { tabs }, now);
   }
-  if (/\b(be|sound|talk|act)\s+(more|less)\b/i.test(said) || /\b(tone|personality)\b/i.test(said)) {
+  // How it looks: only when the words are about the look, so "be more intense" stays a matter of tone.
+  if (/\b(background|backdrop|look(?:s|ing)?|theme|colou?rs?|animation|motion|appearance|vibe|glow|gradient|visual|scene|wallpaper)\b/i.test(said)) {
+    const look = lookFromWords(said);
+    const { color, ...theme } = look;
+    if (color || Object.keys(theme).length) {
+      const nextColor = color ?? mode.color;
+      // A new color without a named second one takes that color's pair.
+      const accent2 = theme.accent2 ?? (color && color !== mode.color ? defaultModeTheme(color).accent2 : mode.theme.accent2);
+      return applyModePatch(mode, { color: nextColor, theme: { ...mode.theme, ...theme, accent2 } }, now);
+    }
+    return null;
+  }
+  if (/\b(be|sound|talk|act)\s+(more|less)\b/i.test(said) || /\b(tone|personality)\b/i.test(said) || /\bmake\s+(?:it|this|the)\b.*\b(more|less)\b/i.test(said)) {
     return applyModePatch(mode, { personality: clip(`${mode.personality}; ${said}`, 200) }, now);
   }
   return null;
@@ -745,6 +888,10 @@ export function describeModeChanges(before: AiMode, after: AiMode): string[] {
   const out: string[] = [];
   if (before.name !== after.name) out.push(`Name: ${before.name} → ${after.name}`);
   if (before.icon !== after.icon || before.color !== after.color) out.push("Icon or color changed");
+  if (before.theme.scene !== after.theme.scene) out.push(`Background: ${MODE_SCENE_LABELS[before.theme.scene].label} → ${MODE_SCENE_LABELS[after.theme.scene].label}`);
+  if (before.theme.accent2 !== after.theme.accent2 && before.color === after.color) out.push("Second color changed");
+  if (before.theme.motion !== after.theme.motion) out.push(`Animation: ${MODE_MOTION_LABELS[before.theme.motion]} → ${MODE_MOTION_LABELS[after.theme.motion]}`);
+  if (before.theme.glow !== after.theme.glow) out.push(after.theme.glow ? "Icon glow on" : "Icon glow off");
   if (before.tagline !== after.tagline) out.push("Tagline changed");
   if (before.personality !== after.personality) out.push(`Personality: ${after.personality || "(none)"}`);
   if (before.instructions !== after.instructions) out.push("Instructions changed");
@@ -767,6 +914,7 @@ export function describeModeChanges(before: AiMode, after: AiMode): string[] {
 /** The schema the model fills in, described once for both the builder and the reviser. */
 export const MODE_SCHEMA_PROMPT =
   `A mode is JSON: {"name": "2–40 chars", "icon": one of ${JSON.stringify(MODE_ICONS)}, "color": one of ${JSON.stringify(MODE_COLOR_NAMES)}, ` +
+  `"theme": {"scene": one of ${JSON.stringify(MODE_SCENES)} (${MODE_SCENES.map((k) => `${k}: ${MODE_SCENE_LABELS[k].mood}`).join("; ")}), "accent2": a second color from the same list that makes a good gradient with "color", "motion": "calm"|"lively"|"still", "glow": true|false} — the look should fit the mode's purpose and personality, ` +
   `"tagline": "one line", "personality": "how it talks, one line", "instructions": "what it does and how, in the first person of the user ('Help me …'), under 1500 chars", ` +
   `"access": a list from ${JSON.stringify(MODE_SOURCES.filter((s) => s !== "journal"))} — only what the purpose needs, ` +
   `"tabs": ${DEFAULT_MODE_TABS} tabs by default (at most ${MAX_MODE_TABS}), the LAST one {"title":"Chat","kind":"chat"}; every other tab is one of:\n` +

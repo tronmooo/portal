@@ -12,7 +12,7 @@
 // A tab is a view: once opened it stays mounted (WA1), so a conversation is
 // not lost by looking at another tab. Opening any tab writes nothing (Rule 3).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Download, Loader2, MessageCircle, Pin, PinOff, Settings, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
+import { ChevronLeft, Copy, Download, LayoutGrid, Loader2, MessageCircle, Pin, PinOff, Settings, ShieldCheck, Sparkles, Wand2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { hashNavigate } from "@/lib/hashNavigate";
 import { useToast } from "@/hooks/use-toast";
@@ -23,7 +23,7 @@ import { aiErrorText, useUnsavedWarning } from "@/components/workspace/Workspace
 import { AiConversation, LoadError, TabPage, WorkspaceTabs, readLastOpened, rememberLastOpened } from "@/components/workspace/WorkspaceApp";
 import { ExecWidgetBody } from "@/components/dashboard/ExecWidgetBody";
 import { ModeFrame } from "@/components/modes/ModeFrame";
-import { ModeGlyph, modeHsl } from "@/components/modes/ModeIcon";
+import { MODE_ICON_COMPONENTS, modeHsl } from "@/components/modes/ModeIcon";
 import { ModeEditor } from "@/components/modes/ModeEditor";
 import { ChartsTab, LogTab, RemindersPanel } from "@/components/modes/ModeParts";
 import { useQuery } from "@tanstack/react-query";
@@ -131,20 +131,15 @@ function InsightsTab({ mode, tab }: { mode: AiMode; tab: ModeTab }) {
 }
 
 function OverviewTab({ mode, tab, onPrompt, onSettings, onTab }: { mode: AiMode; tab: ModeTab; onPrompt: (text: string) => void; onSettings: () => void; onTab: (id: string) => void }) {
-  const hsl = modeHsl(mode.color);
   const digest = useDigest(mode.id);
   const latest = Object.entries(digest.data?.runs ?? {}).filter(([, r]) => r.items.length > 0).sort((a, b) => b[1].at.localeCompare(a[1].at))[0];
   return (
     <TabPage testId={`mode-overview-${tab.id}`}>
-      <div className="rounded-2xl p-4 border" style={{ background: `linear-gradient(135deg, hsl(${hsl} / 0.18), transparent)`, borderColor: `hsl(${hsl} / 0.35)` }}>
-        <div className="flex items-start gap-3">
-          <ModeGlyph icon={mode.icon} color={mode.color} size="lg" />
-          <div className="min-w-0">
-            <p className="text-base font-bold">{mode.name}</p>
-            {mode.tagline && <p className="text-[13px] text-muted-foreground">{mode.tagline}</p>}
-          </div>
-        </div>
-        {mode.instructions && <p className="text-[13px] mt-3 whitespace-pre-wrap line-clamp-5">{mode.instructions}</p>}
+      {/* The name, line and icon are the hero's; this card says what the mode does and reads. */}
+      <div className="aurora-card p-4" data-testid="mode-about">
+        <p className="micro-label text-muted-foreground">What {mode.name} does</p>
+        {mode.personality && <p className="text-[13px] font-semibold mt-1">{mode.personality}</p>}
+        {mode.instructions && <p className="text-[13px] mt-1.5 whitespace-pre-wrap line-clamp-5">{mode.instructions}</p>}
         <p className="text-[11px] text-muted-foreground mt-2 flex items-center gap-1 flex-wrap">
           <ShieldCheck className="h-3.5 w-3.5" /> {readsLine(mode)}
           <button type="button" className="underline" onClick={onSettings}>Change</button>
@@ -153,10 +148,10 @@ function OverviewTab({ mode, tab, onPrompt, onSettings, onTab }: { mode: AiMode;
       {mode.prompts.length > 0 && (
         <section className="mt-4">
           <p className="text-sm font-bold mb-2">Suggested conversations</p>
-          <div className="flex flex-col gap-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {mode.prompts.map((p) => (
-              <button key={p} type="button" onClick={() => onPrompt(p)} className="bubble px-3 py-2 text-left text-sm flex items-center gap-2 pressable" data-testid="mode-prompt">
-                <MessageCircle className="h-4 w-4 shrink-0" style={{ color: `hsl(${hsl})` }} /> <span className="flex-1">{p}</span>
+              <button key={p} type="button" onClick={() => onPrompt(p)} className="mode-prompt-tile rounded-2xl px-3 py-2.5 text-left text-sm flex items-center gap-2.5 pressable" data-testid="mode-prompt">
+                <MessageCircle className="h-4 w-4 shrink-0 text-primary" /> <span className="flex-1">{p}</span>
               </button>
             ))}
           </div>
@@ -312,8 +307,13 @@ function SettingsTab({ mode, draft, setDraft, saving, onSave, onUndo, onDeleted 
   );
 }
 
+/** One mode per mount: hopping to another mode from the strip starts its own tabs, draft and conversation. */
 export default function ModeWorkspacePage({ params }: { params?: { id?: string } }) {
   const id = String(params?.id || "");
+  return <ModeWorkspace key={id} id={id} />;
+}
+
+function ModeWorkspace({ id }: { id: string }) {
   const m = useAiModes();
   const { toast } = useToast();
   const mode = m.modes?.find((x) => x.id === id) ?? null;
@@ -375,10 +375,32 @@ export default function ModeWorkspacePage({ params }: { params?: { id?: string }
     );
   }
 
+  // Leaving for another mode saves first, like the X (W2): a failed save keeps this one open.
+  const leaveTo = async (href: string) => { if (await save()) hashNavigate(href); };
+  // The strip: the way back to the list, this mode, the pinned ones, and a new one.
+  const others = (m.modes ?? []).filter((x) => x.pinned && x.id !== mode.id);
+  const chip = (x: AiMode, on: boolean) => {
+    const Icon = MODE_ICON_COMPONENTS[x.icon] ?? Sparkles;
+    return (
+      <button key={x.id} type="button" className="mode-chip" aria-current={on ? "true" : undefined} title={x.tagline || x.name}
+        onClick={on ? undefined : () => void leaveTo(modeRoute(x.id))} data-testid={`mode-strip-${x.id}`}>
+        <Icon className="h-4 w-4" aria-hidden="true" /> <span className="max-w-[9rem] truncate">{x.name}</span>
+      </button>
+    );
+  };
+  // The hero wears the DRAFT's look, so a change in Settings shows before it is saved.
+  const look = { icon: draft.icon, color: draft.color, theme: draft.theme };
+
   return (
     <ModeFrame
       testId="workspace-mode"
-      icon={<ModeGlyph icon={mode.icon} color={mode.color} size="sm" />}
+      look={look}
+      strip={<>
+        <button type="button" className="mode-chip" onClick={() => void leaveTo(MODES_ROUTE)} data-testid="mode-strip-all"><ChevronLeft className="h-4 w-4 -ml-1" aria-hidden="true" /> Modes</button>
+        {chip(mode, true)}
+        {others.map((x) => chip(x, false))}
+        <button type="button" className="mode-chip" onClick={() => void leaveTo(`${MODES_ROUTE}?new=1`)} data-testid="mode-strip-new"><LayoutGrid className="h-4 w-4" aria-hidden="true" /> Custom</button>
+      </>}
       title={mode.name}
       sub={mode.tagline || "Custom AI workspace"}
       onClose={async () => { if (!(await save())) return false; hashNavigate("/chat"); }}

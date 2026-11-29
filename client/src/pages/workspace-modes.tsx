@@ -20,9 +20,10 @@ import { aiErrorText } from "@/components/workspace/WorkspaceShell";
 import { LoadError, WorkspaceTabs } from "@/components/workspace/WorkspaceApp";
 import { ModeFrame } from "@/components/modes/ModeFrame";
 import { ModeGlyph } from "@/components/modes/ModeIcon";
+import { ModeScene } from "@/components/modes/ModeScene";
 import { ModeEditor } from "@/components/modes/ModeEditor";
 import {
-  MODE_TEMPLATES, MAX_MODES, exportModeTemplate, importModeTemplate, modeFromTemplate, sanitizeAiMode, type AiMode, type ModeProposal,
+  MODE_TEMPLATES, MAX_MODES, templateTheme, exportModeTemplate, importModeTemplate, modeFromTemplate, sanitizeAiMode, type AiMode, type ModeProposal,
 } from "@shared/ai-modes";
 
 export const MODE_IDEAS = [
@@ -260,7 +261,7 @@ export default function ModesWorkspacePage() {
                               <GripVertical className="h-4 w-4" />
                             </span>
                             <button type="button" onClick={() => hashNavigate(modeRoute(mode.id))} className="flex items-start gap-3 flex-1 min-w-0 text-left" data-testid={`mode-open-${mode.id}`}>
-                              <ModeGlyph icon={mode.icon} color={mode.color} />
+                              <ModeGlyph icon={mode.icon} color={mode.color} theme={mode.theme} />
                               <span className="min-w-0">
                                 <span className="text-sm font-bold block truncate">{mode.name}</span>
                                 <span className="text-[12px] text-muted-foreground block line-clamp-2">{mode.tagline || mode.tabs.map((t) => t.title).join(" · ")}</span>
@@ -347,11 +348,12 @@ export default function ModesWorkspacePage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {MODE_TEMPLATES.map((t) => (
                     <button key={t.key} type="button" onClick={() => setDraft({ mode: modeFromTemplate(t, modes, new Date()), suggestJournal: !!t.suggestJournal, by: "rules" })}
-                      className="bubble p-3 text-left flex items-start gap-2.5 pressable" data-testid={`mode-template-${t.key}`}>
-                      <ModeGlyph icon={t.mode.icon} color={t.mode.color} size="sm" />
-                      <span className="min-w-0">
-                        <span className="text-sm font-semibold block">{t.mode.name}</span>
-                        <span className="text-[11px] text-muted-foreground block">{t.mode.tabs.map((x) => x.title).join(" · ")}</span>
+                      className="relative overflow-hidden rounded-2xl p-3 min-h-[76px] text-left text-white flex items-center gap-3 pressable" data-testid={`mode-template-${t.key}`}>
+                      <ModeScene color={t.mode.color} theme={{ ...templateTheme(t), motion: "still" }} />
+                      <span className="relative z-[1]"><ModeGlyph icon={t.mode.icon} color={t.mode.color} theme={templateTheme(t)} /></span>
+                      <span className="relative z-[1] min-w-0">
+                        <span className="text-sm font-bold block mode-hero-title">{t.mode.name}</span>
+                        <span className="text-[11px] text-white/85 block mode-hero-title">{t.mode.tabs.map((x) => x.title).join(" · ")}</span>
                       </span>
                     </button>
                   ))}
@@ -362,12 +364,17 @@ export default function ModesWorkspacePage() {
 
           {tab === "create" && draft && (
             <section className="space-y-3" data-testid="mode-review">
+              <div className="relative overflow-hidden rounded-2xl min-h-[92px] flex items-center gap-3.5 px-4 py-3 text-white" data-testid="mode-review-hero">
+                <ModeScene color={draft.mode.color} theme={draft.mode.theme} />
+                <span className="relative z-[1]"><ModeGlyph icon={draft.mode.icon} color={draft.mode.color} theme={draft.mode.theme} size="xl" /></span>
+                <span className="relative z-[1] min-w-0">
+                  <span className="block text-xl font-extrabold truncate mode-hero-title">{draft.mode.name || "Untitled mode"}</span>
+                  <span className="block text-[13px] text-white/90 line-clamp-2 mode-hero-title">{draft.mode.tagline}</span>
+                </span>
+              </div>
               <div className="bubble p-3 flex items-start gap-3">
-                <ModeGlyph icon={draft.mode.icon} color={draft.mode.color} size="lg" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-base font-bold truncate">{draft.mode.name || "Untitled mode"}</p>
-                  <p className="text-[12px] text-muted-foreground">{draft.mode.tagline}</p>
-                  <p className="text-[11px] text-muted-foreground mt-1">
+                  <p className="text-[11px] text-muted-foreground">
                     {draft.by === "ai" ? "Designed by the AI from what you described." : draft.by === "library" ? "A copy of a mode someone published. It reads only what you switch on below." : "Built from a template that fits what you described."} Nothing is saved until you press Save. Change anything below.
                   </p>
                   <div className="flex flex-wrap gap-1 mt-2" aria-label="Tabs">

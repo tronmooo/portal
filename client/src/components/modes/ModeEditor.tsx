@@ -10,6 +10,7 @@ import { describeWellnessWidget, sanitizeWellnessWidget, type SeriesRef } from "
 import { useConfirmArm } from "@/hooks/useConfirmArm";
 import { describeWidget, inferWidgetFromText, newWidgetId } from "@shared/exec-widgets";
 import {
+  MODE_MOTIONS, MODE_MOTION_LABELS, MODE_SCENES, MODE_SCENE_LABELS, defaultModeTheme,
   MAX_LOG_FIELDS, MAX_MODE_CHECKINS, MAX_MODE_PROMPTS, MAX_MODE_REMINDERS, MAX_MODE_TABS, MAX_TAB_GRAPHS, MAX_TAB_WIDGETS, REMINDER_FREQS, MODE_COLOR_NAMES, MODE_ICONS, MODE_SOURCES, MODE_SOURCE_LABELS, MODE_TAB_KINDS, MODE_TAB_KIND_LABELS,
   type AiMode, type ModeCheckin, type ModeReminder, type ModeSource, type ModeTab, type ModeTabKind,
 } from "@shared/ai-modes";
@@ -23,7 +24,8 @@ const GRAPH_SOURCES: Array<{ key: string; label: string; ref: SeriesRef; calc: "
   { key: "mood", label: "Mood (journal)", ref: { kind: "mood" }, calc: "average" },
   { key: "tracker", label: "One of my trackers…", ref: { kind: "tracker", key: "" }, calc: "average" },
 ];
-import { MODE_ICON_COMPONENTS, modeHsl } from "./ModeIcon";
+import { MODE_ICON_COMPONENTS, ModeGlyph, modeHsl } from "./ModeIcon";
+import { ModeScene } from "./ModeScene";
 
 const field = "ws-title w-full min-w-0 rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary/60";
 const label = "block text-[11px] font-semibold text-muted-foreground mb-1";
@@ -170,10 +172,69 @@ export function ModeEditor({ value, onChange, suggestJournal }: { value: AiMode;
           <span className={label}>Color</span>
           <div className="flex flex-wrap gap-2">
             {MODE_COLOR_NAMES.map((c) => (
-              <button key={c} type="button" aria-label={`Color ${c}`} aria-pressed={value.color === c} onClick={() => set({ color: c })}
+              <button key={c} type="button" aria-label={`Color ${c}`} aria-pressed={value.color === c}
+                // A new color brings the second color that pairs with it, unless the person picked their own.
+                onClick={() => set({ color: c, theme: { ...value.theme, accent2: value.theme.accent2 === defaultModeTheme(value.color).accent2 ? defaultModeTheme(c).accent2 : value.theme.accent2 } })}
                 className={`h-7 w-7 rounded-full ${value.color === c ? "ring-2 ring-offset-2 ring-offset-background ring-foreground" : ""}`}
                 style={{ background: `hsl(${modeHsl(c)})` }} />
             ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-3" data-testid="mode-appearance">
+        <div>
+          <p className="text-sm font-semibold">Appearance</p>
+          <p className="text-[11px] text-muted-foreground">The background, colors and movement of this mode. Drawn by Portol from these choices — try them; nothing is saved until you save.</p>
+        </div>
+        <div className="relative overflow-hidden rounded-2xl h-24 flex items-center gap-3 px-4 text-white" data-testid="mode-appearance-preview">
+          <ModeScene color={value.color} theme={value.theme} />
+          <span className="relative z-[1]"><ModeGlyph icon={value.icon} color={value.color} theme={value.theme} size="lg" /></span>
+          <span className="relative z-[1] min-w-0">
+            <span className="block text-base font-extrabold truncate mode-hero-title">{value.name || "Untitled mode"}</span>
+            {value.tagline && <span className="block text-[12px] text-white/90 truncate mode-hero-title">{value.tagline}</span>}
+          </span>
+        </div>
+        <div>
+          <span className={label}>Background</span>
+          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Background">
+            {MODE_SCENES.map((sc) => {
+              const on = value.theme.scene === sc;
+              return (
+                <button key={sc} type="button" role="radio" aria-checked={on} title={MODE_SCENE_LABELS[sc].mood} onClick={() => set({ theme: { ...value.theme, scene: sc } })}
+                  className={`relative overflow-hidden rounded-xl h-14 text-left text-white ${on ? "ring-2 ring-offset-2 ring-offset-background ring-primary" : ""}`} data-testid={`mode-scene-${sc}`}>
+                  <ModeScene color={value.color} theme={{ ...value.theme, scene: sc, motion: "still" }} fade={false} />
+                  <span className="absolute left-1.5 bottom-1 z-[1] text-[11px] font-semibold mode-hero-title">{MODE_SCENE_LABELS[sc].label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <span className={label}>Second color (the gradient runs from the color above to this one)</span>
+          <div className="flex flex-wrap gap-2">
+            {MODE_COLOR_NAMES.map((c) => (
+              <button key={c} type="button" aria-label={`Second color ${c}`} aria-pressed={value.theme.accent2 === c} onClick={() => set({ theme: { ...value.theme, accent2: c } })}
+                className={`h-7 w-7 rounded-full ${value.theme.accent2 === c ? "ring-2 ring-offset-2 ring-offset-background ring-foreground" : ""}`}
+                style={{ background: `hsl(${modeHsl(c)})` }} data-testid={`mode-accent2-${c}`} />
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div>
+            <span className={label}>Movement</span>
+            <div className="flex gap-1.5" role="radiogroup" aria-label="Movement">
+              {MODE_MOTIONS.map((mo) => (
+                <button key={mo} type="button" role="radio" aria-checked={value.theme.motion === mo} onClick={() => set({ theme: { ...value.theme, motion: mo } })}
+                  className={`h-8 px-3 rounded-full text-xs ${value.theme.motion === mo ? "bg-primary text-primary-foreground font-semibold" : "border border-border text-muted-foreground"}`} data-testid={`mode-motion-${mo}`}>
+                  {MODE_MOTION_LABELS[mo]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Switch on={value.theme.glow} onChange={(glow) => set({ theme: { ...value.theme, glow } })} label="Glowing icon" testId="mode-glow" />
+            <span className="text-sm">Glowing icon</span>
           </div>
         </div>
       </section>

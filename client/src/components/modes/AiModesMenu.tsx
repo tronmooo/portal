@@ -80,7 +80,7 @@ export function ModesSheet({ open, onOpenChange, state, onOpenWorkspace, onOpenA
                 {modes.map((m) => (
                   <li key={m.id}>
                     <button type="button" onClick={() => go(modeRoute(m.id))} className="bubble pressable w-full p-2.5 flex items-center gap-2.5 text-left" data-testid={`modes-sheet-open-${m.id}`}>
-                      <ModeGlyph icon={m.icon} color={m.color} size="sm" />
+                      <ModeGlyph icon={m.icon} color={m.color} theme={m.theme} size="md" />
                       <span className="flex-1 min-w-0">
                         <span className="text-sm font-semibold block truncate">{m.name}</span>
                         {m.tagline && <span className="text-[11px] text-muted-foreground block truncate">{m.tagline}</span>}

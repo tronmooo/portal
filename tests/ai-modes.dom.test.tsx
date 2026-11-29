@@ -287,3 +287,51 @@ describe("connected to the rest of the app", () => {
     expect(writes()).toEqual([]);
   });
 });
+
+describe("a mode wears its look (owner, 2026-11-29)", () => {
+  it("the header is the mode's scene with its name; a mode stored without a look still opens", async () => {
+    const m = fitness();
+    const { theme: _t, ...old } = m;
+    modes = [m, { ...(old as any), id: "old-one", name: "Old One" }];
+    const first = mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    expect((await screen.findByTestId("mode-hero-name")).textContent).toBe("Fitness Coach");
+    const header = screen.getByTestId("workspace-header");
+    expect(header.getAttribute("data-scene")).toBe("peaks");
+    expect(header.querySelector('[data-testid="mode-scene"]')).toBeTruthy();
+    expect(screen.getByTestId("button-workspace-close")).toBeTruthy();
+    expect(writes()).toEqual([]);
+    first.unmount();
+    mount(<ModeWorkspacePage params={{ id: "old-one" }} />);
+    expect((await screen.findByTestId("mode-hero-name")).textContent).toBe("Old One");
+    expect(screen.getByTestId("workspace-header").getAttribute("data-scene")).toBe("aurora");
+  });
+
+  it("picking a background in Settings shows at once and is written only by Save", async () => {
+    const m = fitness();
+    modes = [m];
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-__settings"));
+    fireEvent.click(await screen.findByTestId("mode-scene-ember"));
+    expect(screen.getByTestId("workspace-header").getAttribute("data-scene")).toBe("ember");
+    expect(writes()).toEqual([]);
+    fireEvent.click(screen.getByTestId("mode-settings-save"));
+    await waitFor(() => expect(writes().length).toBe(1));
+    expect(writes()[0].method).toBe("PATCH");
+    expect(writes()[0].body.patch.theme.scene).toBe("ember");
+  });
+
+  it("the strip hops to a pinned mode, to the list and to a new one — never with a write", async () => {
+    const m = fitness();
+    modes = [m, { ...m, id: "pinned-one", name: "Money", pinned: true }, { ...m, id: "not-pinned", name: "Hidden" }];
+    mount(<ModeWorkspacePage params={{ id: m.id }} />);
+    expect((await screen.findByTestId(`mode-strip-${m.id}`)).getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByTestId("mode-strip-not-pinned")).toBeNull();
+    fireEvent.click(screen.getByTestId("mode-strip-pinned-one"));
+    await waitFor(() => expect(navigated).toContain("/workspace/mode/pinned-one"));
+    fireEvent.click(screen.getByTestId("mode-strip-all"));
+    await waitFor(() => expect(navigated).toContain("/workspace/modes"));
+    fireEvent.click(screen.getByTestId("mode-strip-new"));
+    await waitFor(() => expect(navigated).toContain("/workspace/modes?new=1"));
+    expect(writes()).toEqual([]);
+  });
+});

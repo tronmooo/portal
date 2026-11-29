@@ -1772,3 +1772,168 @@ html[data-workspace], body[data-workspace] { scrollbar-gutter: auto; overflow: h
   background: linear-gradient(90deg, transparent, hsl(var(--aurora-a) / 0.6) 30%, hsl(var(--aurora-b) / 0.6) 70%, transparent);
   pointer-events: none;
 }
+
+/* ============================================================
+   AI MODE LOOKS (owner, 2026-11-29: "more pop out and more
+   visually appealing"). A mode's theme is a description
+   (shared/ai-modes.ts `ModeTheme`); these classes draw it.
+
+   --m1 / --m2 are the mode's two colours ("262 83% 66%").
+   A scene is always dark, like a photograph, in both app themes;
+   text on it is white. Decoration only: no layout, no pointer
+   events. Motion is transform / opacity, scaled by --ms-t, off
+   for data-motion="still" (and by the reduced-motion rule above).
+   ============================================================ */
+.mode-scene {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; z-index: 0;
+  --ms-t: 1;
+  background:
+    linear-gradient(135deg, hsl(var(--m1) / 0.55) 0%, hsl(var(--m2) / 0.38) 55%, hsl(var(--m2) / 0.10) 100%),
+    linear-gradient(180deg, hsl(232 55% 13%), hsl(234 60% 7%));
+}
+.mode-scene[data-motion="lively"] { --ms-t: 0.45; }
+.mode-scene[data-motion="still"] *, .mode-scene[data-motion="still"]::after { animation: none !important; }
+.mode-scene > * { position: absolute; display: block; }
+.mode-scene[data-fade]::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, hsl(234 60% 7% / 0.62) 0%, hsl(234 60% 7% / 0.28) 45%, transparent 75%);
+}
+.mode-scene .ms-fill { inset: auto 0 0 0; width: 100%; height: 70%; }
+
+@keyframes ms-drift { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(6%, 8%, 0) scale(1.12); } }
+@keyframes ms-drift-b { 0%, 100% { transform: translate3d(0, 0, 0) scale(1.05); } 50% { transform: translate3d(-8%, -6%, 0) scale(0.95); } }
+@keyframes ms-pulse { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+@keyframes ms-twinkle { 0%, 100% { opacity: 0.9; } 50% { opacity: 0.35; } }
+@keyframes ms-slide { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
+@keyframes ms-float { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -14px, 0); } }
+@keyframes ms-rise { 0% { transform: translate3d(0, 0, 0) scale(1); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate3d(10px, -150px, 0) scale(0.3); opacity: 0; } }
+@keyframes ms-spin { to { transform: rotate(360deg); } }
+@keyframes ms-grid { from { background-position: 0 0, 0 0; } to { background-position: 0 0, 0 28px; } }
+
+/* aurora — soft drifting light */
+.mode-scene[data-scene="aurora"] .ms-a, .mode-scene[data-scene="aurora"] .ms-b, .mode-scene[data-scene="aurora"] .ms-c { border-radius: 9999px; filter: blur(22px); }
+.mode-scene[data-scene="aurora"] .ms-a { width: 62%; height: 170%; left: 34%; top: -90%; background: radial-gradient(closest-side, hsl(var(--m1) / 0.95), transparent); animation: ms-drift calc(16s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene[data-scene="aurora"] .ms-b { width: 54%; height: 150%; left: 58%; top: -10%; background: radial-gradient(closest-side, hsl(var(--m2) / 0.9), transparent); animation: ms-drift-b calc(20s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene[data-scene="aurora"] .ms-c { width: 40%; height: 110%; left: -8%; top: 30%; background: radial-gradient(closest-side, hsl(var(--m2) / 0.55), transparent); animation: ms-drift calc(24s * var(--ms-t)) ease-in-out infinite reverse; }
+
+/* sunset — calm water at dusk, a low sun, balanced stones */
+.mode-scene[data-scene="sunset"] {
+  background: linear-gradient(180deg, hsl(var(--m2) / 0.85) 0%, hsl(var(--m1) / 0.8) 38%, hsl(28 96% 62%) 61%, hsl(236 50% 16%) 62%, hsl(234 60% 7%) 100%), hsl(234 60% 7%);
+}
+.mode-scene[data-scene="sunset"] .ms-a { width: 64px; height: 64px; right: 26%; top: 62%; margin-top: -32px; border-radius: 9999px; clip-path: inset(-40px -40px 50% -40px); background: radial-gradient(circle, hsl(48 100% 88%), hsl(32 100% 62%)); filter: drop-shadow(0 0 18px hsl(36 100% 66%)); animation: ms-pulse calc(7s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene[data-scene="sunset"] .ms-b { width: 120px; right: calc(26% - 28px); top: 62%; bottom: 0; background: repeating-linear-gradient(180deg, hsl(34 100% 68% / 0.75) 0 2px, transparent 2px 7px); -webkit-mask-image: radial-gradient(60% 90% at 50% 0%, #000, transparent); mask-image: radial-gradient(60% 90% at 50% 0%, #000, transparent); animation: ms-twinkle calc(5s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene[data-scene="sunset"] .ms-stones { right: 4%; bottom: 6%; height: 56%; max-height: 96px; fill: hsl(234 45% 9%); filter: drop-shadow(0 0 1px hsl(30 100% 70% / 0.6)); }
+
+/* starfield — a night sky and a far planet */
+.mode-scene[data-scene="starfield"] { background: radial-gradient(90% 120% at 80% 0%, hsl(var(--m1) / 0.45), transparent 60%), linear-gradient(180deg, hsl(236 60% 10%), hsl(240 65% 5%)); }
+.mode-scene[data-scene="starfield"] .ms-a, .mode-scene[data-scene="starfield"] .ms-b { inset: 0; }
+.mode-scene[data-scene="starfield"] .ms-a { background-image: radial-gradient(1.2px 1.2px at 12px 18px, #fff, transparent), radial-gradient(1px 1px at 64px 52px, #fff, transparent), radial-gradient(1.4px 1.4px at 98px 12px, hsl(var(--m2)), transparent), radial-gradient(1px 1px at 38px 84px, #fff, transparent); background-size: 120px 100px; animation: ms-twinkle calc(6s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene[data-scene="starfield"] .ms-b { background-image: radial-gradient(1.6px 1.6px at 30px 40px, #fff, transparent), radial-gradient(1px 1px at 120px 90px, hsl(var(--m1)), transparent), radial-gradient(1.2px 1.2px at 170px 26px, #fff, transparent); background-size: 190px 130px; animation: ms-twinkle calc(9s * var(--ms-t)) ease-in-out infinite reverse; }
+.mode-scene[data-scene="starfield"] .ms-c { width: 84px; height: 84px; right: 9%; top: 14%; border-radius: 9999px; background: radial-gradient(circle at 32% 30%, hsl(var(--m2)), hsl(var(--m1)) 55%, hsl(240 60% 10%)); box-shadow: 0 0 34px 2px hsl(var(--m1) / 0.6); animation: ms-float calc(14s * var(--ms-t)) ease-in-out infinite; }
+
+/* grid — a neon floor running to the horizon */
+.mode-scene[data-scene="grid"] { background: linear-gradient(180deg, hsl(250 60% 9%) 0%, hsl(var(--m2) / 0.45) 50%, hsl(240 60% 6%) 50%, hsl(240 65% 5%) 100%), hsl(240 65% 5%); }
+.mode-scene[data-scene="grid"] .ms-a { left: -150%; right: -150%; top: 50%; height: 130%; transform: perspective(140px) rotateX(64deg); transform-origin: 50% 0; background-image: repeating-linear-gradient(90deg, hsl(var(--m1) / 0.85) 0 1.5px, transparent 1.5px 28px), repeating-linear-gradient(0deg, hsl(var(--m1) / 0.85) 0 1.5px, transparent 1.5px 28px); animation: ms-grid calc(2.4s * var(--ms-t)) linear infinite; }
+.mode-scene[data-scene="grid"] .ms-b { left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: linear-gradient(90deg, transparent, hsl(var(--m1)), hsl(var(--m2)), transparent); box-shadow: 0 0 16px 2px hsl(var(--m1) / 0.9); }
+.mode-scene[data-scene="grid"] .ms-c { width: 96px; height: 96px; right: 14%; top: 50%; margin-top: -48px; border-radius: 9999px; clip-path: inset(-40px -40px 50% -40px); background: repeating-linear-gradient(180deg, hsl(var(--m2)) 0 6px, transparent 6px 9px), linear-gradient(180deg, hsl(var(--m2)), hsl(var(--m1))); background-blend-mode: multiply; filter: drop-shadow(0 0 14px hsl(var(--m2) / 0.9)); }
+
+/* mist — a forest in fog */
+.mode-scene[data-scene="mist"] { background: linear-gradient(180deg, hsl(var(--m2) / 0.5), hsl(var(--m1) / 0.35) 55%, hsl(200 40% 8%)), hsl(210 45% 8%); }
+.mode-scene[data-scene="mist"] .ms-far { fill: hsl(var(--m1) / 0.38); }
+.mode-scene[data-scene="mist"] .ms-near { fill: hsl(210 45% 7% / 0.92); }
+.mode-scene[data-scene="mist"] .ms-a, .mode-scene[data-scene="mist"] .ms-b { left: -50%; width: 200%; height: 34%; border-radius: 9999px; filter: blur(14px); background: linear-gradient(90deg, transparent, hsl(0 0% 100% / 0.22) 30%, transparent 55%, hsl(0 0% 100% / 0.16) 80%, transparent); }
+.mode-scene[data-scene="mist"] .ms-a { top: 38%; animation: ms-drift calc(26s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene[data-scene="mist"] .ms-b { top: 62%; animation: ms-drift-b calc(32s * var(--ms-t)) ease-in-out infinite; }
+
+/* peaks — ranges under a low sun */
+.mode-scene[data-scene="peaks"] { background: linear-gradient(180deg, hsl(var(--m2) / 0.7), hsl(var(--m1) / 0.5) 60%, hsl(234 55% 9%)), hsl(234 60% 7%); }
+.mode-scene[data-scene="peaks"] .ms-a { width: 70px; height: 70px; right: 20%; top: 10%; border-radius: 9999px; background: radial-gradient(circle, hsl(0 0% 100% / 0.9) 0%, hsl(var(--m2)) 38%, hsl(var(--m2) / 0.35) 58%, transparent 72%); filter: drop-shadow(0 0 20px hsl(var(--m2))); animation: ms-pulse calc(8s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene[data-scene="peaks"] .ms-fill { height: 78%; }
+.mode-scene[data-scene="peaks"] .ms-far { fill: hsl(var(--m2) / 0.45); }
+.mode-scene[data-scene="peaks"] .ms-mid { fill: hsl(var(--m1) / 0.5); }
+.mode-scene[data-scene="peaks"] .ms-near { fill: hsl(234 55% 8%); }
+
+/* waves — three swells sliding past */
+.mode-scene[data-scene="waves"] .ms-wave { left: 0; bottom: 0; width: 200%; height: 62%; }
+.mode-scene[data-scene="waves"] .ms-far { fill: hsl(var(--m2) / 0.42); animation: ms-slide calc(22s * var(--ms-t)) linear infinite; }
+.mode-scene[data-scene="waves"] .ms-mid { fill: hsl(var(--m1) / 0.5); animation: ms-slide calc(15s * var(--ms-t)) linear infinite reverse; transform: translate3d(-50%, 0, 0); }
+.mode-scene[data-scene="waves"] .ms-near { fill: hsl(234 58% 9% / 0.85); animation: ms-slide calc(11s * var(--ms-t)) linear infinite; }
+
+/* orbs — floating light */
+.mode-scene .ms-orb { border-radius: 9999px; background: radial-gradient(circle at 32% 30%, hsl(0 0% 100% / 0.75), hsl(var(--m1) / 0.7) 38%, hsl(var(--m2) / 0.25) 72%, transparent); box-shadow: 0 0 22px hsl(var(--m1) / 0.45); animation: ms-float calc(9s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene .ms-orb:nth-child(even) { background: radial-gradient(circle at 32% 30%, hsl(0 0% 100% / 0.7), hsl(var(--m2) / 0.7) 38%, hsl(var(--m1) / 0.25) 72%, transparent); }
+
+/* dawn — a sun coming up, rays turning */
+.mode-scene[data-scene="dawn"] { background: linear-gradient(180deg, hsl(234 55% 11%), hsl(var(--m1) / 0.6) 60%, hsl(var(--m2) / 0.85)), hsl(234 60% 7%); }
+.mode-scene[data-scene="dawn"] .ms-a { width: 150px; height: 150px; right: 14%; bottom: -75px; border-radius: 9999px; background: radial-gradient(circle, hsl(48 100% 90%), hsl(var(--m2)) 55%, transparent 72%); filter: drop-shadow(0 0 26px hsl(var(--m2))); animation: ms-pulse calc(8s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene[data-scene="dawn"] .ms-b { width: 520px; height: 520px; right: calc(14% - 185px); bottom: -260px; border-radius: 9999px; background: repeating-conic-gradient(from 0deg, hsl(0 0% 100% / 0.16) 0deg 6deg, transparent 6deg 18deg); -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent); mask-image: radial-gradient(closest-side, #000 20%, transparent); animation: ms-spin calc(90s * var(--ms-t)) linear infinite; }
+
+/* ember — heat from below, sparks rising */
+.mode-scene[data-scene="ember"] { background: radial-gradient(120% 90% at 60% 110%, hsl(var(--m1) / 0.95), hsl(var(--m2) / 0.5) 45%, transparent 75%), linear-gradient(180deg, hsl(250 40% 8%), hsl(0 45% 9%)); }
+.mode-scene[data-scene="ember"] .ms-a { left: 20%; right: 0; bottom: -40%; height: 90%; border-radius: 9999px; filter: blur(20px); background: radial-gradient(closest-side, hsl(var(--m1) / 0.8), transparent); animation: ms-pulse calc(4s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene .ms-spark { bottom: -6px; width: 4px; height: 4px; border-radius: 9999px; background: hsl(45 100% 80%); box-shadow: 0 0 8px 2px hsl(var(--m1)); opacity: 0; animation: ms-rise calc(8s * var(--ms-t)) ease-out infinite; }
+
+/* prism — facets of light */
+.mode-scene[data-scene="prism"] .ms-a, .mode-scene[data-scene="prism"] .ms-b, .mode-scene[data-scene="prism"] .ms-c { inset: 0; }
+.mode-scene[data-scene="prism"] .ms-a { clip-path: polygon(52% 0, 78% 0, 60% 100%, 34% 100%); background: linear-gradient(180deg, hsl(var(--m1) / 0.85), hsl(var(--m1) / 0.15)); animation: ms-pulse calc(9s * var(--ms-t)) ease-in-out infinite; }
+.mode-scene[data-scene="prism"] .ms-b { clip-path: polygon(74% 0, 100% 0, 100% 62%, 82% 100%, 62% 100%); background: linear-gradient(200deg, hsl(var(--m2) / 0.9), hsl(var(--m2) / 0.12)); animation: ms-pulse calc(12s * var(--ms-t)) ease-in-out infinite reverse; }
+.mode-scene[data-scene="prism"] .ms-c { clip-path: polygon(88% 0, 100% 0, 100% 100%, 92% 100%, 70% 46%); background: linear-gradient(160deg, hsl(0 0% 100% / 0.32), transparent); }
+
+/* The icon of a mode that has a look: its gradient, and a glowing ring. */
+.mode-glyph {
+  position: relative; color: #fff;
+  background: linear-gradient(135deg, hsl(var(--m1)), hsl(var(--m2)));
+  box-shadow: inset 0 0 0 1px hsl(0 0% 100% / 0.28), inset 0 -8px 14px -8px hsl(234 60% 7% / 0.5);
+}
+.mode-glyph svg { filter: drop-shadow(0 1px 2px hsl(234 60% 7% / 0.55)); }
+.mode-glyph[data-glow] {
+  box-shadow: inset 0 0 0 1px hsl(0 0% 100% / 0.35), inset 0 -8px 14px -8px hsl(234 60% 7% / 0.5),
+    0 0 0 2px hsl(var(--m1) / 0.55), 0 0 16px 1px hsl(var(--m1) / 0.7), 0 0 34px 4px hsl(var(--m2) / 0.4);
+}
+@keyframes mode-glow { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.18); } }
+.mode-glyph[data-glow]:not([data-motion="still"]) { animation: mode-glow 4.5s ease-in-out infinite; }
+
+/* The header of a mode: its scene, with the chips, name and X on it. */
+.mode-hero { position: relative; isolation: isolate; color: #fff; overflow: hidden; }
+.mode-hero > :not(.mode-scene) { position: relative; z-index: 1; }
+.mode-hero button, .mode-hero a { color: #fff; }
+.mode-hero .mode-hero-x { background: hsl(234 60% 9% / 0.45); border: 1px solid hsl(0 0% 100% / 0.2); }
+.mode-hero .mode-hero-x:hover { background: hsl(0 0% 100% / 0.18); }
+.mode-hero-title { text-shadow: 0 1px 10px hsl(234 60% 7% / 0.7); }
+.mode-chip {
+  flex-shrink: 0; height: 34px; padding: 0 12px; border-radius: 9999px; font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: hsl(234 60% 9% / 0.5); border: 1px solid hsl(0 0% 100% / 0.2);
+}
+.mode-chip[aria-current="true"] {
+  background: linear-gradient(135deg, hsl(var(--m1) / 0.55), hsl(var(--m2) / 0.45));
+  border-color: hsl(0 0% 100% / 0.6);
+  box-shadow: 0 0 0 1px hsl(var(--m1) / 0.7), 0 0 16px hsl(var(--m1) / 0.75);
+}
+
+/* Inside a themed mode: the tab that is on carries the mode's gradient, and
+   the page takes a breath of its colour. Colour only — nothing moves. */
+.mode-themed [role="tablist"] [role="tab"][aria-selected="true"] {
+  background: linear-gradient(135deg, hsl(var(--m1)), hsl(var(--m2)));
+  color: hsl(var(--primary-foreground));
+  box-shadow: 0 4px 14px -6px hsl(var(--m1) / 0.9);
+}
+.mode-themed.workspace-surface {
+  background:
+    radial-gradient(120% 50% at 50% 0%, hsl(var(--m1) / 0.10), transparent 70%),
+    hsl(var(--background));
+}
+.mode-prompt-tile {
+  border: 1px solid hsl(var(--m1) / 0.32);
+  background: linear-gradient(135deg, hsl(var(--m1) / 0.14), hsl(var(--m2) / 0.08));
+}
+/* A primary button or the person's own chat bubble inside a mode wears the
+   mode's gradient (the app-wide dark-theme button gradient is the app's own). */
+.mode-themed .bg-primary.text-primary-foreground:not([role="switch"]):not([role="checkbox"]):not([role="progressbar"]),
+.dark .mode-themed .bg-primary.text-primary-foreground:not([role="switch"]):not([role="checkbox"]):not([role="progressbar"]) {
+  background: linear-gradient(135deg, hsl(var(--m1)), hsl(var(--m2)));
+  color: hsl(var(--primary-foreground));
+  box-shadow: 0 6px 18px -8px hsl(var(--m1) / 0.85);
+}
+.mode-glyph[data-ink="dark"] { color: hsl(230 50% 8%); }
+.mode-glyph[data-ink="dark"] svg { filter: none; }

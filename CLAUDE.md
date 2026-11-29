@@ -1583,6 +1583,36 @@ its mode. A mode's own AI changes nothing (AM5): under each reply,
 lacks by name.
 *Guards:* `tests/ai-modes-connected.test.ts`, `tests/chat-navigation.test.ts`.
 *Live check (deployed app, smoke account, phone touch):* `npx tsx tests/live-ai-modes-check.ts`.
+**AM10. A mode's look is a description too** (owner, 2026-11-29: "more pop out
+and more visually appealing and more customization … 'Make the background
+more futuristic'"). `AiMode.theme` (`ModeTheme`, `shared/ai-modes.ts`): a
+background SCENE from the fixed `MODE_SCENES`, a second color, movement
+(`calm` / `lively` / `still`) and whether the icon glows. The scene is DRAWN by
+the app from the mode's two colors (`ModeScene`,
+`client/src/components/modes/ModeScene.tsx`; the `.mode-scene` block at the end
+of `index.css`) — never a stored picture, a URL or markup, whoever chose it
+(`sanitizeModeTheme`: an unknown part is dropped and the default for the
+mode's color stands in; a mode stored before looks existed reads with that
+default). A new scene is a new key there, its shapes, its CSS and a test.
+The mode's screen wears it: the header is the HERO (`ModeFrame` `look`) — the
+scene, the strip of chips (Modes, this mode, the PINNED modes, Custom), the
+glowing icon, the name and line, the X still at the upper right (W11) — and
+everything inside takes the mode's colors through CSS variables
+(`modeLookVars`: colour only, no size or layout; CH6). A scene is always dark
+with white text on it, in both app themes. While the keyboard is up the hero
+folds to one row. Hopping to another mode from the strip saves first, like the
+X (W2), and each mode is its own mount (its tabs, draft and conversation).
+The hero shows the DRAFT's look, so a change in Settings → Appearance is seen
+before Save writes it (Rule 3). Plain words change the look by fixed rules
+(`lookFromWords`, in `reviseModeByRules`) only when they are ABOUT the look
+(background, color, animation, glow…): "be more intense" stays a matter of
+personality; words that name nothing known are refused, never guessed. Each
+built-in template has its own look (`TEMPLATE_THEMES`); a shared template
+carries it.
+*Guards:* `tests/ai-mode-looks.test.ts`, `tests/ai-modes.dom.test.tsx`.
+*Not built (2026-11-29):* quick-action buttons, a check-in strip and a status
+panel on the Overview; sizes and drag-to-arrange for a mode's cards; the
+describe box inside the More sheet; AI-generated pictures as backgrounds.
 *Not built (2026-11-27):* premium (paid) modes; a mode that creates forms
 other than a tracker log, or a dashboard outside its own tabs; editing an
 installed mode's published original; moderation beyond reports.
