@@ -123,6 +123,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { apiRequest, queryClient, BROWSER_TIMEZONE } from "@/lib/queryClient";
+import { useAiSummaryRefresh, summaryUrl } from "@/hooks/useAiSummaryRefresh";
 import { getUserToday, toLocalDateStr, addDays as tzAddDays } from "@shared/timezone";
 import { invalidateDomains } from "@/lib/cache-bus";
 import {
@@ -3671,15 +3672,15 @@ function AISummaryCard({ profileId, valueFingerprint }: { profileId: string; val
     queryFn: async () => {
       const force = forceRef.current;
       forceRef.current = false;
-      const res = await apiRequest(
-        "GET",
-        `/api/profiles/${profileId}/ai-summary${force ? "?force=true" : ""}`,
-      );
+      // Cached first: the stored summary at once; a stale or missing one is
+      // rewritten by a second request (useAiSummaryRefresh), never holding the card.
+      const res = await apiRequest("GET", summaryUrl(profileId, force));
       return res.json();
     },
     enabled: !!profileId,
     retry: false,
   });
+  const { generating } = useAiSummaryRefresh(profileId, aiSummary as any);
 
   const handleRefresh = useCallback(() => {
     forceRef.current = true;
@@ -3705,7 +3706,7 @@ function AISummaryCard({ profileId, valueFingerprint }: { profileId: string; val
   // instead of blanking the whole card.
   if (isError && !aiSummary) return null;
 
-  if (isLoading) {
+  if (isLoading || ((aiSummary as any)?.pending && generating)) {
     return (
       <Card data-testid="liability-ai-summary-loading">
         <div className="h-1 bg-gradient-to-r from-rose-500/60 via-rose-500/30 to-transparent" />
@@ -3728,7 +3729,8 @@ function AISummaryCard({ profileId, valueFingerprint }: { profileId: string; val
     );
   }
 
-  if (!aiSummary) return null;
+  if (!aiSummary || (aiSummary as any).pending) return null;
+  const updating = generating || isFetching;
 
   return (
     <Card data-testid="liability-ai-summary">
@@ -3738,6 +3740,7 @@ function AISummaryCard({ profileId, valueFingerprint }: { profileId: string; val
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" />
             <CardTitle className="text-sm font-semibold">AI Summary</CardTitle>
+            {updating && <span className="text-[11px] text-primary" data-testid="liability-ai-summary-updating">Updating summary…</span>}
           </div>
           <Button
             variant="ghost"

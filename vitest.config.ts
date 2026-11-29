@@ -681,6 +681,7 @@ export default defineConfig({
       'tests/chat-yearless-birthday-is-yearly-event.test.ts',
       'tests/read-after-write-in-one-request.test.ts',
       'tests/gate-lock-transient-5xx.test.ts',
+      'tests/ai-summary-cached-first.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,
