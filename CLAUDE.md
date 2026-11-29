@@ -1838,8 +1838,16 @@ reset accepts the session an e-mailed link yields — `amr` method `otp`,
 `recovery` or `magiclink`, alone and within the hour (`isRecoverySession`,
 `server/auth.ts`); it used to accept `recovery` only, so every real link was
 refused. A password or OAuth session never resets a password.
-*Guards:* `tests/password-reset-link-session.test.ts`; live on the isolated
-stack: `accounts.password-change-and-reset`, `security.permissions`.
+An account's Self profile exists before its first request is answered: the
+auth middleware waits for it (bounded, `SELF_PROFILE_WAIT_MS`), parallel first
+requests share one creation, and an instance remembers "done" only after it
+exists (`ensureSelfProfile`, `server/self-profile-gate.ts`; 2026-11-29: it was
+fire-and-forget, so under load a new account's first answers had no Self, and
+a failed creation was never retried on that instance).
+*Guards:* `tests/password-reset-link-session.test.ts`,
+`tests/self-profile-before-first-answer.test.ts`; live on the isolated
+stack: `accounts.password-change-and-reset`, `accounts.signup-and-first-data`,
+`security.permissions`.
 
 **I19. The same intent through the screen and the chat is the same row.**
 `equivalence.*` (`tests/integrity/scenarios/equivalence.ts`) does each intent
