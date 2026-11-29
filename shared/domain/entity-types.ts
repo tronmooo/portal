@@ -296,21 +296,11 @@ export function classifyEntityDescription(input: unknown): DescriptionClassifica
  * an unknown type resolves through classification — and NEVER to "person" as
  * a fallback. This is what every profile-create door calls.
  */
-/** Registry types of the "people" category: a person or pet the screen's type picker offered. */
-export const PEOPLE_REGISTRY_TYPE_KEYS = new Set(["self", "person", "pet", "dependent"]);
-
-export function resolveProfileTypeForCreate(name: unknown, requested: unknown, registryTypeKey?: unknown): string {
+export function resolveProfileTypeForCreate(name: unknown, requested: unknown): string {
   const type = String(requested ?? "").trim().toLowerCase();
   const KNOWN = new Set(["self", "person", "pet", "vehicle", "asset", "subscription", "loan", "liability", "investment", "property", "account", "insurance", "medical"]);
   const personish = type === "person" || type === "self" || type === "pet";
   if (KNOWN.has(type) && !personish) return type;
-  // A person or pet PICKED on a screen (the request names the people registry
-  // type it was chosen from) is what was picked: the name check below exists
-  // for chat and bare requests, where the type is a guess. "Mercedes", or a
-  // name with "desktop" in it, chosen as a Person was filed as a vehicle or an
-  // asset (integrity run, 2026-11-28; Rule 28: an explicit person is a person).
-  const key = String(registryTypeKey ?? "").trim().toLowerCase();
-  if (personish && PEOPLE_REGISTRY_TYPE_KEYS.has(key) && (key === "pet") === (type === "pet")) return type;
   const c = classifyEntityDescription(name);
   if (personish) {
     if (c.type === "person" || (type === "pet" && c.type === "pet")) return type;

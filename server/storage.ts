@@ -3387,22 +3387,12 @@ export const storage: IStorage = new Proxy({} as IStorage, {
         // covers the tool loop, the fast paths and the bulk executor alike.
         assertMutationAllowed(method);
         const out = bound(...args);
-        // A read after a write in the same request must see the write. The
-        // per-request read memo (enableRequestMemo, on for a chat turn) was
-        // cleared only between tool calls, so a tool that wrote and then read
-        // back got the memoized pre-write rows: link_entities filed a task
-        // under Kin, read it back as unfiled, answered "could NOT be filed",
-        // and the turn reported no write (chat-tools.task-linked-to-person,
-        // preview, 2026-11-29). Every journaled write now drops the memo.
-        const forget = () => { try { (instance as any).clearRequestMemo?.(); } catch { /* not memoizing */ } };
         if (out && typeof out.then === "function") {
           return out.then((resolved: any) => {
-            forget();
             journalStorageCall(method, args, resolved);
             return resolved;
           });
         }
-        forget();
         journalStorageCall(method, args, out);
         return out;
       };

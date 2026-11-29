@@ -1,5 +1,4 @@
 import { Switch, Route, Router, useLocation } from "wouter";
-import { planVersionChecks, askDataVersion } from "@/lib/version-check-plan";
 import { touchOwnsHorizontalDrag } from "@/lib/swipe-guard";
 import { useHashLocation } from "wouter/use-hash-location";
 import { parse as parseRoutePattern } from "regexparam";
@@ -43,7 +42,6 @@ import { HubChromeContext } from "@/components/hub/hub-context";
 import { isHubRoute, isHubLocationForNav } from "@/components/hub/hub-routes";
 
 import { OfflineIndicator } from "@/components/OfflineIndicator";
-import { PendingWritesGuard } from "@/components/PendingWritesGuard";
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { KeyboardShortcuts } from "@/components/KeyboardShortcuts";
 import { Suspense, useEffect, useRef, useCallback, useState } from "react";
@@ -479,24 +477,22 @@ const VERSION_CHECK_EVERY_MS = 30_000;
 function VersionWatch() {
   const { user } = useAuth();
   const lastAt = useRef(0);
-  const pending = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ask = useCallback(() => {
     lastAt.current = Date.now();
-    void askDataVersion(apiRequest);
+    apiRequest("GET", "/api/data-version").catch(() => { /* best-effort: the next one asks again */ });
   }, []);
   // A navigation inside the gap is not dropped: it is asked as soon as the gap
   // is over (two taps in a row used to leave the second screen unchecked until
   // the half-minute timer — integrity run, 2026-11-27). And the server's own
   // view of the versions is a couple of seconds old at worst, so each
   // navigation is followed by one more look a moment later.
-  // Every navigation keeps a follow-up a full gap after its first ask, even
-  // when it came inside the gap (lib/version-check-plan.ts: that path used to
-  // drop the follow-up, leaving a stale answer unchecked for 30 s).
   const check = useCallback(() => {
     if (!user || document.visibilityState === "hidden") return;
-    for (const p of pending.current) clearTimeout(p);
-    pending.current = planVersionChecks(Date.now() - lastAt.current, VERSION_CHECK_MIN_GAP_MS).map((delay) =>
-      delay === 0 ? (ask(), undefined) : setTimeout(ask, delay)).filter((x): x is ReturnType<typeof setTimeout> => x !== undefined);
+    const wait = VERSION_CHECK_MIN_GAP_MS - (Date.now() - lastAt.current);
+    if (pending.current) { clearTimeout(pending.current); pending.current = null; }
+    if (wait <= 0) { ask(); pending.current = setTimeout(() => { pending.current = null; ask(); }, VERSION_CHECK_MIN_GAP_MS); }
+    else pending.current = setTimeout(() => { pending.current = null; ask(); }, wait);
   }, [user, ask]);
   useEffect(() => {
     if (!user) return;
@@ -514,8 +510,7 @@ function VersionWatch() {
     check();
     return () => {
       clearInterval(id);
-      for (const p of pending.current) clearTimeout(p);
-      pending.current = [];
+      if (pending.current) { clearTimeout(pending.current); pending.current = null; }
       window.removeEventListener("hashchange", check);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
@@ -887,7 +882,6 @@ function App() {
           </ErrorBoundary>
           <Toaster />
           <OfflineIndicator />
-          <PendingWritesGuard />
           <InstallPrompt />
         </TooltipProvider>
         </AuthProvider>

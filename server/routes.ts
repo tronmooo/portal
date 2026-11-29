@@ -1769,16 +1769,10 @@ export async function registerRoutes(
     const token = decodeVersionMap(req.headers[DATA_VERSION_HEADER]);
     currentVersions(uid)
       .then((own) => {
-        const merged = mergeVersionMaps(own, token);
-        (req as any).__dataVersions = merged;
-        // What the account is at now — so a tab can tell that ANOTHER device
-        // wrote (client: lib/server-versions.ts) — and what THIS answer was
-        // built from: its cache key is the merge of this instance's memo and
-        // the client's token, so the header is that merge. It used to be the
-        // memo alone, and an instance whose 2 s memo lagged said "tasks 8765"
-        // about a list read at 8766; a tab could not tell a stale answer from
-        // a current one (browser.written-elsewhere, preview, 2026-11-29).
-        try { const enc = encodeVersionMap(merged); if (enc) res.setHeader(SERVER_DATA_VERSION_HEADER, enc); } catch { /* headers sent */ }
+        (req as any).__dataVersions = mergeVersionMaps(own, token);
+        // What the account is at now, as this instance knows it — so a tab can
+        // tell that ANOTHER device wrote (client: lib/server-versions.ts).
+        try { const enc = encodeVersionMap(own); if (enc) res.setHeader(SERVER_DATA_VERSION_HEADER, enc); } catch { /* headers sent */ }
         next();
       })
       .catch(() => next());
@@ -2178,14 +2172,8 @@ export async function registerRoutes(
       // had no action-type mapping busted nothing at all, server-side, and the
       // stale response cache outlived the write.
       const mutations: any[] = Array.isArray((result as any)?.mutations) ? (result as any).mutations : [];
-      // …or anything the write journal saw: a write is a write however the
-      // turn reported it. A tool that wrote and then reported an error left
-      // the turn "read-only", so no version moved and every instance kept
-      // serving its pre-write list (2026-11-29: a task filed under a person
-      // missing from that person's list).
       const turnMutated = mutations.length > 0
-        || actions.some(a => a?.type && !READ_ONLY_ACTION_TYPES.has(String(a.type)))
-        || !!writeJournalContext.getStore()?.dirty;
+        || actions.some(a => a?.type && !READ_ONLY_ACTION_TYPES.has(String(a.type)));
       res.locals.chatMutated = turnMutated;
       // Bug fix: chat may have created/updated profiles, trackers, expenses etc. via
       // internal AI tool calls. Bust the response cache BEFORE sending the response so
@@ -5682,7 +5670,7 @@ ${JSON.stringify(ctx, null, 2)}`;
     // The manual door follows the same entity rule as chat and extraction
     // (shared/domain/entity-types): an object phrase is never a person, and an
     // unknown type resolves from the name — never to "person" as a fallback.
-    req.body.type = resolveProfileTypeForCreate(req.body.name, req.body.type, req.body.type_key ?? req.body.typeKey);
+    req.body.type = resolveProfileTypeForCreate(req.body.name, req.body.type);
     // Manual entry follows the exact same rule as extraction and chat: a date
     // typed as "7/18/2034" is stored as 2034-07-18, so the Date Rule engine
     // (shared/date-rules) derives the same rule whichever door the date came

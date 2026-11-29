@@ -6,8 +6,12 @@ name: Integrity (deployed app)
 # scenarios — the screens, on desktop and phone, without a reload. A scenario
 # that only saw a success answer is INCOMPLETE, never PASS.
 #
-# Runs after every production deploy (once "Production serves main" has
-# confirmed the new commit is live), every night, and on demand. The local
+# ON DEMAND ONLY, and only for a narrow pattern (owner, 2026-11-29). It used
+# to run the whole suite against production after every deploy and nightly;
+# on 2026-11-29 that run, on a release with a re-read loop, drove ~40,000
+# database requests per 5 minutes as the smoke account and took Supabase's
+# auth and REST services down for every user. The full suite runs on the
+# isolated stack with its own database (integrity-isolated.yml). The local
 # half — the model guard, the randomized oracle properties and the guards for
 # past findings — is part of `npm test`, which CI runs on every push and PR.
 #
@@ -22,12 +26,6 @@ on:
       seed:
         description: "Random seed (empty = today's)"
         required: false
-  workflow_run:
-    workflows: ["Production serves main"]
-    types: [completed]
-    branches: [main]
-  schedule:
-    - cron: "23 10 * * *"
 
 permissions:
   contents: read
@@ -39,9 +37,10 @@ concurrency:
 
 jobs:
   integrity:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # A run against production must name what it checks: never the whole suite.
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6

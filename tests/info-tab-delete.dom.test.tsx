@@ -58,10 +58,6 @@ function json(body: any, status = 200) {
 }
 
 function renderPage() {
-  // The app routes by the address hash, and a delete leaves only the deleted
-  // record's own page (client/src/lib/leave-deleted.ts reads the live hash): the
-  // address is set to the route this test simulates, as it is in the app.
-  window.location.hash = "#/profiles/bob-1/info";
   const navigate = vi.fn();
   const hook = () => ["/profiles/bob-1/info", navigate] as [string, (to: string, opts?: any) => void];
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

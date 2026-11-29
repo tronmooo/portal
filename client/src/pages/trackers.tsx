@@ -3051,7 +3051,6 @@ function NoDataPile({ trackers, onOpenDetail }: { trackers: any[]; onOpenDetail:
                 key={t.id}
                 type="button"
                 onClick={() => onOpenDetail(t.id)}
-                data-testid={`no-data-tracker-${t.id}`}
                 className="flex items-center gap-1.5 px-2 py-1.5 rounded-md border border-border/40 hover:bg-muted/40 transition-colors text-left"
                 style={{ borderColor: `hsl(${catAccent} / 0.25)` }}
               >

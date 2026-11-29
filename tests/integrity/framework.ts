@@ -88,11 +88,6 @@ export interface ScenarioDef {
    * against the isolated stack (tests/isolated), never a deployed app.
    */
   isolatedOnly?: boolean;
-  /** Environment switches the app under test must have been started with
-   *  (e.g. INTEGRITY_FINANCE_CONNECTED for the connected-bank screens); the
-   *  scenario is skipped, saying which, when one is not "1". Registered
-   *  either way, so the coverage map knows it. */
-  requiresEnv?: string[];
   run: (ctx: Ctx) => Promise<void>;
 }
 
@@ -221,8 +216,6 @@ export async function runScenarios(opts: RunOptions): Promise<{ results: Scenari
     if (opts.only && !opts.only.test(def.id)) continue;
     if (def.chat && !opts.chat) { results.push({ ...base, skippedWhy: "--no-chat" }); continue; }
     if (def.isolatedOnly && !IS_ISOLATED) { results.push({ ...base, skippedWhy: "needs the isolated stack (tests/isolated/up.sh)" }); continue; }
-    const unset = (def.requiresEnv ?? []).filter((k) => process.env[k] !== "1");
-    if (unset.length) { results.push({ ...base, skippedWhy: `needs ${unset.join(", ")}=1 (the app started with it)` }); continue; }
     if (def.browser && !opts.ui) { results.push({ ...base, skippedWhy: opts.browser ? "browser unavailable" : "--no-browser" }); continue; }
 
     const rng = mulberry32(opts.seed + n * 7919);

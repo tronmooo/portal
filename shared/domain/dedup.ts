@@ -186,12 +186,6 @@ export function scoreDuplicate<T extends DedupRecord>(candidate: DedupRecord, ex
     if (nameSim >= 0.6) { score += 0.45; reasons.push("similar title"); }
     else if (nameSim >= 0.34) { score += 0.25; reasons.push("partly similar title"); }
     else return none("different title");
-    // Only the SAME title, date and time is one event (the create route's
-    // rule, and chat's). "Soccer practice Emma" and "Soccer practice Liam" at
-    // 10:00 are two events: a similar title is at most "uncertain" — created,
-    // with the warning — never refused (journey.random-life seed 3166,
-    // 2026-11-29: "event 15" refused because "event 6" was at that time).
-    if (tokenSimilarity(candidate.name, existing.name) < 1) score = Math.min(score, 0.79);
   } else if (candidate.kind === "task" || candidate.kind === "reminder" || candidate.kind === "habit") {
     const bothUndated = !candidate.date && !existing.date;
     if (bothUndated) { score += 0.2; }
