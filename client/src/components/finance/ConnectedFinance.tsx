@@ -437,7 +437,16 @@ function AccountsSection({ accounts }: { accounts: FinancialAccountRecord[] }) {
         </div>
       ))}
 
-      <AccountDetailDialog account={detail} onOpenChange={(open) => !open && setDetail(null)} />
+      {/* The LIVE row, not the snapshot from the tap: after a change the list
+          refetches and the dialog must show what is stored (CLAUDE.md Rule 6/7).
+          The snapshot kept the "Include in net worth" switch on its old state
+          after the change was saved, so the next tap sent the same value again
+          and the setting could not be turned back from the open dialog
+          (integrity run ui-gaps-b, 2026-11-28). */}
+      <AccountDetailDialog
+        account={detail ? (accounts.find((a) => a.id === detail.id) ?? detail) : null}
+        onOpenChange={(open) => !open && setDetail(null)}
+      />
     </div>
   );
 }
@@ -685,8 +694,11 @@ function TransactionsSection({
         </div>
       )}
 
+      {/* The LIVE row (see AccountsSection): the panel's switches and category
+          read what the refetched list now stores, not the row as it was tapped.
+          A row a filter no longer shows keeps its last snapshot. */}
       <TransactionDetailPanel
-        transaction={selected}
+        transaction={selected ? (transactions.find((x) => x.id === selected.id) ?? selected) : null}
         onOpenChange={(open) => !open && setSelected(null)}
       />
     </div>

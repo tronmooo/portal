@@ -193,6 +193,7 @@ import {
 import { pleasantryReply } from "@shared/chat-pleasantry";
 import { recordsAnOccurrence, whyNotReported } from "@shared/not-reported";
 import { toUserFacingError, stripInternalText, isInternalDirective } from "@shared/ai-message-kinds";
+import { existsClaimForAnotherName, existsClaimRetryInstruction } from "@shared/exists-claim";
 import { checkClaims, shouldRetryUnbackedWriteClaim, isRetryBackTalk, UNBACKED_WRITE_RETRY_INSTRUCTION, honestFailureReply, groundedSummary, describeMismatch, stripStaleCapabilityClaims, type ExecutedOperation } from "@shared/ai-claim-check";
 import { recordChatFailure } from "./ai-failure-log";
 import { detectMoodFromText } from "@shared/mood-detect";
@@ -215,7 +216,7 @@ import { readProfileFieldValue, fieldIdentity } from "@shared/profile-field-iden
 import { buildFieldReceipt, formatFieldReceiptText, composeReceiptReply } from "@shared/field-receipt";
 import { verifyProfileWrite } from "./profile-write-verify";
 import { cascadeProfileRename } from "./profile-rename-cascade";
-import { classifyDateField, isBareExpiryStatement, parseBirthdayLabel, bareDateOf } from "@shared/date-rules";
+import { classifyDateField, isBareExpiryStatement, parseBirthdayLabel, bareDateOf, yearlessMonthDay, nextYearlyOccurrence } from "@shared/date-rules";
 import { isFabricatedAppointment } from "@shared/appointment-intent";
 import { extractionDateRows, extractionDateTypeLabel, type ExtractionDateRow } from "@shared/extraction-calendar";
 import {
@@ -275,6 +276,7 @@ import { logIntegrity } from "./integrity-log";
 import { operationIdFor, readOnlyTurnViolation } from "@shared/ai-operation-ids";
 import { chatProfileTypeKey } from "@shared/chat-profile-type-key";
 import { resolveIdRef } from "@shared/id-ref";
+import { uploadTitle } from "@shared/upload-title";
 import { renameIsReallyAnAdd } from "@shared/rename-intent";
 import { isPlaceholderBirthYear, nextAnnualDate, dropPlaceholderBirthDates } from "@shared/placeholder-birth-year";
 import {
@@ -2822,7 +2824,9 @@ Return ONLY the JSON object. No prose, no markdown fences.${userMessage ? `\n\nT
         classification = {
           documentClass: cleanType,
           category: cleanCat,
-          label: String(parsedCls.label || fileName).slice(0, 80),
+          // A title that says nothing ("Unreadable Document") or an unsure
+          // one keeps the name the person gave the file (shared/upload-title).
+          label: uploadTitle(parsedCls.label, fileName, typeof parsedCls.confidence === "number" ? Math.max(0, Math.min(1, parsedCls.confidence)) : 0.5),
           confidence: typeof parsedCls.confidence === "number" ? Math.max(0, Math.min(1, parsedCls.confidence)) : 0.5,
           summary: String(parsedCls.summary || "").slice(0, 240),
           destinations: {
@@ -3111,7 +3115,12 @@ Return ONLY the JSON object, nothing else.`;
 
     // Store the document (always save the file)
     // Deduplicate: if a document with the same name already exists for the same profiles, update it instead
-    const docName = parsed.label || fileName;
+    // The document is filed under the extraction's title only when that title
+    // says what the document is. "Unreadable Document" replaced the person's
+    // file name on every unreadable upload — and since an upload with the same
+    // name updates the existing document (below), the second such upload
+    // overwrote the first (production, 2026-11-28; shared/upload-title).
+    const docName = uploadTitle(parsed.label, fileName, typeof (parsed as any).confidence === "number" ? Number((parsed as any).confidence) : 0.5);
     // Canonicalize extraction field keys BEFORE any persistence: on a vehicle
     // registration/title, the printed "LICENSE NUMBER" is the license PLATE —
     // storing it as `licenseNumber` poisoned driver's-license recall (user
@@ -3154,8 +3163,14 @@ Return ONLY the JSON object, nothing else.`;
     logger.info("financial-status", `"${fileName}": kind=${financial.docKind} status=${financial.status.status} (${financial.status.evidence}; ${financial.status.confidence}) instruction=${financial.instruction ?? "none"} createExpense=${financial.decision.create} via=${financial.decision.source}`);
     let document: any = null;
     const existingDocs = await storage.getDocuments();
+    // Only the SAME FILE is the same document. A byte-identical re-upload is
+    // answered earlier (the content hash); a different file that merely got
+    // the same title ("Home Depot Receipt", "Lease") is a NEW document — this
+    // used to update the existing one, replacing its file and fields with the
+    // new file's, so the first was lost (2026-11-28).
     const existingDoc = existingDocs.find((d: any) => {
       if (d.name !== docName) return false;
+      if (!(Array.isArray(d.tags) && d.tags.includes(uploadHashTag))) return false;
       // Must share at least one linked profile (or both have none)
       if (linkedProfiles.length === 0 && d.linkedProfiles.length === 0) return true;
       return linkedProfiles.some((pid: string) => d.linkedProfiles.includes(pid));
@@ -6662,6 +6677,7 @@ CREATE VS UPDATE SAFETY (NEVER VIOLATE):
 - "Create/add/make/register a <thing>" is a CREATE. The default operation is CREATE and it does not change because a record with a similar name already exists.
 - Switch to update ONLY when the user's own words ask for one: "update", "change", "edit", "modify", "set", "correct", "my existing X", "the X I already have", "the X I just made".
 - If the user said CREATE and a matching record already exists, and a duplicate would be harmful, ASK ONE SHORT QUESTION ("You already have a Dodge Ram 2025 — add a second one, or update that one?") and call nothing. Never silently update instead, and never describe an update as a creation.
+- "Matching" means the SAME NAME (ignoring case). A name that differs in any character — "Civic C" beside "Civic M", "Civic AB12" beside "Civic AB13" — is a DIFFERENT record: create it, even when every other detail is the same. Never answer a create with "that already exists" and stop: either create it or ask the one question above.
 - Never widen a request: a create for one entity is not permission to write a different entity "while you're there".
 
 ONE REQUEST CREATES ONE RECORD (NEVER VIOLATE — the server blocks the second call):
@@ -8558,6 +8574,30 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
             `Save it as create_event(title:"🎂 ${profile.name}'s Birthday", date:<its next date>, recurrence:"yearly", forProfile:"${profile.name}") instead.`,
         };
       }
+      // A person's birthday given with NO year ("Robin's birthday is on
+      // December 22") cannot be a date of birth; it is the yearly EVENT, filed
+      // exactly as create_event files one (and as the Calendar's Birthday form
+      // does). The model sometimes sent it here instead, and it was saved as
+      // text the Calendar never showed (equivalence.event, preview,
+      // 2026-11-29). With a year, it stays a date of birth on the profile.
+      let yearlyBirthday: any = null;
+      if (updateFlatFields && /^(person|pet)$/i.test(String(profile.type || ""))) {
+        const keys = Object.keys(updateFlatFields).filter((k) => isBirthDateField(k)
+          && !bareDateOf(updateFlatFields[k]) && !!yearlessMonthDay(updateFlatFields[k]));
+        const md = keys.length ? yearlessMonthDay(updateFlatFields[keys[0]]) : null;
+        const when = md ? nextYearlyOccurrence(md, getUserToday(aiUserTimezone())) : null;
+        if (when) {
+          for (const k of keys) delete updateFlatFields[k];
+          yearlyBirthday = await executeToolInner("create_event", {
+            title: `${profile.name}'s Birthday`, date: when, recurrence: "yearly", allDay: true,
+            forProfile: profile.name, __userMessage: (input as any).__userMessage,
+          }, userId);
+          if (Object.keys(updateFlatFields).length === 0 && Object.keys(input.changes || {}).every((k) => k === "fields")
+            && !(Array.isArray(input.removeFields) && input.removeFields.length) && !input.parentProfileName) {
+            return yearlyBirthday;
+          }
+        }
+      }
       // One source per value: a field named like a characteristic the user
       // DEFINED (record details) is written to that characteristic, typed —
       // not into a loose field beside it (server/record-details).
@@ -8755,6 +8795,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         fieldReceipt,
         receiptText: formatFieldReceiptText(fieldReceipt),
         ...(detailsSaved.length > 0 ? { detailsSaved } : {}),
+        ...(yearlyBirthday ? { yearlyBirthday } : {}),
         // A rename changes what EVERY list, badge and header calls this record,
         // so the card names the new name and the client refreshes everything
         // rather than the profile queries alone (see buildChatMutation).
@@ -11977,6 +12018,14 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const allEvents = await storage.getEvents();
       const wantedTime = normalizeClockTime(input.time) || "";
       const dupEvent = allEvents.find(e => {
+        // The same person's yearly birthday (or anniversary) on the same day is
+        // the same event whatever its title says ("🎂 Robin's Birthday" /
+        // "Robin's Birthday"), even when filed with a different year.
+        const wantedAnnual = annualLabelEvent(input.title);
+        if (wantedAnnual && annualLabelEvent(e.title)?.kind === wantedAnnual.kind
+          && String(e.recurrence || "").toLowerCase() === "yearly"
+          && String(e.date).slice(5, 10) === String(input.date).slice(5, 10)
+          && ((e.linkedProfiles || [])[0] || "") === (eventLinkedProfiles[0] || "")) return true;
         if (e.title.toLowerCase() !== safeLC(input.title) || e.date !== input.date) return false;
         const owner = (e.linkedProfiles || [])[0] || "";
         if (owner !== (eventLinkedProfiles[0] || "")) return false;
@@ -18712,6 +18761,18 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           textReply = "";
           continue;
         }
+        // "<another record> already exists" for a name the person never
+        // wrote: it answered a different request (shared/exists-claim.ts).
+        const otherName = toolUses.length === 0 && totalToolCalls === 0 && !unbackedWriteRetried && turnScope.allowedMutations !== "none"
+          ? existsClaimForAnotherName(userMessage, textReply) : null;
+        if (otherName) {
+          unbackedWriteRetried = true;
+          logger.warn("ai", `[turn ${turnId.slice(0, 8)}] reply said "${otherName.slice(0, 40)}" already exists, a name the user never gave — retrying. msg="${(userMessage || "").slice(0, 80)}"`);
+          messages.push({ role: "assistant", content: response.content as any });
+          messages.push({ role: "user", content: existsClaimRetryInstruction(otherName) });
+          textReply = "";
+          continue;
+        }
         // The retry instruction is ours, not the person's. A model that
         // answers IT ("I didn't claim the request was done… no tool call is
         // needed… I can try `delete_budget`") is not answering them.
@@ -20125,6 +20186,12 @@ export function toolInterferenceKey(t: { id: string; name: string; input?: any }
   // A debt and a bill for its payment are ONE record (L1): the two creates
   // must take turns, or both look, find nothing, and each writes its own.
   if (t.name === "create_liability" || t.name === "create_obligation") return "family:debt-or-bill";
+  // A person's birthday can reach chat as update_profile (a yearless birthday
+  // becomes the yearly event) AND as create_event in the same round: they
+  // take turns, so the second sees the first's event instead of adding one.
+  const birthdayFields = inp.changes?.fields && typeof inp.changes.fields === "object"
+    ? Object.keys(inp.changes.fields).some((k) => isBirthDateField(k)) : false;
+  if ((t.name === "update_profile" && birthdayFields) || (t.name === "create_event" && annualLabelEvent(inp.title)?.kind === "birthday")) return "family:birthday";
   const family = entityTypeForTool(t.name) || t.name;
   return `family:${family}`;
 }

@@ -31,6 +31,9 @@ import { detectImportSignals, type ImportSignal } from "@shared/finance-import-i
 import type { Expense, Obligation, Income, Profile } from "@shared/schema";
 
 // ── Minimal storage surface the engine needs (keeps planImport testable) ─────
+/** The tag that carries a statement row's own id on the record it made. */
+export const IMPORT_UID_PREFIX = "import-uid:";
+
 export interface FinanceImportStore {
   getExpenses(): Promise<Expense[]>;
   getObligations(): Promise<Obligation[]>;
@@ -139,10 +142,20 @@ export async function planImport(
     store.getExpenses(), store.getObligations(), store.getIncomes(), store.getProfiles(),
   ]);
 
-  // Existing fingerprints (loose hash: date+merchant+amount — Portol expenses
-  // don't store an account, so we don't include it when matching existing rows).
+  // A statement row is already on file when a row carrying its OWN id
+  // (`import-uid:<unique_id>`, written by applyImport) exists: the same
+  // statement imported again. Never because another expense says the same
+  // thing (I14: identical transactions are allowed) — a person's own $4.50
+  // coffee no longer swallows the bank's record of a second one.
+  // Rows from imports made before the id was stored carry none; only for
+  // THOSE (an earlier import of, very likely, this statement) the old
+  // date + merchant + amount match still applies, so re-importing an old
+  // statement does not double it.
+  const uidTags = (rows: Array<{ tags?: string[] | null }>) => rows.flatMap((r) => (r.tags || []).filter((x) => String(x).startsWith(IMPORT_UID_PREFIX)));
+  const existingUids = new Set([...uidTags(expenses as any[]), ...uidTags(incomes as any[])]);
+  const legacyImported = (r: any) => (r.tags || []).includes(`source:${FINANCE_IMPORT_SOURCE}`) && !(r.tags || []).some((x: string) => String(x).startsWith(IMPORT_UID_PREFIX));
   const existingTxn = new Set(
-    expenses.map((e) => looseHash(e.date, e.vendor || e.description, e.amount)),
+    (expenses as any[]).filter(legacyImported).map((e) => looseHash(e.date, e.vendor || e.description, e.amount)),
   );
   const existingObl = new Set(
     obligations.map((o) => `${normalizeMerchant(o.name)}|${Math.round(o.amount * 100)}|${o.frequency}`),
@@ -163,12 +176,19 @@ export async function planImport(
       continue;
     }
     const h = looseHash(t.date, t.merchant, t.amount);
-    if (existingTxn.has(h)) {
-      ops.push({ section: "transactions", action: "duplicate", uniqueId: t.unique_id, label: `${t.merchant} ${fmtMoney(t.amount)} · ${t.date.slice(0, 10)}`, reason: "matches an existing transaction (date + merchant + amount)" });
+    if (existingUids.has(`${IMPORT_UID_PREFIX}${t.unique_id}`) || existingTxn.has(h)) {
+      ops.push({ section: "transactions", action: "duplicate", uniqueId: t.unique_id, label: `${t.merchant} ${fmtMoney(t.amount)} · ${t.date.slice(0, 10)}`, reason: "already imported from this statement" });
       s.duplicate++;
       continue;
     }
-    existingTxn.add(h); // guard against in-payload dups too
+    // NOT added to `existingTxn`: two rows of ONE statement with their own
+    // unique_ids are two transactions, however alike — two $4.50 coffees on
+    // the same day are two charges (CLAUDE.md I14: a transaction is never a
+    // duplicate because of what it says). The statement's own identity is
+    // `unique_id`, and the schema already refuses a repeated one. This used to
+    // fold the second into the first ("duplicate"), silently dropping money
+    // that moved. The match against rows ALREADY on file stays: it is what
+    // keeps re-importing the same statement from writing it twice.
     ops.push({ section: "transactions", action: "create", uniqueId: t.unique_id, label: `${t.merchant} ${fmtMoney(t.amount)} · ${t.date.slice(0, 10)}` });
     s.create++;
   }
@@ -335,7 +355,7 @@ export async function applyImport(
     try { await fn(); } catch (e: any) { failed.push({ section, uniqueId, label, error: String(e?.message || e) }); }
   };
   const actionByUid = new Map(plan.ops.map((o) => [o.uniqueId, o.action] as const));
-  const tag = (conf: number | undefined) => [`source:${FINANCE_IMPORT_SOURCE}`, `import:${batchId}`, `conf:${conf ?? 0.8}`];
+  const tag = (conf: number | undefined, uid?: string) => [`source:${FINANCE_IMPORT_SOURCE}`, `import:${batchId}`, `conf:${conf ?? 0.8}`, ...(uid ? [`${IMPORT_UID_PREFIX}${uid}`] : [])];
   const importMeta = (conf: number | undefined) => ({ source: FINANCE_IMPORT_SOURCE, importBatchId: batchId, confidence: conf ?? 0.8 });
 
   // transactions
@@ -345,7 +365,7 @@ export async function applyImport(
       if (t.type === "income") {
         const row = await store.createIncome({
           description: t.merchant, amount: t.amount, category: normalizeCategory(t.category), frequency: "once",
-          date: t.date.slice(0, 10), linkedProfiles: [profileId], tags: tag(t.confidence),
+          date: t.date.slice(0, 10), linkedProfiles: [profileId], tags: tag(t.confidence, t.unique_id),
         });
         created.incomes.push(row.id);
       } else {
@@ -360,7 +380,7 @@ export async function applyImport(
         }
         const row = await store.createExpense({
           amount: t.amount, category: normalizeCategory(t.category), description: t.merchant, vendor: t.merchant,
-          date: t.date.slice(0, 10), isRecurring: false, linkedProfiles: [profileId], tags: tag(t.confidence),
+          date: t.date.slice(0, 10), isRecurring: false, linkedProfiles: [profileId], tags: tag(t.confidence, t.unique_id),
           source: FINANCE_IMPORT_SOURCE,
         });
         created.expenses.push(row.id);

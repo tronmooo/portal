@@ -115,8 +115,19 @@ green. After a push to `main`:
    with: `warrantyStartDate` (purchase, registration, effective…) is
    informational (`WARRANTY_ORIGIN_RE`). (2026-11-24: a tyre warranty read
    "Expired" from its start date.)
+   A birthday or anniversary known without its year ("December 30") is a
+   yearly date (`yearlessMonthDay`, anchored in `YEARLESS_ANCHOR_YEAR`; only
+   those two kinds — a yearless expiration is never invented into a date).
+   (2026-11-29: chat saved "Robin's birthday is on December 30" to the
+   profile, said "Saved", and the Calendar never showed it.) Chat files such a
+   birthday as the yearly EVENT whichever tool the model picks: a yearless
+   birthday sent to `update_profile` goes through `create_event` (a dated one
+   stays the person's date of birth), the two share a `toolInterferenceKey`,
+   and the same person's yearly birthday on the same day is one event whatever
+   its title (`tests/chat-yearless-birthday-is-yearly-event.test.ts`).
    *Guards:* `tests/sync-rules-notifications.test.ts`,
-   `tests/qa-2026-11-24-dashboard-calendar.test.ts`.
+   `tests/qa-2026-11-24-dashboard-calendar.test.ts`,
+   `tests/yearless-birthday-on-calendar.test.ts`.
 6. **No stale overwrite.** Don't merge an older row over a newer one
    (`isOlderRow` in `client/src/lib/cache-patch.ts`). Don't do a client
    read-modify-write of a whole array (tags, lists): add a server endpoint
@@ -1742,6 +1753,13 @@ a minute. A list nobody else wrote is still trusted for three minutes — do not
 old balance until a reload.) Measured on production: with the writer's token
 the server is coherent (0 stale of 384 reads); a device without it can be
 ~2 s behind (`VERSION_MEMO_MS`).
+A read answered from BEHIND what the tab has already seen is read again
+(`domainsBehind`, `client/src/lib/server-versions.ts`): on a reload the lists
+go out with the version check, and one could come back from an instance whose
+memo lagged, without the other device's write, after that domain had already
+been invalidated — and was trusted (2026-11-29, preview, one run in ten). The
+server's `X-Server-Data-Version` is what the answer was BUILT from (its memo
+merged with the client's token), so the re-read cannot loop.
 *Guard:* `tests/server-versions.test.ts`. *Live:* `browser.written-elsewhere`.
 **I10. A payment is named by its key.** `POST /api/liabilities/:id/payments`
 takes an idempotency key (`Idempotency-Key` header or `idempotencyKey`; the
@@ -1820,8 +1838,14 @@ only when the app AND the database are on this machine (`IS_ISOLATED`,
 `tests/integrity/framework.ts`); never point one at a deployed app. After a
 migration is applied to production, regenerate `schema.sql`:
 `tests/isolated/schema-check.ts` fails CI when it lacks anything
-`shared/schema-expectations.ts` lists. Chat scenarios still need the deployed
-app (the stack has no AI provider: AI routes answer 503 `AI_UNAVAILABLE`).
+`shared/schema-expectations.ts` lists. With a model key in the environment
+(`ANTHROPIC_API_KEY`; in CI the repository secret of that name) the stack runs
+its AI routes too and every chat scenario runs on it, against the throwaway
+database (`tests/isolated/serve.sh`, the workflow); without one, AI routes
+answer 503 `AI_UNAVAILABLE` and chat scenarios need the deployed app. The
+stack carries placeholder TEST-mode Stripe keys so the connected-bank screens
+render over seeded rows (`INTEGRITY_FINANCE_CONNECTED=1`); nothing there calls
+Stripe.
 **I18. Sign-in never runs on the server's privileged client, and a reset link
 is accepted for what it is.** `getSupabaseAuth()` is the server's own client;
 a user sign-in or token refresh runs on `userSessionClient()` (no session
@@ -1832,8 +1856,16 @@ reset accepts the session an e-mailed link yields — `amr` method `otp`,
 `recovery` or `magiclink`, alone and within the hour (`isRecoverySession`,
 `server/auth.ts`); it used to accept `recovery` only, so every real link was
 refused. A password or OAuth session never resets a password.
-*Guards:* `tests/password-reset-link-session.test.ts`; live on the isolated
-stack: `accounts.password-change-and-reset`, `security.permissions`.
+An account's Self profile exists before its first request is answered: the
+auth middleware waits for it (bounded, `SELF_PROFILE_WAIT_MS`), parallel first
+requests share one creation, and an instance remembers "done" only after it
+exists (`ensureSelfProfile`, `server/self-profile-gate.ts`; 2026-11-29: it was
+fire-and-forget, so under load a new account's first answers had no Self, and
+a failed creation was never retried on that instance).
+*Guards:* `tests/password-reset-link-session.test.ts`,
+`tests/self-profile-before-first-answer.test.ts`; live on the isolated
+stack: `accounts.password-change-and-reset`, `accounts.signup-and-first-data`,
+`security.permissions`.
 
 **I19. The same intent through the screen and the chat is the same row.**
 `equivalence.*` (`tests/integrity/scenarios/equivalence.ts`) does each intent
@@ -1850,8 +1882,14 @@ update never renames one record into another the user is ADDING
 renamed the person's Civic M), and `link_entities` resolves each id it is
 handed to ONE stored row or writes nothing (`resolveIdRef`, `shared/id-ref.ts`:
 it stored a link to the 8-character short id).
+Nor does chat answer an add with "<another record> already exists": a reply
+that says so about a name the person never wrote, with no tool run, gets one
+more round told the names differ (`existsClaimForAnotherName`,
+`shared/exists-claim.ts`; 2026-11-29: "Civic …M already exists" for "Add my
+car Civic …C", nothing saved).
 *Guards:* `tests/chat-screen-equivalence-2026-11-28.test.ts`,
-`tests/chat-add-is-not-rename.test.ts`, `tests/chat-link-short-id.test.ts`.
+`tests/chat-add-is-not-rename.test.ts`, `tests/chat-link-short-id.test.ts`,
+`tests/chat-exists-claim-other-name.test.ts`.
 **I20. Small rules the integrity runs set (2026-11-28).** Money is rounded half
 up as written in decimal (`roundCents`, `shared/liability-calc.ts`: $59.475
 of interest is $59.48; `+Number.EPSILON` is not enough at dollar sizes). The
@@ -1872,6 +1910,38 @@ seen, so the first map after a reload invalidates what another device moved
 *Guards:* `tests/payment-interest-half-cent.test.ts`, `tests/owner-set-lock-reentrant.test.ts`,
 `tests/ai-unavailable-routes.test.ts`, `tests/document-fields-key-level.test.ts`,
 `tests/fixed-overlays-not-shifted.test.ts`, `tests/sync-devices-reload-and-double-submit.test.ts`.
+
+**I22. A read after a write in one request sees the write; a write is a write
+however it was reported.** The storage proxy drops the per-request read memo
+after every journaled write (`server/storage.ts`), and a chat turn whose write
+journal is dirty counts as mutated (versions move, caches bust) even when the
+tool answered with an error. (2026-11-29: link_entities filed a task under a
+person, read it back from the memo as unfiled, said "could NOT be filed", and
+the person's list kept the pre-write copy.)
+*Guard:* `tests/read-after-write-in-one-request.test.ts`; live:
+`chat-tools.task-linked-to-person`.
+
+**I21. Found by the 2026-11-28 runs.** A screen is a file the app LOADS: the
+coverage map counts only client files reachable from `main.tsx`
+(`reachableClientFiles`, `scripts/workflow-inventory.ts`) — OnboardingWizard and
+QuickCreateFab are in the tree and rendered nowhere. A delete's late answer
+redirects only from the deleted record's own page (`stillOnDeletedRecord`,
+`client/src/lib/leave-deleted.ts`). An upload is filed under its content's
+title only when that title says what it is (`uploadTitle`,
+`shared/upload-title.ts`: never "Unreadable Document"), and only the SAME
+file (content hash) updates an existing document — a different file titled
+alike is a new one. A statement import knows its own rows by
+`import-uid:<unique_id>` (I14), never by date + merchant + amount.
+A save that has not reached the server is never shown as saved: a new
+task whose save fails comes back in its form with what was typed; offline,
+React Query holds the save for the connection, the row says "Not saved yet"
+and, while any write is pending or held, closing the tab warns
+(`PendingWritesGuard`, `client/src/components/PendingWritesGuard.tsx`).
+*Guards:* `tests/upload-keeps-name-and-never-overwrites.test.ts`,
+`tests/leave-deleted-only-from-its-page.test.ts`,
+`tests/finance-import-identical-rows.test.ts`,
+`tests/task-create-failed-keeps-typing.dom.test.tsx`,
+`tests/offline-save-not-claimed.dom.test.tsx`; live: `resilience.*`.
 
 ## Data and credentials
 

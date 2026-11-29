@@ -109,11 +109,17 @@ export function BillScheduleSection({ liabilityId }: { liabilityId: string }) {
   // the next month's Pay under the finger, so the phone's second tap paid
   // January as well as December (ui-money.bill, isolated stack, 2026-11-28:
   // "…/occurrences/2026-12-04/pay" then "…/2027-01-04/pay" 0.3 s apart).
-  const lastActAt = useRef(0);
-  const act = (fn: () => Promise<Response>, ok: string) => {
+  //
+  // Only a REPEAT of the same action is the same gesture (Pay then Pay, Skip
+  // then Skip): a different control pressed right after — Skip, then Move —
+  // is a deliberate press and is never swallowed (a fast CI run lost a Move
+  // that way, 2026-11-28).
+  const lastAct = useRef<{ kind: string; at: number }>({ kind: "", at: 0 });
+  const act = (fn: () => Promise<Response>, ok: string, kind = "") => {
     const now = Date.now();
-    if (run.isPending || now - lastActAt.current < SAME_GESTURE_MS) return;
-    lastActAt.current = now;
+    if (run.isPending) return;
+    if (kind && lastAct.current.kind === kind && now - lastAct.current.at < SAME_GESTURE_MS) return;
+    lastAct.current = { kind, at: now };
     run.mutate(fn, { onSuccess: () => { resync(); toast({ title: ok }); } });
   };
 
@@ -277,7 +283,7 @@ function OccurrenceRow({
   liabilityId, occ, defaultAmount, onAct, busy, variable,
 }: {
   liabilityId: string; occ: Occ; defaultAmount: number;
-  onAct: (fn: () => Promise<Response>, ok: string) => void; busy: boolean;
+  onAct: (fn: () => Promise<Response>, ok: string, kind?: string) => void; busy: boolean;
   /** True when this liability's occurrences carry their own amounts. */
   variable: boolean;
 }) {
@@ -343,10 +349,10 @@ function OccurrenceRow({
           {open && (
             <>
               <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy}
-                onClick={() => onAct(() => apiRequest("POST", `${base}/pay`, { amount: Number(amt) || occ.amount }), "Marked paid")}
+                onClick={() => onAct(() => apiRequest("POST", `${base}/pay`, { amount: Number(amt) || occ.amount }), "Marked paid", "pay")}
                 data-testid={`occ-pay-${occ.date}`}><CheckCircle2 className="w-3.5 h-3.5 mr-1" />Pay</Button>
               <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={busy}
-                onClick={() => onAct(() => apiRequest("POST", `${base}/skip`), "Skipped")}
+                onClick={() => onAct(() => apiRequest("POST", `${base}/skip`), "Skipped", "skip")}
                 aria-label="Skip this bill" title="Skip"
                 data-testid={`occ-skip-${occ.date}`}><SkipForward className="w-3.5 h-3.5" /></Button>
             </>

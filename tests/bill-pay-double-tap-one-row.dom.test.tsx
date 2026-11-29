@@ -45,6 +45,7 @@ async function mount() {
   await screen.findByTestId("occ-pay-2026-12-04");
 }
 const pays = () => calls.filter(([m, u]) => m === "POST" && u.endsWith("/pay"));
+const writes = () => calls.filter(([m]) => m !== "GET");
 
 describe("a double tap on Pay pays one occurrence", () => {
   it("the second tap, landing on the next month's Pay, pays nothing", async () => {
@@ -63,5 +64,15 @@ describe("a double tap on Pay pays one occurrence", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, SAME_GESTURE_MS + 50)); });
     fireEvent.click(screen.getByTestId("occ-pay-2027-01-04"));
     await waitFor(() => expect(pays()).toHaveLength(2));
+  });
+  it("a DIFFERENT action right after is a deliberate press and is sent (Skip, then Pay the next month)", async () => {
+    // A fast CI run lost a Move pressed right after a Skip when the guard
+    // dropped every press within the window (2026-11-28).
+    await mount();
+    fireEvent.click(screen.getByTestId("occ-skip-2026-12-04"));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    fireEvent.click(screen.getByTestId("occ-pay-2027-01-04"));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes().map(([, u]) => u)).toEqual(["/api/liabilities/bill-1/occurrences/2026-12-04/skip", "/api/liabilities/bill-1/occurrences/2027-01-04/pay"]);
   });
 });

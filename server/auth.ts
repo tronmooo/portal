@@ -5,6 +5,10 @@ import { storage, isSupabaseStorage, createScopedStorage, requestStorageContext 
 import { runWithActiveScope } from "./active-scope-context";
 import { ACTIVE_PROFILE_HEADER, parseActiveProfileIds } from "@shared/active-scope";
 import { createSharedRateLimiter } from "./auth-rate-limit";
+import { ensureSelfProfile, boundedWait } from "./self-profile-gate";
+
+/** How long an account's first request waits for its Self profile. */
+const SELF_PROFILE_WAIT_MS = 4000;
 
 // Seed a brand-new user's starter data inside a storage instance scoped to
 // THAT user. We deliberately avoid mutating the global storage singleton's
@@ -397,59 +401,26 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     // All code that reads `storage` via the proxy will automatically
     // get this user-scoped instance instead of the global singleton.
     // 
-    // IMPORTANT: We call next() synchronously inside run() so that
-    // Express's middleware chain executes within the AsyncLocalStorage
-    // context. The auto-profile check is fire-and-forget to avoid
-    // blocking the request if it takes too long.
+    // IMPORTANT: next() is called inside run() (directly, or from a promise
+    // continuation, which keeps the AsyncLocalStorage context) so Express's
+    // middleware chain executes within the scoped-storage context. An
+    // account's first request waits — bounded — for its Self profile.
     requestStorageContext.run(scopedStorage, () => {
-      // Auto-create "Me" self profile if none exists (runs once per session, cached)
-      if (!hasAutoProfile(user.id)) {
-        markAutoProfile(user.id);
-        (async () => {
-          try {
-            const profiles = await storage.getProfiles();
-            const hasSelf = profiles.some(p => p.type === 'self');
-            if (!hasSelf) {
-              const displayName = user.email?.split('@')[0] || 'Me';
-              await storage.createProfile({
-                name: displayName.charAt(0).toUpperCase() + displayName.slice(1),
-                type: 'self',
-                notes: '',
-                fields: {},
-                tags: [],
-              });
-              logger.info("auth", `Auto-created self profile for user ${user.id.slice(0, 8)}`);
-            }
-          } catch (e) {
-            // AUTO-PROFILE RACE (production audit 2026-07-29).
-            //
-            // The check above is a check-then-act: read the profile list, see
-            // no self profile, create one. `autoProfileCreated` only suppresses
-            // repeats WITHIN one process, and on serverless every concurrent
-            // lambda instance has its own empty copy — so a burst of parallel
-            // first requests all read "no self profile" and all try to create
-            // one. The `profiles_one_self_per_user` unique index correctly
-            // stopped the duplicates, and production logged three of these
-            // races as errors.
-            //
-            // Losing that race is the index doing its job, not a failure: the
-            // self profile exists, which is the whole point. Swallow the
-            // unique-violation quietly and let anything else stay loud.
-            if (isUniqueViolation(e)) {
-              logger.info(
-                "auth",
-                `Self profile for user ${user.id.slice(0, 8)} was created concurrently — keeping the existing one`,
-              );
-            } else {
-              // Non-fatal — don't block auth
-              console.error('[auth] Auto-profile creation failed:', e);
-            }
-          }
-        })();
-      }
-
       // Same scope for every authenticated request, /api/chat included.
-      runWithActiveScope(activeProfileIds, () => next());
+      const go = () => runWithActiveScope(activeProfileIds, () => next());
+      if (hasAutoProfile(user.id)) return go();
+      // The account's Self exists before its request is answered
+      // (server/self-profile-gate.ts): parallel first requests share one
+      // creation, and the wait is bounded so a slow database never holds a
+      // request. A lost race against another instance is the unique index
+      // doing its job (production audit 2026-07-29), not a failure.
+      const ready = ensureSelfProfile(user.id, user.email, storage as any, {
+        isDone: hasAutoProfile,
+        markDone: markAutoProfile,
+        isUniqueViolation,
+        onError: (e) => console.error('[auth] Auto-profile creation failed:', e),
+      });
+      boundedWait(ready, SELF_PROFILE_WAIT_MS).then(go, go);
     });
   } catch (err: any) {
     console.error("Auth middleware error:", err);

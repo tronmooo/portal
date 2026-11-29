@@ -106,3 +106,21 @@ describe("Artifacts tab: Delete does what its confirmation says", () => {
     await waitFor(() => expect(calls()).toContain("DELETE /api/artifacts/a1"));
   });
 });
+
+describe("Artifacts tab: a failed delete says so", () => {
+  // Integrity run ui-gaps-a.document-purge (2026-11-28): with the purge request
+  // dropped, the dialog re-enabled its button with no word that nothing happened.
+  it("a dropped purge shows an error in the dialog and keeps the file listed", async () => {
+    const ok = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation(async (url: any, init: any) => {
+      if (String(url).includes("/purge")) throw new TypeError("Failed to fetch");
+      return ok(url, init);
+    });
+    mount();
+    await deleteVia("s0");
+    await waitFor(() => expect(calls()).toContain("POST /api/documents/s0/purge"));
+    const err = await waitFor(() => screen.getByTestId("artifact-delete-error"));
+    expect(err.textContent).toMatch(/couldn't delete/i);
+    await waitFor(() => expect(screen.getByTestId("button-more-s0")).toBeTruthy());
+  });
+});

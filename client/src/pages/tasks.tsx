@@ -73,6 +73,7 @@ import type { Task, Profile } from "@shared/schema";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { changedFieldsOnly } from "@shared/field-patch";
 import { useToast } from "@/hooks/use-toast";
+import { useOnline } from "@/components/PendingWritesGuard";
 import { CommitDateInput } from "@/components/CommitDateInput";
 import { dateInputState, UNFINISHED_DATE_MESSAGE } from "@/lib/date-input";
 
@@ -131,32 +132,44 @@ const invalidateTaskQueries = () => invalidateDomain("tasks");
 
 // ── Create / Edit Dialog ─────────────────────────────────────────────────────
 
+/** What was typed into a new task, handed back when its save failed. */
+export interface TaskDraft { title: string; description: string; priority: string; dueDate: string; dueTime: string; tagsInput: string; profileId: string }
+
 function TaskDialog({
   open,
   onClose,
   task,
+  draft,
+  onCreateFailed,
 }: {
   open: boolean;
   onClose: () => void;
   task?: Task | null;
+  /** A failed create's typed values: the form reopens holding them. */
+  draft?: TaskDraft | null;
+  /** A create that failed after the form closed hands back what was typed
+   *  (the form closes on Save for a snappy feel; a lost connection or an
+   *  expired session used to throw the typed task away — 2026-11-28,
+   *  resilience.session-expired-save). */
+  onCreateFailed?: (draft: TaskDraft) => void;
 }) {
   const { toast } = useToast();
   const isEdit = !!task;
 
-  const [title, setTitle] = useState(task?.title ?? "");
-  const [description, setDescription] = useState(task?.description ?? "");
-  const [priority, setPriority] = useState<string>(task?.priority ?? "medium");
-  const [dueDate, setDueDate] = useState(task?.dueDate?.slice(0, 10) ?? "");
+  const [title, setTitle] = useState(task?.title ?? draft?.title ?? "");
+  const [description, setDescription] = useState(task?.description ?? draft?.description ?? "");
+  const [priority, setPriority] = useState<string>(task?.priority ?? draft?.priority ?? "medium");
+  const [dueDate, setDueDate] = useState(task?.dueDate?.slice(0, 10) ?? draft?.dueDate ?? "");
   // The clock time is the task's own `dueTime` ("HH:MM", the wall-clock time
   // on dueDate in the user's zone) — the field chat's create_task/update_task
   // and the Calendar use. It is never folded into dueDate as a timestamp, so
   // no zone conversion can move the day. "" = all day. A time needs a day:
   // with no due date there is no time either.
-  const seededDueTime = normalizeClockTime(task?.dueTime) ?? "";
+  const seededDueTime = normalizeClockTime(task?.dueTime) ?? draft?.dueTime ?? "";
   const [dueTime, setDueTime] = useState(seededDueTime);
   const effectiveDueTime = dueDate ? dueTime : "";
-  const [tagsInput, setTagsInput] = useState((task?.tags ?? []).join(", "));
-  const [selectedProfileId, setSelectedProfileId] = useState<string>("");
+  const [tagsInput, setTagsInput] = useState(task ? (task.tags ?? []).join(", ") : (draft?.tagsInput ?? ""));
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(draft?.profileId ?? "");
 
   const { data: profiles = [] } = useQuery<Profile[]>({
     queryKey: ["/api/profiles"],
@@ -270,7 +283,12 @@ function TaskDialog({
     },
     onError: (err: Error, _v, ctx) => {
       if (ctx?.prev) { for (const [k, d] of ctx.prev) queryClient.setQueryData(k, d); }
-      toast({ title: isEdit ? "Update failed" : "Create failed", description: formatApiError(err), variant: "destructive" });
+      toast({
+        title: isEdit ? "Update failed" : "Create failed",
+        description: isEdit ? formatApiError(err) : `${formatApiError(err)} — what you typed is back in the form.`,
+        variant: "destructive",
+      });
+      if (!isEdit) onCreateFailed?.({ title, description, priority, dueDate, dueTime, tagsInput, profileId: selectedProfileId });
     },
   });
 
@@ -475,6 +493,7 @@ function TaskItem({
   const PriorityIcon = PRIORITY_ICONS[task.priority] || Flag;
   const completedToast = (title: string) => showCompletedToast(toast, title, linked);
   const { toast } = useToast();
+  const online = useOnline();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [dateEditing, setDateEditing] = useState(false);
 
@@ -642,6 +661,13 @@ function TaskItem({
             >
               {task.title}
             </p>
+            {(task as Task & { _optimistic?: boolean })._optimistic && (
+              // A new row before the server has it: say so, rather than
+              // looking saved (offline, the save waits for the connection).
+              <p className="text-[11px] leading-tight text-amber-700 dark:text-amber-400" data-testid={`task-unsaved-${task.id}`}>
+                {online ? "Saving…" : "Not saved yet — waiting for the connection"}
+              </p>
+            )}
             {task.description && (
               <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{task.description}</p>
             )}
@@ -845,6 +871,9 @@ export default function TasksPage() {
   useEffect(() => { document.title = "Tasks — Portol"; }, []);
   const { toast } = useToast();
   const [createOpen, setCreateOpen] = useState(false);
+  // A new task whose save failed after its form closed comes back here and
+  // reopens the form holding it; closing the form (Save or Cancel) drops it.
+  const [failedDraft, setFailedDraft] = useState<TaskDraft | null>(null);
   // Rules 23/24: `?highlight=task:<id>` (a search result, a chat receipt, a
   // calendar tap) scrolls to and flashes that task's card.
   useRecordHighlight("task");
@@ -1279,7 +1308,13 @@ export default function TasksPage() {
 
       {/* Create dialog */}
       {createOpen && (
-        <TaskDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+        <TaskDialog
+          key={failedDraft ? `draft-${failedDraft.title}` : "new"}
+          open={createOpen}
+          onClose={() => { setCreateOpen(false); setFailedDraft(null); }}
+          draft={failedDraft}
+          onCreateFailed={(d) => { setFailedDraft(d); setCreateOpen(true); }}
+        />
       )}
 
       {/* Edit dialog */}

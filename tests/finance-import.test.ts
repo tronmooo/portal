@@ -89,8 +89,14 @@ describe("hashing & normalization", () => {
 function fakeStore(over: Partial<FinanceImportStore> = {}): FinanceImportStore {
   const base: FinanceImportStore = {
     getExpenses: async () => [
-      // an existing Starbucks charge → import of the same should be a duplicate
-      { id: "e1", amount: 4.5, category: "food", description: "Starbucks", vendor: "Starbucks", date: "2026-06-01", linkedProfiles: ["p1"], tags: [], createdAt: "" } as any,
+      // The Starbucks charge t1 imported before (it carries its statement id):
+      // importing the same statement again finds it a duplicate. Until
+      // 2026-11-28 this fixture had NO tags and the match was by date +
+      // merchant + amount — which made any expense the person typed swallow
+      // the bank's identical charge, contrary to I14 (owner, 2026-11-27:
+      // identical transactions are allowed; only the same submission twice is
+      // a duplicate). The statement's own id is that identity.
+      { id: "e1", amount: 4.5, category: "food", description: "Starbucks", vendor: "Starbucks", date: "2026-06-01", linkedProfiles: ["p1"], tags: ["source:chatgpt_import", "import-uid:t1"], createdAt: "" } as any,
     ],
     getObligations: async () => [
       { id: "o1", name: "Netflix", amount: 15.99, frequency: "monthly" } as any,

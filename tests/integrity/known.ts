@@ -16,6 +16,12 @@ export interface Known {
 export const KNOWN: Known[] = [
   {
     kind: "gap",
+    title: "There is no onboarding screen; the onboarding wizard was removed on purpose",
+    detail: "OnboardingWizard was taken off the app on 2026-03-25 (\"Fix production bugs: remove onboarding wizard…\") and its file left unused, as was the quick-create button (removed 2026-05-06). POST /api/onboarding/complete still exists and is verified at the API (api-rest.onboarding-complete); no screen calls it. Whether to bring an onboarding flow back is a product decision. The coverage map no longer counts files the app does not load as screens.",
+    evidence: "git history (f7d902c5, 03e446cc); scripts/workflow-inventory.ts reachableClientFiles",
+  },
+  {
+    kind: "gap",
     title: "ENVIRONMENT — the smoke account's mailbox does not accept mail, so a password-reset email cannot be sent to it on production",
     detail: "Supabase answers email_address_invalid for the smoke account's address (the provider marked it as bouncing). The reset link itself was verified end to end on the auth-release preview against the production auth service with a deliverable address, and on the isolated stack through its mail catcher (accounts.password-change-and-reset). A production gate that needs a delivered email needs a deliverable test mailbox.",
     evidence: "production auth logs, 2026-11-27 (auth release verification); tests/password-reset-link-session.test.ts",

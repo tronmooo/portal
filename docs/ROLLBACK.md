@@ -1,7 +1,8 @@
 # Rollback procedure — integrity branch release
 
-For the merge of `claude/gallant-knuth-3cr7u6` into `main` (the integrity run,
-its fixes, and the three owner rulings of 2026-11-27).
+For the merge of `claude/gallant-knuth-3cr7u6` into `main`. Updated 2026-11-29
+for the second release from this branch (the 2026-11-28/29 integrity runs and
+their fixes); the first was merged as `ef1af2f`, which production serves now.
 
 ## What the release changes, and why a rollback is safe
 
@@ -9,8 +10,9 @@ its fixes, and the three owner rulings of 2026-11-27).
   table, column, index, function or policy. Nothing has to be undone in the
   database to go back.
 - **Data written by the new code is readable by the old code.** The new code
-  writes four things the old code never wrote; each was checked against the
-  code production runs today (`374c77a`):
+  writes these things the old code never wrote; each was checked against the
+  code production runs today (`ef1af2f`; the first four were checked against
+  `374c77a` for the first release and are already in production):
 
   | New data | Where | What the old code does with it |
   |---|---|---|
@@ -18,19 +20,24 @@ its fixes, and the three owner rulings of 2026-11-27).
   | `from-deleted:<name>` tag | expenses kept when a bill or debt is deleted | An ordinary tag on an ordinary expense. The old code would have deleted these expenses with the bill; after a rollback they simply stay. |
   | Expense / income ids derived from a request key | `expenses.id`, `incomes.id` | Ordinary UUIDs. |
   | Memory keys named by subject | `memories.key` | Ordinary keys; the old code would name new ones by their first three words again. |
+  | `import-uid:<unique_id>` tag (second release) | expenses and incomes a statement import creates | An ordinary tag. The old code recognises already-imported rows by date + merchant + amount again, so after a rollback a statement with two identical charges would again import one (I14). |
 
-- **Behaviour that comes back with a rollback** (so it is a decision, not only
-  a button): the same-price duplicate question for expenses, password reset by
-  e-mail being refused, the stale dashboard after completing a task, and the
-  other defects listed in `docs/INTEGRITY_REPORT.md`.
+- **Behaviour that comes back with a rollback to `ef1af2f`** (so it is a
+  decision, not only a button): pages whose cross-device version check never
+  finishes; a change made on another device missed until the 30-second check;
+  a failed new task losing what was typed; an offline save shown as saved and
+  lost on closing the tab; chat answering "another record already exists" and
+  saving nothing; a statement's identical charges imported once; an upload
+  renamed "Unreadable Document" or overwriting a different file; a person
+  created on the People page retyped by its name.
 
 ## Before merging — record the rollback target
 
-The production deployment to go back to (current production, 2026-11-27):
+The production deployment to go back to (current production, 2026-11-29):
 
-- commit `374c77ab6c7895b787ad601846324822397f475e` (`main`)
-- Vercel deployment `dpl_6U9PBztgFRuUU22Fs9q9AaH2csEp`
-  (`portal-awupm3l3l-tronmooos-projects.vercel.app`)
+- commit `ef1af2fdffd38facf89ff87b6c8a5ab59731ad02` (`main`)
+- Vercel deployment `dpl_73Hb3eZz5g9CMhNNn7FtmHZvqfXZ`
+  (`portal-3986r2uul-tronmooos-projects.vercel.app`)
 
 Re-check it at merge time (`curl -s https://portol.me/api/version` must report
 that commit): if `main` has moved since, the target is whatever production
@@ -52,7 +59,7 @@ git push origin main
 ```
 
 (A fast-forward merge has no merge commit: revert the range instead,
-`git revert --no-commit 374c77a..<release head> && git commit`.)
+`git revert --no-commit ef1af2f..<release head> && git commit`.)
 
 **3. Verify the rollback.**
 

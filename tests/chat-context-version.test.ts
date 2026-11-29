@@ -28,7 +28,12 @@ describe("the chat's account snapshot follows the data version", () => {
 
   it("the watcher never drops a navigation's check (it is asked when the gap is over)", () => {
     const app = read("client/src/App.tsx");
-    expect(app).toMatch(/else pending\.current = setTimeout\(\(\) => \{ pending\.current = null; ask\(\); \}, wait\);/);
+    // 2026-11-28: the scheduling moved into planVersionChecks, whose first
+    // delay IS the rest of the gap (a navigation inside it is asked when it
+    // ends) and which also keeps a follow-up one gap later — the old single
+    // deferred ask could land inside the server's 2 s memo
+    // (tests/version-check-follow-up.test.ts).
+    expect(app).toMatch(/planVersionChecks\(Date\.now\(\) - lastAt\.current, VERSION_CHECK_MIN_GAP_MS\)/);
     expect(app).not.toMatch(/if \(now - lastAt\.current < VERSION_CHECK_MIN_GAP_MS\) return;/);
   });
 });

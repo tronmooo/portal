@@ -14,6 +14,7 @@
 // Data comes from /api/profile-bootstrap/:id under the SAME cache key the
 // detail page uses (["/api/profiles", id, "detail"]), so it's instant when
 // you've already visited the profile and edits here reflect there too.
+import { stillOnDeletedRecord } from "@/lib/leave-deleted";
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
 import { DetailValueCells } from "@/components/details/DetailValueCells";
 import { formatStoredDate } from "@/lib/dates";
@@ -36,6 +37,7 @@ import { prefetchDocument } from "@/lib/document-preview";
 import { Card } from "@/components/ui/card";
 import { routeForEntity } from "@shared/entity-routes";
 import { Button } from "@/components/ui/button";
+import { CreateProfileDialog } from "@/components/CreateProfileDialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -157,6 +159,12 @@ function EveryoneInfo() {
   });
 
   useEffect(() => { document.title = "Everyone · Info — Portol"; }, []);
+  // Adding a person by hand. Until 2026-11-28 no screen offered it: the
+  // quick-create button that opened this dialog was removed on 2026-05-06,
+  // and the dialog was only opened filtered to assets and liabilities, so a
+  // person could be added only by asking the chat. Pressing this is the
+  // explicit request Rule 13 asks for.
+  const [addPersonOpen, setAddPersonOpen] = useState(false);
 
   const everyone = (profiles || []).filter((p: any) => PERSON_TYPES.has(p?.type));
   // A multi-person selection is still an aggregated scope — show exactly the
@@ -186,7 +194,17 @@ function EveryoneInfo() {
             {people.length} {people.length === 1 ? "person" : "people"} · tap anyone to open their info
           </p>
         </div>
+        <Button size="sm" variant="outline" className="h-8 gap-1.5 shrink-0" onClick={() => setAddPersonOpen(true)} data-testid="button-add-person">
+          <Plus className="h-3.5 w-3.5" /> Add person
+        </Button>
       </div>
+      <CreateProfileDialog
+        open={addPersonOpen}
+        onClose={() => setAddPersonOpen(false)}
+        initialCategoryFilter="people"
+        titleOverride="Add a person or pet"
+        onCreated={(created) => { setAddPersonOpen(false); navigate(`/profiles/${created.id}/info`); }}
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2" data-testid="info-people">
         {people.map((p: any) => (
@@ -431,7 +449,7 @@ function SingleProfileInfo({ id }: { id: string }) {
       // guessing which screens held one of this profile's rows.
       await invalidateDomain("everything");
       toast({ title: `Deleted ${profile?.name || "profile"}`, description: "The profile and everything it owned have been removed." });
-      navigate("/profiles");
+      if (stillOnDeletedRecord(id)) navigate("/profiles");
     },
     onError: (err: Error) => {
       setConfirmingDelete(false);
