@@ -758,6 +758,17 @@ export function yearlessMonthDay(value: unknown): string | null {
   return isRealDay(`${YEARLESS_ANCHOR_YEAR}-${mm}-${dd}`) ? `${mm}-${dd}` : null;
 }
 
+/** The next date (today or later) a yearly "MM-DD" falls on; Feb 29 waits for a leap year. */
+export function nextYearlyOccurrence(md: string, today: string): string | null {
+  if (!/^\d{2}-\d{2}$/.test(md)) return null;
+  const y0 = Number(String(today).slice(0, 4));
+  for (let y = y0; y < y0 + 8; y++) {
+    const d = `${y}-${md}`;
+    if (isRealDay(d) && d >= String(today).slice(0, 10)) return d;
+  }
+  return null;
+}
+
 export function bareDateOf(value: unknown): string | null {
   const t = String(value ?? "").trim();
   if (!t) return null;

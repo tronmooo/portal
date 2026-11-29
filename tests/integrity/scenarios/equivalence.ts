@@ -413,7 +413,12 @@ scenario({
       ], t);
       const next = (id: string) => items.filter((i: any) => i.sourceId === id).map((i: any) => i.date);
       ctx.same("derived", next(b.id), [bday], `manual: the calendar shows the next birthday on ${bday}`);
-      ctx.same("derived", next(c.id), [bday], `chat: the calendar shows the next birthday on ${bday}`);
+      // The Calendar shows ONE birthday per person: when the person's profile
+      // also carries the birthday, the event is folded into the profile's
+      // item (calendar-occurrences), so it is looked for under either id —
+      // and must appear exactly once (2026-11-29: the event-id-only check
+      // read [] while the Calendar showed Robin's birthday once, on its day).
+      ctx.same("derived", [...next(c.id), ...next(pC.id)], [bday], `chat: the calendar shows the next birthday on ${bday}, once`);
     }
     ctx.check("db", (await ctx.db.count("profiles", `created_at=gte.${since}&type=neq.self`)) === 0, "the chat created no second profile for the person (Rule 13)");
     ctx.check("action", true, "the chat answered");

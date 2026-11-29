@@ -119,7 +119,12 @@ green. After a push to `main`:
    yearly date (`yearlessMonthDay`, anchored in `YEARLESS_ANCHOR_YEAR`; only
    those two kinds — a yearless expiration is never invented into a date).
    (2026-11-29: chat saved "Robin's birthday is on December 30" to the
-   profile, said "Saved", and the Calendar never showed it.)
+   profile, said "Saved", and the Calendar never showed it.) Chat files such a
+   birthday as the yearly EVENT whichever tool the model picks: a yearless
+   birthday sent to `update_profile` goes through `create_event` (a dated one
+   stays the person's date of birth), the two share a `toolInterferenceKey`,
+   and the same person's yearly birthday on the same day is one event whatever
+   its title (`tests/chat-yearless-birthday-is-yearly-event.test.ts`).
    *Guards:* `tests/sync-rules-notifications.test.ts`,
    `tests/qa-2026-11-24-dashboard-calendar.test.ts`,
    `tests/yearless-birthday-on-calendar.test.ts`.
