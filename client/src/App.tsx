@@ -1,5 +1,5 @@
 import { Switch, Route, Router, useLocation } from "wouter";
-import { planVersionChecks } from "@/lib/version-check-plan";
+import { planVersionChecks, askDataVersion } from "@/lib/version-check-plan";
 import { touchOwnsHorizontalDrag } from "@/lib/swipe-guard";
 import { useHashLocation } from "wouter/use-hash-location";
 import { parse as parseRoutePattern } from "regexparam";
@@ -482,7 +482,7 @@ function VersionWatch() {
   const pending = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const ask = useCallback(() => {
     lastAt.current = Date.now();
-    apiRequest("GET", "/api/data-version").catch(() => { /* best-effort: the next one asks again */ });
+    void askDataVersion(apiRequest);
   }, []);
   // A navigation inside the gap is not dropped: it is asked as soon as the gap
   // is over (two taps in a row used to leave the second screen unchecked until

@@ -19,3 +19,17 @@ export function planVersionChecks(msSinceLastAsk: number, minGapMs: number): [nu
   const first = Math.max(0, minGapMs - msSinceLastAsk);
   return [first, first + minGapMs];
 }
+
+/**
+ * Ask once. The answer matters only for its version header (apiRequest reads
+ * it), but the BODY is read to its end too: a response nobody reads never
+ * finishes (T3, `warmProfileDetail`). Unread, every check stayed open — the
+ * all-pages check (2026-11-29, preview) found GET /api/data-version "still
+ * loading after 12 s" on 31 of 36 pages, desktop and phone. Never rejects.
+ */
+export async function askDataVersion(request: (method: string, url: string) => Promise<Response>): Promise<void> {
+  try {
+    const res = await request("GET", "/api/data-version");
+    await res.arrayBuffer();
+  } catch { /* best-effort: the next one asks again */ }
+}

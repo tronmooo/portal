@@ -29,3 +29,21 @@ describe("planVersionChecks", () => {
     expect(app).not.toMatch(/else pending\.current = setTimeout\(\(\) => \{ pending\.current = null; ask\(\); \}, wait\);/);
   });
 });
+
+describe("askDataVersion", () => {
+  it("reads the answer to its end, so the request finishes (T3)", async () => {
+    const { askDataVersion } = await import("../client/src/lib/version-check-plan");
+    const res = new Response(JSON.stringify({ ok: true }), { status: 200 });
+    await askDataVersion(async () => res);
+    expect(res.bodyUsed).toBe(true);
+  });
+  it("the app's version watch asks through it", () => {
+    const app = readFileSync("client/src/App.tsx", "utf8");
+    expect(app).toMatch(/askDataVersion\(apiRequest\)/);
+    expect(app).not.toMatch(/apiRequest\("GET", "\/api\/data-version"\)/);
+  });
+  it("never rejects", async () => {
+    const { askDataVersion } = await import("../client/src/lib/version-check-plan");
+    await expect(askDataVersion(async () => { throw new Error("offline"); })).resolves.toBeUndefined();
+  });
+});
