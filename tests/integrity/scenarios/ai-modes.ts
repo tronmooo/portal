@@ -151,6 +151,16 @@ const TWENTY: string[] = [
   "A playful creative-writing muse that gives me a prompt a day and remembers my characters.",
 ];
 
+/**
+ * A long model call over the network can lose its connection ("fetch failed":
+ * no answer came back at all). For a request that proposes or reads — building
+ * a mode, opening an analysis — asking once more is the same request; an
+ * answer of any status is never retried.
+ */
+async function overDrops<T>(call: () => Promise<T>): Promise<T> {
+  try { return await call(); }
+  catch (err) { if (!/fetch failed|ECONNRESET|socket hang up|terminated/i.test(String((err as Error)?.message || err))) throw err; await new Promise((r) => setTimeout(r, 3000)); return call(); }
+}
 const digestKey = (id: string) => `ai_mode_digest:${id}`;
 /** A deleted mode's memory row is emptied, not removed (its `clearedAt` stops a reply in flight from being saved): the run takes its own away. */
 const memoryKey = (id: string) => `ai_memory:mode-${id}`;
@@ -201,7 +211,7 @@ scenario({
     ctx.step(`describe ${TWENTY.length} different AIs to POST /workspace/modes/generate, one at a time`);
     const built: Array<{ said: string; mode: any; by: string }> = [];
     for (const [i, said] of TWENTY.entries()) {
-      const gen = await ctx.api("POST", "/workspace/modes/generate", { description: said });
+      const gen = await overDrops(() => ctx.api("POST", "/workspace/modes/generate", { description: said }));
       const m = gen.data?.mode;
       ctx.check("action", gen.status === 200 && !!m?.name, `#${i + 1} "${said.slice(0, 60)}" is built (${gen.status}, by ${gen.data?.by})`);
       if (m) built.push({ said, mode: m, by: String(gen.data?.by) });
@@ -257,13 +267,13 @@ scenario({
     for (const s of saved) {
       const tab = s.mode.tabs.find((t: any) => t.kind === "insights");
       if (!tab) continue;
-      const first = await ctx.api("POST", "/workspace/modes/insights", { modeId: s.id, tabId: tab.id });
+      const first = await overDrops(() => ctx.api("POST", "/workspace/modes/insights", { modeId: s.id, tabId: tab.id }));
       if (first.status === 400) { nothingToRead++; continue; }
       if (first.status !== 200 || !Array.isArray(first.data?.items)) { other++; continue; }
       answered++;
       if (first.data.items.length > 0) withFindings++;
       for (const it of first.data.items) if (!(it.sources || []).every((x: string) => s.mode.access.includes(x))) outside.push(`${s.mode.name}: ${it.title} from ${(it.sources || []).join(",")}`);
-      const again = await ctx.api("POST", "/workspace/modes/insights", { modeId: s.id, tabId: tab.id });
+      const again = await overDrops(() => ctx.api("POST", "/workspace/modes/insights", { modeId: s.id, tabId: tab.id }));
       if (again.status === 200 && again.data?.kept === true && again.data?.at === first.data.at) keptAgain++;
       if ((!target || (target.access.includes("finance") && !s.mode.access.includes("finance"))) && first.data.items.length > 0 && s.mode.access.includes("tasks")) target = { id: s.id, tabId: tab.id, access: s.mode.access };
     }

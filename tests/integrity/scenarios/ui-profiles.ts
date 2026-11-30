@@ -739,7 +739,14 @@ scenario({
       const profilesInDb = await ctx.db.rows("profiles", "deleted_at=is.null&select=id");
       let file: any = null;
       const writes = await writesDuring(s, async () => {
-        const [dl] = await Promise.all([s.page.waitForEvent("download", { timeout: 30000 }), press(s, t("button-export"))]);
+        // When no file arrives, say what the export request answered (CI, 2026-11-30: 30 s with no download and nothing to tell why).
+        const exportAnswers: string[] = [];
+        const onExport = (r: any) => { try { if (new URL(r.url()).pathname === "/api/export") exportAnswers.push(String(r.status())); } catch { /* not a URL */ } };
+        s.page.on("response", onExport);
+        const [dl] = await Promise.all([s.page.waitForEvent("download", { timeout: 30000 }), press(s, t("button-export"))]).catch(async (err) => {
+          const said = await s.page.locator('[role="status"], [role="alert"], [data-sonner-toast]').allInnerTexts().catch(() => []);
+          throw new Error(`${String((err as Error)?.message || err).split("\n")[0]} — /api/export answered: ${exportAnswers.join(", ") || "nothing (the request never came back, or was never sent)"}; the screen said: ${said.map((x: string) => x.trim()).filter(Boolean).slice(0, 3).join(" | ") || "nothing"}`);
+        }).finally(() => s.page.off("response", onExport));
         const p = await dl.path();
         ctx.check("action", /^portol-backup-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()), L(`a backup file is downloaded (${dl.suggestedFilename()})`));
         ctx.check("action", dl.suggestedFilename().includes(ctx.today), L("named for today in the user's zone"), dl.suggestedFilename());

@@ -58,3 +58,14 @@ ships the fix. Each entry says how it was observed.
    land. Suspect, unproven: a dialog opened from a dropdown menu item leaving
    the page non-interactive after it closes. Re-open with that output if it
    happens again.
+9. **One unexplained missing download in CI (run 46348301226, 2026-11-30).**
+   `ui-profiles.settings-export`, desktop: Export was pressed and no file
+   arrived in 30 s. It takes under a second in every other run (three earlier
+   CI runs, twice on the isolated stack after the failure). The step now
+   reports what `/api/export` answered and what the screen said when no file
+   arrives. Re-open with that output if it happens again.
+10. **A deleted AI mode leaves an emptied `ai_memory:mode-<id>` preferences
+    row.** By design the row is cleared, not removed (`clearedAt` stops a reply
+    in flight from being saved, WA13), but nothing ever removes it: the smoke
+    account held 111 such rows on 2026-11-30. Harmless to behavior; a later
+    clean-up (remove a cleared row older than a day) would stop the growth.
