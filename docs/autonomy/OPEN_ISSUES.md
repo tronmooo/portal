@@ -36,3 +36,25 @@ ships the fix. Each entry says how it was observed.
    create turns ran update tools. Telemetry only (calls were allowed); look
    for a reproducible prompt before changing routing. PR 59 (chat intent)
    touches this area, so coordinate with it.
+7. **CI's `chat` shard has never run a chat scenario.** The repository secret
+   `ANTHROPIC_API_KEY` is empty, so `Integrity (isolated database)` reports
+   `HAS_AI: false` and skips every scenario marked `chat` (32 on 2026-11-30:
+   "0 pass · 32 skipped", runs 46309876185 on `main` and 46329891844). The
+   shard is green because it ran nothing. Until the owner sets that secret,
+   real-model scenarios run only by hand against a branch's Vercel preview as
+   the smoke account (`SMOKE_API_BASE=<preview>/api SMOKE_UI_BASE=<preview>
+   npx tsx tests/integrity/run.ts --only '^chat\.'`). Needs the owner: a
+   secret cannot be set from a run.
+8. **One unexplained phone tap timeout in CI (run 46340557562, 2026-11-30).**
+   `ui-planning.event` and `ui-planning.recurring-event`, phone: after Cancel
+   on the new-event form (opened from the Calendar options menu), the
+   "Calendar options" button was on screen and could not be tapped for 30 s.
+   Not reproduced: the same scenarios passed twice on the isolated stack, 80
+   open-menu → dialog → Cancel repetitions by touch left the page pressable,
+   and the next two CI runs (46344450068 and the one before the failure) were
+   green. The log did not say what was in the way; `press` in
+   `tests/helpers/live-browser.ts` now reports the element at the control's
+   centre, the body's pointer-events and the open layers when a press cannot
+   land. Suspect, unproven: a dialog opened from a dropdown menu item leaving
+   the page non-interactive after it closes. Re-open with that output if it
+   happens again.

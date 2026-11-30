@@ -47,7 +47,20 @@ export async function openSignedIn(browser: any, surface: Surface, shots = false
   const press = async (selector: string) => {
     const el = page.locator(selector).locator("visible=true").first();
     await el.waitFor({ timeout: 20000 });
-    await (phone ? el.tap() : el.click());
+    try { await (phone ? el.tap() : el.click()); }
+    catch (err) {
+      // A control that is on screen and cannot be pressed: say what was in the
+      // way. (CI, 2026-11-30: "Calendar options" could not be tapped for 30 s
+      // after a dialog closed, and the log held nothing to tell why.)
+      const why = await el.evaluate((node) => {
+        const r = (node as HTMLElement).getBoundingClientRect();
+        const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) as HTMLElement | null;
+        const name = (x: HTMLElement | null) => (x ? `${x.tagName.toLowerCase()}${x.getAttribute("data-testid") ? `[${x.getAttribute("data-testid")}]` : ""}${x.getAttribute("role") ? `(${x.getAttribute("role")})` : ""}` : "nothing");
+        const open = Array.from(document.querySelectorAll('[role="dialog"],[role="alertdialog"],[role="menu"],[data-state="open"]')).slice(0, 6).map((x) => name(x as HTMLElement));
+        return `at its centre: ${name(at)}${at && at !== node && !node.contains(at) ? " (not the control)" : ""}; body pointer-events: "${document.body.style.pointerEvents}"; inert shell: ${!!document.querySelector("[data-app-shell][inert]")}; open layers: ${open.join(", ") || "none"}`;
+      }).catch(() => "the page could not be asked");
+      throw new Error(`${String((err as Error)?.message || err).split("\n")[0]} — ${selector} could not be pressed; ${why}`);
+    }
   };
   await page.goto(UI_BASE);
   const email = page.locator(t("input-signin-email"));
