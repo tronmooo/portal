@@ -659,6 +659,7 @@ Bob's (WA5). Words about self-harm put the fixed `REFLECTION_SAFETY` line
 first, whatever the model said. A missing table is "not available yet"
 before the model runs (Rule 7).
 *Guards:* `tests/journal-reflection.test.ts`, `tests/journal-reflection.dom.test.tsx`.
+*Live check (deployed app, smoke account, API and a real browser):* `npx tsx tests/live-journal-reflection-check.ts`.
 
 *Live check for J1–J8 (deployed app, smoke account):* `npx tsx tests/live-journal-check.ts` (server).
 
