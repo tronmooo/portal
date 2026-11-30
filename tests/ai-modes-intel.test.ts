@@ -146,10 +146,31 @@ describe("analysis is grounded, and keeps only its own answer", () => {
     expect(again.at).toBe(t0.toISOString());
     expect(again.items).toEqual(first.items);
     expect(modelCalls).toHaveLength(1);
-    // A day later it is worked out again.
-    const next = ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now: new Date("2026-11-30T10:00:01Z") }));
-    expect(next.kept).toBe(false);
+    // A day later, opening the page still answers at once from the kept run —
+    // marked stale — and the model is asked only by the refresh the screen
+    // then sends (owner, 2026-11-29: "Reading your records…" for 13–19 s).
+    const dayLater = new Date("2026-11-30T10:00:01Z");
+    const next = ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now: dayLater }));
+    expect(next.kept).toBe(true);
+    expect(next.stale).toBe(true);
+    expect(next.at).toBe(t0.toISOString());
+    expect(modelCalls).toHaveLength(1);
+    const fresh = ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", force: true, now: dayLater }));
+    expect(fresh.kept).toBe(false);
+    expect(fresh.stale).toBeUndefined();
+    expect(fresh.at).toBe(dayLater.toISOString());
     expect(modelCalls).toHaveLength(2);
+    // A kept answer under a day old is not stale.
+    expect(ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now: new Date(dayLater.getTime() + 3_600_000) })).stale).toBeUndefined();
+  });
+
+  it("an analysis page is the small request: a fast model and a short answer", async () => {
+    store([coach(["tasks"])]);
+    modelReply = JSON.stringify({ items: [{ title: "One", detail: "A finding.", sources: ["tasks"] }] });
+    ok(await modes.modeInsights({ modeId: "life-coach", tabId: "patterns" }));
+    const call = modelCalls[modelCalls.length - 1] as any;
+    expect(String(call.model)).toMatch(/haiku/);
+    expect(call.max_tokens).toBeLessThanOrEqual(1400);
   });
 
   it("Refresh asks now — but never twice within half a minute, however often it is pressed", async () => {

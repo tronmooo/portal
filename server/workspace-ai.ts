@@ -138,9 +138,9 @@ export const fail = (status: number, error: string): AssistFailure => ({ ok: fal
 export const NO_MODEL = "The AI model isn't available right now. Nothing was changed.";
 export const MODEL_FAILED = "The request to the AI model failed. Nothing was changed — please try again.";
 
-export async function askModel(system: string, user: string | Array<{ role: "user" | "assistant"; content: string }>, maxTokens: number): Promise<string> {
+export async function askModel(system: string, user: string | Array<{ role: "user" | "assistant"; content: string }>, maxTokens: number, model?: string): Promise<string> {
   const call = getAnthropicClient("extended").messages.create({
-    model: process.env.ANTHROPIC_DOCUMENT_MODEL || "claude-sonnet-4-6",
+    model: model || process.env.ANTHROPIC_DOCUMENT_MODEL || "claude-sonnet-4-6",
     max_tokens: maxTokens,
     system,
     messages: typeof user === "string" ? [{ role: "user", content: user }] : user,

@@ -110,6 +110,43 @@ export function useVisualViewportBox(): ViewportBox {
   return box;
 }
 
+const isTypingField = (el: Element | null): boolean => {
+  if (!el) return false;
+  if (el instanceof HTMLTextAreaElement) return !el.readOnly && !el.disabled;
+  if (el instanceof HTMLInputElement) return !el.readOnly && !el.disabled && !/^(checkbox|radio|button|submit|reset|file|range|color|image)$/.test(el.type);
+  return (el as HTMLElement).isContentEditable === true;
+};
+
+/**
+ * Is a finger typing? Some phone browsers (in-app browsers among them) resize
+ * the WINDOW for the keyboard, so the visual viewport never looks shorter
+ * than it and `useVisualViewportBox` cannot tell the keyboard is up — the
+ * bars that should step aside for the writing then stay, and the page is a
+ * strip between them. (Owner, 2026-11-29: "there's a bottom".) On a touch
+ * screen, a text field holding the focus IS the keyboard being up.
+ */
+export function useTouchTyping(): boolean {
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    if (!window.matchMedia("(pointer: coarse)").matches) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // After the focus has settled: moving from one field to the next is not the keyboard going away.
+    const update = () => { clearTimeout(timer); timer = setTimeout(() => setTyping(isTypingField(document.activeElement)), 60); };
+    document.addEventListener("focusin", update);
+    document.addEventListener("focusout", update);
+    update();
+    return () => { clearTimeout(timer); document.removeEventListener("focusin", update); document.removeEventListener("focusout", update); };
+  }, []);
+  return typing;
+}
+
+/** The keyboard is up: the visual viewport says so, or a finger is typing in a field. */
+export function useKeyboardOpen(box: ViewportBox): boolean {
+  const typing = useTouchTyping();
+  return box.keyboardOpen || typing;
+}
+
 /** The inline style that pins a full-screen frame to the visual viewport. */
 export function viewportBoxStyle(box: ViewportBox): CSSProperties | undefined {
   return box.height == null ? undefined : { top: box.top, height: box.height, bottom: "auto" };
@@ -320,16 +357,17 @@ export function WorkspaceShell({
   useFullScreenWorkspace();
   useUnsavedWarning(unsaved);
   const box = useVisualViewportBox();
+  const keyboardOpen = useKeyboardOpen(box);
   const meta = WORKSPACES[kind];
   return (
     <WorkspacePortal>
-    <WorkspaceKeyboardProvider value={box.keyboardOpen}>
+    <WorkspaceKeyboardProvider value={keyboardOpen}>
     <section
       className="workspace-surface fixed inset-0 z-40 flex flex-col bg-background overflow-hidden"
       style={viewportBoxStyle(box)}
       aria-label={`${meta.label} workspace`}
       data-testid={`workspace-${kind}`}
-      data-keyboard={box.keyboardOpen ? "1" : undefined}
+      data-keyboard={keyboardOpen ? "1" : undefined}
     >
       <WorkspaceHeader kind={kind} title={title} status={status} actions={actions} onClose={onClose} onLeave={onLeave} save={save} />
       {tabs}
@@ -478,15 +516,27 @@ export function WorkspaceAiBar({
     onAsk(v);
     setText("");
   };
+  // Leaving the box is acted on a moment later. A finger on "Ask AI" takes
+  // the focus from the box first (a phone does not focus a button), and
+  // hiding the suggestions — or the whole bar — in that instant moved the
+  // button out from under the finger: the tap asked nothing. (Owner,
+  // 2026-11-29: "Ask AI doesn't work"; no request reached the server.)
+  const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(leaving.current), []);
+  const onFocus = useCallback(() => { clearTimeout(leaving.current); setFocused(true); }, []);
   const onBlur = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    clearTimeout(leaving.current);
+    leaving.current = setTimeout(() => setFocused(false), 350);
   }, []);
+  /** A press on a button in the bar keeps the box's focus (and the keyboard) where it is. */
+  const keepFocus = (e: React.MouseEvent | React.PointerEvent) => e.preventDefault();
   const away = keyboardOpen && !focused && !busy;
   return (
     <div
       className={`border-t border-border bg-card px-2 py-1.5 shrink-0 ${away ? "hidden" : ""}`}
       style={{ paddingBottom: keyboardOpen ? 6 : "max(env(safe-area-inset-bottom, 0px), 6px)" }}
-      onFocus={() => setFocused(true)}
+      onFocus={onFocus}
       onBlur={onBlur}
       data-testid={`${testId}-bar`}
     >
@@ -497,6 +547,7 @@ export function WorkspaceAiBar({
               key={s}
               type="button"
               disabled={busy}
+              onMouseDown={keepFocus}
               onClick={() => send(s)}
               className="shrink-0 h-6 px-2 rounded-full border border-border text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted/60"
             >
@@ -518,6 +569,7 @@ export function WorkspaceAiBar({
         <button
           type="submit"
           disabled={busy || !text.trim()}
+          onMouseDown={keepFocus}
           className="h-8 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50 flex items-center gap-1 shrink-0"
           data-testid={`${testId}-send`}
         >

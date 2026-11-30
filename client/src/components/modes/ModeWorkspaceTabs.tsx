@@ -8,12 +8,14 @@
 //    CH1): they are the chat home's tiles, filtered by the mode's access
 //    (shared/mode-glance.ts). Every tile goes somewhere (CH3).
 //  - AnalysisTab: a page of findings that fills itself. The answer is kept
-//    on the account; the tab opens on it, asks again only when it is a day
-//    old (the server decides — INSIGHT_MAX_AGE_MS), and Refresh asks now.
-//    Each finding can be taken into the conversation.
+//    on the account; the tab opens on it at once. One over a day old is
+//    still shown (the server marks it stale) while a new one is worked out
+//    behind it, once; Refresh asks now. The mode's pages are asked for when
+//    the mode opens (usePrepareAnalyses), so a page is ready by the time it
+//    is tapped. Each finding can be taken into the conversation.
 //
 // A failed read is an error with a retry, never an empty page (Rule 7).
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRightCircle, Eye, Loader2, MessageCircle, RefreshCw, ShieldCheck, Sparkles, Trophy, type LucideIcon } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
@@ -100,7 +102,8 @@ export function ModeDashboardSection({ mode, onTarget }: { mode: AiMode; /** A t
 
 // ── An analysis tab ─────────────────────────────────────────────────────────
 
-interface Run { items: ModeInsight[]; read: ModeSource[]; at: string }
+interface Run { items: ModeInsight[]; read: ModeSource[]; at: string; /** Over a day old: shown while a new one is worked out. */ stale: boolean }
+const ANALYSIS_STALE_MS = 5 * 60_000;
 const KIND_ICON: Record<InsightKind, LucideIcon> = { pattern: Sparkles, win: Trophy, watch: Eye, next: ArrowRightCircle };
 
 export const analysisKey = (modeId: string, tab: Pick<ModeTab, "id" | "focus">) => ["/api/workspace/modes/insights", modeId, tab.id, tab.focus ?? ""];
@@ -112,7 +115,26 @@ async function askAnalysis(modeId: string, tabId: string, force: boolean): Promi
   // An answer from before findings had kinds (or a kind this screen does not know) is still shown, as a pattern.
   const items = (j.items as any[]).filter((it) => it && typeof it.title === "string" && typeof it.detail === "string")
     .map((it) => ({ title: it.title, detail: it.detail, sources: Array.isArray(it.sources) ? it.sources : [], kind: (INSIGHT_KINDS as readonly string[]).includes(it.kind) ? it.kind : "pattern" })) as ModeInsight[];
-  return { items, read: Array.isArray(j.read) ? j.read : [], at: typeof j.at === "string" ? j.at : new Date().toISOString() };
+  return { items, read: Array.isArray(j.read) ? j.read : [], at: typeof j.at === "string" ? j.at : new Date().toISOString(), stale: j.stale === true };
+}
+
+/**
+ * Ask for each analysis page of a mode as the mode opens, so the page is
+ * there when its tab is tapped instead of starting to load then. The same
+ * query the tab reads (one request per page, shared with the tab); the server
+ * answers from the kept run when it has one. Once per page per opening.
+ */
+export function usePrepareAnalyses(mode: AiMode | null): void {
+  const qc = useQueryClient();
+  const pages = (mode?.tabs ?? []).filter((t) => t.kind === "insights").map((t) => `${t.id}\u0000${t.focus ?? ""}`).join("\u0001");
+  useEffect(() => {
+    if (!mode) return;
+    for (const tab of mode.tabs) {
+      if (tab.kind !== "insights") continue;
+      void qc.prefetchQuery({ queryKey: analysisKey(mode.id, tab), queryFn: () => askAnalysis(mode.id, tab.id, false), staleTime: ANALYSIS_STALE_MS, retry: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qc, mode?.id, pages]);
 }
 
 export function AnalysisTab({ mode, tab, reads, checkinNote, onDiscuss }: {
@@ -128,7 +150,7 @@ export function AnalysisTab({ mode, tab, reads, checkinNote, onDiscuss }: {
   // Opening the tab asks for its findings. The server answers from the kept
   // run unless it is a day old or the question changed, so this is not a
   // model call per visit.
-  const q = useQuery<Run>({ queryKey: key, queryFn: () => askAnalysis(mode.id, tab.id, false), staleTime: 5 * 60_000, retry: false });
+  const q = useQuery<Run>({ queryKey: key, queryFn: () => askAnalysis(mode.id, tab.id, false), staleTime: ANALYSIS_STALE_MS, retry: false });
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const refresh = async () => {
@@ -139,6 +161,15 @@ export function AnalysisTab({ mode, tab, reads, checkinNote, onDiscuss }: {
     finally { setRefreshing(false); }
   };
   const run = q.data;
+  // A kept answer over a day old is on screen already; a new one is asked for
+  // behind it, once for that answer (the server also bounds how often it runs).
+  const renewed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!run?.stale || renewed.current === run.at) return;
+    renewed.current = run.at;
+    void refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run?.stale, run?.at]);
   const groups = run ? groupInsights(run.items) : [];
   return (
     <TabPage testId={`mode-insights-${tab.id}`}>
@@ -156,7 +187,7 @@ export function AnalysisTab({ mode, tab, reads, checkinNote, onDiscuss }: {
 
       {q.isLoading && (
         <div className="mt-4 space-y-2" data-testid={`mode-insights-loading-${tab.id}`}>
-          <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Reading your records…</p>
+          <p className="text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Reading your records… a few seconds.</p>
           {[0, 1, 2].map((i) => <div key={i} className="bubble p-3 h-16 animate-pulse opacity-60" />)}
         </div>
       )}
