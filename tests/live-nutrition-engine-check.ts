@@ -80,10 +80,9 @@ async function allEntries(): Promise<Row[]> {
 async function chat(message: string, history: Array<{ role: string; content: string }> = []): Promise<any> {
   const r = await api("POST", "/chat", { message, history });
   if (!r.ok) throw new Error(`POST /chat: ${r.status} ${JSON.stringify(r.data).slice(0, 200)}`);
-  for (const c of Array.isArray(r.data?.pendingEnrichment) ? r.data.pendingEnrichment : []) {
-    if (c?.target && c.target !== "trackerEntry") continue;
-    if (c?.entryId) await api("POST", `/tracker-entries/${c.entryId}/enrich`, { trackerId: c.trackerId, message: c.message, intent: "auto" }).catch(() => undefined);
-  }
+  // The client posts these side by side (three at a time); so does this.
+  const pending = (Array.isArray(r.data?.pendingEnrichment) ? r.data.pendingEnrichment : []).filter((c: any) => c?.entryId && (!c.target || c.target === "trackerEntry"));
+  await Promise.all(pending.map((c: any) => api("POST", `/tracker-entries/${c.entryId}/enrich`, { trackerId: c.trackerId, message: c.message, intent: "auto" }).catch(() => undefined)));
   return r.data;
 }
 async function upload(image: string, message: string): Promise<any> {
@@ -161,6 +160,10 @@ async function runCase(c: Case): Promise<void> {
     record(c, why.length === 0, why, food, got, { ...c.expect, ...(c.expectTotals || {}) }, reply, Date.now() - started);
   } catch (e: any) {
     record(c, false, [`error: ${e?.message || e}`], rows, {}, c.expect, reply, Date.now() - started);
+    // A request that failed on this side may still be finishing on the server:
+    // its entry would land after the cleanup and be counted in the next case
+    // (2026-11-30: a failed Barilla case's 100 g entry was read as Nutella's).
+    await new Promise((r) => setTimeout(r, 25_000));
   } finally {
     await cleanup((await allEntries().catch(() => [] as Row[])).filter((r) => !before.has(r.entry.id)));
   }

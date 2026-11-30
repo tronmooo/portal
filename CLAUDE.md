@@ -1574,18 +1574,21 @@ log from 3.6 s to 5.6 s and a three-food sentence from 6.9 s to 14.3 s
 network lookup back in the turn without measuring it. Needs `FDC_API_KEY` in the deployment
 (`GET /api/nutrition/sources` says whether it is set); without it USDA's
 shared demo key allows 10 requests an hour and generic foods fall to estimates.
-**N1c. The model knows the facts; the server does the math — and nothing
-needs a key.** (Owner, 2026-11-25: "Why does it need an API key and need to
-be connected to USDA? … ChatGPT already knows the nutritional facts … make
-it fast.") With every food log the chat model passes `basis`: the reference
-facts it knows for ONE basis (per 100 g, per 100 ml, per piece or label
-serving). The server multiplies them by the amount the user said
-(`componentFromBasis`, in the turn, no network) and stores that; it is
-labelled Estimated, never Verified. The mistake this removes is the model's
-multiplication, not its knowledge (150 g of quinoa was logged with the
-per-cup figure). A label-grade row in the table still wins. USDA is OPTIONAL:
-with no key it is not asked at all; Open Food Facts needs none and is used
-for barcodes.
+**N1c. The chat model is never asked for reference facts.** (Owner,
+2026-11-30: "Remove the unnecessary model-generated reference facts if
+they're causing both accuracy and performance problems.") For five days the
+model passed per-100 g facts (`basis`) with each log: on production they were
+right 9 times in 22 (cooked pasta 220 kcal/100 g for 158) and each food log
+took 1.5–3 s longer. The model NAMES the food, brand, amount and preparation;
+figures come from a label, the table, a database record, or a labelled
+estimate. Do not add a tool parameter that carries the model's figures for
+the server to multiply. A database record is checked against the figure
+already on the entry: under 40% or over 250% of it is the wrong record and is
+dropped (`plausibleAgainst`). USDA's reference search is POSTed (a query
+string holding "Survey (FNDDS)" was refused 5 times in 12) and an HTML error
+page is retried; with no chooser model a record must cover every food word
+the user said (`coversEveryWord`), "no skin" is the meat-only record, and
+ounces of a solid are a weight.
 **N1b. A scanned label is read, shown, then logged.** `Scan label` in the
 chat box (`NutritionScanDialog`) or a picture sent in chat with words that ask
 for it to be logged (`asksToLogPicturedFood`) is read by a vision model into
@@ -1646,6 +1649,11 @@ re-log to correct, and never re-estimate a meal that is on record.
 dry (100 g)" is one food: a fragment that only says how the food was prepared
 or weighed (`isStateOnlyFragment`) never becomes an entry of its own
 (2026-11-25, real model on the preview: 100 g of dry rice logged as 730 kcal).
+Nor does a piece that DESCRIBES the food before it (`startsOwnFood`,
+`shared/food-split.ts`: "no skin", "farmed, baked", "skinless"), or a piece
+with no amount of its own after a brand's product name ("Dave's Killer Bread
+21 Whole Grains and Seeds"). (2026-11-30, production: 116 g of chicken thigh
+stored twice.)
 *Live checks against the real model (smoke account; a preview with
 `SMOKE_API_BASE=https://<preview>/api SMOKE_UI_BASE=https://<preview>`, and
 `NODE_USE_ENV_PROXY=1` in a cloud session):*
@@ -1654,11 +1662,11 @@ their sources in `tests/fixtures/nutrition-e2e-cases.json` — USDA records,
 Open Food Facts barcodes, label arithmetic, label pictures, corrections) and
 `npx tsx tests/live-nutrition-ui-check.ts` (the chat screen on a phone, the
 Scan label dialog, the tracker and Wellness screens).
-*Not built (2026-11-24):* barcode / UPC entry; reading an uploaded label
-photo into this path; allulose as its own nutrient; a generic row for every
-food (unmatched generic foods still go to the model's estimate, labelled as
-one); the corrections in N7 are covered at the tool level — which tool the
-real model picks for each sentence is checked only by the live script.
+*Not built (2026-11-30):* allulose as its own nutrient on every source; the
+reply's sentence can quote the model's first estimate when the database
+lookup lands after it (the card and the stored entry carry the looked-up
+figure); which tool the real model picks for each correction is checked only
+by the live script.
 
 ## Chat home rules (what the chat page shows before the first message)
 
