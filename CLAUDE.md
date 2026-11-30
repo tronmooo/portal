@@ -1103,10 +1103,10 @@ not dismiss it.
 *Live check:* `npx tsx tests/live-dashboard-consistency-check.ts`.
 *Known gaps (2026-11-22):* the bill page's schedule still lists unrecorded past
 dates as overdue (it is where one is recorded); chat's bill table and
-"I paid X" still read the stored date; on a person, pet or account page "Clear
-document alerts" still writes the browser-only 30-day snooze
-(`ProfileAlertsSection.tsx`) — an asset's dismisses into the server list
-(`AssetAlertMenuItems`).
+"I paid X" still read the stored date. (Closed 2026-11-30: "Clear document
+alerts" on a person, pet or account page now dismisses into the server list
+through `useRecordAlerts`, like an asset's — `ProfileAlertsSection.tsx`,
+`tests/profile-alerts-section.dom.test.tsx`.)
 
 ## Record details rules (a characteristic is a typed, reportable value on any record)
 

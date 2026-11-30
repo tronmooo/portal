@@ -6,7 +6,7 @@
 // key, and one is refused. At the end the Net worth tile on a
 // desktop and a phone (no reload) shows the model's figure.
 // Expected values come from this file's own arithmetic, never from the app.
-import { scenario, must, type Ctx } from "../framework";
+import { scenario, must, type Ctx, settleAsAnotherDevice } from "../framework";
 import * as O from "../oracle";
 
 const t = (id: string) => `[data-testid="${id}"]`;
@@ -16,6 +16,7 @@ interface Model { assets: number; debts: number; spend: number }
 type Rec = { kind: "expense" | "asset" | "loan"; id: string; amount: number };
 
 async function snapshot(ctx: Ctx) {
+  await settleAsAnotherDevice();
   const f = must(await ctx.api("GET", "/dashboard-enhanced"), "dashboard-enhanced").financeSnapshot;
   if (!f || typeof f.totalAssetValue !== "number" || typeof f.totalLiabilities !== "number" || typeof f.totalMonthlySpend !== "number") throw new Error("financeSnapshot has no totals");
   return { assets: f.totalAssetValue as number, debts: f.totalLiabilities as number, spend: f.totalMonthlySpend as number };

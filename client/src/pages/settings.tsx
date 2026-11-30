@@ -243,7 +243,7 @@ function GoogleCalendarRow() {
           <p className="text-xs text-muted-foreground mt-0.5">
             {connected
               ? `Connected${lastSyncLabel ? ` — last synced ${lastSyncLabel}` : ""}`
-              : "Sync events from Google Calendar"}
+              : "Connecting a Google account isn't available yet"}
           </p>
         </div>
       </div>
@@ -1073,19 +1073,6 @@ export default function SettingsPage() {
             {/* Finance — real Stripe Financial Connections. Replaces the old
                 "Plaid (Banking) — Coming Soon" placeholder row. */}
             <FinanceConnectionCard />
-            <Separator />
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="h-8 w-8 rounded-lg bg-purple-500/10 flex items-center justify-center">
-                  <Heart className="h-4 w-4 text-purple-500" />
-                </div>
-                <div>
-                  <Label className="text-sm font-medium">Apple Health</Label>
-                  <p className="text-xs text-muted-foreground mt-0.5">Import health data from iPhone</p>
-                </div>
-              </div>
-              <Badge variant="outline" className="text-xs">Coming Soon</Badge>
-            </div>
           </CardContent>
         </Card>
 

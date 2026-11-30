@@ -2170,21 +2170,9 @@ export default function EditorPage() {
           </div>
           {/* Wave 14: Bottom sheet tab bar (Google-Sheets style) */}
           <div className="border-t bg-muted/30 px-2 py-1 flex items-center gap-1 shrink-0 text-xs">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 w-6 p-0"
-              onClick={() => {
-                const next = prompt("Add a new sheet tab — coming soon. For now, rename the current tab.", sheet.sheetName || "Sheet1");
-                if (next && next.trim()) {
-                  setSheet(s => ({ ...s, sheetName: next.trim() }));
-                  setDirty(true);
-                }
-              }}
-              title="Add sheet"
-              aria-label="Add sheet"
-              data-testid="sheet-tab-add"
-            ><Plus className="h-3.5 w-3.5" /></Button>
+{/* No "Add sheet" button: a sheet holds one tab, and a "+" that only
+                renamed it behind a "coming soon" prompt was a control that did
+                nothing (O4). Double-click the tab to rename it. */}
             <button
               type="button"
               onDoubleClick={() => {

@@ -123,6 +123,20 @@ export function mulberry32(seed: number): () => number {
 const LOCAL = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/;
 export const IS_ISOLATED = process.env.INTEGRITY_ISOLATED === "1" && LOCAL.test(API_BASE) && LOCAL.test(SB_URL);
 
+/**
+ * The runner is ANOTHER DEVICE to a write the browser just made: it does not
+ * hold the browser's read-your-writes token. On the deployed app (several
+ * instances, each remembering an account's versions for ~2 s — VERSION_MEMO_MS,
+ * the documented limit in known.ts) a totals read sent within that window can
+ * be answered from the pre-write cache ("assets rose by 400 — got 0",
+ * ui-money.account on production, 2026-11-30). A scenario that reads totals
+ * after a browser write waits the window out first. One process serves the
+ * isolated stack, so nothing is waited there.
+ */
+export async function settleAsAnotherDevice(): Promise<void> {
+  if (!IS_ISOLATED) await new Promise((r) => setTimeout(r, 2300));
+}
+
 export const laToday = (d = new Date()) => d.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
 
 // ── direct database reads (Postgres through PostgREST, the account's own RLS) ─

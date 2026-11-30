@@ -20,7 +20,7 @@
 //  - dashboard.complete.ui (onboarding): OnboardingWizard is not mounted, so a
 //    brand-new account never sees it (checked in ui-profiles.settings-wipe:
 //    a new account lands on the dashboard with no wizard).
-import { scenario, listOf, must, type Ctx } from "../framework";
+import { scenario, listOf, must, type Ctx, settleAsAnotherDevice } from "../framework";
 import * as O from "../oracle";
 import { SMOKE_USER_ID } from "../../smoke/fixture/account";
 
@@ -93,6 +93,7 @@ async function showsText(s: any, sel: string, want: string | RegExp, ms = 12000)
   }
 }
 async function snapshot(ctx: Ctx, ids?: string[]) {
+  await settleAsAnotherDevice();
   const q = ids && ids.length ? `?profileIds=${ids.join(",")}` : "";
   const f = must(await ctx.api("GET", `/dashboard-enhanced${q}`), "dashboard-enhanced").financeSnapshot;
   if (!f || typeof f.totalAssetValue !== "number" || typeof f.totalLiabilities !== "number") throw new Error("financeSnapshot has no totals");

@@ -14871,6 +14871,12 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     }
 
     case "sync_calendar": {
+      // No Google account can be linked yet (nothing writes the connection), so
+      // say so at once instead of running a tool that is not there and blaming
+      // its configuration.
+      if (!(await storage.getPreference("gcal_refresh_token").catch(() => null))) {
+        return { error: "Google Calendar is not connected to this account, and connecting one isn't available yet. Nothing was synced. Events can be added here directly." };
+      }
       try {
         const { execFile } = require("child_process");
         const { promisify } = require("util");
