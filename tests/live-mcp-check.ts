@@ -287,19 +287,19 @@ runWorkflowCheck("live-mcp-check", async ({ tag, check, call, cleanup, section }
   const carRollup = await callTool(assetsRead, "portol_get_asset_rollup", { profileName: carName });
   check(carRollup.data?.result?.isError === false, "…while a rollup of the car answers");
 
-  // Health is not reachable through Trackers.
+  // Health & trackers is one category: a connection without it reaches no tracker, a medication's least of all.
+  const noTrackers = await keyFor("no-trackers", everything("full", { trackers: "none" }));
+  const medLog = await callTool(noTrackers, "portol_log_tracker_entry", { trackerName: medName, values: { dose: 2 } });
+  const medMake = await callTool(noTrackers, "portol_create_tracker", { name: medName, category: "custom" });
+  check(medLog.data?.result?.isError === true && medMake.data?.result?.isError === true, "without Health & trackers: a tracker can be neither logged to nor created (not even one named like an existing medication)");
+  const medSeen = toolText(medMake) + toolText(medLog) + toolText(await callTool(noTrackers, "portol_search", { query: medName }));
+  check(!/"entries"|"category":\s*"medication"/.test(medSeen), "…and nothing of the medication tracker comes back in any answer");
+  check(((await listOf("/trackers")).find((x) => x.name === medName)?.entries || []).length === 0, "…and no dose was logged");
   const trackersKey = await keyFor("trackers", everything("none", { trackers: "write" }));
-  const medMake = await callTool(trackersKey, "portol_create_tracker", { name: `MCP ${tag} Othermed`, category: "medication" });
-  check(medMake.data?.result?.isError === true, "Trackers-only: a medication tracker cannot be created");
-  const medLog = await callTool(trackersKey, "portol_log_tracker_entry", { trackerName: medName, values: { dose: 2 } });
-  const med = (await listOf("/trackers")).find((x) => x.name === medName);
-  check((med?.entries || []).length === 0, `…nor a dose logged into one (${toolText(medLog).replace(/\s+/g, " ").slice(0, 70)})`);
-  check(!toolText(await callTool(trackersKey, "portol_search", { query: medName })).includes(medName), "…nor found by search");
+  const dose = await callTool(trackersKey, "portol_log_tracker_entry", { trackerName: medName, values: { dose: 1 } });
+  check(dose.data?.result?.isError === false && ((await listOf("/trackers")).find((x) => x.name === medName)?.entries || []).length === 1, "with Health & trackers: a dose is logged into the medication tracker");
   const ownTracker = await callTool(trackersKey, "portol_create_tracker", { name: `MCP ${tag} Steps`, category: "fitness" });
-  check(ownTracker.data?.result?.isError === false, "…while an ordinary tracker can");
-  const healthKey = await keyFor("health", everything("none", { health: "write" }));
-  const dose = await callTool(healthKey, "portol_log_tracker_entry", { trackerName: medName, values: { dose: 1 } });
-  check(dose.data?.result?.isError === false && ((await listOf("/trackers")).find((x) => x.name === medName)?.entries || []).length === 1, "Health-only: a dose is logged into the medication tracker");
+  check(ownTracker.data?.result?.isError === false, "…and an ordinary tracker is created");
 
   // A row cannot be changed INTO another category (the verifier, second round).
   const quentin = `MCP ${tag} Quentin`;
@@ -312,14 +312,18 @@ runWorkflowCheck("live-mcp-check", async ({ tag, check, call, cleanup, section }
     // The tool's own naming heuristic may file an unusual name as a thing; then there is no person to re-type.
     check(!(await profileNamed(quentin)), `People-only: the profile was not created as anything else (${toolText(madePerson).replace(/\s+/g, " ").slice(0, 80)})`);
   }
-  const stepsName = `MCP ${tag} Steps`;
-  await callTool(trackersKey, "portol_update_tracker", { trackerName: stepsName, name: stepsName, changes: { category: "medication" } });
-  await callTool(trackersKey, "portol_log_tracker_entry", { trackerName: stepsName, values: { steps: 2, adherence: "taken", dose: 5 } });
-  const steps = (await listOf("/trackers")).find((x) => x.name === stepsName);
-  check(!!steps && String(steps.category) !== "medication" && !(steps.fields || []).some((f: any) => String(f?.name).toLowerCase() === "adherence") && !(steps.entries || []).some((e: any) => e?.values && "adherence" in e.values),
-    `Trackers-only: an ordinary tracker cannot be turned into a medication tracker (category ${steps?.category}, fields ${(steps?.fields || []).map((f: any) => f.name).join("/") || "none"})`);
-  const healthMissed = toolText(await callTool(healthKey, "portol_get_missed_doses", {}));
-  check(!healthMissed.includes(stepsName), "…so it never shows up as a medication to a Health connection");
+  // A record cannot be filed under a profile of a category the grant cannot read, even by its raw id (third round).
+  const filed = await callTool(tasksKey, "portol_update_task", { title, changes: { linkedProfiles: [loan0!.id] } });
+  const titled = (await appTasks()).find((t) => t.title === title);
+  check(!(titled?.linkedProfiles || []).includes(loan0!.id), `Tasks-only: a task cannot be filed under the loan by its id (${toolText(filed).replace(/\s+/g, " ").slice(0, 70)})`);
+  // A removal dressed as an update needs delete access.
+  const trashed = await callTool(tasksKey, "portol_update_task", { title, changes: { status: "trash" } });
+  check(trashed.data?.result?.isError === true && toolText(trashed).includes("ACTION_NOT_ALLOWED"), "a write-level key cannot set a task's status to trash");
+  // A journal delete that names a day with no entry deletes nothing.
+  const journalKey = await keyFor("journal", everything("none", { journal: "full" }));
+  const entriesBefore = (await listOf("/journal")).length;
+  const noSuchDay = await callTool(journalKey, "portol_delete_journal", { date: "2001-01-01" });
+  check(noSuchDay.data?.result?.isError === true && (await listOf("/journal")).length === entriesBefore, "delete_journal for a day with no entry deletes nothing");
   const relPeople = toolText(await callTool(peopleRead, "portol_get_relationships", { profileName: "Me" }));
   check(!/"linkedAssets":\s*\[\s*\{/.test(relPeople), "People read-only: relationships list no asset ownership");
 

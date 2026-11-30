@@ -231,6 +231,8 @@ export function validRedirectUri(uri: unknown): string | null {
   const scheme = url.protocol.slice(0, -1).toLowerCase();
   const reverseDomain = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/.test(scheme);
   if (!reverseDomain && !KNOWN_APP_SCHEMES.has(scheme)) return null;
+  // Reverse-domain in shape, but the operating system's own (x-apple.systempreferences…).
+  if (/^(x-apple|apple|ms|microsoft|android|google|com\.apple|com\.microsoft|com\.google\.android)[.-]/.test(scheme) || /^x-/.test(scheme)) return null;
   return /^[a-z][a-z0-9+.-]{1,60}:\/{1,2}[A-Za-z0-9._~\-/%?&=:@+]*$/i.test(text) ? text : null;
 }
 

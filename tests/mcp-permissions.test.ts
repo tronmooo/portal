@@ -68,12 +68,12 @@ describe("which categories a tool touches", () => {
     expect(cat("create_expense")).toEqual(["finance"]);
     expect(cat("add_liability_payment")).toEqual(["finance"]);
     expect(cat("get_accounts")).toEqual(["finance"]);
-    expect(cat("log_medication_dose")).toEqual(["health"]);
+    expect(cat("log_medication_dose")).toEqual(["trackers"]);
     expect(cat("log_tracker_entry")).toEqual(["trackers"]);
     expect(cat("checkin_habit")).toEqual(["trackers"]);
     expect(cat("create_goal")).toEqual(["trackers"]);
-    expect(cat("create_tracker", { category: "medication" })).toEqual(["health"]);
-    expect(cat("schedule_medication_refills")).toEqual(["health", "calendar"]);
+    expect(cat("create_tracker", { category: "medication" })).toEqual(["trackers"]);
+    expect(cat("schedule_medication_refills")).toEqual(["trackers", "calendar"]);
     // An argument of a shape nothing expects places the call strictly, and never throws.
     expect(cat("create_profile", { type: { toString: "x" } })).toEqual(["people", "assets", "finance"]);
     expect(cat("create_tracker", { category: { toString: "x" } })).toEqual(["trackers"]);
@@ -113,20 +113,17 @@ describe("which categories a tool touches", () => {
     expect(grantAllows(peopleOnly, categoriesForCall("create_profile", { type: "person" }), "write").ok).toBe(true);
   });
 
-  it("a tracker tool passes with Trackers or with Health; the storage layer holds it to the tracker's kind", () => {
-    expect(categoryForTracker({ category: "medication" })).toBe("health");
-    expect(categoryForTracker({ category: "fitness", fields: [{ name: "adherence" }] })).toBe("health");
+  it("Health and Trackers are ONE category: medications are trackers, and three verification rounds found a way across any line between them", () => {
+    expect(MCP_CATEGORIES).toEqual(["tasks", "calendar", "finance", "assets", "trackers", "journal", "documents", "people"]);
+    expect(categoryForTracker({ category: "medication" })).toBe("trackers");
     expect(categoryForTracker({ category: "fitness" })).toBe("trackers");
-    const health = only({ health: "write" }), trackers = only({ trackers: "write" }), tasks = only({ tasks: "full" });
-    expect(grantAllowsTool(health, "log_tracker_entry", ["trackers"], "write").ok).toBe(true);
-    expect(grantAllowsTool(trackers, "log_tracker_entry", ["trackers"], "write").ok).toBe(true);
-    expect(grantAllowsTool(tasks, "log_tracker_entry", ["trackers"], "write").ok).toBe(false);
-    // Habits and goals are Trackers only: Health does not open them.
-    expect(grantAllowsTool(health, "checkin_habit", ["trackers"], "write").ok).toBe(false);
-    expect(grantListsTool(trackers, "create_tracker", "write")).toBe(true);
-    expect(grantListsTool(tasks, "create_tracker", "write")).toBe(false);
-    // A medication tracker created by name is Health, with no way round.
-    expect(grantAllowsTool(trackers, "create_tracker", categoriesForCall("create_tracker", { category: "medication" }), "write").ok).toBe(false);
+    const trackers = only({ trackers: "write" }), tasks = only({ tasks: "full" });
+    for (const tool of ["log_tracker_entry", "log_medication_dose", "checkin_habit", "create_goal", "create_tracker"]) {
+      expect(grantAllowsTool(trackers, tool, categoriesForCall(tool, {}), "write").ok, tool).toBe(true);
+      expect(grantAllowsTool(tasks, tool, categoriesForCall(tool, {}), "write").ok, tool).toBe(false);
+    }
+    // A stored grant from before the merge that names "health" grants nothing by that name.
+    expect(sanitizeGrant({ categories: { health: "full" }, profiles: "all" }).categories.trackers).toBe("none");
   });
 
   it("every storage write and read is placed by what it touches", () => {
@@ -196,10 +193,9 @@ describe("cross-category results are cut down to what may be read", () => {
     { _type: "journal", id: "j" }, { _type: "memory", id: "m" },
     { _type: "profile", id: "p", type: "person" }, { _type: "profile", id: "car", type: "vehicle" }, null, "x",
   ];
-  it("a medication tracker is Health; an ordinary one Trackers; a profile of an unplaced type needs all three", () => {
+  it("a tracker of any kind is Health & trackers; a profile of an unplaced type needs all three", () => {
     const more = [{ _type: "tracker", id: "med", category: "medication", linkedProfiles: [] }, { _type: "tracker", id: "steps", category: "fitness", linkedProfiles: [] }, { _type: "profile", id: "odd", type: "family" }];
-    expect(filterSearchRows(more, only({ trackers: "read" })).map((r: any) => r.id)).toEqual(["steps"]);
-    expect(filterSearchRows(more, only({ health: "read" })).map((r: any) => r.id)).toEqual(["med"]);
+    expect(filterSearchRows(more, only({ trackers: "read" })).map((r: any) => r.id)).toEqual(["med", "steps"]);
     expect(filterSearchRows(more, only({ people: "read" }))).toEqual([]);
     expect(filterSearchRows(more, only({ people: "read", assets: "read", finance: "read" })).map((r: any) => r.id)).toEqual(["odd"]);
   });
@@ -267,7 +263,7 @@ describe("OAuth clients and where they may send a person back", () => {
   });
   it("refuses everything that could run code, leak the answer or hide where it goes", () => {
     // Second round: a denylist always misses one. Only a reverse-domain scheme or a known app's is accepted.
-    for (const bad of ["microsoft-edge://https://evil.example", "googlechrome://evil.com", "shortcuts://run-shortcut?name=x", "rdp://x", "vnc://x", "sip://x", "onenote://x", "windowsdefender://", "calculator://", "tg://x", "whatsapp://send?text=x", "content://x", "android-app://com.x", "myapp://callback"]) {
+    for (const bad of ["microsoft-edge://https://evil.example", "googlechrome://evil.com", "shortcuts://run-shortcut?name=x", "rdp://x", "vnc://x", "sip://x", "onenote://x", "windowsdefender://", "calculator://", "tg://x", "whatsapp://send?text=x", "content://x", "android-app://com.x", "myapp://callback", "x-apple.systempreferences://x", "com.apple.settings:/x"]) {
       expect(validRedirectUri(bad), bad).toBeNull();
     }
     // The verifier, 2026-11-30: schemes the operating system hands to something else.

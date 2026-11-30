@@ -10,7 +10,7 @@
 // level or tool grants nothing.
 
 export const MCP_CATEGORIES = [
-  "tasks", "calendar", "finance", "assets", "health", "trackers", "journal", "documents", "people",
+  "tasks", "calendar", "finance", "assets", "trackers", "journal", "documents", "people",
 ] as const;
 export type McpCategory = (typeof MCP_CATEGORIES)[number];
 
@@ -32,8 +32,12 @@ export const MCP_CATEGORY_INFO: Record<McpCategory, { label: string; covers: str
   calendar: { label: "Calendar", covers: "Events, birthdays and appointments." },
   finance: { label: "Finance", covers: "Expenses, income, budgets, bills, loans and cards, accounts, net worth and connected bank data." },
   assets: { label: "Assets", covers: "Things you own (home, vehicles, valuables), their value and who owns them." },
-  health: { label: "Health", covers: "Medications: medication trackers, doses and refills." },
-  trackers: { label: "Trackers, habits & goals", covers: "Everything you log in a tracker (weight, sleep, workouts, blood pressure…), habits and check-ins, and goals. Medication trackers are under Health." },
+  // ONE category on purpose. Medications are trackers in Portol — the same
+  // table, the same tools, the same de-duplication by name — and three rounds
+  // of independent verification (2026-11-30) each found a way from "Trackers"
+  // into a "Health" kept apart from it. A boundary that leaks is worse than
+  // none: do not split these again without separating the storage first.
+  trackers: { label: "Health & trackers", covers: "Trackers and everything logged in them (weight, sleep, workouts, blood pressure…), medications, doses and refills, habits and check-ins, and goals." },
   journal: { label: "Journal", covers: "Your journal entries and moods." },
   documents: { label: "Documents & notes", covers: "Uploaded documents, notes and saved artifacts." },
   people: { label: "People & profiles", covers: "The people, pets and other profiles in your account and their details." },
@@ -133,12 +137,11 @@ const TOOL_CATEGORY_RULES: Array<[RegExp, McpCategory[]]> = [
   [/^(convert_expense_to_asset|query_net_worth_history|link_liability_asset|link_asset_to_liability|unlink_asset_from_liability|move_liability_to_asset)$/, ["finance", "assets"]],
   [/^link_liability_owner$/, ["finance", "people"]],
   [/^(link_asset_owner|split_ownership)$/, ["assets", "people"]],
-  [/medication|dose/, ["health"]],
   [/task/, ["tasks"]],
   [/_event$|calendar/, ["calendar"]],
   [/expense|income|budget|paycheck|cashflow|liability|loan|obligation|account|financial|spending|payment/, ["finance"]],
   [/asset/, ["assets"]],
-  [/tracker|habit|goal/, ["trackers"]],
+  [/tracker|habit|goal|medication|dose/, ["trackers"]],
   [/journal/, ["journal"]],
   [/note|artifact|document/, ["documents"]],
   [/relationship/, ["people"]],
@@ -166,12 +169,8 @@ export function categoriesForProfileType(type: unknown): McpCategory[] {
   return ["people", "assets", "finance"];
 }
 
-/** A tracker row → Health when it is a medication tracker, else Trackers. */
-export function categoryForTracker(tracker: { category?: unknown; fields?: unknown; entries?: unknown } | null | undefined): McpCategory {
-  const norm = (v: unknown) => String(v ?? "").toLowerCase().replace(/\s+/g, " ").trim();
-  if (norm(tracker?.category) === "medication") return "health";
-  if (Array.isArray(tracker?.fields) && tracker!.fields.some((f: any) => norm(f?.name) === "adherence")) return "health";
-  if (Array.isArray(tracker?.entries) && tracker!.entries.some((e: any) => e?.values && typeof e.values === "object" && "adherence" in e.values)) return "health";
+/** A tracker row's category: every tracker — a medication's included — is Health & trackers. */
+export function categoryForTracker(_tracker?: unknown): McpCategory {
   return "trackers";
 }
 
@@ -191,9 +190,8 @@ export function categoriesForCall(chatTool: string, args: Record<string, any> | 
   // only a type that IS one of the stored types places the call.
   if (chatTool === "create_profile") return categoriesForProfileType(args?.type ?? "person");
   if (chatTool === "update_profile") return profileType ? categoriesForProfileType(profileType) : ["people", "assets", "finance"];
-  if (chatTool === "create_tracker" && typeof args?.category === "string" && args.category.trim().toLowerCase() === "medication") return ["health"];
   // It puts the refill dates on the calendar.
-  if (chatTool === "schedule_medication_refills") return ["health", "calendar"];
+  if (chatTool === "schedule_medication_refills") return ["trackers", "calendar"];
   for (const [re, cats] of TOOL_CATEGORY_RULES) if (re.test(chatTool)) return cats;
   // A tool nobody placed reaches nothing unless everything is granted.
   return "all";
@@ -217,15 +215,9 @@ export function grantAllows(grant: McpGrant, categories: ToolCategories, action:
   return { ok: false, code: noneAtAll ? "CATEGORY_NOT_ALLOWED" : "ACTION_NOT_ALLOWED", missing, needs };
 }
 
-/**
- * A tracker tool works on ordinary trackers (Trackers) and on medication
- * trackers (Health); which one a call touches is known only from the tracker
- * itself, so the call is let through with EITHER category and the storage
- * layer holds it to the tracker's own kind (server/mcp-access.ts).
- */
-export function alternativeCategories(chatTool: string, categories: ToolCategories): McpCategory[] | null {
-  if (categories === "all" || categories.length !== 1 || categories[0] !== "trackers") return null;
-  return /tracker/.test(chatTool) && !/habit|goal/.test(chatTool) ? ["health"] : null;
+/** A tool that may be let through with another category instead. None today (Health and Trackers are one category). */
+export function alternativeCategories(_chatTool: string, _categories: ToolCategories): McpCategory[] | null {
+  return null;
 }
 
 /** grantAllows, with a tool's alternative category. */

@@ -229,19 +229,18 @@ describe("categories are held by the kind of each row (the verifier's findings, 
     await as(w.impl, { assets: "full" }, async () => {
       expect(await code(() => (storage as any).updateProfile("zcar", { type: "person" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
     });
+    // Trackers of every kind are one category now, so re-categorising one crosses nothing —
+    // and a connection without that category cannot touch any tracker.
     await as(w.impl, { trackers: "full" }, async () => {
-      expect(await code(() => (storage as any).updateTracker("tr-steps", { category: "medication" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
-      expect(await code(() => (storage as any).updateTracker("tr-steps", { fields: [{ name: "reps" }, { name: "adherence" }] }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
-      expect(await code(() => (storage as any).logEntry({ trackerId: "tr-steps", values: { reps: 2, adherence: "taken" } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
-      expect(await code(() => (storage as any).updateTrackerEntry("tr-steps", "e1", { values: { adherence: "taken" } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
-      await (storage as any).updateTracker("tr-steps", { category: "fitness", unit: "steps" });
+      await (storage as any).updateTracker("tr-steps", { category: "medication" });
+      await (storage as any).logEntry({ trackerId: "tr-med", values: { dose: 1 } });
     });
-    await as(w.impl, { health: "full" }, async () => {
-      expect(await code(() => (storage as any).updateTracker("tr-med", { category: "fitness" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+    await as(w.impl, { tasks: "full", people: "full", finance: "full" }, async () => {
+      expect(await code(() => (storage as any).updateTracker("tr-steps", { unit: "x" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).logEntry({ trackerId: "tr-med", values: { dose: 2 } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await storage.getTrackers()).toEqual([]);
     });
-    expect((w.db.trackers.find((t) => t.id === "tr-steps") as any).category).toBe("fitness");
-    expect((w.db.trackers.find((t) => t.id === "tr-med") as any).category).toBe("medication");
-    expect(w.db.entries).toEqual([]);
+    expect(w.db.entries).toEqual([{ trackerId: "tr-med", values: { dose: 1 } }]);
   });
 
   it("who owns what is Assets; links between records of any kind need everything", async () => {
@@ -289,26 +288,47 @@ describe("categories are held by the kind of each row (the verifier's findings, 
     });
   });
 
-  it("Health and Trackers are separate: each sees and writes only its own kind of tracker", async () => {
+  it("a create that answers with a row ALREADY there returns it only if the grant could read it (third round)", async () => {
     const w = world();
-    await as(w.impl, { trackers: "write" }, async () => {
-      expect((await storage.getTrackers()).map((t: any) => t.id)).toEqual(["tr-bram", "tr-ada", "tr-steps"]);
-      expect(await (storage as any).getTracker("tr-med")).toBeUndefined();
-      expect(await code(() => (storage as any).logEntry({ trackerId: "tr-med", values: { dose: 2 } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
-      expect(await code(() => (storage as any).createTracker({ name: "Othermed", category: "medication" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
-      await (storage as any).logEntry({ trackerId: "tr-steps", values: { steps: 5 } });
+    // The storage layer reuses a profile or tracker of the same name: the fake does the same.
+    w.impl.createProfile = async (data: any) => w.db.profiles.find((p) => p.name === data.name) ?? { id: "new", fields: {}, ...data };
+    await as(w.impl, { people: "full" }, async () => {
+      // Sent as a person; the row that comes back is the loan of that name.
+      expect(await code(() => (storage as any).createProfile({ type: "person", name: "Zeta Loan" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect((await (storage as any).createProfile({ type: "person", name: "Nobody Yet" })).name).toBe("Nobody Yet");
     });
-    await as(w.impl, { health: "write" }, async () => {
-      expect((await storage.getTrackers()).map((t: any) => t.id)).toEqual(["tr-med"]);
-      expect(await code(() => (storage as any).logEntry({ trackerId: "tr-steps", values: { steps: 5 } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
-      await (storage as any).logEntry({ trackerId: "tr-med", values: { dose: 1 } });
+  });
+
+  it("a debt's figures on a thing are a Finance write: an Assets-only connection cannot move the account's debt total (third round)", async () => {
+    const w = world();
+    await as(w.impl, { assets: "full" }, async () => {
+      expect(await code(() => (storage as any).updateProfile("zcar", { fields: { balance: 15000 } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).mutateProfileFields("zcar", { interestRate: 9 }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).createProfile({ type: "asset", name: "visa card", fields: { balance: 5000 } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      await (storage as any).updateProfile("zcar", { fields: { currentValue: 9000, color: "red" } });
     });
-    expect(w.db.entries).toEqual([{ trackerId: "tr-steps", values: { steps: 5 } }, { trackerId: "tr-med", values: { dose: 1 } }]);
+    expect((w.db.profiles.find((p) => p.id === "zcar") as any).fields.balance).toBeUndefined();
+  });
+
+  it("a record is filed only under profiles the grant can read, wherever the id is sent (third round)", async () => {
+    const w = world();
+    await as(w.impl, { tasks: "full" }, async () => {
+      expect(await code(() => storage.createTask({ title: "x", linkedProfiles: ["loan"] } as any))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).updateTask("t-mine", { linkedProfiles: ["ada"] }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      // The account holder's own profile, or no owner named, is fine.
+      await storage.createTask({ title: "mine", linkedProfiles: ["self"] } as any);
+      await storage.createTask({ title: "nobody named" } as any);
+    });
+    await as(w.impl, { tasks: "full", people: "read" }, async () => {
+      await (storage as any).updateTask("t-mine", { linkedProfiles: ["ada"] });
+      expect(await code(() => (storage as any).updateTask("t-mine", { linkedProfiles: ["loan"] }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+    });
+    expect(w.db.tasks.find((t) => t.id === "t-mine").linkedProfiles).toEqual(["ada"]);
   });
 
   it("a grant for everything is not filtered or checked at all", async () => {
     const w = world();
-    const all = Object.fromEntries(["tasks", "calendar", "finance", "assets", "health", "trackers", "journal", "documents", "people"].map((c) => [c, "full"]));
+    const all = Object.fromEntries(["tasks", "calendar", "finance", "assets", "trackers", "journal", "documents", "people"].map((c) => [c, "full"]));
     await as(w.impl, all, async () => {
       expect(await storage.getProfiles()).toHaveLength(6);
       expect(await (storage as any).getMemories()).toHaveLength(1);

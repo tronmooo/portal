@@ -198,7 +198,7 @@ runWorkflowCheck("live-mcp-oauth-ui-check", async ({ tag, check, call, cleanup, 
     await pub.goto(`${UI_BASE}/integrations`);
     await pub.waitForSelector(t("integrations-page"), { timeout: 40000 });
     const body = (await pub.textContent(t("integrations-page"))) || "";
-    check(/Connect to Portol/.test(body) && (await pub.locator(`${t("integrations-categories")} tbody tr`).count()) === 9, "it explains connecting and lists every permission category, without signing in");
+    check(/Connect to Portol/.test(body) && (await pub.locator(`${t("integrations-categories")} tbody tr`).count()) === 8, "it explains connecting and lists every permission category, without signing in");
     check((await pub.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, "it fits the window");
     await anon.close();
   }

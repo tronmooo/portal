@@ -16,7 +16,7 @@ afterEach(async () => { await h.close(); });
 
 const REDIRECT = "https://app.example/callback";
 const grantOf = (level: string, over: Record<string, string> = {}, profiles: any = "all") => ({
-  categories: { tasks: level, calendar: level, finance: level, assets: level, health: level, trackers: level, journal: level, documents: level, people: level, ...over },
+  categories: { tasks: level, calendar: level, finance: level, assets: level, trackers: level, journal: level, documents: level, people: level, ...over },
   profiles,
 });
 const formPost = async (path: string, body: Record<string, string>) => {

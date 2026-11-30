@@ -11443,6 +11443,11 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const kind = String(input.subjectKind || "").toLowerCase();
       const splits: Array<{ partyName: string; pct: number; role?: string }> = Array.isArray(input.splits) ? input.splits : [];
       if (!splits.length) return { error: "splits array is required" };
+      // Every split names its party and its share BEFORE anything is changed:
+      // a split with no name once made a person called "undefined" and
+      // replaced the owners with it (MCP verification, 2026-11-30).
+      const badSplit = splits.find((sp: any) => !sp || typeof sp.partyName !== "string" || !sp.partyName.trim() || !Number.isFinite(Number(sp.pct)));
+      if (badSplit) return { error: "Each split needs partyName (who) and pct (their share). Nothing was changed." };
       let subject: any;
       if (kind === "asset") {
         subject = profiles.find((p: any) => ["asset","vehicle","property"].includes(p.type) && (p.name.toLowerCase() === sNameLC || nameLooselyMatches(p.name, sNameLC)));
@@ -14403,6 +14408,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const today = getUserToday(aiUserTimezone());
       // Match by date (today/yesterday shorthand) or most recent if no date given
       let matchEntry = input.date ? entries.find(e => e.date === input.date) : null;
+      // A date that was NAMED and holds no entry deletes nothing. It used to
+      // fall back to today's or the newest entry: "delete the entry from
+      // 2020-01-01" removed today's (MCP verification, 2026-11-30).
+      if (!matchEntry && input.date) return { error: `No journal entry found for date "${input.date}". Nothing was deleted.` };
       if (!matchEntry) matchEntry = entries.find(e => e.date === today) ?? entries[entries.length - 1] ?? null;
       // Also filter by profile if specified
       if (input.forProfile && matchEntry) {

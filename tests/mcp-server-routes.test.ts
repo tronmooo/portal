@@ -198,6 +198,18 @@ describe("/api/mcp — hostile and malformed requests", () => {
     expect(h.db.bumpDataVersionCalls).toBe(0);
   });
 
+  it("an update that would remove a record, a full refund and un-completing a habit need delete access, like a delete", async () => {
+    const { buildMcpCatalog, isDestructiveCall } = await import("../server/mcp-server");
+    const { TOOL_DEFINITIONS, READ_ONLY_TOOLS } = await import("../server/ai-engine");
+    const catalog = buildMcpCatalog(TOOL_DEFINITIONS as any, READ_ONLY_TOOLS);
+    const t = (name: string) => catalog.find((x) => x.chatTool === name)!;
+    expect(isDestructiveCall(t("update_task"), { title: "x", changes: { status: "trash" } })).toBe(true);
+    expect(isDestructiveCall(t("update_task"), { title: "x", changes: { status: "Deleted " } })).toBe(true);
+    expect(isDestructiveCall(t("update_task"), { title: "x", changes: { status: "done" } })).toBe(false);
+    expect(t("refund_expense").destructive).toBe(true);
+    expect(t("uncomplete_habit").destructive).toBe(true);
+  });
+
   it("stores hostile text as text: a title is data, whatever it says", async () => {
     h = await startHarness();
     const title = `<script>alert(1)</script>'; DROP TABLE tasks; -- {{7*7}} \u0000`;

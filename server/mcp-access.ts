@@ -227,6 +227,16 @@ function filterByCategory(method: string, value: unknown, grant: McpGrant): unkn
   return out || value;
 }
 
+function returnedRowAllowed(method: string, row: Record<string, any>, grant: McpGrant): boolean {
+  const kind = categoryForWriteNoun(targetForStorageMethod(method)?.noun ?? "");
+  if (kind === "profile-row") return isSelf(row) || typeof row.type !== "string" || canRead(grant, categoriesForProfileType(row.type));
+  if (kind === "tracker-row") return canRead(grant, [categoryForTracker(row)]);
+  return true;
+}
+
+/** Field names that make a profile count as money owed (shared/profile-field-canon.ts and its aliases). */
+const DEBT_FIELD = /^(balance|currentBalance|remainingBalance|originalBalance|interestRate|annualInterestRate|apr|monthlyPayment|minimumPayment|creditLimit|loanAmount|principal)$/i;
+
 const names = (cats: McpCategory[]) => cats.map((c) => MCP_CATEGORY_INFO[c].label).join(", ");
 
 async function assertCategoryWrite(method: string, args: unknown[], scope: McpAccessScope, instance: any): Promise<void> {
@@ -242,6 +252,19 @@ async function assertCategoryWrite(method: string, args: unknown[], scope: McpAc
   if (kind === "ok") return;
   if (kind === "all") return need([...MCP_CATEGORIES]);
   const first = args[0];
+  // A record may be filed only under profiles the grant can read: a raw id of
+  // a loan or a person from another category is refused, wherever it is sent.
+  for (const body of [first, args[1]]) {
+    const linked = isRow(body) && Array.isArray(body.linkedProfiles) ? body.linkedProfiles : [];
+    for (const id of linked) {
+      if (typeof id !== "string" || !id || typeof instance.getProfile !== "function") continue;
+      const owner = await instance.getProfile(id);
+      if (owner && !isSelf(owner) && !canRead(grant, categoriesForProfileType(owner.type))) {
+        scope.refused.push(method);
+        throw new McpAccessError("MCP_CATEGORY_NOT_ALLOWED", method, `This connection may not reach ${names(categoriesForProfileType(owner.type))}, so the record was not filed under that profile.`);
+      }
+    }
+  }
   const idOf = (v: unknown) => (typeof v === "string" ? v : isRow(v) && typeof v.id === "string" ? v.id : null);
   // A write is held to BOTH what the row is and what the write would leave:
   // changing a person into a loan, or a workout tracker into a medication
@@ -250,12 +273,20 @@ async function assertCategoryWrite(method: string, args: unknown[], scope: McpAc
   const patch = isRow(args[1]) ? args[1] : null;
   if (kind === "profile-row") {
     // A new profile: the type about to be STORED. An existing one: the stored row's.
-    if (target.op === "create" && isRow(first)) return need(categoriesForProfileType(first.type));
+    if (target.op === "create" && isRow(first)) {
+      const cats = new Set<McpCategory>(categoriesForProfileType(first.type));
+      if ([first, first.fields].filter(isRow).some((o) => Object.keys(o).some((k) => DEBT_FIELD.test(k)))) cats.add("finance");
+      return need([...cats]);
+    }
     const id = idOf(first);
     const row = id && typeof instance.getProfile === "function" ? await instance.getProfile(id) : null;
     // A row that cannot be read back is held to every profile category.
     const cats = new Set<McpCategory>(row ? categoriesForProfileType(row.type) : ["people", "assets", "finance"]);
     if (patch && patch.type !== undefined) for (const c of categoriesForProfileType(patch.type)) cats.add(c);
+    // A debt's figures on any profile count in the account's debt and net
+    // worth: writing one is a Finance write, whatever kind of profile holds it.
+    const written = [first, patch, patch?.fields, isRow(first) ? first.fields : null].filter(isRow);
+    if (written.some((o) => Object.keys(o).some((k) => DEBT_FIELD.test(k)))) cats.add("finance");
     return need([...cats]);
   }
   if (kind === "tracker-row") {
@@ -263,7 +294,7 @@ async function assertCategoryWrite(method: string, args: unknown[], scope: McpAc
     const entry = target.noun === "Entry" && isRow(first) ? first : null;
     const id = entry ? entry.trackerId : idOf(first);
     const row = typeof id === "string" && id && typeof instance.getTracker === "function" ? await instance.getTracker(id) : null;
-    if (!row) return need(["trackers", "health"]);
+    if (!row) return need(["trackers"]);
     const cats = new Set<McpCategory>([categoryForTracker(row)]);
     // What the tracker would be afterwards: its patched category and fields, or an entry that marks it a medication.
     if (target.noun === "Tracker" && patch) cats.add(categoryForTracker({ ...row, ...patch }));
@@ -297,7 +328,16 @@ export function guardStorageMethod(method: string, bound: (...args: any[]) => an
     return async (...args: any[]) => {
       if (partial) await assertCategoryWrite(method, args, scope, instance);
       if (limited) await assertWriteAllowed(method, args, scope, instance);
-      return bound(...args);
+      const out = await bound(...args);
+      // A create can answer with a row that was ALREADY there (the storage
+      // layer reuses a tracker or profile of the same name). Such a row is
+      // returned only when the grant could have read it (third verification
+      // round: a hidden tracker's whole row came back from create_tracker).
+      if (partial && isRow(out) && !returnedRowAllowed(method, out, scope.grant!)) {
+        scope.refused.push(method);
+        throw new McpAccessError("MCP_CATEGORY_NOT_ALLOWED", method, "A record of that name already exists in a part of the account this connection may not reach, so nothing was returned.");
+      }
+      return out;
     };
   }
   if (!READ_METHOD.test(method) || UNFILTERED_READS.has(method)) return bound;

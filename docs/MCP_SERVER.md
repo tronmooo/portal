@@ -51,8 +51,8 @@ curl -s https://portol.me/api/mcp -H "Authorization: Bearer $PORTOL_API_KEY" -H 
 ## Permissions
 
 A connection holds a grant (`shared/mcp-permissions.ts`): for each **category**
-(tasks, calendar, finance, assets, health, trackers-habits-goals, journal,
-documents & notes, people & profiles) one **level** — none / read / write (add
+(tasks, calendar, finance, assets, health & trackers, journal, documents &
+notes, people & profiles) one **level** — none / read / write (add
 and change) / full (also delete) — and which **profiles** it may see (everyone,
 or a list).
 
@@ -79,10 +79,19 @@ not everything it touches on the way:
 - **A row cannot be changed into another category.** A write is held to what
   the row is AND what the write would leave: re-typing a person as a loan, or
   giving a workout tracker a medication's fields, needs both categories.
-- **Health and Trackers.** A medication tracker (and its doses) is Health;
-  every other tracker, and habits and goals, are Trackers. A tracker tool is
-  let through with either, and the storage layer holds it to the tracker's
-  own kind.
+- **Health & trackers is ONE category**: trackers and their entries,
+  medications and doses, habits, goals. Medications are trackers in Portol
+  (the same table, tools and de-duplication by name), and three rounds of
+  independent verification each found a way across a line drawn between them
+  — through an update that re-categorised a tracker, through a create that
+  answered with the existing tracker of that name, through a habit linked to
+  one. Splitting them needs the storage separated first.
+- A create that answers with a row that already existed returns it only when
+  the grant could read it; a record can be filed only under profiles the grant
+  can read; a debt's figures (`balance`, `interestRate`…) on any profile are a
+  Finance write.
+- An update that sets a status of trash / deleted / archived, a full refund
+  and un-completing a habit need **full** (delete) access.
 - The account holder's own profile row stays readable under any grant (records
   find their owner through it); a tool that would show its details is a People
   tool.
@@ -188,9 +197,15 @@ ledger is `ai_action_log`. There is no migration.
   app's own confirmation stand in).
 - Profile limits for account-wide data (budgets, net worth, bank data, memory):
   a profile-limited connection is not offered those tools at all.
-- "Health" is medications (medication trackers, doses, refills). Other health
-  measurements a person logs in a tracker (weight, blood pressure) are under
-  Trackers.
+- **Separate Health and Trackers permissions** (the owner asked for them
+  independently; see Permissions for why they are one).
+- Known limits of category permissions, all found by the independent
+  verification and left as they are: a row a connection can read may carry the
+  opaque id of a profile in another category; a tool refused because a name is
+  taken by a hidden record says so (it reveals that the name exists, nothing
+  else); a Finance-only connection can create an account with the same name as
+  an asset it cannot see; some chat tools match a name loosely
+  (`complete_task`, `restore_task`), which is the same in Portol's own chat.
 - An invalid `idempotency_key` (spaces, non-ASCII, over 120 characters) is an
   error, not ignored.
 - The same `idempotency_key` with DIFFERENT arguments is a different request

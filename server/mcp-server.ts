@@ -44,7 +44,10 @@ export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
 const MCP_EXTRA_READS: ReadonlySet<string> = new Set(["recall_memory", "recall_actions"]);
 
 /** Destructive whatever their arguments, beyond shared/destructive-intent's list. */
-const MCP_EXTRA_DESTRUCTIVE: ReadonlySet<string> = new Set(["merge_profiles", "repair_relations", "repair_profile_types"]);
+// A full refund removes the expense; un-completing a habit deletes its check-in.
+const MCP_EXTRA_DESTRUCTIVE: ReadonlySet<string> = new Set(["merge_profiles", "repair_relations", "repair_profile_types", "refund_expense", "uncomplete_habit"]);
+/** A status an update may not set at "write" level: it removes the record from the person's lists. */
+const REMOVING_STATUS = /^(trash|trashed|deleted|archived|removed)$/i;
 
 /**
  * The tools listed by default. Many AI apps handle a few dozen tools well and
@@ -118,7 +121,10 @@ export function buildMcpCatalog(defs: ChatToolDef[], readOnlyTools: ReadonlySet<
 /** Is THIS call destructive? `manage_document` is only when its action is delete. */
 export function isDestructiveCall(tool: McpTool, args: Record<string, any> | null | undefined): boolean {
   if (tool.destructive) return true;
-  return !!tool.chatTool && !tool.readOnly && isDestructiveToolCall(tool.chatTool, args ?? null);
+  if (!tool.chatTool || tool.readOnly) return false;
+  const status = args?.changes?.status ?? args?.status;
+  if (/^update_/.test(tool.chatTool) && typeof status === "string" && REMOVING_STATUS.test(status.trim())) return true;
+  return isDestructiveToolCall(tool.chatTool, args ?? null);
 }
 
 function metaTools(): McpTool[] {

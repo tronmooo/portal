@@ -2298,8 +2298,10 @@ user on the request a "write" would clear every account's caches.
 **M4. The grant is checked before the tool runs AND held at the storage
 layer, by what is actually read and written.** A grant
 (`shared/mcp-permissions.ts`) is a level per category (none / read / write /
-full; nine categories — habits and goals are Trackers, medication trackers are
-Health) and "all" or a list of profiles; anything not understood grants
+full; EIGHT categories — "Health & trackers" is one: trackers, medications,
+habits and goals share a table, tools and de-duplication, and three
+verification rounds each crossed a line drawn between Health and Trackers; do
+not split them again without separating the storage) and "all" or a list of profiles; anything not understood grants
 nothing (`sanitizeGrant`). Before the tool runs, `grantAllowsTool` needs the
 level on EVERY category the call names; a tool nobody placed is cross-category
 (`categoriesForCall`; the guard test fails until a new chat tool is placed);
@@ -2317,6 +2319,11 @@ verifier, before release: a People-only connection changed a loan's balance by
 calling it "the <name>"; `create_profile` with type "family" stored an asset;
 a Tasks-only connection checked in a habit through `complete_task`; an
 Assets-only one read a loan's balance; a Trackers-only one logged a dose.)
+A write that RETURNS a row already there (a create that reuses a same-named
+tracker or profile) returns it only if the grant could read it; a record is
+filed only under profiles the grant can read; a debt's figures on any profile
+are a Finance write; an update to a removing status, a full refund and
+un-completing a habit need full access (`isDestructiveCall`).
 A write is held to what the row IS and what the write would LEAVE
 (`assertCategoryWrite`): a second verification round re-typed a person it had
 created into a loan, and gave a workout tracker a medication's fields. Any new
