@@ -372,9 +372,6 @@ describe("an analysis follows the records it stands on (owner, 2026-11-29)", () 
   const at = (minutes: number) => new Date(t0.getTime() + minutes * 60_000);
   const reply = (title: string) => JSON.stringify({ items: [{ title, detail: "A finding.", sources: ["tasks"] }] });
   const open = (now: Date) => modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now });
-  const refresh = (now: Date) => modes.modeInsights({ modeId: "life-coach", tabId: "patterns", force: true, now });
-  /** What the screen does: it shows what opening returns and, when that is marked stale, asks for a new one behind it. */
-  const openAsTheScreen = async (now: Date) => { const shown = ok(await open(now)); if (shown.stale) await refresh(now); return shown; };
 
   it("nothing changed: the kept answer stands all day, and the model is asked once", async () => {
     store([coach(["tasks"])]);
@@ -393,21 +390,12 @@ describe("an analysis follows the records it stands on (owner, 2026-11-29)", () 
     expect(ok(await open(at(10))).kept).toBe(true);
     expect(modelCalls).toHaveLength(1);
     modelReply = reply("Second");
-    // Half an hour on: opening still answers at once with the kept findings,
-    // marked stale (main, 2026-11-29: a page never waits on the model) …
-    const shown = ok(await open(at(31)));
-    expect(shown).toMatchObject({ kept: true, stale: true });
-    expect(shown.items[0].title).toBe("First");
-    expect(modelCalls).toHaveLength(1);
-    // … and the screen's request behind it works the new one out.
-    const redone = ok(await refresh(at(31)));
+    const redone = ok(await open(at(31)));
     expect(redone.kept).toBe(false);
     expect(redone.items[0].title).toBe("Second");
     expect(modelCalls).toHaveLength(2);
     // And it now stands on the new versions: opening again asks nothing.
-    const after = ok(await open(at(70)));
-    expect(after.kept).toBe(true);
-    expect(after.stale).not.toBe(true);
+    expect(ok(await open(at(70))).kept).toBe(true);
     expect(modelCalls).toHaveLength(2);
   });
 
@@ -415,10 +403,10 @@ describe("an analysis follows the records it stands on (owner, 2026-11-29)", () 
     store([coach(["tasks"])]);
     modelReply = reply("First");
     ok(await open(t0));
-    for (let i = 1; i <= 25; i++) { versionsNow = { ...versionsNow, tasks: 10 + i }; await openAsTheScreen(at(i)); }
+    for (let i = 1; i <= 25; i++) { versionsNow = { ...versionsNow, tasks: 10 + i }; ok(await open(at(i))); }
     expect(modelCalls).toHaveLength(1);
-    await openAsTheScreen(at(31));
-    for (let i = 32; i <= 55; i++) { versionsNow = { ...versionsNow, tasks: 40 + i }; await openAsTheScreen(at(i)); }
+    ok(await open(at(31)));
+    for (let i = 32; i <= 55; i++) { versionsNow = { ...versionsNow, tasks: 40 + i }; ok(await open(at(i))); }
     expect(modelCalls).toHaveLength(2);
   });
 
@@ -447,7 +435,7 @@ describe("an analysis follows the records it stands on (owner, 2026-11-29)", () 
     versionsNow = { ...versionsNow, tasks: 11 };
     modelReply = "not json at all";
     const shown = ok(await open(at(40)));
-    expect(shown).toMatchObject({ kept: true, stale: true });
+    expect(shown.kept).toBe(true);
     expect(shown.items[0].title).toBe("First");
     expect(shown.at).toBe(t0.toISOString());
     const refreshed = await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", force: true, now: at(41) });

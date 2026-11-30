@@ -1,0 +1,182 @@
+# Autonomous development runbook
+
+Portol is developed and verified by a scheduled Claude Code cloud task
+("Portol autonomous development"), which fires once an hour in a fresh session.
+This file is the instruction set every run follows; change the system by
+changing this file. The Project Status dashboard
+(https://claude.ai/artifact/Gm99T17GBz9fK9T4jz8LD6) is the control panel; its
+shared store holds the controls, lock, queue, verification ledger and run log.
+This directory is the durable development memory. **This repository is public:
+nothing private goes in it** (CLAUDE.md, "Data and credentials").
+
+## Layers
+
+| Layer | Cadence | What | Where |
+|---|---|---|---|
+| Production monitor | every 15 min | ~6 read-only requests: home, version, signed-out refusal, smoke sign-in, two signed-in reads, schema probe hourly. Two failures a minute apart open the "Production monitor alert" issue. | `.github/workflows/monitor.yml`, `scripts/monitor/probe.ts` |
+| Deploy watchdog, Live E2E, nightly integrity | per push / nightly | existing gates | `deploy-verify.yml`, `live-e2e.yml`, `integrity.yml` |
+| Development run | hourly | the cycle below | this file |
+| Deep integrity audit | every `audit_every_hours` (6) | the audit below | this file |
+
+## Where things live
+
+| What | Where |
+|---|---|
+| Controls (mode, continuous testing, budgets) | store `data/team/control` doc `state` |
+| Execution lock | store `data/team/control` doc `lock` |
+| Commands pressed on the dashboard | store `data/team/commands` |
+| Work requests (filed by people or by runs) | store `data/team/requests` |
+| Verification ledger (what is verified, how, when) | store `data/team/verifications` |
+| Run log and spending | store `data/team/runs` |
+| Completed work (never redo) | `docs/autonomy/LEDGER.md` |
+| Confirmed problems not yet fixed | `docs/autonomy/OPEN_ISSUES.md` |
+| Generated user workflows and their last result | `docs/autonomy/WORKFLOWS.md` |
+| Screenshots and reports from runs | `docs/autonomy/evidence/<yyyy-mm-dd>/` (smoke-account data only) |
+| Rollback | `docs/ROLLBACK.md` |
+
+## One run, in order
+
+1. **Controls.** Read `state`. Paused: apply only Pause/Resume commands, log
+   `skipped (paused)`, stop.
+2. **Lock.** Read `lock`. Held and `expires_at` in the future: log
+   `skipped (locked)`, stop. Else write `{holder: <session>, acquired_at,
+   expires_at: now + budget_minutes_per_run}` pinned with `if_version`; a
+   conflict means another run won: stop.
+3. **Budget.** Count today's (UTC) rows in `runs` with kind `work` or `audit`.
+   At `budget_work_runs_per_day`: log `skipped (daily budget)`, release, stop.
+   A run that is cut off by a usage limit logs `skipped (usage limit)`; after
+   two such runs in a day the run sets `state.budget_work_runs_per_day` to the
+   number already done that day and says so in the run row.
+4. **Commands**, oldest first: `start`/`resume` → running; `pause` → paused
+   (log, release, stop); `continuous_on`/`off`; `full_audit` and
+   `fix_all_confirmed` become this run's work. Mark each `done` with a result.
+5. **Discover.** Always, cheaply: open GitHub issues titled "Production
+   monitor alert", "Production is not serving main" or opened by the integrity
+   workflows; failed checks on `main`; Vercel runtime errors since the last run
+   (connector, if present). Each new finding becomes a request (step 6 order)
+   unless `OPEN_ISSUES.md` or a request already holds it.
+6. **Pick one item**, in this order (owner, 2026-11-30):
+   1. critical production issues (site down, a gate red on `main`, an alert issue)
+   2. data integrity (wrong, lost, duplicated or orphaned records; wrong totals)
+   3. security (access across accounts, advisors, secrets)
+   4. synchronization (stale screens, caches, AI chat out of date)
+   5. performance (slow answers, timeouts, request storms)
+   6. incomplete features (the feature table's partial / untested rows)
+   7. usability improvements
+   Within a level: P0 before P1, older before newer. Skip anything in
+   `LEDGER.md` unless a new failure re-opens it, and anything whose `attempts`
+   reached `max_attempts_per_item`. An audit due (`continuous_testing` on and
+   `last_audit_at` older than `audit_every_hours`, or a `full_audit` command)
+   comes before levels 6–7. Nothing to do: log `idle`, release, stop.
+7. **Coordinate.** List open PRs (`gh api repos/tronmooo/portal/pulls?state=open`)
+   and their files. Never edit a file an open PR changes; take the next item.
+8. **Develop** (stage 1, below).
+9. **Verify** (stage 2, below). Release only on an APPROVE verdict.
+10. **Release** under the standing rule: merge to `main` when every required
+    check is green, push, apply additive SQL it needs, wait for Vercel,
+    `curl -s https://portol.me/api/version` must report the merge commit, then
+    `Production serves main` and `Live E2E (deployed app)` green.
+11. **Watch and roll back.** Re-run `node scripts/monitor/probe.ts` against
+    production. A red gate, a failed probe, or a jump in runtime errors on the
+    new build not explained within minutes: roll back per `docs/ROLLBACK.md`
+    (promote the previous deployment, then revert on `main`), record why.
+12. **Record** (below), release the lock.
+
+## Stage 1: develop
+
+On branch `claude/auto-<yyyymmdd>-<slug>` from current `main`:
+- Reproduce first: a failing test, a failing integrity scenario or a live check
+  that shows the defect. No reproduction, no fix: record what was tried.
+- Find the root cause (CLAUDE.md names the module that owns each rule). Fix it
+  there, not at one screen.
+- Add the regression test; confirm it fails with the fix stashed.
+- Write a **claim**: what changed, what behavior is now true, which screens,
+  records and calculations depend on it, and the evidence for each.
+
+## Stage 2: verify (independent, adversarial)
+
+A separate subagent with a fresh context does this. It is given the diff, the
+claim and this section, and NOT the developer's reasoning. Its brief: **try to
+prove the claim wrong and find what else the change broke.** It must:
+- Re-run the regression test and the touched suites itself; never accept the
+  developer's output.
+- Exercise the behavior for real: a browser (Playwright, desktop 1280 px and
+  phone 390 px with touch, per T2) on the isolated stack or the deployed app as
+  the smoke account; read the stored row straight from the database with the
+  account's own token; recompute every dependent figure independently (the
+  integrity oracle, `tests/integrity/oracle.ts`, or arithmetic by hand); open
+  every dependent screen without a reload and after one.
+- Look for consequences: run the integrity scenarios of every data type the
+  diff touches (`docs/INTEGRITY_MAP.md`), a reload, a second device (a second
+  browser context), a profile switch, cancel and undo paths, and the AI chat
+  asked about the changed records.
+- Answer `APPROVE` or `REJECT` with evidence for each point. A point it could
+  not check is `not verified`, never approved. REJECT sends the item back to
+  stage 1 (one more attempt counts against `max_attempts_per_item`).
+
+Passing unit tests or existing code never makes a feature verified (owner,
+2026-11-27 and 2026-11-30).
+
+## Deep integrity audit (every 6 hours)
+
+Within the run's time budget, and without overloading Supabase (the smoke
+account is limited to 60 writes/min; take the gate lock, CLAUDE.md "After you
+push"; read-only SQL capped at 10 short queries an audit, each with
+`statement_timeout` 5 s, and never against real users' row contents, counts
+only):
+1. **Generate new workflows.** Write at least five realistic user workflows not
+   yet in `WORKFLOWS.md`, mixing domains (Chat, Executive, Finance, Calendar,
+   Assets, Liabilities, Tasks, Habits, Trackers, Documents, Artifacts, Notes,
+   Journal, AI modes) and actions: create, edit, delete, restore, cancel,
+   navigate, search, refresh, switch profile, switch device. Prefer the gaps in
+   `docs/INTEGRITY_MAP.md` and the dashboard's coverage section.
+2. **Run them** as the smoke account in a real browser, desktop and phone, with
+   database assertions and independent calculations. Add the ones worth
+   keeping as integrity scenarios (`tests/integrity/scenarios/`).
+3. **AI chat freshness, every audit:** edit a record on its screen, then ask
+   chat about it; delete one, then ask again; restore it, then ask again. Chat
+   must quote the current values and never a deleted record.
+4. **Detectors:** wrong redirects, buttons that do nothing, wrong totals,
+   stale caches, duplicate rows, missing data, unneeded reloads, misleading AI
+   replies, phone layout problems (overflow, hidden controls, sideways scroll),
+   one fact shown differently on two pages.
+5. **Run** `npm run integrity` (or the shards relevant to what changed since
+   the last audit) and the read-only integrity counts (orphans, duplicates,
+   RLS) the dashboard uses.
+Each confirmed problem goes to `OPEN_ISSUES.md` with how it was observed and
+becomes a request at its priority level. Set `state.last_audit_at`.
+
+## Recording
+
+- `LEDGER.md`: date, item, commit, tests run, verifier verdict.
+- `WORKFLOWS.md`: each workflow run, with its last result and date.
+- Store `verifications`: one row per feature checked — `{feature, area,
+  status: verified|failed|partial|assumed, method: [browser, db, oracle,
+  screens, chat], evidence, verified_sha, verified_at, run}`. `verified` only
+  when the verifier checked behavior, not code. A row older than the deploy it
+  names reads as outdated on the dashboard.
+- Store `runs`: `{started_at, finished_at, kind, outcome, summary, commits,
+  deploy_sha, tests, verdict, minutes}`. Tests are what ran, with counts.
+- Screenshots: `docs/autonomy/evidence/<date>/<slug>.png`, smoke account only;
+  linked from the verification row.
+- Update the request or command with status and result.
+
+## Guardrails (from the owner, verbatim)
+
+> Never fabricate test results, bypass mandatory release gates, modify real
+> customer data during testing, or expose private information. Require approval
+> for destructive database operations and other irreversible high-risk changes.
+> Enforce execution budgets and prevent uncontrolled retry loops.
+
+- A result is reported only from a command that ran in this run, with its
+  output. A check that could not run is reported as not run.
+- No `--no-verify`, no skipped or quarantined tests, no force-push to `main`.
+- Destructive SQL (DROP, TRUNCATE, DELETE/UPDATE not limited to the smoke or
+  isolated accounts, a migration that removes data) is never applied: the item
+  is `blocked` with the exact SQL in `result` for the owner. Additive,
+  reversible migrations may be applied after they pass on the isolated stack.
+- Tests write only as the smoke account or on the isolated stack.
+- No customer data, emails, keys or tokens in commits, issues, logs, run rows
+  or the dashboard: counts and ids only.
+- Budgets: `budget_work_runs_per_day` (12), one run at a time (the lock),
+  `budget_minutes_per_run` (60), `max_attempts_per_item` (3), then `blocked`.

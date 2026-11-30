@@ -276,16 +276,14 @@ scenario({
       const tg = target!;
       const ask = () => ctx.api("POST", "/workspace/modes/insights", { modeId: tg.id, tabId: tg.tabId });
       await ageKeptRun(ctx, tg.id, tg.tabId, 45);
-      // Opening a page never waits on the model: what is on file comes back at once, and `stale` tells the screen to ask for a new one behind it.
+      // `stale` (a kept answer over a day old) tells the screen to ask for a new one behind it; a fresh one carries no such mark.
       const fresh = (r: any) => r.status === 200 && r.data?.kept === true && r.data?.stale !== true;
       ctx.check("derived", fresh(await ask()), "45 minutes on with nothing changed: still the kept answer, and nothing to renew");
       const t = must(await ctx.api("POST", "/tasks", { title: `${T} Replace the smoke alarm battery`, dueDate: day(-9), priority: "high" }), "a new overdue task");
       ctx.cleanup(() => ctx.api("DELETE", `/tasks/${t.id}`));
       await new Promise((r) => setTimeout(r, 2600)); // the server's view of the versions is refreshed every ~2 s
-      const shown = await ask();
-      ctx.check("derived", shown.status === 200 && shown.data?.kept === true && shown.data?.stale === true, "a task was added and the answer was 45 minutes old: the kept findings come back at once, marked to be renewed", `${shown.status} kept=${shown.data?.kept} stale=${shown.data?.stale}`);
-      const redone = await ctx.api("POST", "/workspace/modes/insights", { modeId: tg.id, tabId: tg.tabId, force: true });
-      ctx.check("derived", redone.status === 200 && redone.data?.kept === false && redone.data?.at !== shown.data?.at, "…and the screen's request behind it works them out again", `${redone.status} kept=${redone.data?.kept}`);
+      const redone = await ask();
+      ctx.check("derived", redone.status === 200 && redone.data?.kept === false, "a task was added and the answer was 45 minutes old: it is worked out again", `${redone.status} kept=${redone.data?.kept} stale=${redone.data?.stale}`);
       const e = must(await ctx.api("POST", "/expenses", { amount: 7.25, category: "dining", description: `${T} Coffee`, date: day(0) }), "an expense");
       ctx.cleanup(() => ctx.api("DELETE", `/expenses/${e.id}`));
       if (!tg.access.includes("finance")) {

@@ -374,21 +374,24 @@ export async function modeInsights(input: { modeId: unknown; tabId: unknown; for
   let versionsNow: Record<string, number> | null = null;
   try { versionsNow = versionsForSources(mode.access, await (storage as any).getDataVersions?.()); } catch { versionsNow = null; }
   const answerKept = (): ModeInsightsAnswer => ({ ok: true, items: last!.items, read: last!.read, focus: focusNow, at: last!.at, kept: true });
+  let moved = false;
   if (insightStands(last, focusNow, now, forced ? INSIGHT_MIN_GAP_MS : INSIGHT_MAX_AGE_MS)) {
     // Under a day old — but the records it stands on may have moved since.
     // Then it is worked out again, at most once per INSIGHT_CHANGED_GAP_MS.
-    const moved = !forced && !!versionsNow && dataMovedSince(last!.versions, versionsNow)
+    moved = !forced && !!versionsNow && dataMovedSince(last!.versions, versionsNow)
       && now.getTime() - Date.parse(last!.at) >= INSIGHT_CHANGED_GAP_MS;
     if (!moved) return answerKept();
   }
+  // The same question's last answer is better than no page (Rule 7): shown, dated, when a new one cannot be had.
+  const lastForThisQuestion = !!last && (last.focus ?? focusNow) === focusNow;
   // Opening the page never waits on the model when an answer to this question
-  // is on file — a day old, or standing on records that have since moved: the
-  // kept one is shown, marked stale, and the screen asks for a new one (force)
-  // behind it. No model: the kept answer still shows.
-  if (!forced && insightStands(last, focusNow, now, Number.POSITIVE_INFINITY)) {
+  // is on file but over a day old: it is shown, marked stale, and the screen
+  // asks for a new one (force) behind it. An answer whose records moved is
+  // worked out again now (above). No model: the kept answer still shows.
+  if (!forced && !moved && insightStands(last, focusNow, now, Number.POSITIVE_INFINITY)) {
     return { ...answerKept(), stale: hasModel() };
   }
-  if (!hasModel()) return fail(503, NO_MODEL);
+  if (!hasModel()) return lastForThisQuestion ? answerKept() : fail(503, NO_MODEL);
   const data = await modeDataBlock(mode);
   if (data.read.length === 0) return fail(400, "There is nothing on file in what this mode may read yet. Add some records, or let it read more in Settings.");
   const system = `${modeSystem(mode, "")}\n\nYou are answering one question from the user's records and returning ONLY JSON: ` +
@@ -404,7 +407,11 @@ export async function modeInsights(input: { modeId: unknown; tabId: unknown; for
   const parse = (raw: string) => parseModeInsights(raw, data.read);
   let out = await askParsed("mode insights", system, question, 1400, parse, MODE_INSIGHT_MODEL(), 1);
   if ("failed" in out) out = await askParsed("mode insights (second model)", system, question, 2200, parse, undefined, 1);
-  if ("failed" in out) return fail(502, out.failed === "model" ? MODEL_FAILED : "The AI did not return a usable answer. Please try again.");
+  if ("failed" in out) {
+    // Opening the tab never trades a page of findings for an error; Refresh says what went wrong.
+    if (lastForThisQuestion && !forced) return answerKept();
+    return fail(502, out.failed === "model" ? MODEL_FAILED : "The AI did not return a usable answer. Please try again.");
+  }
   const at = now.toISOString();
   // Kept for the next time the tab is opened. A failed save never fails the answer.
   try {

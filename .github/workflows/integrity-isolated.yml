@@ -46,6 +46,12 @@ jobs:
           - { name: chat, only: '^(chat-tools|chat|equivalence)\.' }
     name: isolated (${{ matrix.shard.name }})
     steps:
+      # The isolated stack publishes host ports 54321-54326 and the app 5199.
+      # Those are inside the kernel's ephemeral range, so an outgoing connection
+      # (npm ci, the browser download, docker pulls) could take one first and
+      # the container would fail to bind. Reserve them before anything connects.
+      - name: Reserve the stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=5199,54321-54326
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:

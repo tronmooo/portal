@@ -28,7 +28,8 @@ export type IntegrityKind =
   | "conflicting_canonical_facts"
   | "validation_failed"
   | "owner_unresolved"
-  | "idempotent_replay";
+  | "idempotent_replay"
+  | "update_not_stored";
 
 export interface IntegrityRecord {
   kind: IntegrityKind;
@@ -69,7 +70,7 @@ export function logIntegrity(input: Omit<IntegrityRecord, "at"> & { at?: string 
   try {
     ring.push(record);
     if (ring.length > RING_SIZE) ring.splice(0, ring.length - RING_SIZE);
-    const caught = new Set<IntegrityKind>(["validation_failed", "owner_unresolved", "idempotent_replay", "scope_mismatch"]);
+    const caught = new Set<IntegrityKind>(["validation_failed", "owner_unresolved", "idempotent_replay", "scope_mismatch", "update_not_stored"]);
     const level = caught.has(record.kind) ? "warn" : "error";
     logger[level]("integrity", `[integrity:${record.kind}] ${record.message}`, {
       ...(record.entityType ? { entityType: record.entityType } : {}),

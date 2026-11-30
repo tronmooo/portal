@@ -430,7 +430,35 @@ That includes WHERE a record sits: the parent named in a confirmation is the
 saved row's own parent (`verifyProfileWrite` → `FieldReceipt.parentName`,
 "Assets → Tutorial Camera → 50mm Lens"), and the model's line about placement
 is dropped (2026-11-24: chat named a different parent than the lens had).
-*Guards:* `tests/chat-liability-one-record.test.ts`, `tests/profile-field-canon.test.ts`.
+**A bill edit from chat confirms what the bill now holds.** `update_obligation`
+applies every change one call carries (Auto Pay and an amount together), writes
+only `OBLIGATION_EDITABLE_KEYS`, names anything else in `notApplied`, and
+answers with `saved`, a read-back of the stored bill; a call that changed
+nothing is an error, never "updated". An end date ("for the next two years")
+is `recurrenceEnd`, stored by an edit as it is by a create. A holding with no
+owner at all is the account holder's on the Assets / Liabilities lists
+(`isOwnerlessHolding`, `client/src/lib/holding-visibility.ts`), as it already
+is in net worth. (2026-11-29: "Spotify Premium updated — $10/month, autopay
+on, through November 29, 2028": only Auto Pay was stored, on a bill no screen
+listed.)
+**Every chat update is confirmed against the record, for every tool.** (Owner,
+2026-11-29: "make sure stuff like this doesn't happen in the future with
+different scenarios".) The envelope (`finalizeToolResult`, `server/ai-envelope.ts`)
+compares the record BEFORE and AFTER each `update_*` call with the `changes`
+that were asked (`changeReceipt`, `shared/change-receipt.ts`): a key the record
+does not show is listed in `notApplied` / `verification.changes_not_stored`,
+an update that stored nothing is `success: false`, and each one is logged
+(`[integrity:update_not_stored]`). A tool that answers from its own read-back
+(`saved`, `fieldReceipt`, `paymentReceipt`) is left to it. A new update tool
+gets this for free by being in `TOOL_ENTITY`; never return "updated" from a
+branch that skipped part of the request. A bill nobody owns is also in the
+Self-scoped server reads (`getObligations(profileIds)`).
+*Not covered:* an ownerless LOAN's dates on a Self-scoped calendar
+(`profileAndOwnerIds` has no owner default); an Auto Pay-only call on a loan
+has no record id, so the envelope does not re-check it (the tool reads back).
+*Guards:* `tests/chat-liability-one-record.test.ts`, `tests/profile-field-canon.test.ts`,
+`tests/chat-bill-update-confirms-what-was-stored.test.ts`,
+`tests/update-confirms-stored-changes.test.ts`.
 
 **L3. A rate is a percent, and the record says so.** `interestRate` is stored
 as a percent (6.25) beside the marker `_interestRateUnit: "percent"`
@@ -1754,12 +1782,13 @@ changes without generating excessive AI requests"). A kept run carries the
 server's data versions for the domains its mode's sources map to
 (`MODE_SOURCE_DOMAINS`, `versionsForSources`, `shared/ai-modes.ts`). On
 opening, the server compares them with the current ones (`dataMovedSince`):
-moved AND the run is at least `INSIGHT_CHANGED_GAP_MS` old → the kept run
-comes back at once marked `stale` (a page never waits on the model), and the
-screen asks for the new one behind it, once per kept run; otherwise the kept
-run answers as it is. A change to something the mode may not read is no reason
-to ask. Versions that could not be read are "nothing known to have moved" (the
-kept run stands). The modes' own keys follow the `preferences` domain
+moved AND the run is at least `INSIGHT_CHANGED_GAP_MS` old → it is worked out
+again; otherwise the kept run answers. (A kept run over a day old is different:
+it comes back at once marked `stale` and the screen asks for the new one
+behind it.) A change to something the mode may not read is no reason to ask.
+Versions that could not be read are "nothing known to have moved" (the kept
+run stands), and a non-forced redo that fails returns the kept run. The modes'
+own keys follow the `preferences` domain
 (`DERIVED_KEY_SHAPES`, `client/src/lib/cache-bus.ts`), so a mode made, changed
 or deleted on one device shows on another without a reload.
 *Guards:* `tests/ai-modes-intel.test.ts`, `tests/sync-rules-invalidation.test.ts`.
