@@ -23,7 +23,7 @@ compose_up db
 until [ "$(docker inspect -f '{{.State.Health.Status}}' isolated-db-1 2>/dev/null)" = "healthy" ]; do sleep 2; done
 # the image creates these roles; this run's password lets auth and REST sign in
 until docker exec isolated-db-1 psql -U supabase_admin -d postgres -q -v ON_ERROR_STOP=1 \
-  -c "alter user authenticator with password '$ISOLATED_DB_PASSWORD'; alter user supabase_auth_admin with password '$ISOLATED_DB_PASSWORD'; alter user supabase_storage_admin with password '$ISOLATED_DB_PASSWORD';" >/dev/null 2>&1; do sleep 2; done
+  -c "alter user authenticator with password '$ISOLATED_DB_PASSWORD'; alter user supabase_auth_admin with password '$ISOLATED_DB_PASSWORD'; alter user supabase_storage_admin with password '$ISOLATED_DB_PASSWORD'; alter user supabase_admin with password '$ISOLATED_DB_PASSWORD';" >/dev/null 2>&1; do sleep 2; done
 compose_up mail auth rest
 for _ in $(seq 1 60); do curl -s -o /dev/null --noproxy '*' -f http://127.0.0.1:54323/health && break; sleep 2; done
 if [ "$(docker exec isolated-db-1 psql -U supabase_admin -d postgres -Atc "select count(*) from pg_tables where schemaname='public'")" = "0" ]; then
@@ -38,6 +38,16 @@ for b in documents profile-photos; do
     -H "apikey: $ISOLATED_SERVICE_KEY" -H "Authorization: Bearer $ISOLATED_SERVICE_KEY" -H "Content-Type: application/json" \
     -d "{\"id\":\"$b\",\"name\":\"$b\",\"public\":false}"
 done
+# The migration pipeline's files (migrations/ from PIPELINE_CUTOFF_VERSION on,
+# scripts/db/migration-safety.ts) on top of schema.sql, so the app is tested
+# WITH every migration that is waiting to reach production. They are
+# re-runnable by rule, so one already folded into schema.sql applies again
+# harmlessly. A migration that fails here, adds an unallowed security finding
+# or cannot be re-run stops the stack (and the run) here.
+( cd ../.. && DATABASE_URL="postgres://supabase_admin:${ISOLATED_DB_PASSWORD}@127.0.0.1:54322/postgres" \
+    MIGRATION_CREATED_BY=isolated-stack NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost \
+    npx tsx scripts/db/migrate.ts verify | grep -v '^  notice:' )
+docker restart isolated-rest-1 >/dev/null   # pick up what they added
 [ -f .run/gateway.pid ] && kill "$(cat .run/gateway.pid)" 2>/dev/null || true
 nohup node gateway.mjs > .run/gateway.log 2>&1 &
 echo $! > .run/gateway.pid

@@ -11,6 +11,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: [
+      'tests/db-migration-safety.test.ts',
       'tests/liability-interest-expense-once.test.ts',
       'tests/finance-expense-date.dom.test.tsx',
       'tests/workflow-matrix.test.ts',
@@ -472,6 +473,7 @@ export default defineConfig({
       'tests/one-food-one-entry.test.ts',
       'tests/chat-one-food-one-entry.test.ts',
       'tests/live-gate-rate-limit.test.ts',
+      'tests/live-gate-read-your-writes.test.ts',
       'tests/intent-plan-activity-reports.test.ts',
       'tests/no-intent-veto.test.ts',
       'tests/shared-activity-routing.test.ts',
@@ -693,6 +695,8 @@ export default defineConfig({
       'tests/read-breaker.test.ts',
       'tests/read-rate-limit.test.ts',
       'tests/integrity-shards.test.ts',
+      // The Project Status dashboard snapshot the hourly runs rebuild (docs/autonomy/DASHBOARD.md).
+      'tests/autonomy-dashboard-snapshot.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,

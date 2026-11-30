@@ -6,6 +6,13 @@ This file is the instruction set every run follows; change the system by
 changing this file. The Project Status dashboard
 (https://claude.ai/artifact/Gm99T17GBz9fK9T4jz8LD6) is the control panel; its
 shared store holds the controls, lock, queue, verification ledger and run log.
+**`DASHBOARD.md` is the contract between the two**: what every button makes a
+run do, and which run step keeps every section of the page true. A run follows
+this file and that one together. Where the scheduled task's own prompt differs from
+these two files (it is older and cannot be edited in place), these files win:
+for example SQL goes through the migration pipeline, never to the owner as a
+blocked request, and every run updates the dashboard before it releases the
+lock.
 This directory is the durable development memory. **This repository is public:
 nothing private goes in it** (CLAUDE.md, "Data and credentials").
 
@@ -33,6 +40,7 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
 | Generated user workflows and their last result | `docs/autonomy/WORKFLOWS.md` |
 | Screenshots and reports from runs | `docs/autonomy/evidence/<yyyy-mm-dd>/` (smoke-account data only) |
 | Rollback | `docs/ROLLBACK.md` |
+| Database migrations (how SQL reaches production) | `docs/autonomy/MIGRATIONS.md`, `.github/workflows/db-migrations.yml` |
 
 ## One run, in order
 
@@ -41,15 +49,18 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
 2. **Lock.** Read `lock`. Held and `expires_at` in the future: log
    `skipped (locked)`, stop. Else write `{holder: <session>, acquired_at,
    expires_at: now + budget_minutes_per_run}` pinned with `if_version`; a
-   conflict means another run won: stop.
+   conflict means another run won: stop. Then write this run's `runs` row at
+   once (`kind: running`, DASHBOARD.md section 2), and close any older row
+   still `running` whose lock has expired as `abandoned`.
 3. **Budget.** Count today's (UTC) rows in `runs` with kind `work` or `audit`.
    At `budget_work_runs_per_day`: log `skipped (daily budget)`, release, stop.
    A run that is cut off by a usage limit logs `skipped (usage limit)`; after
    two such runs in a day the run sets `state.budget_work_runs_per_day` to the
    number already done that day and says so in the run row.
-4. **Commands**, oldest first: `start`/`resume` → running; `pause` → paused
-   (log, release, stop); `continuous_on`/`off`; `full_audit` and
-   `fix_all_confirmed` become this run's work. Mark each `done` with a result.
+4. **Commands**, oldest first, exactly as DASHBOARD.md section 1 says:
+   `start`/`resume` → running; `pause` → paused (log, release, stop);
+   `continuous_on`/`off`; `full_audit` and `fix_all_confirmed` become this
+   run's work; anything else is `refused`. Close each with a result.
 5. **Discover.** Always, cheaply: open GitHub issues titled "Production
    monitor alert", "Production is not serving main" or opened by the integrity
    workflows; failed checks on `main`; Vercel runtime errors since the last run
@@ -72,7 +83,9 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
    and their files. Never edit a file an open PR changes; take the next item.
 8. **Develop** (stage 1, below).
 9. **Verify** (stage 2, below). Release only on an APPROVE verdict.
-10. **Release** under the standing rule: merge to `main` when every required
+10. **Release** under the standing rule (a migration first: see
+    `docs/autonomy/MIGRATIONS.md`, "Release order with app code"; confirm it
+    in production's ledger before recording it): merge to `main` when every required
     check is green, push, apply additive SQL it needs, wait for Vercel,
     `curl -s https://portol.me/api/version` must report the merge commit, then
     `Production serves main` and `Live E2E (deployed app)` green.
@@ -80,7 +93,11 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
     production. A red gate, a failed probe, or a jump in runtime errors on the
     new build not explained within minutes: roll back per `docs/ROLLBACK.md`
     (promote the previous deployment, then revert on `main`), record why.
-12. **Record** (below), release the lock.
+12. **Record** (below) and **update the dashboard** (DASHBOARD.md sections
+    2–4: run row, monitor status, next run time, requests, verifications,
+    and the snapshot when a table changed or a release happened), check it
+    (section 6), then release the lock. An idle or skipped run still writes
+    section 2.
 
 ## Stage 1: develop
 
@@ -160,6 +177,9 @@ becomes a request at its priority level. Set `state.last_audit_at`.
 - Screenshots: `docs/autonomy/evidence/<date>/<slug>.png`, smoke account only;
   linked from the verification row.
 - Update the request or command with status and result.
+- Snapshot tables (features, sync, queue, memory, evidence, scenarios,
+  dependencies): edit `docs/autonomy/dashboard/curated.json`, rebuild and
+  upload (DASHBOARD.md section 4).
 
 ## Guardrails (from the owner, verbatim)
 
@@ -171,10 +191,18 @@ becomes a request at its priority level. Set `state.last_audit_at`.
 - A result is reported only from a command that ran in this run, with its
   output. A check that could not run is reported as not run.
 - No `--no-verify`, no skipped or quarantined tests, no force-push to `main`.
-- Destructive SQL (DROP, TRUNCATE, DELETE/UPDATE not limited to the smoke or
-  isolated accounts, a migration that removes data) is never applied: the item
-  is `blocked` with the exact SQL in `result` for the owner. Additive,
-  reversible migrations may be applied after they pass on the isolated stack.
+- **SQL goes through the migration pipeline, never a connector**
+  (`docs/autonomy/MIGRATIONS.md`). A run writes the change as a re-runnable
+  file in `migrations/` (dated 2026-11-30 or later) and merges it; the
+  **Database migrations** workflow tests it on the isolated database, applies
+  routine (additive) files itself, and holds destructive, data-changing and
+  security-sensitive files for the owner's approval in GitHub. A run never
+  calls Supabase `apply_migration` and never writes through `execute_sql`
+  (read-only queries are fine). A file waiting for approval: mark the request
+  `blocked` with "waiting for the owner's approval in GitHub" and the run link,
+  and move on. Destructive SQL is never written to get past a problem; if the
+  owner asked for a data change, it is its own guarded file (count first,
+  refuse more rows than were approved).
 - Tests write only as the smoke account or on the isolated stack.
 - No customer data, emails, keys or tokens in commits, issues, logs, run rows
   or the dashboard: counts and ids only.

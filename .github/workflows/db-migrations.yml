@@ -1,0 +1,291 @@
+name: Database migrations
+
+# The pipeline that applies Supabase migrations (owner, 2026-11-30: "Permanently
+# resolve the Supabase migration approval bottleneck … Implement a secure GitHub
+# Actions and Supabase CLI migration deployment pipeline"). Runbook:
+# docs/autonomy/MIGRATIONS.md.
+#
+#   1. verify    — the isolated database (tests/isolated: production's schema
+#                  structure, no rows) gets every pipeline migration on top;
+#                  each must apply, add no unallowed security finding, and be
+#                  re-runnable; then the app from this commit starts on it and
+#                  its schema expectations must hold. No secrets.
+#   2. plan      — reads production's ledger: what is pending and each one's
+#                  lane (scripts/db/migration-safety.ts).
+#   3. apply-routine  — environment `production-db`: applies the routine
+#                  (additive) migrations in order, each in one transaction with
+#                  the security findings compared before and after.
+#   4. apply-approved — environment `production-db-approval` (required
+#                  reviewer: the owner): destructive, data-changing or
+#                  security-sensitive migrations wait here for the owner's
+#                  "Approve and deploy", then apply in order.
+#   5. production — the ledger has them, the deployed app reports no missing
+#                  table or column, tests/isolated/schema.sql is refreshed from
+#                  production, and an issue says what waits or what failed.
+#
+# Credentials: the database URL is the environment secret SUPABASE_DB_URL,
+# readable only by jobs in those two environments, which only `main` may
+# deploy to. It is never printed (scripts/db/migrate.ts redacts it).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "migrations/**"
+      - "scripts/db/**"
+      - ".github/workflows/db-migrations.yml"
+  pull_request:
+    paths:
+      - "migrations/**"
+      - "scripts/db/**"
+      - ".github/workflows/db-migrations.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrations-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: verify (isolated database)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Reserve the stack's ports
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=5199,54321-54326
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - name: Safety rules (unit tests)
+        run: npx vitest run tests/db-migration-safety.test.ts
+      - name: Isolated stack with every pipeline migration applied
+        run: tests/isolated/up.sh
+      - name: The app from this commit starts on it, and its schema expectations hold
+        run: |
+          set -a; . tests/isolated/.run/app.env; set +a
+          PORT=5199 nohup npm run dev > tests/isolated/.run/server.log 2>&1 &
+          for _ in $(seq 1 90); do curl -sf -o /dev/null http://127.0.0.1:5199/api/version && break; sleep 2; done
+          npx tsx tests/isolated/schema-check.ts
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: db-migrations-verify
+          path: test-results/db-migrations/
+          retention-days: 30
+
+  plan:
+    name: plan (production ledger)
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production-db
+    outputs:
+      configured: ${{ steps.config.outputs.configured }}
+      pending: ${{ steps.plan.outputs.pending }}
+      needs_approval: ${{ steps.plan.outputs.needs_approval }}
+    steps:
+      - name: Configuration
+        id: config
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::The production-db environment has no SUPABASE_DB_URL secret yet: nothing was applied (docs/autonomy/MIGRATIONS.md, 'One-time setup')."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v6
+        if: steps.config.outputs.configured == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.config.outputs.configured == 'true'
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+        if: steps.config.outputs.configured == 'true'
+      - id: plan
+        if: steps.config.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: npx tsx scripts/db/migrate.ts plan
+
+  setup-needed:
+    name: setup needed
+    needs: plan
+    if: needs.plan.outputs.configured == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const title = "Database migrations need attention";
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = `The migration pipeline is not configured yet, so nothing was applied (${run}). One-time setup: docs/autonomy/MIGRATIONS.md, "One-time setup" — the environments production-db and production-db-approval, each with the secret SUPABASE_DB_URL. After that, any push that touches migrations/ (or "Run workflow" on Database migrations) applies what is pending.`;
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
+            const existing = open.find((i) => i.title === title && !i.pull_request);
+            if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ ...context.repo, title, body });
+
+  apply-routine:
+    name: apply (routine)
+    needs: plan
+    if: needs.plan.outputs.configured == 'true' && needs.plan.outputs.pending != ''
+    runs-on: ubuntu-latest
+    environment: production-db
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      waiting: ${{ steps.apply.outputs.waiting }}
+      applied: ${{ steps.apply.outputs.applied }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - id: apply
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: npx tsx scripts/db/migrate.ts apply --lane routine
+      - name: Ask the owner for approval (an issue; GitHub also notifies the environment's reviewer)
+        if: steps.apply.outputs.waiting != ''
+        uses: actions/github-script@v8
+        env:
+          WAITING: ${{ steps.apply.outputs.waiting }}
+        with:
+          script: |
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const title = "Database migrations need attention";
+            const body = `Waiting for your approval: ${process.env.WAITING.split(",").join(", ")}.\n\nOpen ${run}, press "Review deployments", tick production-db-approval and press "Approve and deploy". The run's summary lists why each one needs you. Rejecting leaves them unapplied.\n\nRunbook: docs/autonomy/MIGRATIONS.md`;
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
+            const existing = open.find((i) => i.title === title && !i.pull_request);
+            if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ ...context.repo, title, body });
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: db-migrations-apply-routine
+          path: test-results/db-migrations/
+          retention-days: 90
+
+  apply-approved:
+    name: apply (owner-approved)
+    needs: apply-routine
+    if: needs.apply-routine.outputs.waiting != ''
+    runs-on: ubuntu-latest
+    # Required reviewer: the owner. The job does not start, and cannot read the
+    # secret, until they press "Approve and deploy" on this run.
+    environment: production-db-approval
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - name: Configuration
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::The production-db-approval environment has no SUPABASE_DB_URL secret yet (docs/autonomy/MIGRATIONS.md)."
+            exit 1
+          fi
+      - env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: npx tsx scripts/db/migrate.ts apply --lane approval
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: db-migrations-apply-approved
+          path: test-results/db-migrations/
+          retention-days: 90
+
+  production:
+    name: verify production
+    needs: [plan, apply-routine, apply-approved]
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    environment: production-db
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - name: Ledger (fails while a routine migration is still pending)
+        id: status
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: npx tsx scripts/db/migrate.ts status
+      - name: The deployed app reports no missing table or column
+        run: |
+          # Vercel may still be deploying the commit that expects them: retry.
+          for i in 1 2 3 4 5 6; do npx tsx tests/live-schema-drift-check.ts && exit 0; sleep 30; done
+          exit 1
+      - name: Refresh tests/isolated/schema.sql from production
+        if: needs.apply-routine.outputs.applied != '' || needs.apply-approved.result == 'success'
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs"; import pg from "pg";
+            const db = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
+            await db.connect();
+            const r = await db.query(fs.readFileSync("tests/isolated/dump-schema.sql", "utf8"));
+            const text = Object.values(r.rows[0])[0];
+            if (typeof text !== "string" || !text.includes("-- @@section tables")) { console.error("unexpected dump"); process.exit(1); }
+            fs.writeFileSync("tests/isolated/schema.sql", text.endsWith("\n") ? text : text + "\n");
+            await db.end();
+          '
+          if git diff --quiet -- tests/isolated/schema.sql; then echo "schema.sql already current"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tests/isolated/schema.sql
+          git commit -m "Isolated schema: refresh from production after database migrations" -m "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          for i in 1 2 3 4; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep $((i * 5)); done
+          exit 1
+      - name: Close the attention issue when everything is applied, or say what failed
+        if: always()
+        uses: actions/github-script@v8
+        env:
+          WAITING: ${{ needs.apply-routine.outputs.waiting }}
+          APPROVED_RESULT: ${{ needs.apply-approved.result }}
+          ROUTINE_RESULT: ${{ needs.apply-routine.result }}
+          STATUS_RESULT: ${{ steps.status.outcome }}
+        with:
+          script: |
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const title = "Database migrations need attention";
+            const failed = process.env.ROUTINE_RESULT === "failure" || process.env.APPROVED_RESULT === "failure" || process.env.STATUS_RESULT === "failure";
+            const stillWaiting = !!process.env.WAITING && process.env.APPROVED_RESULT !== "success";
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
+            const existing = open.find((i) => i.title === title && !i.pull_request);
+            if (!failed && !stillWaiting) {
+              if (existing) {
+                await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body: `Resolved by ${run}: every pipeline migration is applied and production reports nothing missing.` });
+                await github.rest.issues.update({ ...context.repo, issue_number: existing.number, state: "closed" });
+              }
+              return;
+            }
+            const body = failed
+              ? `A migration run failed, or an approval was rejected: ${run}. A failed migration changed nothing (each runs in one transaction). The run's summary names the migration and the reason.\n\nRunbook: docs/autonomy/MIGRATIONS.md`
+              : `Still waiting for approval: ${process.env.WAITING.split(",").join(", ")} (${run}).`;
+            if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ ...context.repo, title, body });

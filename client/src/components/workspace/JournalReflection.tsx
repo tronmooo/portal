@@ -26,12 +26,16 @@ import { aiErrorText } from "@/components/workspace/WorkspaceShell";
 
 const ACCENT = "262 70% 62%";
 export const reflectionKey = (entryId: string | null) => ["/api/workspace/journal/entries", entryId, "reflection"] as const;
+/** apiRequest throws "<status>: <body>". */
+const isUnavailable = (err: unknown) => /^503\b/.test(String((err as any)?.message ?? ""));
 const url = (entryId: string) => `/api/workspace/journal/entries/${entryId}/reflection`;
 
 export interface ReflectionController {
   /** The saved reflection: undefined while loading, null when there is none. */
   saved: SavedJournalReflection | null | undefined;
   loadFailed: boolean;
+  /** The server answered "not available yet" (503), not a failure to read. */
+  unavailable: boolean;
   retryLoad: () => void;
   open: boolean;
   busy: boolean;
@@ -60,7 +64,8 @@ export function useJournalReflection(opts: { entryId: string | null; text: strin
     enabled: !!entryId,
     queryFn: () => apiRequest("GET", url(entryId!)).then((r) => r.json()),
     staleTime: 5 * 60_000,
-    retry: 1,
+    // A 503 is "not available yet" (the store is not there): asking again at once changes nothing.
+    retry: (n, err) => n < 1 && !isUnavailable(err),
     retryDelay: 500,
   });
   // Another entry: the panel belongs to the one it was opened on. A new entry
@@ -94,7 +99,9 @@ export function useJournalReflection(opts: { entryId: string | null; text: strin
   };
 
   return {
-    saved, loadFailed: query.isError && !query.data, retryLoad: () => void query.refetch(),
+    saved, loadFailed: query.isError && !query.data,
+    unavailable: query.isError && !query.data && isUnavailable(query.error),
+    retryLoad: () => void query.refetch(),
     open, busy, error, canReflect,
     press: () => {
       if (open) { setOpen(false); return; }
@@ -205,6 +212,11 @@ export function JournalReflectionPanel({ ctl, onOpenDay }: { ctl: ReflectionCont
             <div className="py-4 text-sm" data-testid="journal-reflection-error">
               <p className="text-destructive">{ctl.error}</p>
               <button type="button" className="mt-2 h-8 px-3 rounded-full border border-border text-xs" onClick={ctl.regenerate}>Try again</button>
+            </div>
+          ) : ctl.unavailable && !s ? (
+            <div className="py-4 text-sm" data-testid="journal-reflection-unavailable">
+              <p className="text-muted-foreground">AI Reflection isn't switched on for your account yet. Your entry is saved and nothing you wrote is affected — try again in a little while.</p>
+              <button type="button" className="mt-2 h-8 px-3 rounded-full border border-border text-xs" onClick={ctl.retryLoad}>Try again</button>
             </div>
           ) : ctl.loadFailed && !s ? (
             <div className="py-4 text-sm" data-testid="journal-reflection-load-error">
