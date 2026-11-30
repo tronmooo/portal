@@ -704,6 +704,10 @@ export default defineConfig({
       'tests/integrity-shards.test.ts',
       // The Project Status dashboard snapshot the hourly runs rebuild (docs/autonomy/DASHBOARD.md).
       'tests/autonomy-dashboard-snapshot.test.ts',
+      // Routes no test drove (2026-11-30): the real auth gate, cron secret and admin gate.
+      'tests/account-access-routes.test.ts',
+      'tests/cron-routes.test.ts',
+      'tests/reset-password-page.dom.test.tsx',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,
