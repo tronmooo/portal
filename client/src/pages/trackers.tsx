@@ -1,3 +1,4 @@
+import { ArtifactCard, documentToUnified } from "@/components/artifacts/ArtifactCard";
 import { changedFieldsOnly } from "@shared/field-patch";
 import { BROWSER_TIMEZONE as TRACKER_TZ } from "@/lib/queryClient";
 import { resolveLiabilityDueDate, deriveScheduleFields } from "@shared/liability-schedule";
@@ -7388,104 +7389,35 @@ export default function TrackersPage() {
             <p className="text-xs text-muted-foreground mt-1">Upload files or ask Portol to save documents</p>
           </div>
         ) : (() => {
-          const DOC_TYPE_HSL: Record<string, string> = {
-            medical: '0 72% 51%', insurance: '213 72% 51%', legal: '270 60% 55%',
-            financial: '142 60% 45%', identity: '38 92% 50%', warranty: '25 80% 54%',
-            receipt: '160 60% 45%', drivers_license: '38 92% 50%',
+          const profileNameById = new Map((profiles || []).map(p => [p.id, p.name] as const));
+          const resolveDocOwners = (ids?: string[] | null): string[] => {
+            const out: string[] = [];
+            for (const id of ids || []) { const n = profileNameById.get(id); if (n && !out.includes(n)) out.push(n); }
+            return out;
           };
-          const DOC_TYPE_EMOJI: Record<string, string> = {
-            medical: '🏥', insurance: '🛡️', legal: '⚖️', financial: '💰',
-            identity: '🆔', warranty: '🛠️', receipt: '🧾', drivers_license: '🚗',
-          };
-          const DOC_TYPE_ORDER: Record<string, number> = {
-            identity: 0, medical: 1, insurance: 2, legal: 3, financial: 4,
-            warranty: 5, receipt: 6, drivers_license: 7,
-          };
-          // Group documents by type
-          const docsByType: Record<string, typeof filteredDocuments> = {};
-          for (const doc of filteredDocuments) {
-            const t = doc.type || 'other';
-            (docsByType[t] = docsByType[t] || []).push(doc);
-          }
-          const sortedDocTypes = Object.keys(docsByType).sort((a, b) => {
-            const oa = DOC_TYPE_ORDER[a] ?? 99;
-            const ob = DOC_TYPE_ORDER[b] ?? 99;
-            return oa - ob || a.localeCompare(b);
-          });
-          // If only one type group, skip the sub-headers
-          const showTypeHeaders = sortedDocTypes.length > 1;
+          // The Artifacts grid (owner, 2026-11-30, with a screenshot: "I like
+          // the grid style, it should be in the documents tab"): ONE grid,
+          // newest first, each document drawn by the Artifacts card — a
+          // preview or the scan's photo, title, type and owner chips, what it
+          // holds, when, and share · ⋯ (Open, Delete…). Same component and the
+          // same document → card mapping as the Artifacts tab. The type chips
+          // above filter it; it is no longer split into one row per type.
+          const time = (d: any) => new Date(d?.createdAt || 0).getTime() || 0;
+          const docs = filteredDocuments.slice().sort((a, b) => time(b) - time(a) || (a.name || '').localeCompare(b.name || ''));
           return (
-            <div className="space-y-2">
-              {sortedDocTypes.map(docType => {
-                const docs = docsByType[docType];
-                const accentHslForType = DOC_TYPE_HSL[docType] || '25 80% 54%';
-                return (
-                  <div key={docType}>
-                    {showTypeHeaders && (
-                      <div className="mt-3">
-                        <SectionHeading
-                          title={docType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}
-                          icon={FileText}
-                          accent={accentHslForType}
-                          count={docs.length}
-                        />
-                      </div>
-                    )}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 items-stretch" style={{ gridAutoRows: 196 }}>
-                      {docs.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(doc => {
-                        const accentHsl = DOC_TYPE_HSL[doc.type] || '25 80% 54%';
-                        const linkedNames = (doc.linkedProfiles || []).map((pid: string) => (profiles || []).find(p => p.id === pid)?.name).filter(Boolean);
-                        const createdDate = new Date(doc.createdAt);
-                        const daysSince = Math.floor((Date.now() - createdDate.getTime()) / 86400000);
-                        // QA 2026-09-18 BUG-31: same predicate as the viewer's
-                        // "no file attached" card (shared/document-file), so a
-                        // discarded-photo receipt reads "No file", not "Image".
-                        const mimeShort = documentFormatLabel(doc);
-                        const docMeta = [
-                          { label: "Format", value: mimeShort },
-                          { label: "Added", value: createdDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) },
-                          ...(linkedNames.length > 0 ? [{ label: "Owner", value: linkedNames.join(', ') }] : []),
-                        ];
-                        return (
-                          <EntityCard
-                            key={doc.id}
-                            interactive
-                            accent={accentHsl}
-                            icon={FileText}
-                            title={doc.name}
-                            // No headline: a document has no number worth
-                            // shouting, and the type it used to shout is
-                            // already in the section heading above and in the
-                            // footer pill below.
-                            meta={docMeta}
-                            pills={
-                              <>
-                                <StatusPill accent={accentHsl} className="capitalize">{doc.type?.replace(/_/g, ' ') || 'doc'}</StatusPill>
-                                {daysSince <= 7
-                                  ? <StatusPill tone="good">New</StatusPill>
-                                  : <StatusPill tone="neutral">{daysSince}d ago</StatusPill>}
-                              </>
-                            }
-                            actions={
-                              <>
-                                <button onClick={stopProp(() => handleShareDoc(doc))} aria-label={`Share ${doc.name}`} className="text-muted-foreground/70 hover:text-foreground"><Share2 className="h-3.5 w-3.5" /></button>
-                                <button onClick={stopProp(() => setDocDeleteConfirmId(doc.id))} aria-label={`Delete ${doc.name}`} className="text-muted-foreground/70 hover:text-destructive"><X className="h-3.5 w-3.5" /></button>
-                              </>
-                            }
-                            data-testid={`global-doc-${doc.id}`}
-                            onPointerDown={() => prefetchDocument(doc.id, doc.mimeType)}
-                            onClick={() => setViewingDoc(doc)}
-                            role="button"
-                            tabIndex={0}
-                            aria-label={`View document: ${doc.name}`}
-                            onKeyDown={onEnterOrSpace(() => setViewingDoc(doc))}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="grid gap-3 grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-testid="documents-artifact-grid">
+              {docs.map(doc => (
+                <div key={doc.id} className="min-w-0 grid" data-testid={`global-doc-${doc.id}`} onPointerDown={() => prefetchDocument(doc.id, doc.mimeType)}>
+                  <ArtifactCard
+                    item={documentToUnified(doc as any, resolveDocOwners)}
+                    actions={{
+                      onOpen: () => setViewingDoc(doc),
+                      onTogglePin: () => {},
+                      onDelete: () => setDocDeleteConfirmId(doc.id),
+                    }}
+                  />
+                </div>
+              ))}
             </div>
           );
         })())}

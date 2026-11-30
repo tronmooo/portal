@@ -1815,12 +1815,20 @@ share, ⋯). Every count comes from the one filter pipeline: Total is the
 rendered set, Files + Notes & reports add up to it, each chip's count is what
 pressing it shows. View and sort are per-device conveniences that never hide a
 row. A star is the artifact's own `pinned` flag.
-The List row is the owner's design (2026-11-26): a real preview (an uploaded
-PDF's first page / a scan's photo through `DocumentThumb` — the shared blob
-loader, only once the row is near the screen; else the artifact drawn small),
-the title, "Kind · Format · when" (`rowKindLine`, `rowWhen`), two lines, tags,
-then star · **Send** · ⋯ (top right from `sm`, beside the tags on a phone). A
-preview never takes the row's width (the live check measures it).
+The List view is the owner's design (2026-11-30, two screenshots; it
+replaced the 2026-11-26 preview rows): the dashboard's Documents table — one
+card per person (initials, name, "N items"; the account holder first, an item
+with no owner is theirs), then one compact line per item: icon · name · TYPE
+badge (a document's own type, else the artifact's kind; under the name on a
+phone) · date · delete (opens the confirm, Rule 8). No previews in it
+(`groupByOwner`, `rowTypeLabel`, `ArtifactListTable`).
+The Grid card is ONE component, `ArtifactCard`
+(`components/artifacts/ArtifactCard.tsx`), and a document becomes a card
+through `documentToUnified`: the Linked hub's Documents tab
+(`/linked?tab=documents`, `trackers.tsx`) draws its grid with it too (owner,
+same day: "I like the grid style, it should be in the documents tab"). Never
+fork a second document card.
+*Guards:* `tests/artifact-viewer.dom.test.tsx`, `tests/documents-tab-artifact-grid.dom.test.tsx`.
 
 ## Touch rules (the app is used on a phone; a mouse click proves nothing about a finger)
 
