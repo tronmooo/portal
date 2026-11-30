@@ -1,4 +1,5 @@
 import { logger } from "./logger";
+import { isTrackerCategoryVisible } from "@shared/hidden-tracker-categories";
 import { DETAIL_DEFS_PREF, RECORD_DETAILS_PREFIX, parseDefinitions, parseRecordDetails, parseRecordDetailsKey, recordDetailsKey } from "@shared/record-details";
 import { dedupeActivityRows } from "@shared/activity-description";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -2561,7 +2562,10 @@ export class MemStorage implements IStorage {
 
     return {
       totalProfiles: filterActive ? ids.length : this.profiles.size,
-      totalTrackers: trackers.length,
+      // The count is what the tracker list shows (Rule 1): a legacy
+      // finance-category tracker is hidden from /api/trackers, so it is not
+      // counted either (2026-11-27: "9 trackers" beside a list of 1).
+      totalTrackers: trackers.filter((t: any) => isTrackerCategoryVisible(t.category)).length,
       totalTasks: tasks.length,
       activeTasks: tasks.filter(t => (t.status || "").trim().toLowerCase() !== "done").length,
       totalExpenses: expenses.reduce((sum, e) => sum + e.amount, 0),

@@ -236,6 +236,18 @@ async function run(browser: any, mode: "desktop" | "phone", routes: Array<{ path
     () => api("POST", "/documents", { name: "Page Check Receipt", type: "receipt", mimeType: "image/png", fileData: PNG }), (id) => api("POST", `/documents/${id}/purge`));
   const artifact = await ensure(await firstId("/artifacts", (a) => a.type === "doc"), "A saved document",
     () => api("POST", "/artifacts", { type: "doc", title: "Page Check Document", content: "<p>Opened by the page check.</p>" }), (id) => api("DELETE", `/artifacts/${id}`));
+  // An AI mode to open (AM6). Built by the fixed rules' proposal and saved
+  // WITHOUT its analysis tabs: those ask the model on open by design (AM15),
+  // which is the mode checks' business, not "does the page open clean".
+  const mode = await ensure(null, "An AI mode", async () => {
+    const gen = await api("POST", "/workspace/modes/generate", { description: "Page check: a simple helper for my tasks" });
+    const proposal = gen.data?.mode;
+    if (!gen.ok || !proposal) return { ok: false, status: gen.status, data: null };
+    const tabs = (proposal.tabs as any[]).filter((tab) => tab.kind !== "insights");
+    const saved = await api("POST", "/workspace/modes", { mode: { ...proposal, name: "Page Check Mode", tabs, checkins: [] } });
+    const made = (saved.data?.modes as any[] | undefined)?.find((m) => m.name === "Page Check Mode");
+    return { ok: saved.ok && !!made, status: saved.status, data: made ?? null };
+  }, (id) => api("DELETE", `/workspace/modes/${id}`));
   const routes: Array<{ path: string; name: string }> = [
     { path: "/dashboard", name: "Dashboard" }, { path: "/dashboard/executive", name: "Dashboard · Executive" },
     { path: "/dashboard/daily", name: "Dashboard · Daily" }, { path: "/chat", name: "Chat" },
@@ -247,6 +259,8 @@ async function run(browser: any, mode: "desktop" | "phone", routes: Array<{ path
     { path: "/artifacts", name: "Artifacts" }, { path: "/details", name: "Details" }, { path: "/settings", name: "Settings" },
     { path: "/workspace/notes", name: "Notes workspace" }, { path: "/workspace/journal", name: "Journal workspace" },
     { path: "/workspace/fill", name: "Fill In workspace" }, { path: "/editor/new/doc", name: "New document" },
+    // WordWorkspacePage and ModesWorkspacePage had no live browser check (2026-11-30).
+    { path: "/workspace/word", name: "Word workspace" }, { path: "/workspace/modes", name: "AI Modes" },
     { path: "/privacy", name: "Privacy" }, { path: "/terms", name: "Terms" },
   ];
   const record = (id: string | null, path: (id: string) => string, name: string) => {
@@ -260,6 +274,7 @@ async function run(browser: any, mode: "desktop" | "phone", routes: Array<{ path
   record(document, (id) => `/documents/${id}`, "A document");
   record(document, (id) => `/documents/${id}/review`, "A document's review");
   record(artifact, (id) => `/editor/${id}`, "A saved document in the editor");
+  record(mode, (id) => `/workspace/mode/${id}`, "An AI mode's workspace (ModeWorkspacePage)");
 
   const browser = await chromium.launch();
   try {

@@ -382,10 +382,10 @@ export const MODEL: EntityModel[] = [
   {
     key: "access", label: "Account, sign-in, export / import",
     stores: ["auth.users", "auth_rate_limits", "every table (export / delete all)"],
-    routes: [/^\/api\/auth/, /^\/api\/export/, /^\/api\/import/, /^\/api\/data/],
+    routes: [/^\/api\/auth/, /^\/api\/export/, /^\/api\/import/, /^\/api\/data/, /^\/api\/account/],
     tools: [],
     derived: [],
-    dependents: ["DELETE /api/data/all removes every row of the account"],
+    dependents: ["DELETE /api/data/all removes every row of the account", "POST /api/account/delete removes every row AND the sign-in"],
     screens: ["/settings", "/reset-password"],
   },
   {

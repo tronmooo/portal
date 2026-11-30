@@ -5,6 +5,7 @@
 // the entityId extraction in processMessage read raw keys off the result).
 import { describe, it, expect } from "vitest";
 import { finalizeToolResult, buildTurnVerifyContext, classifyOperation } from "../server/ai-envelope";
+import { getIntegrityRecords, clearIntegrityRecords } from "../server/integrity-log";
 
 const PROFILES = [
   { id: "self-1", type: "self", name: "Me" },
@@ -63,6 +64,20 @@ describe("finalizeToolResult", () => {
     expect(env.verification.database_record_exists).toBe(true);
     expect(env.verification.duplicate_count).toBe(1);
     expect(env.verification.profile_isolation_valid).toBe(true);
+  });
+
+  it("a same-named task is logged as an anomaly; a second identical expense is not (I14)", async () => {
+    clearIntegrityRecords();
+    const tasks = stubStorage({ getTasks: async () => [{ id: "t1", title: "Buy milk" }, { id: "t0", title: "Buy milk" }] });
+    await finalizeToolResult("create_task", "create_task", { title: "Buy milk" }, { id: "t1", title: "Buy milk" }, buildTurnVerifyContext(tasks));
+    expect(getIntegrityRecords(10, "duplicate_write")).toHaveLength(1);
+
+    clearIntegrityRecords();
+    const money = stubStorage({ getExpenses: async () => [{ id: "e1", description: "Coffee", amount: 4 }, { id: "e0", description: "Coffee", amount: 4 }] });
+    const env = await finalizeToolResult("create_expense", "create_expense", { description: "Coffee" }, { id: "e1", description: "Coffee" }, buildTurnVerifyContext(money));
+    expect(env.verification.database_record_exists).toBe(true);
+    expect(env.verification.duplicate_count).toBe(1); // still counted, as a diagnostic
+    expect(getIntegrityRecords(10, "duplicate_write")).toHaveLength(0);
   });
 
   it("create: isolation flags a linked profile that is not the user's", async () => {

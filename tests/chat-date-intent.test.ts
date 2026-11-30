@@ -9,7 +9,7 @@
 //    moved the existing December 3 "Lunch with Sam" to tomorrow).
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
-import { bareWeekdayMeansToday, correctBareWeekday, asksForAChange, changesWhen } from "../shared/chat-date-intent";
+import { correctDayOfNextMonth, bareWeekdayMeansToday, correctBareWeekday, asksForAChange, changesWhen } from "../shared/chat-date-intent";
 
 const FRI = "2026-11-27"; // a Friday
 const NEXT_FRI = "2026-12-04";
@@ -88,5 +88,21 @@ describe("a new statement does not move what exists", () => {
     const src = fs.readFileSync(`${process.cwd()}/server/ai-engine.ts`, "utf8");
     expect(src).toContain("isHabitDoneOn(habit as any, todayStr) && todays.length > 0");
     expect(src).toMatch(/saysAgain = \/\\b\(\?:again\|twice\|second/);
+  });
+});
+
+describe("the Nth of next month is the month after this one", () => {
+  it("fixes the wrong month (production, 2026-11-30: filed under January on Nov 30)", () => {
+    expect(correctDayOfNextMonth("2027-01-03", "book club on the 3rd of next month at 7pm", "2026-11-30")).toBe("2026-12-03");
+    expect(correctDayOfNextMonth("2026-12-15", "dinner next month on the 15th", "2026-12-10")).toBe("2027-01-15");
+  });
+  it("leaves a right answer, another day number, and other phrasings alone", () => {
+    expect(correctDayOfNextMonth("2026-12-03", "book club on the 3rd of next month", "2026-11-30")).toBeNull();
+    expect(correctDayOfNextMonth("2027-01-04", "book club on the 3rd of next month", "2026-11-30")).toBeNull();
+    expect(correctDayOfNextMonth("2027-01-03", "book club on January 3", "2026-11-30")).toBeNull();
+    expect(correctDayOfNextMonth("2027-01-03", "book club next month", "2026-11-30")).toBeNull();
+  });
+  it("never invents a day the month does not have", () => {
+    expect(correctDayOfNextMonth("2027-03-31", "pay rent on the 31st of next month", "2027-01-15")).toBeNull();
   });
 });

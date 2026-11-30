@@ -16,6 +16,9 @@ describe("dashboard snapshot", () => {
     expect(snapshot._snapshot_at).toBe("2026-11-30T00:00:00Z");
     for (const t of Object.keys(TABLE_COLUMNS)) {
       const rows = (snapshot[t] as { rows: unknown[] }).rows;
+      // A list of what is MISSING may be empty: since 2026-11-30 every route
+      // has a test, so "untested_routes" has no rows and that is the goal.
+      if (t === "untested_routes") { expect(Array.isArray(rows)).toBe(true); continue; }
       expect(rows.length, `${t} has rows`).toBeGreaterThan(0);
     }
   });

@@ -1,6 +1,6 @@
 // Routes for the AI boxes in the full-screen workspaces. Every one is a
 // read: it returns a proposal and writes nothing (server/workspace-ai.ts).
-import { answeredAiUnavailable } from "./ai-unavailable";
+import { answeredAiUnavailable, AI_UNAVAILABLE_HEADER } from "./ai-unavailable";
 import type { Express, Request, Response } from "express";
 import { isVersionKind, type VersionKind } from "@shared/content-versions";
 import { isMemoryApp, isModeMemoryApp, type AiMemory, type MemoryApp } from "@shared/ai-memory";
@@ -35,13 +35,27 @@ export const WORKSPACE_AI_PATHS = [
 
 type Limiter = (key: string, max: number) => boolean;
 
+/**
+ * Answers a refusal an AI function returned. "No AI provider" is the same
+ * state on every AI route (I20): 503, `code: "AI_UNAVAILABLE"`, marked with
+ * X-AI-Unavailable — the client's read breaker counts an unmarked 503 as a
+ * failing server. The sentence the screen shows is kept.
+ */
+async function refuse(res: Response, out: { status: number; error: string }) {
+  if (out.status === 503 && out.error === (await ai()).NO_MODEL) {
+    res.setHeader(AI_UNAVAILABLE_HEADER, "1");
+    return res.status(503).json({ error: out.error, code: "AI_UNAVAILABLE" });
+  }
+  return res.status(out.status).json({ error: out.error });
+}
+
 export function registerWorkspaceRoutes(app: Express, rateLimit: Limiter): void {
   const guard = (fn: (req: Request, res: Response) => Promise<any>) => async (req: Request, res: Response) => {
     const uid = (req as any).userId || req.ip || "anonymous";
     if (rateLimit(`workspace-ai:${uid}`, 12)) return res.status(429).json({ error: "Too many AI requests. Please wait a moment." });
     try {
       const out = await fn(req, res);
-      if (out && out.ok === false) return res.status(out.status).json({ error: out.error });
+      if (out && out.ok === false) return await refuse(res, out);
       res.json(out);
     } catch (err: any) {
       if (answeredAiUnavailable(err, res)) return;
@@ -73,7 +87,7 @@ export function registerWorkspaceRoutes(app: Express, rateLimit: Limiter): void 
   const reflectSafe = (fn: (req: Request, uid: string) => Promise<any>) => async (req: Request, res: Response) => {
     try {
       const out = await fn(req, String((req as any).userId || ""));
-      if (out && out.ok === false) return res.status(out.status).json({ error: out.error });
+      if (out && out.ok === false) return await refuse(res, out);
       const { ok: _ok, ...body } = out;
       res.json(body);
     } catch (err: any) {

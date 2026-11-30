@@ -195,7 +195,7 @@ import { recordsAnOccurrence, whyNotReported } from "@shared/not-reported";
 import { toUserFacingError, stripInternalText, isInternalDirective } from "@shared/ai-message-kinds";
 import { existsClaimForAnotherName, existsClaimRetryInstruction } from "@shared/exists-claim";
 import { checkClaims, shouldRetryUnbackedWriteClaim, isRetryBackTalk, UNBACKED_WRITE_RETRY_INSTRUCTION, honestFailureReply, groundedSummary, describeMismatch, stripStaleCapabilityClaims, type ExecutedOperation } from "@shared/ai-claim-check";
-import { recordChatFailure } from "./ai-failure-log";
+import { recordChatFailure, REFUSED_BEFORE_EXECUTION } from "./ai-failure-log";
 import { detectMoodFromText } from "@shared/mood-detect";
 import { parseCaptureTarget, type CaptureKind } from "@shared/capture-target";
 import { generateTitle } from "./content-title";
@@ -254,7 +254,7 @@ import { stampSalvageProvenance } from "@shared/asset-salvage";
 import { goalRequestDiffers, goalConflictQuestion } from "@shared/goal-duplicate";
 import { explicitNewTrackerName, isTheNamedTracker } from "@shared/tracker-intent";
 import { retractsOwnClaim, RETRACTION_REPLY } from "@shared/chat-retraction";
-import { correctBareWeekday, asksForAChange, changesWhen } from "@shared/chat-date-intent";
+import { correctBareWeekday, correctDayOfNextMonth, asksForAChange, changesWhen } from "@shared/chat-date-intent";
 import { isHabitDoneOn } from "@shared/habit-schedule";
 import { withOwnerShare } from "@shared/owner-share";
 import { resolveLiabilityBalance as sharedLiabilityBalance, resolveAssetValue as sharedAssetValue, isAssetTabProfile } from "@shared/asset-value";
@@ -9132,6 +9132,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       {
         const fixed = correctBareWeekday(input.dueDate, (input as any).__userMessage, getUserToday(aiUserTimezone()));
         if (fixed) { logger.info("ai", `Task date ${input.dueDate} → ${fixed}: the weekday named is today`); input.dueDate = fixed; }
+        const monthFixed = correctDayOfNextMonth(input.dueDate, (input as any).__userMessage, getUserToday(aiUserTimezone()));
+        if (monthFixed) { logger.info("ai", `Task date ${input.dueDate} → ${monthFixed}: "of next month" is the month after this one`); input.dueDate = monthFixed; }
       }
       // Resolve target profile BEFORE dedup so we can match by profile too
       let taskLinkedProfiles: string[] = [];
@@ -11838,6 +11840,12 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           logger.info("ai", `Event date ${input.date} → ${fixed}: the weekday named is today`);
           if (typeof input.endDate === "string" && input.endDate.slice(0, 10) === String(input.date).slice(0, 10)) input.endDate = fixed;
           input.date = fixed;
+        }
+        const monthFixed = correctDayOfNextMonth(input.date, (input as any).__userMessage, getUserToday(aiUserTimezone()));
+        if (monthFixed) {
+          logger.info("ai", `Event date ${input.date} → ${monthFixed}: "of next month" is the month after this one`);
+          if (typeof input.endDate === "string" && input.endDate.slice(0, 10) === String(input.date).slice(0, 10)) input.endDate = monthFixed;
+          input.date = monthFixed;
         }
       }
       // Validate required fields
@@ -19127,7 +19135,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
                 confidence: turnIntent.confidence,
               },
               toolSelected: toolUse.name,
-              toolResult: "blocked before execution",
+              toolResult: REFUSED_BEFORE_EXECUTION,
               mismatchType: routingViolation.mismatchType,
               detail: routingViolation.modelDirective,
             });
@@ -20083,7 +20091,10 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     // Persist every generated chart to the Artifacts tab so the user can reopen,
     // copy, and keep it (the full spec — data + KPIs + notes — is stored in
     // `content` so it re-renders identically without re-querying).
-    if (richCharts.length > 0) {
+    // Not on a question turn: a question changes nothing (Rule 1), so the chart
+    // is shown in the reply and not filed. The save used to be attempted and
+    // refused by the read-only budget, 17 times a week in the error log.
+    if (richCharts.length > 0 && turnScope.allowedMutations !== "none") {
       for (const chart of richCharts) {
         try {
           const chartTypeForArtifact = (["bar","line","area","pie"] as const).includes(chart.type as any) ? chart.type : "bar";

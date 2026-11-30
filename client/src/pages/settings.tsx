@@ -32,6 +32,7 @@ import { FinanceConnectionCard } from "@/components/finance/FinanceConnectionCar
 import { ConnectedAppsCard } from "@/components/settings/ConnectedAppsCard";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
+import { DeleteAccountSection } from "@/components/settings/DeleteAccountSection";
 import { useTheme, COLOR_PRESETS } from "@/components/theme-provider";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { localTodayISO } from "@/lib/dates";
@@ -457,8 +458,13 @@ export default function SettingsPage() {
       const res = await apiRequest("POST", "/api/import/bank-csv", { csv });
       const result = await res.json();
       if (result.error) throw new Error(result.error);
+      // Rows that could not be saved are said, never folded into "imported"
+      // (the server answers success with imported: 0 when every save failed).
+      const failedRows = Array.isArray(result.errors) ? result.errors.length : 0;
+      if (failedRows > 0 && !result.imported) throw new Error(`None of the rows could be saved (${failedRows} failed). Nothing was imported.`);
       setLastCsvImport(new Date().toLocaleString());
       const parts = [`${result.imported} expenses created`];
+      if (failedRows) parts.push(`${failedRows} could not be saved`);
       if (result.duplicates) parts.push(`${result.duplicates} already imported`);
       if (result.skippedCredits) parts.push(`${result.skippedCredits} deposits ignored`);
       if (result.skipped) parts.push(`${result.skipped} skipped`);
@@ -1025,6 +1031,7 @@ export default function SettingsPage() {
                 <Trash2 className="h-3.5 w-3.5 mr-1.5" /> Delete
               </Button>
             </div>
+            <DeleteAccountSection />
           </CardContent>
         </Card>
 

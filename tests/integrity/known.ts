@@ -51,12 +51,6 @@ export const KNOWN: Known[] = [
     evidence: "chat.money-records, preview a4f09e3, 2026-11-27 (replies recorded in test-results); server/ai-engine.ts set_budget / delete_budget",
   },
   {
-    kind: "discrepancy",
-    title: "The dashboard's tracker count includes trackers the tracker list does not show",
-    detail: "GET /api/stats counted 9 trackers for the smoke account while GET /api/trackers listed 1: eight live finance-shaped trackers (\"Regression Probe finance …\", from May) are counted but not listed. Two answers to \"how many trackers\" (Rule 1). Not changed: which of the two is intended is the owner's call.",
-    evidence: "production, 2026-11-27 (database rows vs /api/trackers vs /api/stats.totalTrackers)",
-  },
-  {
     kind: "sync",
     title: "Another device learns of a write on its next navigation, its return to the tab, or within 30 seconds — not instantly",
     detail: "There is no push channel. Every read carries the account's version map and the app asks for it on each in-app navigation, on return to the tab and twice a minute (lib/server-versions.ts); a domain another device moved is then read again. A screen that is simply left open can therefore show the old value for up to ~30 s.",

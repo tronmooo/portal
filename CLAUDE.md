@@ -2028,7 +2028,13 @@ reads pause during a burst of failures (`client/src/lib/read-breaker.ts`;
 writes never wait); and one account gets `READ_LIMIT_PER_MINUTE` reads per
 instance, refused before any database work. Never add a client loop that
 re-reads on what a response says without a bound.
-*Guards:* `tests/sync-version-loop.test.ts`, `tests/read-breaker.test.ts`,
+A version lookup that was in the air DURING a write comes back with the
+pre-write map: the memo keeps the per-domain maximum of what it learned
+meanwhile (`newerVersions`, `currentVersions`, `server/routes.ts`), or the
+instance is behind its own write for 2 s (isolated CI, 2026-11-30: "this
+month's income rose by 538.5, got 0").
+*Guards:* `tests/sync-version-loop.test.ts`, `tests/version-lookup-does-not-undo-a-write.test.ts`,
+`tests/read-breaker.test.ts`,
 `tests/read-rate-limit.test.ts`. *Load check (isolated stack, real browser:
 idle, writes elsewhere, version lookup failing, database down, recovery):*
 `npx tsx tests/isolated/request-rate-check.ts` — on the 2026-11-29 release it
@@ -2094,7 +2100,12 @@ removes nothing (`shared/chat-retraction.ts`). A weekday named on that weekday
 is TODAY unless "next" or the rest of the message says otherwise
 (`parseQuickWhen`, and the dated prompt line). This month's budgets are in
 chat's context (`budgetsContextLine`); a reply that argues with the system's
-retry instruction is never shown (`isRetryBackTalk`).
+retry instruction is never shown (`isRetryBackTalk`). "The Nth of next month" is
+the month after this one, whatever month the model chose
+(`correctDayOfNextMonth`, `shared/chat-date-intent.ts`; 2026-11-30: said on
+November 30, "the 3rd of next month" was filed under January). "Next
+<weekday>" said on another weekday is next week's (the prompt's rule); the
+owner has not ruled on it, so the chat check accepts either reading.
 *Guards:* `tests/goal-same-title-different-target.test.ts`,
 `tests/chat-retraction.test.ts`, `tests/chat-context-version.test.ts`.
 
@@ -2134,9 +2145,20 @@ requests share one creation, and an instance remembers "done" only after it
 exists (`ensureSelfProfile`, `server/self-profile-gate.ts`; 2026-11-29: it was
 fire-and-forget, so under load a new account's first answers had no Self, and
 a failed creation was never retried on that instance).
+**Deleting the account itself** (`POST /api/account/delete`, Settings →
+Delete Account; owner, 2026-11-29) asks for proof and fails safe: the typed
+`ACCOUNT_DELETE_CONFIRMATION`, the password re-checked on the server (a Google
+account: a sign-in in the last 10 minutes — `reauthenticateForDeletion`),
+3 tries an hour. Every row and file goes FIRST (`deleteAllUserData`); only
+when that fully succeeded is the sign-in deleted (`deleteAuthUser`), and its
+sessions are revoked. A partial wipe keeps the sign-in. Known limit: an access
+token already issued is verified locally on other instances until it expires
+(≤1 h); the deleting instance refuses it at once and the client signs out.
 *Guards:* `tests/password-reset-link-session.test.ts`,
-`tests/self-profile-before-first-answer.test.ts`; live on the isolated
-stack: `accounts.password-change-and-reset`, `accounts.signup-and-first-data`,
+`tests/self-profile-before-first-answer.test.ts`,
+`tests/account-delete-route.test.ts`, `tests/delete-account-section.dom.test.tsx`;
+live on the isolated
+stack: `accounts.delete-account`, `accounts.password-change-and-reset`, `accounts.signup-and-first-data`,
 `security.permissions`.
 
 **I19. The same intent through the screen and the chat is the same row.**

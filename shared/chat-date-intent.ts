@@ -51,3 +51,30 @@ export function changesWhen(changes: unknown): boolean {
   if (!changes || typeof changes !== "object") return false;
   return ["date", "time", "dueDate", "dueTime", "startDate", "endDate", "endTime", "start", "end"].some((k) => (changes as Record<string, unknown>)[k] !== undefined);
 }
+
+/**
+ * "the 3rd of next month" is the 3rd of the month AFTER this one — arithmetic,
+ * not a judgement. On the last day of November the model filed it under
+ * January (chat-variations check, production, 2026-11-30: the 7-day reference
+ * it is given was almost all December). Returns the right day when the message
+ * names exactly that and the model's date has the right day number in the
+ * wrong month; null otherwise (nothing else is second-guessed).
+ */
+export function correctDayOfNextMonth(date: unknown, message: unknown, todayISO: string): string | null {
+  const d = String(date ?? "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^\d{4}-\d{2}-\d{2}$/.test(todayISO)) return null;
+  const text = String(message ?? "").toLowerCase();
+  const m = text.match(/\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+of\s+next\s+month\b/)
+    ?? text.match(/\bnext\s+month\s+on\s+the\s+(\d{1,2})(?:st|nd|rd|th)?\b/);
+  if (!m) return null;
+  const dayNum = Number(m[1]);
+  if (!(dayNum >= 1 && dayNum <= 31)) return null;
+  const [y, mo] = todayISO.split("-").map(Number);
+  const ny = mo === 12 ? y + 1 : y;
+  const nm = mo === 12 ? 1 : mo + 1;
+  const daysInMonth = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  if (dayNum > daysInMonth) return null; // "the 31st of next month" in a 30-day month: not ours to invent
+  const want = `${ny}-${String(nm).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+  if (d === want) return null;
+  return Number(d.slice(8, 10)) === dayNum ? want : null;
+}
