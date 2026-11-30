@@ -140,6 +140,13 @@ scenario({
   id: "ui-gaps-a.ai-mode",
   title: "An AI Mode built from a description, saved once (double press), its Log tab's tracker created once on a tap, then the mode deleted in two taps (mouse and touch): the ai_modes row gains and loses exactly that mode, the tracker stays, every list follows without a reload",
   area: "AI Modes",
+  // Written against the builder's FIXED RULES (no model): it relies on the
+  // proposal they give (a Log tab with its tracker) and on an answer within
+  // seconds. On a deployed app the real model writes the proposal (25 s, and
+  // its own choice of tabs), so there it errored or failed on what the model
+  // happened to build (production, 2026-11-30). The model-built path is
+  // chat.ai-mode-talk-and-customize and tests/live-ai-modes-check.ts.
+  isolatedOnly: true,
   browser: true,
   covers: ["aiMode.create.ui", "aiMode.delete.ui", "tracker.create.ui"],
   requires: ["action", "db", "derived", "screen"],
