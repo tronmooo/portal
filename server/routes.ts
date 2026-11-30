@@ -6420,6 +6420,31 @@ Respond ONLY in JSON format:
 
       // Check cache first (2-hour TTL)
       const cacheKey = `profile_ai_${id}`;
+      // `prefer=cached` answers AT ONCE with whatever summary is stored, marked
+      // `stale` when it is out of date (older than the TTL, or written from other
+      // figures), or `pending` when there is none — never a model call. The page
+      // draws that and asks for a fresh one in a second request, so a summary
+      // never holds the card for the 4–9 s a generation takes (2026-11-29: the
+      // liability and account pages took 5–10 s to settle, almost all of it the
+      // summary). Without the flag the route behaves as before.
+      if (!force && req.query.prefer === "cached") {
+        const cached = await storage.getPreference(cacheKey);
+        let parsed: any = null;
+        try { parsed = cached ? JSON.parse(cached) : null; } catch { parsed = null; }
+        if (!parsed || !parsed.generatedAt) {
+          return res.json({ summary: null, actionItems: [], highlights: [], generatedAt: null, fingerprint: null, pending: true });
+        }
+        const age = Date.now() - new Date(parsed.generatedAt).getTime();
+        const fresh = parsed.fingerprint === fingerprint && age < 7200000;
+        return res.json({
+          summary: parsed.summary || "No summary available.",
+          actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : [],
+          highlights: Array.isArray(parsed.highlights) ? parsed.highlights : [],
+          generatedAt: parsed.generatedAt,
+          fingerprint: parsed.fingerprint ?? null,
+          ...(fresh ? {} : { stale: true }),
+        });
+      }
       if (!force) {
         const cached = await storage.getPreference(cacheKey);
         if (cached) {

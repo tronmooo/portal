@@ -301,6 +301,7 @@ import {
 import { Slider } from "@/components/ui/slider";
 import type { ProfileDetail, Profile, Document, TimelineEntry, Tracker } from "@shared/schema";
 import { apiRequest, queryClient, BROWSER_TIMEZONE } from "@/lib/queryClient";
+import { useAiSummaryRefresh, summaryUrl } from "@/hooks/useAiSummaryRefresh";
 import { invalidateDomains, patchQueries, patchProfileDetailList, composeRestores } from "@/lib/cache-bus";
 import { useResyncedState } from "@/hooks/useResyncedState";
 import { useProfileDocuments } from "@/hooks/useProfileDocuments";
@@ -1984,7 +1985,9 @@ function AISummaryCard({ profileId, profileType, profileUpdatedAt, valueFingerpr
     queryFn: async () => {
       const force = forceRef.current;
       forceRef.current = false;
-      const res = await apiRequest("GET", `/api/profiles/${profileId}/ai-summary${force ? "?force=true" : ""}`);
+      // Cached first (useAiSummaryRefresh): the stored summary at once, a
+      // stale or missing one rewritten by a second request.
+      const res = await apiRequest("GET", summaryUrl(profileId, force));
       return res.json();
     },
     enabled: !!profileId,
@@ -2020,6 +2023,10 @@ function AISummaryCard({ profileId, profileType, profileUpdatedAt, valueFingerpr
   // the old figure, F-56). The server compares the same fingerprint, so a
   // plain refetch is enough; the stale text stays visible, flagged, until
   // the new one lands.
+  // A stale or missing summary is rewritten by a second request; the stored
+  // one stays on screen meanwhile (hooks/useAiSummaryRefresh).
+  const { generating } = useAiSummaryRefresh(profileId, aiSummary as any);
+  const firstPending = !!(aiSummary as any)?.pending;
   const valueStale = !!aiSummary?.fingerprint && !!valueFingerprint && aiSummary.fingerprint !== valueFingerprint;
   useEffect(() => {
     if (valueStale && !isFetching) refetch();
@@ -2195,7 +2202,7 @@ function AISummaryCard({ profileId, profileType, profileUpdatedAt, valueFingerpr
   );
 
   if (compact) {
-    if (isLoading) {
+    if (isLoading || (firstPending && generating)) {
       return (
         <p className="flex items-center gap-2 px-1 text-[12px] text-muted-foreground" data-testid="ai-summary-generating">
           <RefreshCw className="h-3 w-3 animate-spin" /> Summarizing…
@@ -2209,7 +2216,7 @@ function AISummaryCard({ profileId, profileType, profileUpdatedAt, valueFingerpr
         <div className="flex items-center gap-2">
           <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
           <h2 className="flex-1 text-[14px] font-semibold tracking-tight">AI Asset Summary</h2>
-          {isFetching && <span className="text-[11px] text-primary" data-testid="ai-summary-updating">Updating summary…</span>}
+          {(isFetching || generating) && <span className="text-[11px] text-primary" data-testid="ai-summary-updating">Updating summary…</span>}
           <button type="button" className="h-6 w-6 shrink-0 grid place-items-center rounded text-muted-foreground hover:text-foreground disabled:opacity-50"
             onClick={handleRefresh} disabled={isFetching} aria-label="Refresh summary" title={`Written ${when}. Tap to refresh.`} data-testid="button-refresh-ai-summary">
             <RefreshCw className={`h-3 w-3 ${isFetching ? "animate-spin" : ""}`} />
@@ -2238,7 +2245,7 @@ function AISummaryCard({ profileId, profileType, profileUpdatedAt, valueFingerpr
   // summary is already loaded keeps `aiSummary`, so this falls through to the
   // normal render instead of blanking. For asset-like profiles keep the card so
   // the value lookup stays reachable; for everything else there's nothing to show.
-  if (!isLoading && !aiSummary) {
+  if (!isLoading && (!aiSummary || (firstPending && !generating))) {
     if (!canLookupValue) return null;
     return renderShell(
       <p className="text-xs text-muted-foreground" data-testid="text-ai-summary-unavailable">
@@ -2253,7 +2260,7 @@ function AISummaryCard({ profileId, profileType, profileUpdatedAt, valueFingerpr
   // we show only a small inline spinner instead of a tall skeleton that made the
   // whole Overview read as "still loading" for a few seconds. renderShell keeps
   // the header actions (Refresh / Look up value) reachable throughout.
-  if (isLoading) {
+  if (isLoading || (firstPending && generating)) {
     return renderShell(
       <div className="flex items-center gap-2 text-xs text-muted-foreground" data-testid="ai-summary-generating">
         <RefreshCw className="h-3 w-3 animate-spin" />
@@ -2262,7 +2269,7 @@ function AISummaryCard({ profileId, profileType, profileUpdatedAt, valueFingerpr
     );
   }
 
-  if (!aiSummary) return null;
+  if (!aiSummary || firstPending) return null;
 
   const generatedAgo = aiSummary.generatedAt
     ? formatTimeAgo(new Date(aiSummary.generatedAt))
@@ -2277,6 +2284,7 @@ function AISummaryCard({ profileId, profileType, profileUpdatedAt, valueFingerpr
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-primary" />
             <CardTitle className="text-sm font-semibold">AI Summary</CardTitle>
+            {generating && !valueStale && <span className="text-[11px] text-primary" data-testid="ai-summary-updating">Updating summary…</span>}
           </div>
           {headerActions}
         </div>
