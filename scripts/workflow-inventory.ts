@@ -60,7 +60,7 @@ export type Domain = (typeof DOMAINS)[number];
  *  guard test, so a new resource has to be placed before it ships. */
 const SEGMENT_DOMAIN: Record<string, Domain> = {
   auth: "Account & access", onboarding: "Account & access", "onboarding-status": "Account & access",
-  preferences: "Account & access", export: "Account & access", data: "Account & access",
+  preferences: "Account & access", export: "Account & access", data: "Account & access", account: "Account & access",
   public: "Account & access", "audit-log": "Account & access", import: "Account & access",
   profiles: "Profiles", "profile-types": "Profiles", "profile-bootstrap": "Profiles",
   relationships: "Profiles", "entity-links": "Profiles",
