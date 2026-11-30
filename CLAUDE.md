@@ -52,6 +52,16 @@ green. After a push to `main`:
   A fallback for a missing optional column must keep the feature working
   (`isMissingColumnError`), not switch it off.
   *Guard:* `tests/schema-expectations.test.ts`.
+- **SQL reaches production only through the migration pipeline**
+  (`docs/autonomy/MIGRATIONS.md`, `.github/workflows/db-migrations.yml`). A
+  migration is a re-runnable file in `migrations/` dated 2026-11-30 or later,
+  with no BEGIN/COMMIT; merging it to `main` applies it if it is routine
+  (additive), or holds it for the owner's approval in GitHub if it is
+  destructive, changes existing rows or touches security
+  (`scripts/db/migration-safety.ts`). Each file runs in one transaction with
+  the security findings compared before and after. Never use Supabase
+  `apply_migration` or write through `execute_sql` from a session.
+  *Guard:* `tests/db-migration-safety.test.ts`.
 - **Every door into the app is in the workflow matrix**
   (`docs/WORKFLOW_MATRIX.md`, from `npx tsx scripts/gen-workflow-matrix.ts`):
   each API route, chat tool and screen with the tests that reference it. A

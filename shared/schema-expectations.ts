@@ -64,6 +64,7 @@ export const EXPECTED_TABLES: ExpectedTable[] = [
   { table: "ownership_history", migration: "005_relationships_module.sql" },
   { table: "response_cache", migration: "20260731_response_cache.sql" },
   { table: "stripe_account_holders", migration: "20260805_stripe_financial_connections.sql" },
+  { table: "journal_reflections", migration: "20261130_journal_reflections.sql" },
   { table: "user_data_versions", migration: "010_user_data_versions.sql" },
   { table: "user_notifications", migration: "20260711_user_notifications.sql" },
 ];

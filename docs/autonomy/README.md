@@ -33,6 +33,7 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
 | Generated user workflows and their last result | `docs/autonomy/WORKFLOWS.md` |
 | Screenshots and reports from runs | `docs/autonomy/evidence/<yyyy-mm-dd>/` (smoke-account data only) |
 | Rollback | `docs/ROLLBACK.md` |
+| Database migrations (how SQL reaches production) | `docs/autonomy/MIGRATIONS.md`, `.github/workflows/db-migrations.yml` |
 
 ## One run, in order
 
@@ -72,7 +73,9 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
    and their files. Never edit a file an open PR changes; take the next item.
 8. **Develop** (stage 1, below).
 9. **Verify** (stage 2, below). Release only on an APPROVE verdict.
-10. **Release** under the standing rule: merge to `main` when every required
+10. **Release** under the standing rule (a migration first: see
+    `docs/autonomy/MIGRATIONS.md`, "Release order with app code"; confirm it
+    in production's ledger before recording it): merge to `main` when every required
     check is green, push, apply additive SQL it needs, wait for Vercel,
     `curl -s https://portol.me/api/version` must report the merge commit, then
     `Production serves main` and `Live E2E (deployed app)` green.
@@ -171,10 +174,18 @@ becomes a request at its priority level. Set `state.last_audit_at`.
 - A result is reported only from a command that ran in this run, with its
   output. A check that could not run is reported as not run.
 - No `--no-verify`, no skipped or quarantined tests, no force-push to `main`.
-- Destructive SQL (DROP, TRUNCATE, DELETE/UPDATE not limited to the smoke or
-  isolated accounts, a migration that removes data) is never applied: the item
-  is `blocked` with the exact SQL in `result` for the owner. Additive,
-  reversible migrations may be applied after they pass on the isolated stack.
+- **SQL goes through the migration pipeline, never a connector**
+  (`docs/autonomy/MIGRATIONS.md`). A run writes the change as a re-runnable
+  file in `migrations/` (dated 2026-11-30 or later) and merges it; the
+  **Database migrations** workflow tests it on the isolated database, applies
+  routine (additive) files itself, and holds destructive, data-changing and
+  security-sensitive files for the owner's approval in GitHub. A run never
+  calls Supabase `apply_migration` and never writes through `execute_sql`
+  (read-only queries are fine). A file waiting for approval: mark the request
+  `blocked` with "waiting for the owner's approval in GitHub" and the run link,
+  and move on. Destructive SQL is never written to get past a problem; if the
+  owner asked for a data change, it is its own guarded file (count first,
+  refuse more rows than were approved).
 - Tests write only as the smoke account or on the isolated stack.
 - No customer data, emails, keys or tokens in commits, issues, logs, run rows
   or the dashboard: counts and ids only.

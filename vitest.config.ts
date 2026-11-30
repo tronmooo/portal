@@ -11,6 +11,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: [
+      'tests/db-migration-safety.test.ts',
       'tests/liability-interest-expense-once.test.ts',
       'tests/finance-expense-date.dom.test.tsx',
       'tests/workflow-matrix.test.ts',
