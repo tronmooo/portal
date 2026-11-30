@@ -30,6 +30,10 @@ import { deleteDocumentEverywhere } from "./document-deletion";
 import { unpayBillOccurrence } from "./liability-payments";
 import { logIntegrity } from "./integrity-log";
 import { changeReceipt } from "@shared/change-receipt";
+import { TRANSACTION_ENTITY_TYPES } from "@shared/duplicate-guard";
+
+/** Entity types where a same-named sibling is ordinary, never an anomaly. */
+export const REPEATABLE_BY_RULE: ReadonlySet<string> = new Set([...TRANSACTION_ENTITY_TYPES, "journal"]);
 
 export interface ToolVerification {
   /** Post-write read-back: the record is visible in the database (creates/
@@ -664,7 +668,12 @@ export async function finalizeToolResult(
                 // the integrity log must count, not a diagnostic the model is
                 // told to keep quiet about. (Duplicate profiles are allowed
                 // by product policy for non-people — still worth counting.)
-                if (verification.duplicate_count > 0) {
+                // Not for records that may repeat by the owner's own rules: two
+                // identical expenses or paychecks are two transactions (I14),
+                // and a day holds several journal entries (J1). Raising those
+                // filled the production error list with alarms about nothing
+                // (10 in a week, 2026-11-30), hiding the ones that matter.
+                if (verification.duplicate_count > 0 && !REPEATABLE_BY_RULE.has(entityType)) {
                   logIntegrity({
                     kind: "duplicate_write",
                     message: `${toolName} created "${meta.name(row)}" alongside ${verification.duplicate_count} same-named ${entityType} row(s)`,
