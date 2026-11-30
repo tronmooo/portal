@@ -167,11 +167,21 @@ async function openDetail(s: any, date: string, id: string) {
   await s.page.waitForSelector(t("calendar-item-detail"), { timeout: 15000 });
   await s.page.waitForSelector(`${t("cal-detail-title")}, ${t("cal-edit-screen")}`, { timeout: 15000 });
 }
+// Closes whatever layer of the detail is showing, and KEEPS closing until the
+// detail is gone. One pass was enough on the local stack; on the deployed app a
+// Save is still settling when this runs, the pass pressed "back" from the
+// editor, found no Close button yet, and left the detail open over the
+// Calendar — the next click on a day then waited 30 s and the scenario errored
+// (ui-planning.recurring-event on production, 2026-11-28 and 2026-11-30).
 const closeDetail = async (s: any) => {
-  if (await s.page.locator(t("cal-action-sheet-close")).locator("visible=true").count()) await s.press(t("cal-action-sheet-close")).catch(() => undefined);
-  if (await s.page.locator(t("cal-edit-back")).locator("visible=true").count()) await s.press(t("cal-edit-back")).catch(() => undefined);
-  if (await s.page.locator(t("cal-close")).locator("visible=true").count()) await s.press(t("cal-close")).catch(() => undefined);
-  await hidden(s, t("calendar-item-detail"), 5000);
+  for (let pass = 0; pass < 8; pass++) {
+    if (!(await s.page.locator(t("calendar-item-detail")).locator("visible=true").count())) return;
+    if (await s.page.locator(t("cal-action-sheet-close")).locator("visible=true").count()) await s.press(t("cal-action-sheet-close")).catch(() => undefined);
+    else if (await s.page.locator(t("cal-edit-back")).locator("visible=true").count()) await s.press(t("cal-edit-back")).catch(() => undefined);
+    else if (await s.page.locator(t("cal-close")).locator("visible=true").count()) await s.press(t("cal-close")).catch(() => undefined);
+    await hidden(s, t("calendar-item-detail"), 1500);
+  }
+  if (await s.page.locator(t("calendar-item-detail")).locator("visible=true").count()) throw new Error("the calendar detail would not close");
 };
 /** Open the "+ event" form on either layout. */
 async function openEventForm(s: any) {
