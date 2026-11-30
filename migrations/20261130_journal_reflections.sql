@@ -1,3 +1,4 @@
+-- Re-triggered 2026-11-30 after SUPABASE_DB_URL was corrected (first run: password refused).
 -- AI Reflection on a journal entry (owner request 2026-11-30: "an optional
 -- button called AI Reflection inside each journal entry … Save the generated
 -- reflection alongside the journal entry so users can revisit it later").
