@@ -90,6 +90,8 @@ const _wsModesImport = () => import("@/pages/workspace-modes");
 const _wsModeImport = () => import("@/pages/workspace-mode");
 const _insightsImport = () => import("@/pages/insights");
 const _shareViewImport = () => import("@/pages/share-view");
+const _oauthAuthorizeImport = () => import("@/pages/oauth-authorize");
+const _integrationsImport = () => import("@/pages/integrations");
 const _detailsImport = () => import("@/pages/details");
 
 const ChatPage         = lazyWithRetry(_chatImport);
@@ -123,6 +125,13 @@ const FillWorkspacePage = lazyWithRetry(_wsFillImport);
 const WordWorkspacePage = lazyWithRetry(_wsWordImport);
 const InsightsPage     = lazyWithRetry(_insightsImport);
 const ShareViewPage    = lazyWithRetry(_shareViewImport);
+const OAuthAuthorizePage = lazyWithRetry(_oauthAuthorizeImport);
+const IntegrationsPage = lazyWithRetry(_integrationsImport);
+/** The Connect to Portol screen lives at a PATH (an OAuth client is sent to it), not a hash route. */
+const OAUTH_AUTHORIZE_PATH = "/oauth/authorize";
+const OAUTH_RETURN_KEY = "portol_oauth_return";
+const onOAuthAuthorize = () => window.location.pathname === OAUTH_AUTHORIZE_PATH;
+const onIntegrations = () => /^\/integrations\/?$/.test(window.location.pathname) || window.location.hash.startsWith("#/integrations");
 const DetailsPage      = lazyWithRetry(_detailsImport);
 
 // PERF-2 (2026-06-10): main-tab chunk preloads used to fire at module load,
@@ -300,7 +309,30 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     }
   }, [user, navigate]);
 
+  // Connect to Portol (/oauth/authorize): a sign-in that leaves the page
+  // (Google) comes back to the app's root, so the request is kept for the
+  // return — the address only, which holds no credential.
+  useEffect(() => {
+    if (loading) return;
+    try {
+      if (onOAuthAuthorize()) {
+        if (!user && authRequired) sessionStorage.setItem(OAUTH_RETURN_KEY, window.location.pathname + window.location.search);
+        else sessionStorage.removeItem(OAUTH_RETURN_KEY);
+        return;
+      }
+      if (!user) return;
+      const back = sessionStorage.getItem(OAUTH_RETURN_KEY);
+      if (back) {
+        sessionStorage.removeItem(OAUTH_RETURN_KEY);
+        if (back.startsWith(`${OAUTH_AUTHORIZE_PATH}?`)) window.location.replace(back);
+      }
+    } catch { /* storage unavailable */ }
+  }, [user, loading, authRequired]);
+
   // Allow public pages through without auth
+  if (onIntegrations()) {
+    return <Suspense fallback={<PageLoader />}><IntegrationsPage /></Suspense>;
+  }
   if (window.location.hash.startsWith("#/reset-password")) {
     return <Suspense fallback={<PageLoader />}><ResetPasswordPage /></Suspense>;
   }
@@ -327,10 +359,13 @@ function AuthGate({ children }: { children: React.ReactNode }) {
   }
 
   // If auth not required (SQLite mode), show app directly
-  if (!authRequired) return <>{children}</>;
+  if (!authRequired) return onOAuthAuthorize() ? <Suspense fallback={<PageLoader />}><OAuthAuthorizePage /></Suspense> : <>{children}</>;
 
   // Auth required but not signed in — show login
   if (!user) return <Suspense fallback={<PageLoader />}><AuthPage /></Suspense>;
+
+  // An outside app sent the person here to connect: the consent screen, not the app.
+  if (onOAuthAuthorize()) return <Suspense fallback={<PageLoader />}><OAuthAuthorizePage /></Suspense>;
 
   // Authenticated — show app
   return <>{children}</>;

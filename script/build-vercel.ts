@@ -171,6 +171,14 @@ export async function __traceSharp() { return import("sharp"); }
       { source: "/api/workspace/:path*", destination: "/api/ai" },
       // AI Mode check-ins call the model: the AI function has the time.
       { source: "/api/cron/mode-checkins", destination: "/api/ai" },
+      // The MCP endpoint runs chat's tools (server/mcp-routes.ts); OAuth
+      // discovery lives at well-known paths outside /api (server/mcp-oauth.ts).
+      { source: "/api/mcp", destination: "/api/ai" },
+      { source: "/.well-known/oauth-protected-resource", destination: "/api" },
+      { source: "/.well-known/oauth-protected-resource/:path*", destination: "/api" },
+      { source: "/.well-known/oauth-authorization-server", destination: "/api" },
+      { source: "/.well-known/oauth-authorization-server/:path*", destination: "/api" },
+      { source: "/.well-known/openid-configuration", destination: "/api" },
       { source: "/api/:path*", destination: "/api" },
       // SPA fallback: any non-asset, non-api, non-file path → index.html
       // Lets users refresh /dashboard, /trackers, /profiles/abc directly without hitting Vercel 404.

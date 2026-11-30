@@ -7809,6 +7809,68 @@ export async function executeTool(name: string, input: any, userId?: string): Pr
   }
 }
 
+/**
+ * One tool call from a door that is NOT a chat turn (the MCP server,
+ * server/mcp-server.ts), run the way a chat turn runs it: the input validated
+ * and normalized, a several-foods log split per food (Rule 11a), the record
+ * read before and after so the answer is what was STORED (L2), the write in
+ * the action ledger so "undo" can find it, and chat's context dropped.
+ *
+ * There is no typed user message here, so the checks that read the user's own
+ * words (`__userMessage`) do not run; the caller decides what the connection
+ * may do (shared/mcp-permissions `grantAllows`) BEFORE calling. Keys starting with
+ * `__` are chat's own context and are never accepted from outside.
+ */
+export async function runToolDirect(
+  name: string,
+  rawInput: Record<string, any> | null | undefined,
+  userId: string | undefined,
+  source: string = "mcp",
+  /** Rule 2: the request's identity, so a retry finds the ledger row the first run left. */
+  ids?: { requestId: string; operationId: string },
+  /** The caller's own reading of the tool as a read (the MCP door also treats the lookup tools chat files under their own action type as reads). */
+  treatAsRead?: boolean,
+): Promise<any> {
+  if (!TOOL_DEFINITIONS.some((t) => t.name === name)) return { error: `Unknown tool: ${name}` };
+  const cleaned: Record<string, any> = {};
+  for (const [k, v] of Object.entries(rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? rawInput : {})) {
+    if (!k.startsWith("__")) cleaned[k] = v;
+  }
+  // A read answers with what the tool returned: no write envelope, no ledger row.
+  const readOnly = READ_ONLY_TOOLS.has(name) || treatAsRead === true;
+  const parts = name === "log_tracker_entry"
+    ? await splitCombinedFoodLog(cleaned, "").catch(() => null)
+    : null;
+  const inputs = parts && parts.length > 0 ? parts : [cleaned];
+  const verifyCtx = buildTurnVerifyContext(storage);
+  const outcomes: any[] = [];
+  for (let part = 0; part < inputs.length; part++) {
+    const one = inputs[part];
+    const validation = validateToolInput(name, one);
+    if (!validation.valid) {
+      outcomes.push({ error: `Validation failed: ${validation.errors.join(". ")}` });
+      continue;
+    }
+    const input = validation.normalized;
+    const beforeRows = readOnly ? null : await captureBeforeRows(name, verifyCtx);
+    const raw = await executeTool(name, input, userId);
+    if (readOnly) { outcomes.push(raw); continue; }
+    invalidateContextCache(userId);
+    const actionType = mapToolToActionType(name);
+    const result = raw && !raw.error
+      ? await finalizeToolResult(name, actionType, input, raw, verifyCtx, beforeRows)
+      : raw;
+    // A create answered with the record that already existed wrote nothing:
+    // it leaves no ledger row, so "undo" can never remove the earlier record.
+    if (result && !result.error && result.success !== false && result.deduped !== true) {
+      await recordActionLog(verifyCtx, name, actionType, input, result, beforeRows, source,
+        ids ? { requestId: ids.requestId, operationId: part === 0 ? ids.operationId : `${ids.operationId}_p${part}` } : undefined);
+    }
+    outcomes.push(result);
+  }
+  return outcomes.length === 1 ? outcomes[0] : { results: outcomes, ...(outcomes.every((o) => o?.error) ? { error: "None of the entries were saved." } : {}) };
+}
+
 async function executeToolInner(name: string, input: any, userId?: string): Promise<any> {
   // DESTRUCTIVE RULE (shared/destructive-intent, security audit 2026-11-15):
   // a delete/merge/undo runs only when the USER'S OWN words asked for it, or
@@ -11381,6 +11443,11 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const kind = String(input.subjectKind || "").toLowerCase();
       const splits: Array<{ partyName: string; pct: number; role?: string }> = Array.isArray(input.splits) ? input.splits : [];
       if (!splits.length) return { error: "splits array is required" };
+      // Every split names its party and its share BEFORE anything is changed:
+      // a split with no name once made a person called "undefined" and
+      // replaced the owners with it (MCP verification, 2026-11-30).
+      const badSplit = splits.find((sp: any) => !sp || typeof sp.partyName !== "string" || !sp.partyName.trim() || !Number.isFinite(Number(sp.pct)));
+      if (badSplit) return { error: "Each split needs partyName (who) and pct (their share). Nothing was changed." };
       let subject: any;
       if (kind === "asset") {
         subject = profiles.find((p: any) => ["asset","vehicle","property"].includes(p.type) && (p.name.toLowerCase() === sNameLC || nameLooselyMatches(p.name, sNameLC)));
@@ -14341,6 +14408,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const today = getUserToday(aiUserTimezone());
       // Match by date (today/yesterday shorthand) or most recent if no date given
       let matchEntry = input.date ? entries.find(e => e.date === input.date) : null;
+      // A date that was NAMED and holds no entry deletes nothing. It used to
+      // fall back to today's or the newest entry: "delete the entry from
+      // 2020-01-01" removed today's (MCP verification, 2026-11-30).
+      if (!matchEntry && input.date) return { error: `No journal entry found for date "${input.date}". Nothing was deleted.` };
       if (!matchEntry) matchEntry = entries.find(e => e.date === today) ?? entries[entries.length - 1] ?? null;
       // Also filter by profile if specified
       if (input.forProfile && matchEntry) {

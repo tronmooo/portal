@@ -6,6 +6,7 @@ import { runWithActiveScope } from "./active-scope-context";
 import { ACTIVE_PROFILE_HEADER, parseActiveProfileIds } from "@shared/active-scope";
 import { createSharedRateLimiter } from "./auth-rate-limit";
 import { ensureSelfProfile, boundedWait } from "./self-profile-gate";
+import { authenticateMcpRequest } from "./mcp-routes";
 
 /** How long an account's first request waits for its Self profile. */
 const SELF_PROFILE_WAIT_MS = 4000;
@@ -345,6 +346,20 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     return runWithActiveScope(activeProfileIds, () => next());
   }
 
+  // The MCP endpoint (server/mcp-routes.ts) is reached by outside AI apps
+  // with a personal API key or an OAuth access token in the Authorization
+  // header — never an app session, and never a credential in the address:
+  // there is no `/api/mcp/<anything>` route at all.
+  if (req.path === "/mcp") return mcpCredentialAuth(req, res, next);
+  if (req.path.startsWith("/mcp/")) {
+    return res.status(404).json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "Not found. The MCP endpoint is /api/mcp; credentials go in the Authorization header." } });
+  }
+  // OAuth's public endpoints (server/mcp-oauth.ts): a client registering
+  // itself, exchanging a code or refreshing a token has no session.
+  if (req.path === "/oauth/token" || req.path === "/oauth/register" || req.path === "/oauth/revoke") {
+    return next();
+  }
+
   // Allow auth endpoints without auth
   // Note: mounted at /api so req.path is relative (e.g. /auth/config)
   if (req.path.startsWith("/auth/")) {
@@ -452,6 +467,19 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     console.error("Auth middleware error:", err);
     return res.status(401).json({ error: "Authentication failed", code: "AUTH_ERROR" });
   }
+}
+
+// ── Credential auth for /api/mcp ────────────────────────────────────────────
+async function mcpCredentialAuth(req: Request, res: Response, next: NextFunction) {
+  // A CORS preflight carries no credential.
+  if (req.method === "OPTIONS") return next();
+  const auth = await authenticateMcpRequest(req, res);
+  if (!auth) return; // answered: 401 / 429 / 503
+  req.userId = auth.userId;
+  (req as any).mcpAuth = auth;
+  const scopedStorage = createScopedStorage(auth.userId);
+  // The route sets the profile scope from the connection's grant.
+  requestStorageContext.run(scopedStorage, () => runWithActiveScope(null as any, () => next()));
 }
 
 /**
