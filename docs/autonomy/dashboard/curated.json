@@ -1,6 +1,6 @@
 {
  "_about": "Hand-kept tables of the Project Status dashboard snapshot. Runs edit these rows (docs/autonomy/DASHBOARD.md); scripts/autonomy/dashboard-snapshot.ts adds the tables it can derive and writes the file the dashboard reads. github_ci and prs here are only the fallback when GitHub cannot be read.",
- "_updated_at": "2026-11-30T01:35:00Z",
+ "_updated_at": "2026-11-30T08:00:00Z",
  "features": {
   "rows": [
    {
@@ -424,28 +424,20 @@
  "queue": {
   "rows": [
    {
-    "priority": "P0",
-    "kind": "SQL",
-    "title": "Apply missing migration: unique index on artifact share tokens",
-    "why": "Two artifacts could share a link token and the link would serve the wrong one",
-    "evidence": "migrations/20260918_artifact_share_token_unique.sql; pg_indexes has no artifacts_share_token_uq",
-    "next_step": "Check for duplicate tokens, then create the index"
-   },
-   {
-    "priority": "P0",
-    "kind": "Regression",
-    "title": "PR 90 fails 'Trackers lists the tracker made elsewhere'",
-    "why": "Main 6b0de9d passes the same shard, so the PR needs main merged in or a fix",
-    "evidence": "PR 90 check isolated (ui-records), 2 failed checks",
-    "next_step": "Merge main into PR 90, rerun ui-records"
+    "priority": "P1",
+    "kind": "Reliability",
+    "title": "Production monitor schedule never fired",
+    "why": "0 runs in 5 h after monitor.yml reached main; GitHub schedules here start hours late",
+    "evidence": "gh api actions/workflows/monitor.yml/runs total_count 0 (07:45 UTC); PR 98",
+    "next_step": "Merge PR 98 (runs after every deploy check); confirm monitor runs appear"
    },
    {
     "priority": "P1",
     "kind": "Bug",
-    "title": "Live tracker entries attached to deleted trackers",
-    "why": "Deleted tracker data still counts in places",
-    "evidence": "3 rows (live check); trigger trg_cascade_tracker_soft_delete absent in production",
-    "next_step": "Decide whether migration 20260729_tracker_entry_orphans should be applied, then clean the 3 rows"
+    "title": "Isolated ui-records shard fails intermittently",
+    "why": "Playwright timeouts and 'income rose by 538.5, got 0' on unrelated PRs",
+    "evidence": "PR 95 run 46347129847; dashboard request run-20261130-ui-records-flaky",
+    "next_step": "Decide whether income-to-date has a month-boundary bug or the test is timing-sensitive"
    },
    {
     "priority": "P1",
@@ -478,14 +470,6 @@
     "why": "Captures for deleted profiles are lost",
     "evidence": "captures_owner_profile_id_fkey, 14 times in 7 days",
     "next_step": "Guard owner id before insert"
-   },
-   {
-    "priority": "P1",
-    "kind": "Incomplete",
-    "title": "Land PR 91 (AI modes sync + CI port fix)",
-    "why": "Fixes the CI port clash that fails main's ui-planning-browser shard",
-    "evidence": "PR 91; main job failed binding port 54326",
-    "next_step": "Wait for CI on ec18fdc, then merge"
    },
    {
     "priority": "P2",
@@ -559,12 +543,26 @@
    },
    {
     "label": "Compiled",
-    "value": "2026-11-30T01:35:00Z"
+    "value": "2026-11-30T08:00:00Z"
    }
   ]
  },
  "memory_log": {
   "rows": [
+   {
+    "date": "2026-11-30",
+    "kind": "Fix",
+    "title": "Production monitor also runs after every deploy check (PR 98)",
+    "detail": "GitHub's 15-minute schedule had 0 runs in 5 h; monitor.yml now runs on workflow_run after Production serves main; runs probe production when it is silent",
+    "ref": "https://github.com/tronmooo/portal/pull/98"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Deployment",
+    "title": "Tracker soft-delete cascade and orphan cleanup applied by the pipeline",
+    "detail": "Ledger has 20261130_tracker_orphans_retire and _soft_delete_cascade (04:36 UTC); trigger present, 0 live entries on deleted trackers (07:47 re-check)",
+    "ref": "docs/autonomy/MIGRATIONS.md"
+   },
    {
     "date": "2026-11-30",
     "kind": "Deployment",
