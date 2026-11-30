@@ -9,6 +9,7 @@ ships the fix. Each entry says how it was observed.
    Audit 2026-11-30 02:05 UTC: still absent; 0 duplicate share tokens, so the
    index can be created as-is. Applying it was refused by this run's tool
    permissions, so it is waiting on the owner (dashboard request, P1).
+   **Fixed 2026-11-30 02:20 UTC:** applied from the setup thread; see LEDGER.md.
 2. **Trigger `trg_cascade_tracker_soft_delete` (migration 20260729) missing in
    production.** 3 live tracker entries sit on soft-deleted trackers
    (2026-11-30 count). Restoring the trigger is additive; soft-deleting the 3
