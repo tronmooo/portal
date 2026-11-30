@@ -16,7 +16,7 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 Screens: 32 pages (51 routes). 2 are opened by no live browser check, 2 by none in a touch (phone) context.
 Write routes no screen calls: 55 (chat-only, script-only or dead).
-Test files read: 806. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 808. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -139,10 +139,10 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/profile-types/:typeKey` | **no** | 1 | **0** |
 | `GET /api/profiles` | yes | 55 | 23 |
 | `POST /api/profiles` | yes | 6 | 52 |
-| `DELETE /api/profiles/:id` | yes | 4 | 54 |
+| `DELETE /api/profiles/:id` | yes | 4 | 55 |
 | `GET /api/profiles/:id` | yes | 6 | 9 |
 | `PATCH /api/profiles/:id` | yes | 13 | 13 |
-| `GET /api/profiles/:id/ai-summary` | yes | 1 | **0** |
+| `GET /api/profiles/:id/ai-summary` | yes | 2 | **0** |
 | `GET /api/profiles/:id/detail` | yes | **0** | 6 |
 | `GET /api/profiles/:id/documents` | yes | **0** | 1 |
 | `GET /api/profiles/:id/edit-history` | yes | 1 | **0** |
@@ -164,7 +164,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 |---|---|---:|---:|
 | `get_profile_data` | read | **0** | 1 |
 | `create_profile` | write | 11 | 7 |
-| `update_profile` | write | 15 | 3 |
+| `update_profile` | write | 16 | 3 |
 | `delete_profile` | write | 2 | 3 |
 | `get_relationships` | read | 1 | 1 |
 | `merge_profiles` | write | 2 | 2 |
@@ -197,7 +197,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 |---|---|---:|---:|
 | `link_asset_owner` | write | 3 | 2 |
 | `split_ownership` | write | 2 | 2 |
-| `revalue_asset` | write | 1 | 2 |
+| `revalue_asset` | write | 2 | 2 |
 | `get_asset_rollup` | read | **0** | 1 |
 | `convert_expense_to_asset` | write | 1 | 2 |
 
@@ -396,7 +396,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `create_task` | write | 22 | 9 |
+| `create_task` | write | 23 | 9 |
 | `restore_task` | write | 3 | 2 |
 | `complete_task` | write | 8 | 1 |
 | `delete_task` | write | 5 | 3 |
@@ -440,7 +440,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 |---|---|---:|---:|
 | `GET /api/habits` | yes | 3 | 14 |
 | `POST /api/habits` | yes | 1 | 12 |
-| `DELETE /api/habits/:id` | yes | 2 | 12 |
+| `DELETE /api/habits/:id` | yes | 2 | 13 |
 | `GET /api/habits/:id` | **no** | **0** | 1 |
 | `PATCH /api/habits/:id` | yes | 2 | 1 |
 | `POST /api/habits/:id/checkin` | yes | 1 | 8 |
@@ -469,7 +469,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `create_goal` | write | 3 | 3 |
+| `create_goal` | write | 4 | 3 |
 | `get_goal_progress` | read | **0** | 1 |
 | `update_goal` | write | 1 | 1 |
 | `delete_goal` | write | **0** | 1 |
@@ -484,7 +484,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/tracker-entries/:entryId/rescale` | yes | 1 | **0** |
 | `GET /api/trackers` | yes | 14 | 28 |
 | `POST /api/trackers` | yes | 3 | 24 |
-| `DELETE /api/trackers/:id` | yes | 1 | 23 |
+| `DELETE /api/trackers/:id` | yes | 1 | 24 |
 | `GET /api/trackers/:id` | yes | 2 | 4 |
 | `PATCH /api/trackers/:id` | yes | 1 | 3 |
 | `POST /api/trackers/:id/entries` | yes | 3 | 15 |
@@ -500,7 +500,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `get_missed_doses` | read | **0** | 2 |
 | `get_dose_history` | read | **0** | 1 |
 | `log_tracker_entry` | write | 24 | 4 |
-| `create_tracker` | write | 2 | 3 |
+| `create_tracker` | write | 3 | 3 |
 | `delete_tracker` | write | 2 | 1 |
 | `update_tracker` | write | **0** | 2 |
 | `delete_tracker_entry` | write | 3 | 1 |
@@ -656,7 +656,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
 | `journal_entry` | write | 12 | 2 |
-| `create_note` | write | 6 | 1 |
+| `create_note` | write | 7 | 1 |
 | `update_note` | write | 2 | 1 |
 | `delete_note` | write | 3 | 1 |
 | `read_journal` | read | 2 | 1 |
@@ -714,7 +714,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `get_summary` | read | 3 | 1 |
 | `recall_memory` | read | 3 | 1 |
 | `save_memory` | write | 2 | 1 |
-| `navigate` | read | 5 | 7 |
+| `navigate` | read | 6 | 7 |
 | `link_entities` | write | 5 | 2 |
 | `get_related` | read | 1 | 1 |
 | `delete_memory` | write | 1 | 1 |
@@ -722,7 +722,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `recall_actions` | read | **0** | 1 |
 | `undo_last_action` | write | 4 | 4 |
 | `get_entity_history` | read | **0** | 2 |
-| `preview_bulk_action` | read | 3 | 2 |
+| `preview_bulk_action` | read | 4 | 3 |
 | `execute_bulk_action` | write | 4 | 1 |
 | `find_orphans` | read | **0** | 2 |
 | `repair_relations` | write | 2 | 2 |
