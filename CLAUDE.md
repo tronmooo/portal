@@ -441,8 +441,24 @@ owner at all is the account holder's on the Assets / Liabilities lists
 is in net worth. (2026-11-29: "Spotify Premium updated — $10/month, autopay
 on, through November 29, 2028": only Auto Pay was stored, on a bill no screen
 listed.)
+**Every chat update is confirmed against the record, for every tool.** (Owner,
+2026-11-29: "make sure stuff like this doesn't happen in the future with
+different scenarios".) The envelope (`finalizeToolResult`, `server/ai-envelope.ts`)
+compares the record BEFORE and AFTER each `update_*` call with the `changes`
+that were asked (`changeReceipt`, `shared/change-receipt.ts`): a key the record
+does not show is listed in `notApplied` / `verification.changes_not_stored`,
+an update that stored nothing is `success: false`, and each one is logged
+(`[integrity:update_not_stored]`). A tool that answers from its own read-back
+(`saved`, `fieldReceipt`, `paymentReceipt`) is left to it. A new update tool
+gets this for free by being in `TOOL_ENTITY`; never return "updated" from a
+branch that skipped part of the request. A bill nobody owns is also in the
+Self-scoped server reads (`getObligations(profileIds)`).
+*Not covered:* an ownerless LOAN's dates on a Self-scoped calendar
+(`profileAndOwnerIds` has no owner default); an Auto Pay-only call on a loan
+has no record id, so the envelope does not re-check it (the tool reads back).
 *Guards:* `tests/chat-liability-one-record.test.ts`, `tests/profile-field-canon.test.ts`,
-`tests/chat-bill-update-confirms-what-was-stored.test.ts`.
+`tests/chat-bill-update-confirms-what-was-stored.test.ts`,
+`tests/update-confirms-stored-changes.test.ts`.
 
 **L3. A rate is a percent, and the record says so.** `interestRate` is stored
 as a percent (6.25) beside the marker `_interestRateUnit: "percent"`

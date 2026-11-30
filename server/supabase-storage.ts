@@ -6262,7 +6262,20 @@ export class SupabaseStorage implements IStorage {
         // while /api/obligations (which filters after mapping) listed it.
         // pushdownIds is the same widening every other scoped read uses.
         const set = new Set((await this.pushdownIds(profileIds)) || profileIds);
-        bills = bills.filter((p: any) => set.has(p.id) || (p.parentProfileId && set.has(p.parentProfileId)));
+        // A bill nobody is recorded as owning (no parent, no party row) is the
+        // account holder's — zero owners reads as "Self owns 100%"
+        // (shared/ownership-model). It was dropped from every scoped read
+        // while chat, unscoped, kept finding it (owner, 2026-11-29).
+        const selfIds = selfIdsFrom(profiles as any);
+        const selfSelected = profileIds.some((id) => selfIds.has(id));
+        const hasParty = new Set<string>();
+        if (selfSelected) {
+          for (const l of await this.getLiabilityProfileLinks().catch(() => [] as LiabilityProfileLink[])) {
+            if (l?.liabilityProfileId && l?.partyProfileId) hasParty.add(l.liabilityProfileId);
+          }
+        }
+        bills = bills.filter((p: any) => set.has(p.id) || (p.parentProfileId && set.has(p.parentProfileId))
+          || (selfSelected && !p.parentProfileId && !hasParty.has(p.id)));
       }
       if (bills.length === 0) return [];
       const ids = bills.map(p => p.id);

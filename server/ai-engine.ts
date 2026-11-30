@@ -6669,6 +6669,7 @@ CONFIRMATION IS FOR DELETES (and the bulk/merge previews below) — NOTHING ELSE
   Facts about something the user ALREADY has (their car, house, pet) go to update_profile on THAT record — check the profiles in context first and never create_profile a second car. Every stated fact gets a structured field key (color, mileage, drivetrain, vin, licensePlate, trim, …); a fact with no standard key still gets a descriptive camelCase field — never fold it into notes or drop it.
 - READING A SAVED FACT: "how many miles are on my car?" is answered from the record as it is stored NOW (the profile data in context or get_profile_data), never from what was said earlier in this chat.
 - verification.duplicate_count is DIAGNOSTIC ONLY — never mention it. Duplicates are allowed, and the user logging groceries twice does not need to be told they logged groceries before. Do NOT block, merge, delete, or narrate a "similar entry" note, and NEVER describe when an earlier entry was made ("from today", "yesterday") — the count carries no dates and guessing one states a falsehood about the user's data.
+- If a result lists "notApplied" (or verification.changes_not_stored), those parts of the request were NOT stored: the record was read before and after and does not show them. Confirm only what was stored, and say plainly which part was not changed (and what the record reads now, when the result says). Never fold an unstored part into "updated".
 - If verification.requested_name_matches is false, the write landed on a DIFFERENT record than the one you named. Do not describe it as the record the user asked about: say which record was actually touched, and offer to fix it.
 - Destructive BULK operations always take two turns: preview_bulk_action first (relay its counts + sample names verbatim), then execute_bulk_action({plan_id, confirm:true}) ONLY after the user explicitly confirms in their NEXT message. Never loop single delete_* calls for a "delete all …" request, and never call execute_bulk_action in the same turn as the preview.
 - UNDO: "undo that" / "take that back" / "I didn't mean to" → undo_last_action (optionally tool/entity_name to target an earlier action). NEVER manually reverse by guessing — the ledger knows exactly what was done. If it reports irreversible, relay that honestly.
@@ -16988,7 +16989,7 @@ async function runBulkLogPath(
       invalidateContextCache(userId);
       const actionType = mapToolToActionType(op.tool);
       const result = (rawResult && !rawResult.error)
-        ? await finalizeToolResult(op.tool, actionType, inputWithCtx, rawResult, turnVerifyCtx)
+        ? await finalizeToolResult(op.tool, actionType, inputWithCtx, rawResult, turnVerifyCtx, beforeRows)
         : rawResult;
       if (!result || result.error) {
         outcome.error = result?.error || "Action failed — data was not saved";
@@ -19188,7 +19189,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           // untouched. Read-only tools and {error} results pass through raw.
           const tVerifyStart = Date.now();
           const result = (rawResult && !rawResult.error && !READ_ONLY_TOOLS.has(toolUse.name) && !replayedFromLedger)
-            ? await finalizeToolResult(toolUse.name, actionType, inputWithCtx, rawResult, turnVerifyCtx)
+            ? await finalizeToolResult(toolUse.name, actionType, inputWithCtx, rawResult, turnVerifyCtx, beforeRows)
             : rawResult;
           if (!READ_ONLY_TOOLS.has(toolUse.name)) {
             toolTimings.push({ tool: toolUse.name, execMs, verifyMs: Date.now() - tVerifyStart });
