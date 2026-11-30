@@ -617,6 +617,7 @@ export default defineConfig({
       // Operational guards: one Node version, no deprecated action runtimes,
       // the production watchdog, weekly CI, Dependabot.
       'tests/ops-guards.test.ts',
+      'tests/monitor-workflow.test.ts',
       'tests/auth-rate-limit-shared.test.ts',
       'tests/destructive-intent-gate.test.ts',
       'tests/sync-rules-guards.test.ts',

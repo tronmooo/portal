@@ -7,9 +7,21 @@ name: Production monitor
 # comments on) one "Production monitor alert" issue; the next clean run closes
 # it. The hourly autonomous development run treats an open alert as P0
 # (docs/autonomy/README.md).
+#
+# GitHub's scheduler is not a clock in this repository: on 2026-11-30 the
+# 15-minute schedule had not fired once in five hours after reaching main, and
+# the other schedules here start hours late (deploy-verify's 14:17 daily run
+# began at 21:44). So the probe also runs after every production deploy check
+# ("Production serves main" completing), which happens on each push to main,
+# and the autonomous runs probe production themselves when this workflow has
+# no run in the last hour (docs/autonomy/DASHBOARD.md section 2).
+# Guard: tests/monitor-workflow.test.ts.
 on:
   schedule:
     - cron: "*/15 * * * *"
+  workflow_run:
+    workflows: ["Production serves main"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
