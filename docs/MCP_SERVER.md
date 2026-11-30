@@ -79,8 +79,13 @@ or a list).
   one row per tool call — read / create / modify / delete, with status ok /
   replayed / denied / error, the connection, the tool, shortened arguments and
   the record touched — and one per connection event (connected, key created,
-  permissions changed, revoked). Clients cannot write, change or delete these
-  rows. Shown in Settings → Connected apps, per connection and for all.
+  permissions changed, revoked). A connected app cannot write, change or
+  delete these rows (it holds no database session), the app's own
+  `POST /api/audit-log` refuses the source, and the table's policies let no
+  client update or delete a row. (The account holder, with their own database
+  session, could still insert a row into their own log; the log is a record of
+  what APPS did, kept for the person, not a tamper-proof ledger against them.)
+  Shown in Settings → Connected apps, per connection and for all.
 - **Action ledger** (`ai_action_log`, source `mcp`): every successful write, so
   `portol_undo_last_action` works and a retried request is recognised.
 
