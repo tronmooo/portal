@@ -239,7 +239,7 @@ export const MODEL: EntityModel[] = [
   {
     key: "trackerEntry", label: "Tracker entry (a logged reading)",
     stores: ["tracker_entries"],
-    routes: [/^\/api\/tracker-entries/, /^\/api\/trackers\/:[^/]+\/entries/, /^\/api\/trackers\/smart-entry/],
+    routes: [/^\/api\/tracker-entries/, /^\/api\/trackers\/:[^/]+\/entries/, /^\/api\/trackers\/smart-entry/, /^\/api\/nutrition/],
     tools: [/tracker_entry/, /dose/, /medication/],
     derived: [
       D("derived pace / speed / calories, re-derived on edit", "shared/entry-rederive.ts rederiveEditedEntry", "tracker history", "tracker card"),

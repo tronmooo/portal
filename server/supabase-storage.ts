@@ -3950,7 +3950,10 @@ export class SupabaseStorage implements IStorage {
     const buildUpdate = (row: any) => {
     // A derived figure the user did not touch is derived again from what the
     // entry now says, instead of being written back as if they had typed it.
-    const rederived = tracker && hasDerived(row)
+    // (Not when the nutrition engine is writing its own figures: an edit that
+    // carries `computed.nutrition` IS the derivation, and re-deriving over it
+    // dropped the protein of a meal whose olive oil was removed.)
+    const rederived = tracker && hasDerived(row) && !(patch as any)?.computed?.nutrition
       ? rederiveEditedEntry({
           trackerName: tracker.name,
           storedValues: row.entry_values || {},
