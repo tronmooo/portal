@@ -301,6 +301,28 @@ runWorkflowCheck("live-mcp-check", async ({ tag, check, call, cleanup, section }
   const dose = await callTool(healthKey, "portol_log_tracker_entry", { trackerName: medName, values: { dose: 1 } });
   check(dose.data?.result?.isError === false && ((await listOf("/trackers")).find((x) => x.name === medName)?.entries || []).length === 1, "Health-only: a dose is logged into the medication tracker");
 
+  // A row cannot be changed INTO another category (the verifier, second round).
+  const quentin = `MCP ${tag} Quentin`;
+  const madePerson = await callTool(peopleKey, "portol_create_profile", { name: quentin, type: "person" });
+  if (madePerson.data?.result?.isError === false) {
+    for (const type of ["liability", "loan", "account", "vehicle", "asset"]) await callTool(peopleKey, "portol_update_profile", { name: quentin, changes: { type } });
+    const q = await profileNamed(quentin);
+    check(!!q && String(q.type) === "person", `People-only: a person cannot be re-typed into a debt, an account or an asset (stored type: ${q?.type})`);
+  } else {
+    // The tool's own naming heuristic may file an unusual name as a thing; then there is no person to re-type.
+    check(!(await profileNamed(quentin)), `People-only: the profile was not created as anything else (${toolText(madePerson).replace(/\s+/g, " ").slice(0, 80)})`);
+  }
+  const stepsName = `MCP ${tag} Steps`;
+  await callTool(trackersKey, "portol_update_tracker", { trackerName: stepsName, name: stepsName, changes: { category: "medication" } });
+  await callTool(trackersKey, "portol_log_tracker_entry", { trackerName: stepsName, values: { steps: 2, adherence: "taken", dose: 5 } });
+  const steps = (await listOf("/trackers")).find((x) => x.name === stepsName);
+  check(!!steps && String(steps.category) !== "medication" && !(steps.fields || []).some((f: any) => String(f?.name).toLowerCase() === "adherence") && !(steps.entries || []).some((e: any) => e?.values && "adherence" in e.values),
+    `Trackers-only: an ordinary tracker cannot be turned into a medication tracker (category ${steps?.category}, fields ${(steps?.fields || []).map((f: any) => f.name).join("/") || "none"})`);
+  const healthMissed = toolText(await callTool(healthKey, "portol_get_missed_doses", {}));
+  check(!healthMissed.includes(stepsName), "…so it never shows up as a medication to a Health connection");
+  const relPeople = toolText(await callTool(peopleRead, "portol_get_relationships", { profileName: "Me" }));
+  check(!/"linkedAssets":\s*\[\s*\{/.test(relPeople), "People read-only: relationships list no asset ownership");
+
   // An idempotency key that cannot be used is an error, never dropped.
   const badKey = await callTool(money, "portol_create_expense", { description: `MCP ${tag} badkey`, amount: 3, category: "food", idempotency_key: "my key 1" });
   check(badKey.data?.result?.isError === true && toolText(badKey).includes("INVALID_IDEMPOTENCY_KEY"), "an unusable idempotency_key is refused");

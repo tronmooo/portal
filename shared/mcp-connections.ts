@@ -210,7 +210,7 @@ const MAX_CLIENT_ID_LENGTH = 1800;
 
 const FORBIDDEN_SCHEMES = /^(javascript|data|vbscript|file|about|blob|ftp|ws|wss|chrome|view-source|intent):/i;
 const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/i;
-const OS_HANDLER_SCHEMES = /^(mailto|tel|sms|mms|callto|facetime|facetime-audio|skype|jar|ms-[a-z0-9-]*|search-ms|itms[a-z-]*|market|magnet|irc|ircs|ssh|sftp|telnet|ldap|ldaps|smb|nfs|git|svn|shell|res|resource|chrome-extension|moz-extension|safari-extension|steam|zoommtg|zoomus|slack|msteams|news|nntp|gopher|rtsp|feed|webcal|geo|maps|bitcoin|x-apple[a-z.-]*|app-settings|prefs):$/i;
+const KNOWN_APP_SCHEMES: ReadonlySet<string> = new Set(["cursor", "vscode", "vscode-insiders", "vscodium", "windsurf", "zed", "claude", "raycast", "jetbrains"]);
 
 /** A redirect URI an app may register: https anywhere, http on this device, or an app's own scheme. */
 export function validRedirectUri(uri: unknown): string | null {
@@ -222,12 +222,16 @@ export function validRedirectUri(uri: unknown): string | null {
   if (url.username || url.password) return null;
   if (url.protocol === "https:") return url.hostname ? text : null;
   if (url.protocol === "http:") return LOOPBACK.test(url.hostname) ? text : null;
-  // A native app's own scheme (cursor://…, vscode://…, com.example.app:/callback):
-  // it must have a path of its own, and must not be a scheme the operating
-  // system hands to something else (mail, phone, a diagnostic tool, an archive).
-  if (!/^[a-z][a-z0-9+.-]{1,40}:$/.test(url.protocol)) return null;
-  if (OS_HANDLER_SCHEMES.test(url.protocol)) return null;
-  return /^[a-z][a-z0-9+.-]{1,40}:\/{1,2}[A-Za-z0-9._~\-/%?&=:@+]*$/i.test(text) ? text : null;
+  // A native app's own scheme. Any scheme at all would let a registration
+  // point at whatever the operating system does with it (a browser, a mail
+  // program, a diagnostic tool), so only two shapes are accepted: a scheme in
+  // reverse-domain form (com.example.app:/callback, RFC 8252 §7.1) or one of
+  // the editors and assistants known to connect this way. Any other native
+  // app uses http on this device.
+  const scheme = url.protocol.slice(0, -1).toLowerCase();
+  const reverseDomain = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/.test(scheme);
+  if (!reverseDomain && !KNOWN_APP_SCHEMES.has(scheme)) return null;
+  return /^[a-z][a-z0-9+.-]{1,60}:\/{1,2}[A-Za-z0-9._~\-/%?&=:@+]*$/i.test(text) ? text : null;
 }
 
 /** Where an approval will be sent, in words a person can check. */

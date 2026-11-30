@@ -7828,13 +7828,16 @@ export async function runToolDirect(
   source: string = "mcp",
   /** Rule 2: the request's identity, so a retry finds the ledger row the first run left. */
   ids?: { requestId: string; operationId: string },
+  /** The caller's own reading of the tool as a read (the MCP door also treats the lookup tools chat files under their own action type as reads). */
+  treatAsRead?: boolean,
 ): Promise<any> {
   if (!TOOL_DEFINITIONS.some((t) => t.name === name)) return { error: `Unknown tool: ${name}` };
   const cleaned: Record<string, any> = {};
   for (const [k, v] of Object.entries(rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? rawInput : {})) {
     if (!k.startsWith("__")) cleaned[k] = v;
   }
-  const readOnly = READ_ONLY_TOOLS.has(name);
+  // A read answers with what the tool returned: no write envelope, no ledger row.
+  const readOnly = READ_ONLY_TOOLS.has(name) || treatAsRead === true;
   const parts = name === "log_tracker_entry"
     ? await splitCombinedFoodLog(cleaned, "").catch(() => null)
     : null;

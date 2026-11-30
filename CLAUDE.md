@@ -2287,7 +2287,8 @@ widen or revoke a connection.
 client id carries the name and redirect URIs; public clients only), PKCE S256
 required, one-use codes (a replayed code closes what it made), rotating
 refresh tokens (reuse after the grace closes the connection). A redirect URI
-is https, http on this device, or an app's own scheme (`validRedirectUri`) and
+is https, http on this device, or a native app's scheme in reverse-domain
+form or on the short known list (`validRedirectUri`; never a denylist) and
 must be one the client registered (`redirectUriMatches`); an invalid request
 never sends the person anywhere. The Connect screen (`/oauth/authorize`, a
 PATH: `main.tsx` does not promote it to a hash route) shows the app's name and
@@ -2316,6 +2317,10 @@ verifier, before release: a People-only connection changed a loan's balance by
 calling it "the <name>"; `create_profile` with type "family" stored an asset;
 a Tasks-only connection checked in a habit through `complete_task`; an
 Assets-only one read a loan's balance; a Trackers-only one logged a dose.)
+A write is held to what the row IS and what the write would LEAVE
+(`assertCategoryWrite`): a second verification round re-typed a person it had
+created into a loan, and gave a workout tracker a medication's fields. Any new
+field that decides a row's category must be read from the patch there too.
 There is no typed user message here, so chat's checks on the person's own
 words (delete intent, Rule 13) do not run: the grant stands in. Never default
 a new connection above read. A new storage write noun is placed in

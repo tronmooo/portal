@@ -360,6 +360,16 @@ const labelsOf = (cats: McpCategory[]) => cats.map((c) => MCP_CATEGORY_INFO[c].l
 const SETTINGS_HINT = "The person can change what this app may reach in Portol → Settings → Connected apps.";
 
 async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpcId: JsonRpcId): Promise<ReturnType<typeof textResult>> {
+  try {
+    return await callToolChecked(ctx, rawName, rawArgs, rpcId);
+  } catch (e: any) {
+    // Arguments of a shape nothing expected: a tool error the model can read, never a protocol failure.
+    console.error("[mcp] tool call failed before it ran:", e?.message || e);
+    return textResult({ error: "That call could not be understood, so nothing was run. Check the tool's input schema." }, true);
+  }
+}
+
+async function callToolChecked(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpcId: JsonRpcId): Promise<ReturnType<typeof textResult>> {
   let name = String(rawName ?? "");
   let args: Record<string, any> = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? { ...(rawArgs as Record<string, any>) } : {};
 

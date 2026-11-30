@@ -76,6 +76,9 @@ not everything it touches on the way:
    in a habit through `complete_task`, a People-only one cannot change a loan
    by naming it loosely, and an Assets-only one cannot read a debt.
 
+- **A row cannot be changed into another category.** A write is held to what
+  the row is AND what the write would leave: re-typing a person as a loan, or
+  giving a workout tracker a medication's fields, needs both categories.
 - **Health and Trackers.** A medication tracker (and its doses) is Health;
   every other tracker, and habits and goals, are Trackers. A tracker tool is
   let through with either, and the storage layer holds it to the tracker's
@@ -190,6 +193,17 @@ ledger is `ai_action_log`. There is no migration.
   Trackers.
 - An invalid `idempotency_key` (spaces, non-ASCII, over 120 characters) is an
   error, not ignored.
+- The same `idempotency_key` with DIFFERENT arguments is a different request
+  and runs (the key names a request together with its tool and arguments).
+- `portol_schedule_medication_refills` needs Health and Calendar (it puts the
+  refill dates on the calendar). A person's yearless birthday is filed as a
+  calendar event (Rule 5), so saving one needs Calendar too.
+- With People: read alone there is no tool that returns one person's details
+  (`get_profile_data` shows everything about a profile, so it needs every
+  category).
+- A native app's redirect must be http on the device, a reverse-domain scheme
+  (`com.example.app:/callback`), or one of a short list of known editor
+  schemes (`KNOWN_APP_SCHEMES`); any other custom scheme is refused.
 
 ## Checks
 

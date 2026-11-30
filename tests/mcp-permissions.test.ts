@@ -73,6 +73,10 @@ describe("which categories a tool touches", () => {
     expect(cat("checkin_habit")).toEqual(["trackers"]);
     expect(cat("create_goal")).toEqual(["trackers"]);
     expect(cat("create_tracker", { category: "medication" })).toEqual(["health"]);
+    expect(cat("schedule_medication_refills")).toEqual(["health", "calendar"]);
+    // An argument of a shape nothing expects places the call strictly, and never throws.
+    expect(cat("create_profile", { type: { toString: "x" } })).toEqual(["people", "assets", "finance"]);
+    expect(cat("create_tracker", { category: { toString: "x" } })).toEqual(["trackers"]);
     expect(cat("get_summary", { entity_type: "habits" })).toEqual(["trackers"]);
     expect(cat("journal_entry")).toEqual(["journal"]);
     expect(cat("read_journal")).toEqual(["journal"]);
@@ -262,6 +266,10 @@ describe("OAuth clients and where they may send a person back", () => {
     }
   });
   it("refuses everything that could run code, leak the answer or hide where it goes", () => {
+    // Second round: a denylist always misses one. Only a reverse-domain scheme or a known app's is accepted.
+    for (const bad of ["microsoft-edge://https://evil.example", "googlechrome://evil.com", "shortcuts://run-shortcut?name=x", "rdp://x", "vnc://x", "sip://x", "onenote://x", "windowsdefender://", "calculator://", "tg://x", "whatsapp://send?text=x", "content://x", "android-app://com.x", "myapp://callback"]) {
+      expect(validRedirectUri(bad), bad).toBeNull();
+    }
     // The verifier, 2026-11-30: schemes the operating system hands to something else.
     for (const bad of ["ms-msdt:/id", "mailto:a@b.example", "tel:+15551234", "sms:+15551234", "jar:https://x.example/a.jar!/b", "ab:alert(1)", "search-ms:query=x", "ssh://host/x", "x:y"]) {
       expect(validRedirectUri(bad), bad).toBeNull();

@@ -213,6 +213,49 @@ describe("categories are held by the kind of each row (the verifier's findings, 
     expect(w.db.profiles.some((p) => p.name === "Eve")).toBe(true);
   });
 
+  it("a row cannot be CHANGED INTO another category: the write is held to what it is and what it would become (second round)", async () => {
+    const w = world();
+    Object.assign(w.impl, {
+      updateTracker: async (id: string, patch: any) => { const t: any = w.db.trackers.find((x) => x.id === id); if (t) Object.assign(t, patch); return t; },
+      updateTrackerEntry: async () => ({}),
+    });
+    await as(w.impl, { people: "full" }, async () => {
+      for (const type of ["liability", "loan", "account", "subscription", "investment", "vehicle", "asset", "property", "weird"]) {
+        expect(await code(() => (storage as any).updateProfile("ada", { type })), type).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      }
+      await (storage as any).updateProfile("ada", { type: "pet" });
+    });
+    expect((w.db.profiles.find((p) => p.id === "ada") as any).type).toBe("pet");
+    await as(w.impl, { assets: "full" }, async () => {
+      expect(await code(() => (storage as any).updateProfile("zcar", { type: "person" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+    });
+    await as(w.impl, { trackers: "full" }, async () => {
+      expect(await code(() => (storage as any).updateTracker("tr-steps", { category: "medication" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).updateTracker("tr-steps", { fields: [{ name: "reps" }, { name: "adherence" }] }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).logEntry({ trackerId: "tr-steps", values: { reps: 2, adherence: "taken" } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).updateTrackerEntry("tr-steps", "e1", { values: { adherence: "taken" } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      await (storage as any).updateTracker("tr-steps", { category: "fitness", unit: "steps" });
+    });
+    await as(w.impl, { health: "full" }, async () => {
+      expect(await code(() => (storage as any).updateTracker("tr-med", { category: "fitness" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+    });
+    expect((w.db.trackers.find((t) => t.id === "tr-steps") as any).category).toBe("fitness");
+    expect((w.db.trackers.find((t) => t.id === "tr-med") as any).category).toBe("medication");
+    expect(w.db.entries).toEqual([]);
+  });
+
+  it("who owns what is Assets; links between records of any kind need everything", async () => {
+    const w = world();
+    Object.assign(w.impl, { getAssetPartyLinks: async () => [{ id: "l1", assetId: "zcar", partyId: "ada" }], getEntityLinks: async () => [{ id: "x" }] });
+    await as(w.impl, { people: "read" }, async () => {
+      expect(await (storage as any).getAssetPartyLinks()).toEqual([]);
+      expect(await (storage as any).getEntityLinks("task", "t")).toEqual([]);
+    });
+    await as(w.impl, { assets: "read" }, async () => {
+      expect(await (storage as any).getAssetPartyLinks()).toHaveLength(1);
+    });
+  });
+
   it("Tasks-only cannot check in a habit, write an expense or a memory — and cannot even see them", async () => {
     const w = world();
     await as(w.impl, { tasks: "full" }, async () => {

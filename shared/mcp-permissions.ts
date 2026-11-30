@@ -159,7 +159,7 @@ const ASSET_TYPES = new Set(["vehicle", "property", "asset"]);
  * placed belongs to all three: it is reached only when all three are granted.
  */
 export function categoriesForProfileType(type: unknown): McpCategory[] {
-  const t = String(type ?? "").trim().toLowerCase();
+  const t = typeof type === "string" ? type.trim().toLowerCase() : "";
   if (PEOPLE_TYPES.has(t)) return ["people"];
   if (FINANCE_TYPES.has(t)) return ["finance"];
   if (ASSET_TYPES.has(t)) return ["assets"];
@@ -191,7 +191,9 @@ export function categoriesForCall(chatTool: string, args: Record<string, any> | 
   // only a type that IS one of the stored types places the call.
   if (chatTool === "create_profile") return categoriesForProfileType(args?.type ?? "person");
   if (chatTool === "update_profile") return profileType ? categoriesForProfileType(profileType) : ["people", "assets", "finance"];
-  if (chatTool === "create_tracker" && String(args?.category ?? "").trim().toLowerCase() === "medication") return ["health"];
+  if (chatTool === "create_tracker" && typeof args?.category === "string" && args.category.trim().toLowerCase() === "medication") return ["health"];
+  // It puts the refill dates on the calendar.
+  if (chatTool === "schedule_medication_refills") return ["health", "calendar"];
   for (const [re, cats] of TOOL_CATEGORY_RULES) if (re.test(chatTool)) return cats;
   // A tool nobody placed reaches nothing unless everything is granted.
   return "all";
@@ -271,6 +273,10 @@ export function categoryForWriteNoun(noun: string): NounCategory {
 }
 
 const READ_METHOD_RULES: Array<[RegExp, NounCategory]> = [
+  // Who owns what, and links between records of any kind.
+  [/AssetPartyLink|Ownership/, ["assets"]],
+  [/LiabilityProfileLink|LiabilityAssetLink|LiabilityOwner/, ["finance"]],
+  [/EntityLink/, "all"],
   [/Profile/, "profile-row"],
   [/Tracker/, "tracker-row"],
   [/Task/, ["tasks"]],

@@ -243,19 +243,33 @@ async function assertCategoryWrite(method: string, args: unknown[], scope: McpAc
   if (kind === "all") return need([...MCP_CATEGORIES]);
   const first = args[0];
   const idOf = (v: unknown) => (typeof v === "string" ? v : isRow(v) && typeof v.id === "string" ? v.id : null);
+  // A write is held to BOTH what the row is and what the write would leave:
+  // changing a person into a loan, or a workout tracker into a medication
+  // tracker, needs both categories (the verifier, second round: a People-only
+  // connection made loans by re-typing a person it had created).
+  const patch = isRow(args[1]) ? args[1] : null;
   if (kind === "profile-row") {
     // A new profile: the type about to be STORED. An existing one: the stored row's.
     if (target.op === "create" && isRow(first)) return need(categoriesForProfileType(first.type));
     const id = idOf(first);
     const row = id && typeof instance.getProfile === "function" ? await instance.getProfile(id) : null;
     // A row that cannot be read back is held to every profile category.
-    return need(row ? categoriesForProfileType(row.type) : ["people", "assets", "finance"]);
+    const cats = new Set<McpCategory>(row ? categoriesForProfileType(row.type) : ["people", "assets", "finance"]);
+    if (patch && patch.type !== undefined) for (const c of categoriesForProfileType(patch.type)) cats.add(c);
+    return need([...cats]);
   }
   if (kind === "tracker-row") {
     if (target.noun === "Tracker" && target.op === "create" && isRow(first)) return need([categoryForTracker(first)]);
-    const id = target.noun === "Entry" && isRow(first) ? first.trackerId : idOf(first);
+    const entry = target.noun === "Entry" && isRow(first) ? first : null;
+    const id = entry ? entry.trackerId : idOf(first);
     const row = typeof id === "string" && id && typeof instance.getTracker === "function" ? await instance.getTracker(id) : null;
-    return need(row ? [categoryForTracker(row)] : ["trackers", "health"]);
+    if (!row) return need(["trackers", "health"]);
+    const cats = new Set<McpCategory>([categoryForTracker(row)]);
+    // What the tracker would be afterwards: its patched category and fields, or an entry that marks it a medication.
+    if (target.noun === "Tracker" && patch) cats.add(categoryForTracker({ ...row, ...patch }));
+    const values = entry?.values ?? (target.noun === "TrackerEntry" && isRow(args[2]) ? (args[2] as any).values : null);
+    if (values && typeof values === "object") cats.add(categoryForTracker({ ...row, entries: [...(Array.isArray(row.entries) ? row.entries : []), { values }] }));
+    return need([...cats]);
   }
   return need(kind);
 }

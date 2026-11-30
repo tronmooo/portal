@@ -198,7 +198,7 @@ export function registerMcpRoutes(
         // and a record it adds without naming an owner is filed under them.
         runWithActiveScope(profileIds, () =>
           runWithMcpAccess({ connectionId, readOnly: readOnly || !grantHasWrites(grant), profileIds, grant }, () =>
-            engine.runToolDirect(chatTool, args, userId || undefined, "mcp", ids)));
+            engine.runToolDirect(chatTool, args, userId || undefined, "mcp", ids, readOnly)));
 
       const answer = await handleMcpBody(req.body, {
         grant,

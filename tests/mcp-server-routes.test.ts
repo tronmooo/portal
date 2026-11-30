@@ -178,6 +178,26 @@ describe("/api/mcp — hostile and malformed requests", () => {
     expect(h.db.tasks).toEqual([]);
   });
 
+  it("an argument of a shape nothing expects is a tool error, not a protocol failure", async () => {
+    h = await startHarness();
+    for (const args of [{ type: { toString: "x" }, name: "X" }, { type: ["person"], name: "X" }, { name: { $ne: 1 } }]) {
+      const r = await h.api("POST", "/api/mcp", call("portol_create_profile", args));
+      expect(r.status).toBe(200);
+      // Whatever the tool makes of it, the answer is a tool result.
+      expect(r.data.error).toBeUndefined();
+      expect(typeof r.data.result.isError).toBe("boolean");
+    }
+  });
+
+  it("a lookup tool chat files under its own action type is still a read here: no ledger row, no version moved, its own answer", async () => {
+    h = await startHarness();
+    const r = await h.api("POST", "/api/mcp", call("portol_recall_memory", { query: "locker" }));
+    expect(r.status).toBe(200);
+    expect(r.data.result.content[0].text).not.toContain("Updated record");
+    expect(h.db.aiActions || []).toEqual([]);
+    expect(h.db.bumpDataVersionCalls).toBe(0);
+  });
+
   it("stores hostile text as text: a title is data, whatever it says", async () => {
     h = await startHarness();
     const title = `<script>alert(1)</script>'; DROP TABLE tasks; -- {{7*7}} \u0000`;
