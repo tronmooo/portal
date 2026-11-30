@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isTrackerCategoryVisible } from "@shared/hidden-tracker-categories";
 import { DETAIL_DEFS_PREF, RECORD_DETAILS_PREFIX, parseDefinitions, parseRecordDetails, parseRecordDetailsKey, recordDetailsKey } from "@shared/record-details";
 import { expenseShownOnProfile } from "@shared/expense-on-profile";
 import {
@@ -8139,7 +8140,10 @@ export class SupabaseStorage implements IStorage {
 
     return {
       totalProfiles: profiles.length,
-      totalTrackers: trackers.length,
+      // The count is what the tracker list shows (Rule 1): a legacy
+      // finance-category tracker is hidden from /api/trackers, so it is not
+      // counted either (2026-11-27: "9 trackers" beside a list of 1).
+      totalTrackers: trackers.filter((t: any) => isTrackerCategoryVisible(t.category)).length,
       totalTasks: tasks.length,
       // Audit fix: case/whitespace-normalize so the KPI tile and the popup
       // (which uses normalizeFilter) agree on what counts as 'done'.

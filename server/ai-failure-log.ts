@@ -63,9 +63,14 @@ export function recordChatFailure(
   if (ring.length > RING_SIZE) ring.splice(0, ring.length - RING_SIZE);
 
   try {
-    logger.error(
+    // A call a gate REFUSED before it ran did no harm: the guard worked. It is
+    // counted (warn), not raised as an error beside the cases where the model
+    // told the user something untrue. (Production, 2026-11-30: 20 of the 38
+    // "misleading AI reply" error groups were refused replays.)
+    const level = isRefusedBeforeExecution(record) ? "warn" : "error";
+    logger[level](
       "ai",
-      `[chat-mismatch] ${record.mismatchType} turn=${record.turnId} tool=${record.toolSelected ?? "-"} ` +
+      `[chat-mismatch] ${record.mismatchType} turn=${record.turnId} user=${record.userId ? record.userId.slice(0, 8) : "-"} tool=${record.toolSelected ?? "-"} ` +
         `intent=${record.parsedIntent ? `${record.parsedIntent.entity}/${record.parsedIntent.operation}@${record.parsedIntent.confidence}` : "-"} ` +
         `msg=${JSON.stringify(redactForLog(record.userMessage))} claim=${JSON.stringify(redactForLog(record.assistantClaim ?? ""))} ` +
         `result=${JSON.stringify(redactForLog(record.toolResult ?? ""))}${record.detail ? ` detail=${JSON.stringify(record.detail)}` : ""}`,
@@ -74,6 +79,12 @@ export function recordChatFailure(
     /* logging must never break a chat turn */
   }
   return record;
+}
+
+/** The gate refused the call: nothing was written and nothing untrue was said. */
+export const REFUSED_BEFORE_EXECUTION = "blocked before execution";
+export function isRefusedBeforeExecution(record: Pick<ChatFailureRecord, "toolResult">): boolean {
+  return record.toolResult === REFUSED_BEFORE_EXECUTION;
 }
 
 /**

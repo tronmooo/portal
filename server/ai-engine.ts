@@ -195,7 +195,7 @@ import { recordsAnOccurrence, whyNotReported } from "@shared/not-reported";
 import { toUserFacingError, stripInternalText, isInternalDirective } from "@shared/ai-message-kinds";
 import { existsClaimForAnotherName, existsClaimRetryInstruction } from "@shared/exists-claim";
 import { checkClaims, shouldRetryUnbackedWriteClaim, isRetryBackTalk, UNBACKED_WRITE_RETRY_INSTRUCTION, honestFailureReply, groundedSummary, describeMismatch, stripStaleCapabilityClaims, type ExecutedOperation } from "@shared/ai-claim-check";
-import { recordChatFailure } from "./ai-failure-log";
+import { recordChatFailure, REFUSED_BEFORE_EXECUTION } from "./ai-failure-log";
 import { detectMoodFromText } from "@shared/mood-detect";
 import { parseCaptureTarget, type CaptureKind } from "@shared/capture-target";
 import { generateTitle } from "./content-title";
@@ -19068,7 +19068,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
                 confidence: turnIntent.confidence,
               },
               toolSelected: toolUse.name,
-              toolResult: "blocked before execution",
+              toolResult: REFUSED_BEFORE_EXECUTION,
               mismatchType: routingViolation.mismatchType,
               detail: routingViolation.modelDirective,
             });
