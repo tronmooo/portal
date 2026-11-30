@@ -230,7 +230,7 @@ describe("with a model: each route answers a proposal and writes none of the per
   it("notes/categorize suggests a category for the unfiled notes only, and files none of them", async () => {
     await boot();
     const before = await records();
-    model.reply = JSON.stringify({ suggestions: [{ note: "N1", category: "travel" }, { note: "N2", category: "travel" }, { note: "N3", category: "Languages" }, { note: "N9", category: "Nowhere" }] });
+    model.reply = JSON.stringify({ suggestions: [{ note: "N1", category: "Languages" }, { note: "N2", category: "travel" }, { note: "N3", category: "travel" }, { note: "N9", category: "Nowhere" }] });
     const r = await h.api("POST", "/api/workspace/notes/categorize", {});
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.uncategorized).toBe(2);
