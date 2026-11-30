@@ -4,9 +4,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import { invalidateDomains } from "@/lib/cache-bus";
-import { formatListDate, formatTimeAgo } from "@/lib/format";
+import { formatListDate } from "@/lib/format";
 import { hashNavigate } from "@/lib/hashNavigate";
-import { formatFieldKey, stringifyFieldFor } from "@/lib/field-display";
 import { userVisibleTags } from "@shared/system-tags";
 import { libraryPurposeOf } from "@shared/domain/documents-artifacts";
 import { Button } from "@/components/ui/button";
@@ -27,53 +26,24 @@ import { useProfileScope } from "@/hooks/useProfileScope";
 import { passesProfileFilter } from "@shared/profile-filter";
 import { useProfileFilterCtx } from "@/hooks/useProfileFilterCtx";
 import {
-  Archive, FileText, Brain, Camera, Heart, Layers, StickyNote, BarChart3, ListChecks,
-  Shield, CreditCard, Scale, Folder, Search, X, Star, Tag, Trash2, Pencil, Plus,
-  LayoutGrid, List as ListIcon, Image as ImageIcon, ChevronDown, MoreHorizontal,
-  MessageSquare, Sparkles, Table2, Share2, ExternalLink, Send,
+  Archive, FileText, Brain, Camera, Layers, StickyNote, BarChart3, ListChecks, Folder, Search, X, Star, Tag, Trash2, Plus, LayoutGrid, List as ListIcon, Image as ImageIcon, ChevronDown, Sparkles, Table2,
 } from "lucide-react";
 import type { Artifact } from "@shared/schema";
 import type { Document } from "@shared/schema";
 import type { Profile } from "@shared/schema";
-import { documentHasFile, documentFormatLabel } from "@shared/document-file";
+import { documentFormatLabel } from "@shared/document-file";
 import { previewForContent, prefetchMermaid, tryParseChartSpec } from "@/components/artifacts/ArtifactContent";
 import { ArtifactViewer } from "@/components/artifacts/ArtifactViewer";
-import { ArtifactShareMenu } from "@/components/artifacts/ArtifactShareMenu";
-import { ArtifactThumb, chartThumbData } from "@/components/artifacts/ArtifactThumb";
-import { DocumentThumb, documentHasPicture } from "@/components/artifacts/DocumentThumb";
-import { KindBadge, artifactKind, displayTypeOf } from "@/components/artifacts/artifact-kinds";
+import { chartThumbData } from "@/components/artifacts/ArtifactThumb";
+import { artifactKind, displayTypeOf } from "@/components/artifacts/artifact-kinds";
+import {
+  ArtifactCard, DOC_TYPE_GROUPS, documentToUnified, getDocGroup, kindKeyOf,
+  type CardActions, type UnifiedArtifact,
+} from "@/components/artifacts/ArtifactCard";
 
-// ─── Unified artifact type ──────────────────────────────────
-interface UnifiedArtifact {
-  id: string;
-  title: string;
-  type: "document" | "note" | "ai_report" | "scan";
-  typeLabel: string;
-  /** Last change (an artifact's updatedAt, a document's upload). Sorts and labels. */
-  date: string;
-  preview: string;
-  /** First owner's name — kept for search; the card renders `owners`. */
-  profileName: string;
-  /**
-   * QA 2026-09-18 BUG-14: EVERY linked owner, in link order. A shared
-   * document (Sarah Miller + Poop) used to show one chip — the first id —
-   * so Artifacts said "Sarah Miller" while the Info tab and the calendar
-   * said it was Poop's too.
-   */
-  owners: string[];
-  source: any;
-  // Wave 8: star (pin) + tag metadata. Only artifacts (not Documents) carry
-  // these; for Document rows pinned is always false.
-  pinned?: boolean;
-  tags?: string[];
-  /** True for Artifact rows (where we can call PATCH /api/artifacts/:id). */
-  isArtifact?: boolean;
-}
 
 /** The kind a card is drawn as: an artifact's own type, or document / scan. */
-function kindKeyOf(item: UnifiedArtifact): string {
-  return item.isArtifact ? displayTypeOf(item.source) : item.type;
-}
+
 
 // ─── Filter tabs ─────────────────────────────────────────────
 // Journal entries live on their own page and don't belong in this list.
@@ -113,24 +83,6 @@ export function typeFilterFromLocation(location: string): FilterTab | null {
   return null;
 }
 
-// ─── Document sub-type grouping ─────────────────────────────
-const DOC_TYPE_GROUPS: Record<string, { label: string; icon: React.ElementType }> = {
-  drivers_license: { label: "Identity", icon: Shield },
-  passport:        { label: "Identity", icon: Shield },
-  identity:        { label: "Identity", icon: Shield },
-  medical_report:  { label: "Medical",  icon: Heart },
-  medical:         { label: "Medical",  icon: Heart },
-  lab_report:      { label: "Medical",  icon: Heart },
-  insurance:       { label: "Insurance", icon: Shield },
-  receipt:         { label: "Financial", icon: CreditCard },
-  financial:       { label: "Financial", icon: CreditCard },
-  legal:           { label: "Legal",     icon: Scale },
-  other:           { label: "Other",     icon: Folder },
-};
-
-function getDocGroup(docType: string) {
-  return DOC_TYPE_GROUPS[docType] || DOC_TYPE_GROUPS.other;
-}
 
 // ─── Date formatting ─────────────────────────────────────────
 function formatDate(dateStr: string) {
@@ -141,10 +93,7 @@ function formatDate(dateStr: string) {
   return formatListDate(dateStr);
 }
 
-function updatedLabel(dateStr: string) {
-  if (!dateStr || isNaN(new Date(dateStr).getTime())) return "";
-  return `Updated ${formatTimeAgo(dateStr)}`;
-}
+
 
 // ─── View + sort (per-device conveniences; neither hides a row) ─────────────
 type ViewMode = "grid" | "list" | "gallery";
@@ -158,169 +107,13 @@ function readPref<T extends string>(key: string, allowed: readonly T[], fallback
 }
 function writePref(key: string, v: string) { try { localStorage.setItem(key, v); } catch { /* private mode */ } }
 
-interface CardActions {
-  onOpen: (item: UnifiedArtifact) => void;
-  onTogglePin: (item: UnifiedArtifact) => void;
-  onDelete: (item: UnifiedArtifact) => void;
-}
 
-function shareTargetOf(item: UnifiedArtifact) {
-  if (item.isArtifact) return { artifact: item.source };
-  return {
-    artifact: { title: item.title, type: "note", content: `${item.typeLabel}\n${item.preview}` },
-    documentFile: documentHasFile(item.source as any)
-      ? { id: item.id, name: item.source?.name || item.title, mimeType: item.source?.mimeType }
-      : undefined,
-  };
-}
-
-function CardMenu({ item, actions }: { item: UnifiedArtifact; actions: CardActions }) {
-  const t = item.isArtifact ? displayTypeOf(item.source) : item.type;
-  const editable = item.isArtifact && (t === "note" || t === "doc" || t === "sheet");
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          onClick={(e) => e.stopPropagation()}
-          className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
-          aria-label={`More for ${item.title}`}
-          data-testid={`button-more-${item.id}`}
-        >
-          <MoreHorizontal className="h-4 w-4" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenuItem onSelect={() => actions.onOpen(item)}>
-          <ExternalLink className="h-4 w-4 mr-2" /> Open
-        </DropdownMenuItem>
-        {item.isArtifact && (
-          <DropdownMenuItem
-            onSelect={() => hashNavigate(`/chat?artifact=${encodeURIComponent(item.id)}`)}
-            data-testid={`button-open-in-chat-${item.id}`}
-          >
-            <MessageSquare className="h-4 w-4 mr-2" /> Open in Chat
-          </DropdownMenuItem>
-        )}
-        {editable && (
-          <DropdownMenuItem
-            onSelect={() => t === "note"
-              ? hashNavigate(`/workspace/notes?note=${encodeURIComponent(item.id)}&from=artifacts`)
-              : hashNavigate(`/editor/${item.id}`)}
-          >
-            <Pencil className="h-4 w-4 mr-2" /> Edit
-          </DropdownMenuItem>
-        )}
-        {item.isArtifact && (
-          <DropdownMenuItem onSelect={() => actions.onTogglePin(item)}>
-            <Star className="h-4 w-4 mr-2" /> {item.pinned ? "Remove star" : "Star"}
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="text-destructive focus:text-destructive"
-          onSelect={() => actions.onDelete(item)}
-          data-testid={`button-delete-${item.id}`}
-        >
-          <Trash2 className="h-4 w-4 mr-2" /> Delete…
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-function StarButton({ item, actions, size = "h-8 w-8" }: { item: UnifiedArtifact; actions: CardActions; size?: string }) {
-  if (!item.isArtifact) return null;
-  return (
-    <button
-      type="button"
-      onClick={(e) => { e.stopPropagation(); actions.onTogglePin(item); }}
-      className={`${size} rounded-full flex items-center justify-center hover:bg-muted/60 transition-colors`}
-      title={item.pinned ? "Remove star" : "Star"}
-      aria-label={item.pinned ? `Remove star from ${item.title}` : `Star ${item.title}`}
-      aria-pressed={!!item.pinned}
-      data-testid={`button-pin-${item.id}`}
-    >
-      <Star className={`h-4 w-4 ${item.pinned ? "fill-amber-400 text-amber-400" : "text-muted-foreground"}`} />
-    </button>
-  );
-}
-
-function OwnerChips({ item }: { item: UnifiedArtifact }) {
-  // BUG-14: every owner, not just the first. Two names fit on a card; beyond
-  // that a "+N" chip carries the rest (full list in the title tooltip).
-  if (item.owners.length === 0) return null;
-  return (
-    <div className="flex flex-wrap gap-1" title={item.owners.join(", ")} data-testid={`artifact-owners-${item.id}`}>
-      {item.owners.slice(0, 2).map(name => (
-        <span key={name} className="text-[11px] px-1.5 py-0.5 rounded-full border border-border/70 text-muted-foreground max-w-[8rem] truncate">{name}</span>
-      ))}
-      {item.owners.length > 2 && <span className="text-[11px] px-1.5 py-0.5 rounded-full border border-border/70 text-muted-foreground">+{item.owners.length - 2}</span>}
-    </div>
-  );
-}
-
-const shareTrigger = (
-  <span className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors">
-    <Share2 className="h-4 w-4" />
-  </span>
-);
-
-// ─── Artifact card (grid / gallery) ──────────────────────────
-function ArtifactCard({ item, actions, large }: { item: UnifiedArtifact; actions: CardActions; large?: boolean }) {
-  const kindKey = kindKeyOf(item);
-  const kind = artifactKind(kindKey);
-  const Icon = kind.icon;
-  const share = shareTargetOf(item);
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={`Open ${item.title}`}
-      className="bubble bubble-interactive group flex flex-col !rounded-2xl p-2.5 cursor-pointer pressable min-w-0"
-      style={{ ["--accent-hsl" as any]: kind.hsl, borderColor: `hsl(${kind.hsl} / 0.32)`, boxShadow: `0 8px 24px -12px hsl(${kind.hsl} / 0.5)` }}
-      onClick={() => actions.onOpen(item)}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); actions.onOpen(item); }
-      }}
-      data-testid={`artifact-card-${item.id}`}
-    >
-      <div className="relative">
-        {item.isArtifact || !documentHasPicture(item.source)
-          ? <ArtifactThumb type={kindKey} source={item.source} preview={item.preview} large={large} />
-          : <DocumentThumb doc={item.source} className={large ? "h-40" : "h-24"} fallback={<ArtifactThumb type={kindKey} source={item.source} preview={item.preview} large={large} />} />}
-        <span
-          className="absolute left-2 top-2 h-8 w-8 rounded-lg flex items-center justify-center border backdrop-blur"
-          style={{ background: `hsl(${kind.hsl} / 0.18)`, borderColor: `hsl(${kind.hsl} / 0.45)` }}
-        >
-          <Icon className="h-4 w-4" style={{ color: `hsl(${kind.hsl})` }} />
-        </span>
-      </div>
-      <div className="flex-1 min-w-0 px-1 pt-2.5 space-y-1.5">
-        <h4 className={`${large ? "text-base" : "text-sm"} font-semibold leading-snug line-clamp-2`}>{item.title}</h4>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <KindBadge type={kindKey} label={item.isArtifact ? undefined : item.typeLabel.split(" · ")[0]} />
-          <OwnerChips item={item} />
-        </div>
-        {item.preview && <p className="text-xs text-muted-foreground line-clamp-2">{item.preview}</p>}
-        <p className="text-[11px] text-muted-foreground truncate">{updatedLabel(item.date)}</p>
-      </div>
-      <div className="flex items-center justify-end gap-0.5 pt-1 -mr-1">
-        <StarButton item={item} actions={actions} />
-        <ArtifactShareMenu artifact={share.artifact} documentFile={share.documentFile} trigger={shareTrigger} />
-        <CardMenu item={item} actions={actions} />
-      </div>
-    </div>
-  );
-}
-
-// ─── Artifact row (list) ─────────────────────────────────────
-// The owner's design (2026-11-26): a real preview on the left (a PDF's first
-// page, the photo of a scan, or the artifact drawn small), then the title,
-// "Kind · Format · when", two lines of what it holds, its tags, and star ·
-// Send · ⋯. On a phone the actions sit under the text so the title keeps its
-// width; from sm up they sit at the top right as in the design.
+// ─── List view: a table grouped by person ───────────────────
+// The owner's design (2026-11-30, replacing the 2026-11-26 preview rows):
+// the dashboard's Documents list — one card per person (initials, name,
+// "N items"), then spreadsheet rows: icon · name · TYPE badge · date · delete.
+// Whose it is: the first linked owner; an item with no owner is the account
+// holder's, as the Documents list files it.
 
 /** "Today, 4:42 PM" · "Yesterday, 2:16 PM" · "Sep 1, 10:24 AM" (year when not this year). */
 export function rowWhen(dateStr: string, now: Date = new Date()): string {
@@ -348,77 +141,143 @@ export function rowKindLine(item: UnifiedArtifact): string {
   return src === "chat" || src === "ai" ? `AI ${label}` : label;
 }
 
-function RowThumb({ item, className }: { item: UnifiedArtifact; className: string }) {
-  const kindKey = kindKeyOf(item);
-  const drawn = <ArtifactThumb type={kindKey} source={item.source} preview={item.preview} compact title={item.title} className={className} />;
-  if (item.isArtifact || !documentHasPicture(item.source)) return drawn;
-  return <DocumentThumb doc={item.source} className={className} fallback={drawn} />;
+/** A stable hue per person, so the same name keeps its colour. */
+function hueForName(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  const raw = h % 320;
+  return raw < 60 ? raw : raw + 30; // skip the muddy yellow-green band
 }
 
-const sendTrigger = (
-  <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-border/80 bg-background/40 text-xs font-medium text-foreground hover:bg-muted/60 transition-colors">
-    <Send className="h-3.5 w-3.5" /> Send
-  </span>
-);
-
-function RowActions({ item, actions }: { item: UnifiedArtifact; actions: CardActions }) {
-  const share = shareTargetOf(item);
-  return (
-    <div className="flex items-center gap-1 shrink-0">
-      <StarButton item={item} actions={actions} />
-      <ArtifactShareMenu artifact={share.artifact} documentFile={share.documentFile} trigger={sendTrigger} />
-      <CardMenu item={item} actions={actions} />
-    </div>
-  );
+/** The row's TYPE badge: a document's own type ("insurance_card"), else the artifact's kind. */
+export function rowTypeLabel(item: UnifiedArtifact): string {
+  if (!item.isArtifact) return String((item.source as any)?.type || (item.type === "scan" ? "scan" : "document"));
+  return artifactKind(kindKeyOf(item)).label;
 }
 
-function ArtifactRow({ item, actions }: { item: UnifiedArtifact; actions: CardActions }) {
-  const kind = artifactKind(kindKeyOf(item));
-  const tags = (item.tags || []).slice(0, 3);
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label={`Open ${item.title}`}
-      className="bubble bubble-interactive flex items-stretch gap-3 !rounded-2xl p-3 cursor-pointer pressable min-w-0"
-      style={{ ["--accent-hsl" as any]: kind.hsl, borderColor: `hsl(${kind.hsl} / 0.4)`, boxShadow: `0 8px 24px -14px hsl(${kind.hsl} / 0.55)` }}
-      onClick={() => actions.onOpen(item)}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); actions.onOpen(item); }
-      }}
-      data-testid={`artifact-card-${item.id}`}
-    >
-      <RowThumb item={item} className="!h-28 sm:!h-32 w-24 sm:w-36 shrink-0 self-start" />
-      <div className="flex-1 min-w-0 flex flex-col">
-        <div className="flex items-start gap-2 min-w-0">
-          <div className="flex-1 min-w-0">
-            <h4 className="text-sm sm:text-base font-semibold leading-snug line-clamp-2">{item.title}</h4>
-            <p className="text-xs text-muted-foreground truncate mt-0.5" data-testid={`artifact-row-meta-${item.id}`}>
-              {[rowKindLine(item), rowWhen(item.date)].filter(Boolean).join(" · ")}
-            </p>
-          </div>
-          <div className="hidden sm:block"><RowActions item={item} actions={actions} /></div>
-        </div>
-        {item.preview && <p className="text-xs text-muted-foreground line-clamp-2 mt-1">{item.preview}</p>}
-        <div className="flex flex-wrap items-end gap-x-2 gap-y-1 mt-auto pt-1.5 min-w-0">
-          <div className="flex flex-wrap gap-1 min-w-0 max-w-full">
-            {tags.map(t => (
-              <span key={t} className="text-[11px] px-2 py-0.5 rounded-full bg-muted/60 text-foreground/80">#{t}</span>
-            ))}
-            <OwnerChips item={item} />
-          </div>
-          <div className="sm:hidden ml-auto -mr-1"><RowActions item={item} actions={actions} /></div>
-        </div>
-      </div>
-    </div>
-  );
-}
+export interface OwnerGroup { name: string; items: UnifiedArtifact[] }
 
-function CardsView({ items, view, actions }: { items: UnifiedArtifact[]; view: ViewMode; actions: CardActions }) {
-  if (view === "list") {
-    return <div className="space-y-2">{items.map(item => <ArtifactRow key={`${item.type}-${item.id}`} item={item} actions={actions} />)}</div>;
+/** Rows grouped by owner, in the order given; the account holder first, "Unassigned" last. */
+export function groupByOwner(items: UnifiedArtifact[], selfName: string | null): OwnerGroup[] {
+  const map = new Map<string, UnifiedArtifact[]>();
+  for (const item of items) {
+    const name = item.owners[0] || selfName || "Unassigned";
+    if (!map.has(name)) map.set(name, []);
+    map.get(name)!.push(item);
   }
+  return Array.from(map.entries())
+    .map(([name, rows]) => ({ name, items: rows }))
+    .sort((a, b) => {
+      if (selfName && a.name === selfName) return -1;
+      if (selfName && b.name === selfName) return 1;
+      if (a.name === "Unassigned") return 1;
+      if (b.name === "Unassigned") return -1;
+      return a.name.localeCompare(b.name);
+    });
+}
+
+function rowDate(dateStr: string): string {
+  const d = new Date(dateStr);
+  return !dateStr || isNaN(d.getTime()) ? "" : d.toLocaleDateString();
+}
+
+function ArtifactListTable({ items, actions, selfName }: { items: UnifiedArtifact[]; actions: CardActions; selfName: string | null }) {
+  const groups = groupByOwner(items, selfName);
+  const initials = (name: string) => name.split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() || "").join("") || "?";
+  return (
+    <div className="space-y-3" data-testid="artifacts-list-view">
+      {groups.map(group => {
+        const accent = group.name === "Unassigned" ? "220 10% 55%" : `${hueForName(group.name)} 65% 62%`;
+        return (
+          <div
+            key={group.name}
+            className="bubble overflow-hidden !rounded-2xl"
+            style={{ borderColor: `hsl(${accent} / 0.35)` }}
+            data-testid={`artifacts-list-group-${group.name}`}
+          >
+            <div
+              className="flex items-center gap-2.5 px-3 py-2.5 border-b border-border/40"
+              style={{ background: `linear-gradient(135deg, hsl(${accent} / 0.16) 0%, hsl(${accent} / 0.04) 100%)` }}
+            >
+              <div
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0"
+                style={{ backgroundColor: `hsl(${accent} / 0.22)`, color: `hsl(${accent})`, border: `1px solid hsl(${accent} / 0.4)` }}
+              >
+                {initials(group.name)}
+              </div>
+              <p className="flex-1 min-w-0 text-sm sm:text-base font-bold truncate" style={{ color: `hsl(${accent})` }}>{group.name}</p>
+              <span
+                className="text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                style={{ backgroundColor: `hsl(${accent} / 0.18)`, color: `hsl(${accent})` }}
+              >
+                {group.items.length} {group.items.length === 1 ? "item" : "items"}
+              </span>
+            </div>
+            <div className="micro-label grid grid-cols-[24px_minmax(0,1fr)_76px_28px] sm:grid-cols-[24px_minmax(0,1fr)_auto_88px_28px] items-center gap-2 px-3 py-1.5 border-b border-border/40 text-muted-foreground">
+              <span />
+              <span>Name</span>
+              <span className="hidden sm:block text-right">Type</span>
+              <span className="text-right">Date</span>
+              <span />
+            </div>
+            {group.items.map(item => {
+              const kind = artifactKind(kindKeyOf(item));
+              const Icon = kind.icon;
+              const type = rowTypeLabel(item);
+              return (
+                <div
+                  key={`${item.type}-${item.id}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open ${item.title}`}
+                  title={[rowKindLine(item), rowWhen(item.date)].filter(Boolean).join(" · ")}
+                  className="grid grid-cols-[24px_minmax(0,1fr)_76px_28px] sm:grid-cols-[24px_minmax(0,1fr)_auto_88px_28px] items-center gap-2 px-3 py-1.5 sm:py-2 border-b border-border/20 last:border-b-0 cursor-pointer hover:bg-muted/40 transition-colors"
+                  onClick={() => actions.onOpen(item)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); actions.onOpen(item); }
+                  }}
+                  data-testid={`artifact-card-${item.id}`}
+                >
+                  <span className="w-6 h-6 rounded-md flex items-center justify-center bg-muted/50 text-muted-foreground">
+                    <Icon className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[13px] sm:text-sm font-medium text-foreground truncate leading-tight">
+                      {item.pinned && <Star className="inline h-3 w-3 mr-1 -mt-0.5 fill-amber-400 text-amber-400" aria-label="Starred" />}
+                      {item.title}
+                    </p>
+                    <p className="sm:hidden micro-label text-muted-foreground truncate" data-testid={`artifact-row-type-m-${item.id}`}>{type}</p>
+                  </div>
+                  <span
+                    className="hidden sm:inline-block justify-self-end max-w-[14rem] truncate micro-label px-2 py-0.5 rounded-md bg-muted/60 text-muted-foreground"
+                    data-testid={`artifact-row-type-${item.id}`}
+                  >
+                    {type}
+                  </span>
+                  <span className="text-[13px] sm:text-sm font-semibold tabular-nums text-foreground text-right truncate" data-testid={`artifact-row-date-${item.id}`}>{rowDate(item.date)}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); actions.onDelete(item); }}
+                    className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground/70 hover:text-destructive hover:bg-destructive/10 transition-colors"
+                    aria-label={`Delete ${item.title}`}
+                    title="Delete"
+                    data-testid={`button-row-delete-${item.id}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CardsView({ items, view, actions, selfName }: { items: UnifiedArtifact[]; view: ViewMode; actions: CardActions; selfName: string | null }) {
+  if (view === "list") return <ArtifactListTable items={items} actions={actions} selfName={selfName} />;
   return (
     <div className={view === "gallery" ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"}>
       {items.map(item => <ArtifactCard key={`${item.type}-${item.id}`} item={item} actions={actions} large={view === "gallery"} />)}
@@ -542,6 +401,7 @@ export default function ArtifactsPage() {
   // Co-ownership widens a person's scope to the assets they co-own (shared/profile-filter).
   const scopeCtx = useProfileFilterCtx(filterIds, profiles);
 
+  const selfName = useMemo(() => profiles.find(p => p.type === "self")?.name ?? null, [profiles]);
   const profileMap = useMemo(() => {
     const map: Record<string, string> = {};
     profiles.forEach(p => { map[p.id] = p.name; });
@@ -566,39 +426,7 @@ export default function ArtifactsPage() {
     const items: UnifiedArtifact[] = [
       ...documents
         .filter(d => !d.deletedAt)
-        .map(d => ({
-          id: d.id,
-          title: d.title || d.name,
-          type: (d.mimeType?.startsWith("image/") ? "scan" : "document") as UnifiedArtifact["type"],
-          // QA 2026-09-18 BUG-31: a row whose photo was not kept (extract-only
-          // upload) says so here, with the same predicate the viewer's
-          // "no file attached" card uses, instead of advertising a "Scan".
-          typeLabel: (d.mimeType?.startsWith("image/")
-            ? "Scan"
-            : (getDocGroup(d.type).label || "Document"))
-            + (documentHasFile(d as any) ? "" : " · no file, extracted details only"),
-          date: d.createdAt,
-          // stringifyField, not `${v}` — extracted values include objects and
-          // arrays (a receipt's line items), and template interpolation
-          // rendered those as "[object Object],[object Object]".
-          preview: d.extractedData
-            ? Object.entries(d.extractedData)
-                .slice(0, 3)
-                .map(([k, v]) => `${formatFieldKey(k)}: ${stringifyFieldFor(k, v)}`)
-                .filter(pair => !pair.endsWith(": "))
-                .join(" · ")
-                .slice(0, 100)
-            : "",
-          profileName: resolveProfile(d.linkedProfiles),
-          owners: resolveOwners(d.linkedProfiles),
-          source: d,
-          pinned: false,
-          // Never the dedupe hash, the extract-only marker or any other
-          // internal tag (sha256:…, image-discarded, _…): they are not folders
-          // and never reach the card, the chips or the filter (F-55 / BUG-30).
-          tags: userVisibleTags((d as any).tags),
-          isArtifact: false,
-        })),
+        .map(d => documentToUnified(d, resolveOwners)),
       ...artifacts.map(a => ({
         id: a.id,
         title: a.title,
@@ -1022,7 +850,7 @@ export default function ArtifactsPage() {
             testId="artifacts-empty-filtered"
           />
         )
-      ) : activeTab === "documents" && documentGroups ? (
+      ) : view !== "list" && activeTab === "documents" && documentGroups ? (
         <div className="space-y-5">
           {documentGroups.map(g => {
             const Icon = g.icon;
@@ -1033,13 +861,13 @@ export default function ArtifactsPage() {
                   <span className="micro-label text-muted-foreground">{g.label}</span>
                   <span className="text-xs text-muted-foreground">({g.items.length})</span>
                 </div>
-                <CardsView items={g.items} view={view} actions={actions} />
+                <CardsView items={g.items} view={view} actions={actions} selfName={selfName} />
               </div>
             );
           })}
         </div>
       ) : (
-        <CardsView items={sorted} view={view} actions={actions} />
+        <CardsView items={sorted} view={view} actions={actions} selfName={selfName} />
       )}
       </SectionErrorBoundary>
 

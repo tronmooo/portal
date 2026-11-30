@@ -27,6 +27,7 @@ import {
   readLastOpened, rememberLastOpened, useDraftRecovery, type WorkspaceTab,
 } from "@/components/workspace/WorkspaceApp";
 import { GuidedJournaling, JournalInsightsTab, JournalTrends, PastEntries } from "@/components/workspace/JournalTabs";
+import { JournalReflectionButton, JournalReflectionPanel, useJournalReflection } from "@/components/workspace/JournalReflection";
 import type { JournalEntry, MoodLevel } from "@shared/schema";
 import { detectMoodFromText } from "@shared/mood-detect";
 import { getUserToday } from "@shared/timezone";
@@ -226,6 +227,13 @@ export default function JournalWorkspacePage() {
 
   /** Something written is still not on the server (a failed save, or not written yet). */
   const pending = () => dirty.current && !!latest.current.text.trim();
+
+  // AI Reflection (owner, 2026-11-30): optional, made only on a tap, from the
+  // entry as SAVED — so the tap saves first — and kept beside the entry.
+  const reflectionCtl = useJournalReflection({
+    entryId, text,
+    ensureSaved: async () => { await saveNow(true); return pending() ? null : latest.current.entryId; },
+  });
 
   const touch = useCallback(() => {
     dirty.current = true;
@@ -562,7 +570,7 @@ export default function JournalWorkspacePage() {
       {/* The page stays mounted behind the other tabs: what is being written is never dropped by looking elsewhere. */}
       <div className={tab === "new" ? "flex-1 min-h-0 min-w-0 flex" : "hidden"} style={accent} data-testid="journal-editor-tab">
         <aside className={`${railOpen ? "flex" : "hidden"} md:flex flex-col w-full md:w-72 border-r border-border bg-muted/30 min-h-0`}>{rail}</aside>
-        <div className={`${railOpen ? "hidden" : "flex"} md:flex flex-1 min-w-0 flex-col`}>
+        <div className={`${railOpen ? "hidden" : "flex"} md:flex flex-1 min-w-0 flex-col relative`}>
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain" data-workspace-scroll>
             <div className="max-w-2xl mx-auto px-3 sm:px-5 pt-2 pb-6 min-h-full flex flex-col" data-testid="journal-page">
               {/* Options: whose journal, the day, new, attach, delete — one compact line. */}
@@ -586,6 +594,7 @@ export default function JournalWorkspacePage() {
                   </button>
                 )}
                 <div className="flex-1" />
+                {(entryId || text.trim()) && <JournalReflectionButton ctl={reflectionCtl} />}
                 {(entryId || text.trim()) && (
                   <button type="button" onClick={() => void open(null)} className="h-7 px-2 rounded-full text-xs flex items-center gap-1 text-muted-foreground hover:text-foreground" data-testid="button-journal-done" title="Save this entry and start a new one">
                     <Plus className="h-3.5 w-3.5" /> New
@@ -704,6 +713,8 @@ export default function JournalWorkspacePage() {
               )}
             </div>
           </div>
+          <JournalReflectionPanel ctl={reflectionCtl}
+            onOpenDay={(day) => { const e = sorted.find((x) => String(x.date).slice(0, 10) === day); if (e) void open(e); }} />
           {reflection && (
             <div className="border-t border-border bg-card px-3 py-2 shrink-0 max-h-[35%] overflow-y-auto overscroll-contain" data-testid="journal-ai-answer">
               <p className="text-[11px] font-semibold mb-1">From your journal · {reflection.entriesRead} {reflection.entriesRead === 1 ? "entry" : "entries"} read · your entries are not changed</p>
