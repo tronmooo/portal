@@ -5882,8 +5882,11 @@ export class SupabaseStorage implements IStorage {
     return (await this.getHabit(id))!;
   }
 
-  async checkinHabit(habitId: string, date?: string, value?: number, notes?: string): Promise<HabitCheckin | undefined> {
-    const habit = await this.getHabit(habitId);
+  // `known`: the habit as the caller read it a moment ago (the completion
+  // pipeline reads it first). It saves this method reading the habit and its
+  // whole check-in history again; the reconcile below still settles a race.
+  async checkinHabit(habitId: string, date?: string, value?: number, notes?: string, known?: Habit): Promise<HabitCheckin | undefined> {
+    const habit = known && known.id === habitId && Array.isArray(known.checkins) ? known : await this.getHabit(habitId);
     if (!habit) return undefined;
     const checkinDate = date || getUserToday(this._timezone);
     // Allow multiple check-ins per day up to targetPerDay
@@ -5906,16 +5909,24 @@ export class SupabaseStorage implements IStorage {
     // surplus beyond targetPerDay, oldest rows win, and a caller whose row
     // lost gets the surviving row back — one day, one truth, from any path.
     let returned: HabitCheckin = { id, date: checkinDate, value, notes, timestamp: ts };
-    const { data: dayRows } = await this.supabase.from("habit_checkins").select("id, date, value, notes, timestamp")
-      .eq("habit_id", habitId).eq("user_id", this.userId).eq("date", checkinDate)
-      .order("timestamp", { ascending: true }).order("id", { ascending: true });
+    // The day's rows and the dates for the streak are read TOGETHER (they were
+    // two round trips in a row); only when a surplus row is removed — a race,
+    // rare — are the dates read again so the streak is counted without it.
+    const readDates = () => this.supabase.from("habit_checkins").select("date").eq("habit_id", habitId).eq("user_id", this.userId);
+    const [{ data: dayRows }, firstDates] = await Promise.all([
+      this.supabase.from("habit_checkins").select("id, date, value, notes, timestamp")
+        .eq("habit_id", habitId).eq("user_id", this.userId).eq("date", checkinDate)
+        .order("timestamp", { ascending: true }).order("id", { ascending: true }),
+      readDates(),
+    ]);
+    let allCheckins = firstDates.data;
     if (Array.isArray(dayRows) && dayRows.length > maxPerDay) {
       const surplus = dayRows.slice(maxPerDay).map((r: any) => r.id);
       await this.supabase.from("habit_checkins").delete().in("id", surplus).eq("user_id", this.userId);
       if (surplus.includes(id)) returned = this.rowToHabitCheckin(dayRows[maxPerDay - 1]);
+      allCheckins = (await readDates()).data;
     }
     // Recalculate streaks (with targetPerDay support)
-    const { data: allCheckins } = await this.supabase.from("habit_checkins").select("date").eq("habit_id", habitId).eq("user_id", this.userId);
     const { current, longest } = calculateStreak(allCheckins || [], habit.targetPerDay || 1, this._timezone, habit as any);
     await this.supabase.from("habits").update({
       current_streak: current, longest_streak: Math.max(longest, habit.longestStreak),

@@ -204,7 +204,7 @@ export interface IStorage {
   getHabits(profileIds?: string[]): Promise<Habit[]>;
   getHabit(id: string): Promise<Habit | undefined>;
   createHabit(data: InsertHabit): Promise<Habit>;
-  checkinHabit(habitId: string, date?: string, value?: number, notes?: string): Promise<HabitCheckin | undefined>;
+  checkinHabit(habitId: string, date?: string, value?: number, notes?: string, known?: Habit): Promise<HabitCheckin | undefined>;
   updateHabit(id: string, data: Partial<Habit>): Promise<Habit | undefined>;
   deleteHabit(id: string): Promise<boolean>;
 

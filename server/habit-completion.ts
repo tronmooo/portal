@@ -57,7 +57,7 @@ export type HabitCompletionSource =
 export interface HabitCompletionStorage {
   getHabit(id: string): Promise<Habit | undefined>;
   getHabits(): Promise<Habit[]>;
-  checkinHabit(habitId: string, date?: string, value?: number, notes?: string): Promise<HabitCheckin | undefined>;
+  checkinHabit(habitId: string, date?: string, value?: number, notes?: string, known?: any): Promise<HabitCheckin | undefined>;
   deleteHabitCheckin(habitId: string, checkinId: string): Promise<boolean>;
   updateHabit(id: string, data: Partial<Habit>): Promise<Habit | undefined>;
   getTracker(id: string): Promise<Tracker | undefined>;
@@ -287,9 +287,21 @@ export async function completeHabitOccurrence(
     : 1;
   const toRecord = offSchedule ? asked : Math.max(0, Math.min(asked, before.remaining));
   for (let i = 0; i < toRecord; i++) {
-    await storage.checkinHabit(habit.id, date, opts.value, opts.notes);
+    // The first write uses the habit just read above; a later one in the same
+    // call reads it again (the first write changed its check-ins).
+    await storage.checkinHabit(habit.id, date, opts.value, opts.notes, i === 0 ? habit : undefined);
   }
 
+  // The linked tracker is read WHILE the habit is read back, not after it: the
+  // tracker read carries its whole entry history and was the slowest step of a
+  // check-in (habit check-in 1.9 s against a 1.5 s budget, 2026-11-27). It is
+  // started only when a mirror entry may be written; its outcome (row, nothing,
+  // or a failure) is used below exactly as the in-line read's was.
+  const earlyTrackerId = (habit as any).linkedTrackerId as string | undefined;
+  const earlyTracker: Promise<{ tracker?: Tracker; failed?: any }> | null =
+    earlyTrackerId && !opts.skipTrackerWrite && toRecord > 0
+      ? Promise.resolve().then(() => storage.getTracker(earlyTrackerId)).then((t) => ({ tracker: t }), (e) => ({ failed: e }))
+      : null;
   const fresh = (await storage.getHabit(habit.id)) || habit;
   const after = habitDayProgress(fresh as any, date);
   const recorded = offSchedule
@@ -320,7 +332,13 @@ export async function completeHabitOccurrence(
   // link and skip the mirror rather than re-pointing the habit elsewhere.)
   if (linkedTrackerId && mayWrite) {
     try {
-      tracker = await storage.getTracker(linkedTrackerId);
+      if (earlyTracker && earlyTrackerId === linkedTrackerId) {
+        const early = await earlyTracker;
+        if (early.failed) throw early.failed;
+        tracker = early.tracker;
+      } else {
+        tracker = await storage.getTracker(linkedTrackerId);
+      }
     } catch (e: any) {
       trackerReadFailed = true;
       logger.warn(`[habit-completion] tracker read failed for "${habit.name}":`, e?.message || e);
