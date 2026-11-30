@@ -12,6 +12,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/db-migration-safety.test.ts',
+      'tests/chat-pr59-rebuilt.test.ts',
       'tests/version-lookup-does-not-undo-a-write.test.ts',
       'tests/stats-tracker-count-matches-list.test.ts',
       'tests/capture-owner-missing-keeps-capture.test.ts',
@@ -711,6 +712,7 @@ export default defineConfig({
       'tests/gate-lock-transient-5xx.test.ts',
       'tests/account-delete-route.test.ts',
       'tests/delete-account-section.dom.test.tsx',
+      'tests/ai-summary-cached-first.test.ts',
       'tests/sync-version-loop.test.ts',
       'tests/read-breaker.test.ts',
       'tests/read-rate-limit.test.ts',

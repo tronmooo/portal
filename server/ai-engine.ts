@@ -254,7 +254,8 @@ import { stampSalvageProvenance } from "@shared/asset-salvage";
 import { goalRequestDiffers, goalConflictQuestion } from "@shared/goal-duplicate";
 import { explicitNewTrackerName, isTheNamedTracker } from "@shared/tracker-intent";
 import { retractsOwnClaim, RETRACTION_REPLY } from "@shared/chat-retraction";
-import { correctBareWeekday, correctDayOfNextMonth, asksForAChange, changesWhen } from "@shared/chat-date-intent";
+import { journalOwnerNamedInMessage } from "@shared/capture-target";
+import { correctBareWeekday, correctDayOfNextMonth, correctNextWeekday, asksForAChange, changesWhen } from "@shared/chat-date-intent";
 import { isHabitDoneOn } from "@shared/habit-schedule";
 import { withOwnerShare } from "@shared/owner-share";
 import { resolveLiabilityBalance as sharedLiabilityBalance, resolveAssetValue as sharedAssetValue, isAssetTabProfile } from "@shared/asset-value";
@@ -6105,7 +6106,7 @@ export function buildSystemPromptBlocks(context: string, selfProfileId?: string,
     (() => { const ref: string[] = []; for (let i = 0; i < 7; i++) { const d = new Date(now.getTime() + i * 86400000); ref.push(d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: tz }) + ' = ' + d.toLocaleDateString('en-CA', { timeZone: tz })); } return 'Reference: ' + ref.join(', '); })(),
     // Owner, 2026-11-27: "Friday on a Friday should mean today unless the
     // user specifies next Friday or otherwise indicates a future date."
-    `A WEEKDAY NAMED ON THAT WEEKDAY IS TODAY: if today is ${now.toLocaleDateString('en-US', { weekday: 'long', timeZone: tz })} and the user says "${now.toLocaleDateString('en-US', { weekday: 'long', timeZone: tz })}" with nothing else, use TODAY's date. Use the one a week later only when they say "next ${now.toLocaleDateString('en-US', { weekday: 'long', timeZone: tz })}", "a week from today", or the rest of the message makes today impossible (it moves something already scheduled for a later day, or the time named has already passed). Any other weekday name means its next occurrence after today.`,
+    `A WEEKDAY NAMED ON THAT WEEKDAY IS TODAY: if today is ${now.toLocaleDateString('en-US', { weekday: 'long', timeZone: tz })} and the user says "${now.toLocaleDateString('en-US', { weekday: 'long', timeZone: tz })}" with nothing else, use TODAY's date. Use the one a week later only when they say "next ${now.toLocaleDateString('en-US', { weekday: 'long', timeZone: tz })}", "a week from today", or the rest of the message makes today impossible (it moves something already scheduled for a later day, or the time named has already passed). Any other bare weekday name means its next occurrence after today; "next <weekday>" means that weekday in the FOLLOWING Monday–Sunday week.`,
     ``,
     `EXISTING DATA (this is fresh from the database — use it for every answer):`,
     context,
@@ -7073,7 +7074,8 @@ The current date/time, today's weekday, and a 7-day reference table are given in
 CRITICAL DATE RULES:
 - "tomorrow" = the day AFTER today in ${tzLabel}. Calculate carefully.
 - "by Friday" or "this Friday" = if today IS Friday, that means TODAY. If today is before Friday, it means the upcoming Friday of this week. NEVER push to next week.
-- "next Friday" = the Friday of NEXT week (7+ days away).
+- "next Friday" = the Friday of the FOLLOWING week (weeks run Monday–Sunday). On a Monday, "next Tuesday" is the Tuesday 8 days away, NOT tomorrow; "this Tuesday" or "tomorrow" is the next day. On a Friday, "next Friday" is 7 days away.
+- AMBIGUOUS DATE BEFORE A CONSEQUENTIAL ACTION: when a date could reasonably mean two different days and the action is hard to undo or moves money (deleting, cancelling, recording or scheduling a payment, moving a bill's due date, skipping or ending a series), state the exact date you understood ("Tuesday, December 8") and ask the user to confirm BEFORE calling the tool. Creating a task or event does not need this: create it and name the exact date in the reply.
 - "this Saturday", "this Monday", etc. = the nearest upcoming occurrence. If today IS that day, it means TODAY.
 - "before May 10" = set the due date to May 9.
 - ALWAYS double-check: what day of the week is today? Then count forward from there.
@@ -9134,6 +9136,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         if (fixed) { logger.info("ai", `Task date ${input.dueDate} → ${fixed}: the weekday named is today`); input.dueDate = fixed; }
         const monthFixed = correctDayOfNextMonth(input.dueDate, (input as any).__userMessage, getUserToday(aiUserTimezone()));
         if (monthFixed) { logger.info("ai", `Task date ${input.dueDate} → ${monthFixed}: "of next month" is the month after this one`); input.dueDate = monthFixed; }
+        const weekFixed = correctNextWeekday(input.dueDate, (input as any).__userMessage, getUserToday(aiUserTimezone()));
+        if (weekFixed) { logger.info("ai", `Task date ${input.dueDate} → ${weekFixed}: "next <weekday>" is the following week's`); input.dueDate = weekFixed; }
       }
       // Resolve target profile BEFORE dedup so we can match by profile too
       let taskLinkedProfiles: string[] = [];
@@ -11847,6 +11851,12 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           if (typeof input.endDate === "string" && input.endDate.slice(0, 10) === String(input.date).slice(0, 10)) input.endDate = monthFixed;
           input.date = monthFixed;
         }
+        const weekFixed = correctNextWeekday(input.date, (input as any).__userMessage, getUserToday(aiUserTimezone()));
+        if (weekFixed) {
+          logger.info("ai", `Event date ${input.date} → ${weekFixed}: "next <weekday>" is the following week's`);
+          if (typeof input.endDate === "string" && input.endDate.slice(0, 10) === String(input.date).slice(0, 10)) input.endDate = weekFixed;
+          input.date = weekFixed;
+        }
       }
       // Validate required fields
       if (!input.title || typeof input.title !== "string" || !input.title.trim()) {
@@ -13225,7 +13235,16 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         : todayDate;
 
       const profiles = await storage.getProfiles();
-      const targetProfile: any = input.forProfile ? matchProfileByName(profiles, input.forProfile) : null;
+      let targetProfile: any = input.forProfile ? matchProfileByName(profiles, input.forProfile) : null;
+      // "Journal entry for John: …" belongs to John whether or not the model
+      // passed forProfile (J7). The message's own lead names the person; only a
+      // person or pet who HAS a profile can own one (Rule 13 creates none), so a
+      // name with no profile leaves the entry under the writer, as before.
+      if (!input.forProfile) {
+        const named = journalOwnerNamedInMessage((input as any).__userMessage);
+        const hit = named ? matchProfileByName(profiles, named) : null;
+        if (hit && ["person", "pet"].includes(String((hit as any).type))) targetProfile = hit;
+      }
       return saveJournalEntryForChat({
         content: input.content || "", mood: input.mood, title: input.title,
         entryDate, todayDate, targetProfile, profiles,

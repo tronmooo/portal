@@ -186,6 +186,11 @@ export function makeFakeStorage(db: FakeDb) {
     getProfiles: async () => db.profiles,
     getProfilesLite: async () => db.profiles,
     getProfile: async (pid: string) => db.profiles.find(p => p.id === pid),
+    // The profile page's payload, minimally: the row with empty related lists.
+    getProfileDetail: async (pid: string) => {
+      const p = db.profiles.find((x: any) => x.id === pid);
+      return p ? { ...p, fields: p.fields || {}, tags: p.tags || [], relatedDocuments: [], relatedExpenses: [], relatedTrackers: [], relatedTasks: [], relatedEvents: [], relatedJournal: [], relatedObligations: [], relatedHabits: [], childProfiles: [] } : undefined;
+    },
     linkProfileTo: async () => true,
     createProfile: async (data: any) => {
       const row = { id: id("prof"), fields: {}, tags: [], documents: [], ...data };

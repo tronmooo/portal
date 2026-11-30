@@ -20,6 +20,7 @@ import { api, fetchWithRateLimitRetry, getSmokeToken } from "./smoke/fixture/api
 import { API_BASE } from "./smoke/fixture/account";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { list } from "./helpers/live-workflow";
+import { nextNamedWeekday } from "../shared/chat-date-intent";
 
 const TZ = "America/Los_Angeles";
 const GROUP = process.env.GROUP || "";
@@ -184,18 +185,10 @@ const thisOrNextWeekday = (dow: number): string =>
 // or otherwise indicates a future date." So a bare weekday is today on that
 // weekday; "next Friday" stays the Friday after today (its own case below).
 const FRIDAY = thisOrNextWeekday(5);
-// CHANGED 2026-11-30. "next Tuesday" said on a Monday has two honest readings:
-// tomorrow, or the Tuesday of next week. The app's stated rule is the second
-// ("next Friday" = the Friday of NEXT week, 7+ days away; server/ai-engine.ts,
-// CRITICAL DATE RULES), and this check expected the first, so it failed on
-// every day but the named one. Until the owner rules on it, either day is
-// accepted and nothing else: `nextNamed` is the first one after today or the
-// one a week later.
-const nextNamed = (dow: number): string[] => {
-  const first = nextWeekday(dow);
-  const d = new Date(`${first}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 7);
-  return [first, d.toISOString().slice(0, 10)];
-};
+// RULED 2026-11-30 (owner): "next Tuesday" on a Monday is the Tuesday of the
+// FOLLOWING week; "this Tuesday" / "tomorrow" is the next day. Weeks run
+// Monday–Sunday (shared/chat-date-intent.ts, nextNamedWeekday).
+const nextNamed = (dow: number): string[] => [nextNamedWeekday(TODAY, dow)!];
 
 const CASES: Case[] = [
   // ── Tasks: the same kind of request, said differently ─────────────────────
@@ -365,7 +358,7 @@ const CASES: Case[] = [
   // ══ A harder batch (2026-11-24, round 4) ═══════════════════════════════════
   // ── Dates said the way people say them ────────────────────────────────────
   { group: "dates", say: "remind me to pay the gardener in 2 weeks", expect: oneTask(["gardener"], dayIn(14)) },
-  { group: "dates", say: "add a task to file the expense report next Monday", expect: oneTask(["expense report"], nextWeekday(1)) },
+  { group: "dates", say: "add a task to file the expense report next Monday", expect: oneTask(["expense report"], nextNamed(1)) },
   { group: "dates", say: "task: renew car registration, due 12/5", expect: oneTask(["registration"], `${TODAY.slice(0, 4)}-12-05`) },
   { group: "dates", say: "book club on the 3rd of next month at 7pm", expect: (c) => {
     const [y, m] = TODAY.split("-").map(Number);

@@ -382,6 +382,19 @@ const ENTITY_NOUN: Partial<Record<IntentEntity, string>> = {
  * of an expense, and a full one removes it: "Updated expense." was the
  * sentence a refunded user read (chat tool sweep, 2026-11-24).
  */
+/**
+ * The noun a tool's record goes by when the intent entity would misname it.
+ * A profile tool writes a person as readily as a car, and the intent map files
+ * them all under "asset": the summary read `Updated asset "John Hancock"` for
+ * a person and `Created record "…"` for a note (PR 59 review, 2026-11-30).
+ * "profile" is true of every kind.
+ */
+const TOOL_SUMMARY_NOUN: Record<string, string> = {
+  create_profile: "profile", update_profile: "profile", delete_profile: "profile",
+  merge_profiles: "profile", repair_profile_types: "profile",
+  create_note: "note", update_note: "note", delete_note: "note",
+};
+
 const TOOL_SUMMARY_PHRASE: Record<string, string> = {
   refund_expense: "Recorded the refund",
 };
@@ -398,7 +411,7 @@ export function groundedSummary(operations: ExecutedOperation[]): string {
   const parts = ok.slice(0, 6).map((o) => {
     // A dedup is not a create: say what actually happened to the record.
     const verb = o.status === "deduped" ? "Updated the existing" : OP_VERB[toolOperation(o.tool)];
-    const noun = ENTITY_NOUN[TOOL_INTENT_ENTITY[o.tool]] ?? "record";
+    const noun = TOOL_SUMMARY_NOUN[o.tool] ?? ENTITY_NOUN[TOOL_INTENT_ENTITY[o.tool]] ?? "record";
     const label = o.raw && o.raw !== o.tool ? ` "${o.raw}"` : "";
     // A tool whose outcome is not "created / updated / deleted a <noun>".
     const phrase = o.status === "ok" ? TOOL_SUMMARY_PHRASE[o.tool] : undefined;
