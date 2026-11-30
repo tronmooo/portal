@@ -35,6 +35,8 @@ vi.mock("../server/storage", () => {
     getDocuments: async () => [],
     getPreference: async (key: string) => db.prefs[key] ?? null,
     getTrackers: async () => db.trackers,
+    // The account's per-domain data versions (what a kept analysis is compared with).
+    getDataVersions: async () => { if (versionsFail) throw new Error("version lookup failed"); return versionsNow; },
     createUserNotification: async (n: Row) => { db.notifications.push(n); return { id: "n1", ...n }; },
     setPreference: async (key: string, value: string) => { db.prefWrites.push(key); db.prefs[key] = value; },
     acquireUserLock: async () => true,
@@ -43,6 +45,8 @@ vi.mock("../server/storage", () => {
   return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => { db.writes.push(p); return []; }) }) };
 });
 
+let versionsNow: Record<string, number> = {};
+let versionsFail = false;
 let modelReply = "";
 let modelCalls: Row[] = [];
 vi.mock("@anthropic-ai/sdk", () => ({
@@ -64,6 +68,7 @@ beforeEach(async () => {
   db.tasks = [{ id: "t1", title: "Book the dentist", status: "todo", dueDate: daysAgo(-3) }];
   db.expenses = [{ id: "e1", amount: 42.5, category: "groceries", description: "MARKETRECEIPT", date: daysAgo(2) }];
   modelReply = "An answer."; modelCalls = [];
+  versionsNow = { tasks: 10, expenses: 4, journal: 2 }; versionsFail = false;
   modes = await import("../server/ai-modes");
 });
 
@@ -357,5 +362,81 @@ describe("five modes in the main AI row", () => {
     expect(ok(await modes.updateMode("mode-0", { name: "Renamed" })).value.pinned).toBe(true);
     ok(await modes.updateMode("mode-1", { pinned: false }));
     expect(ok(await modes.updateMode("mode-5", { pinned: true })).value.pinned).toBe(true);
+  });
+});
+
+describe("an analysis follows the records it stands on (owner, 2026-11-29)", () => {
+  const t0 = new Date("2026-11-29T10:00:00Z");
+  const at = (minutes: number) => new Date(t0.getTime() + minutes * 60_000);
+  const reply = (title: string) => JSON.stringify({ items: [{ title, detail: "A finding.", sources: ["tasks"] }] });
+  const open = (now: Date) => modes.modeInsights({ modeId: "life-coach", tabId: "patterns", now });
+
+  it("nothing changed: the kept answer stands all day, and the model is asked once", async () => {
+    store([coach(["tasks"])]);
+    modelReply = reply("First");
+    ok(await open(t0));
+    for (const m of [1, 45, 300, 1200]) expect(ok(await open(at(m))).kept).toBe(true);
+    expect(modelCalls).toHaveLength(1);
+  });
+
+  it("a record it reads changed: worked out again — but not before half an hour has passed", async () => {
+    store([coach(["tasks"])]);
+    modelReply = reply("First");
+    ok(await open(t0));
+    versionsNow = { ...versionsNow, tasks: 11 };
+    // Ten minutes on, the change is known but the answer is too young to redo.
+    expect(ok(await open(at(10))).kept).toBe(true);
+    expect(modelCalls).toHaveLength(1);
+    modelReply = reply("Second");
+    const redone = ok(await open(at(31)));
+    expect(redone.kept).toBe(false);
+    expect(redone.items[0].title).toBe("Second");
+    expect(modelCalls).toHaveLength(2);
+    // And it now stands on the new versions: opening again asks nothing.
+    expect(ok(await open(at(70))).kept).toBe(true);
+    expect(modelCalls).toHaveLength(2);
+  });
+
+  it("a burst of changes costs ONE new analysis, however often the tab is opened", async () => {
+    store([coach(["tasks"])]);
+    modelReply = reply("First");
+    ok(await open(t0));
+    for (let i = 1; i <= 25; i++) { versionsNow = { ...versionsNow, tasks: 10 + i }; ok(await open(at(i))); }
+    expect(modelCalls).toHaveLength(1);
+    ok(await open(at(31)));
+    for (let i = 32; i <= 55; i++) { versionsNow = { ...versionsNow, tasks: 40 + i }; ok(await open(at(i))); }
+    expect(modelCalls).toHaveLength(2);
+  });
+
+  it("a change to something this mode does NOT read is no reason to ask again", async () => {
+    store([coach(["tasks"])]);
+    modelReply = reply("First");
+    ok(await open(t0));
+    versionsNow = { ...versionsNow, expenses: 99, journal: 50 };
+    expect(ok(await open(at(120))).kept).toBe(true);
+    expect(modelCalls).toHaveLength(1);
+  });
+
+  it("a version lookup that fails says nothing moved: the kept answer is shown, the model is not asked", async () => {
+    store([coach(["tasks"])]);
+    modelReply = reply("First");
+    ok(await open(t0));
+    versionsFail = true;
+    expect(ok(await open(at(120))).kept).toBe(true);
+    expect(modelCalls).toHaveLength(1);
+  });
+
+  it("opening the tab never trades findings for an error: a failed redo shows the last answer; Refresh says what failed", async () => {
+    store([coach(["tasks"])]);
+    modelReply = reply("First");
+    ok(await open(t0));
+    versionsNow = { ...versionsNow, tasks: 11 };
+    modelReply = "not json at all";
+    const shown = ok(await open(at(40)));
+    expect(shown.kept).toBe(true);
+    expect(shown.items[0].title).toBe("First");
+    expect(shown.at).toBe(t0.toISOString());
+    const refreshed = await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", force: true, now: at(41) });
+    expect(refreshed).toMatchObject({ ok: false, status: 502 });
   });
 });

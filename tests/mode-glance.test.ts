@@ -80,3 +80,21 @@ describe("findings have a kind, and a kept answer has a shelf life", () => {
     expect(insightStands(run, "Q?", new Date("2026-11-29T09:00:00Z"))).toBe(false);
   });
 });
+
+describe("what a mode reads, as data domains", () => {
+  it("every source names its domains; the version map is cut down to them", async () => {
+    const { MODE_SOURCES, MODE_SOURCE_DOMAINS, versionsForSources, dataMovedSince } = await import("../shared/ai-modes");
+    for (const s of MODE_SOURCES) expect(MODE_SOURCE_DOMAINS[s].length, s).toBeGreaterThan(0);
+    const map = { tasks: 5, expenses: 9, trackers: 2, epoch: 100, junk: "x" };
+    expect(versionsForSources(["tasks", "health"], map)).toEqual({ tasks: 5, trackers: 2 });
+    expect(versionsForSources(["tasks"], [])).toEqual({});
+    expect(versionsForSources(["tasks"], null)).toEqual({});
+    expect(dataMovedSince({ tasks: 5 }, { tasks: 5 })).toBe(false);
+    expect(dataMovedSince({ tasks: 5 }, { tasks: 6 })).toBe(true);
+    // A source switched on since: its records are news to the kept answer.
+    expect(dataMovedSince({ tasks: 5 }, { tasks: 5, trackers: 2 })).toBe(true);
+    expect(dataMovedSince({ tasks: 5 }, { tasks: 5, trackers: 0 })).toBe(false);
+    // An answer kept before versions were recorded is judged by its age alone.
+    expect(dataMovedSince(undefined, { tasks: 9 })).toBe(false);
+  });
+});

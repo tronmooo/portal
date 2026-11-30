@@ -1,8 +1,8 @@
 import { Switch, Route, Router, useLocation } from "wouter";
 import { planVersionChecks, askDataVersion } from "@/lib/version-check-plan";
 import { touchOwnsHorizontalDrag } from "@/lib/swipe-guard";
+import { useAppHashLocation } from "@/lib/hash-location";
 import "@/lib/leave-deleted"; // starts the route trail a delete returns along
-import { useHashLocation } from "wouter/use-hash-location";
 import { parse as parseRoutePattern } from "regexparam";
 import { seedDashboardCaches } from "@/lib/bootstrap-seed";
 import { queryClient, apiRequest, BROWSER_TIMEZONE } from "./lib/queryClient";
@@ -826,7 +826,7 @@ function App() {
         <AuthProvider>
         <TooltipProvider>
           <ErrorBoundary>
-          <Router hook={useHashLocation} parser={queryTolerantParser}>
+          <Router hook={useAppHashLocation} parser={queryTolerantParser}>
             <ScrollToTop />
             <PointerEventsGuard />
             <RouteTitle />

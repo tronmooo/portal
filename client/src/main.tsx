@@ -12,6 +12,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import { registerSW } from "virtual:pwa-register";
 import { hashNavigate } from "./lib/hashNavigate";
+import { installStaleRouteQueryGuard } from "./lib/hash-location";
 import { hydrateQueryCache } from "./lib/queryClient";
 import { warmup } from "./lib/warmup";
 import { installStaleChunkHandlers } from "./components/ErrorBoundary";
@@ -85,5 +86,9 @@ hydrateQueryCache();
 })();
 
 perfMark("react-mount-start");
+// Before the app (and its router) listens: a hash-only navigation must not
+// carry the previous route's query along (lib/hash-location.ts).
+installStaleRouteQueryGuard();
+
 createRoot(document.getElementById("root")!).render(<App />);
 perfMeasure("boot:bundle-to-mount", "bundle-evaluated");

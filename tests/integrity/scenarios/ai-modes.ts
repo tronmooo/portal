@@ -109,3 +109,318 @@ scenario({
     must(await ctx.api("DELETE", `/workspace/modes/${copyId}`), "remove the copy");
   },
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Twenty different AIs, built by the REAL model (owner, 2026-11-29: "Test at
+// least 20 substantially different custom AI modes using the real AI model.
+// Verify that each mode automatically generates relevant, functional, and
+// specialized tabs … analysis automatically populates using authorized user
+// data … updates when relevant underlying data changes without generating
+// excessive AI requests … conversational customization persists").
+//
+// `chat: true`: it spends model calls, so it runs where the app has a model —
+// the isolated stack in CI (its own throwaway database), or the deployed app.
+// Expectations are this file's own: the fixed sets are written out here, not
+// imported from shared/.
+const SCENES = ["aurora", "sunset", "starfield", "grid", "mist", "peaks", "waves", "orbs", "dawn", "ember", "prism", "plain"];
+const SOURCES = ["profile", "tasks", "calendar", "finance", "health", "goals", "assets", "documents", "notes", "journal"];
+const TAB_KINDS = ["overview", "widgets", "charts", "log", "insights", "chat"];
+/** Tab names any assistant could have: a workspace made of only these is not specialized. */
+const GENERIC_TABS = new Set(["overview", "insights", "analysis", "progress", "chat", "patterns", "plan", "plans", "records", "summary", "trends", "goals", "dashboard"]);
+
+const TWENTY: string[] = [
+  "Create an AI that helps me become more disciplined.",
+  "Create a personal business strategist that challenges my ideas.",
+  "Create an AI nutritionist that understands my eating habits.",
+  "Create an AI that teaches me Spanish through conversations.",
+  "Create a motivational coach that holds me accountable.",
+  "Create an AI mechanic that understands my vehicles and maintenance history.",
+  "A calm sleep coach that looks at how I sleep and helps me wind down at night.",
+  "A blunt debt payoff planner that tracks what I owe and tells me what to pay first.",
+  "A marathon training partner that watches my runs and plans my week.",
+  "A home maintenance manager that keeps track of repairs, filters and seasonal chores.",
+  "A reading companion that discusses the books I'm reading and remembers what I thought of them.",
+  "A meeting-prep chief of staff that looks at my calendar and tasks every morning.",
+  "A frugal grocery budget keeper that watches my food spending week by week.",
+  "A gentle guitar teacher that plans short daily practice and tracks my minutes.",
+  "A travel planner for a two-week trip to Japan with a budget and an itinerary.",
+  "A parenting helper for keeping track of my kids' school events, appointments and chores.",
+  "A freelance bookkeeper that follows my income, invoices and tax deadlines.",
+  "A meditation guide that keeps my streak going and notices when I skip.",
+  "A document clerk that knows which of my documents expire soon and what to renew.",
+  "A playful creative-writing muse that gives me a prompt a day and remembers my characters.",
+];
+
+const digestKey = (id: string) => `ai_mode_digest:${id}`;
+/** Move a kept analysis back in time, so "half an hour later" does not take half an hour. */
+async function ageKeptRun(ctx: Ctx, modeId: string, tabId: string, minutes: number): Promise<string | null> {
+  const row = await prefRow(ctx, digestKey(modeId));
+  if (!row) return null;
+  const v = JSON.parse(row.value);
+  if (!v?.runs?.[tabId]) return null;
+  const at = new Date(Date.parse(v.runs[tabId].at) - minutes * 60_000).toISOString();
+  v.runs[tabId].at = at;
+  await dbWrite("PATCH", `preferences?key=eq.${enc(digestKey(modeId))}&${mine}`, { value: JSON.stringify(v) });
+  return at;
+}
+
+scenario({
+  id: "chat.ai-modes-variety",
+  title: "Twenty different AIs described in plain words (real model): each gets its own identity, look and specialized workspace; saved; its analysis fills itself from authorized records, is kept, and is redone when those records change — once; its conversation answers; a wish said to it becomes its setup; another account sees none of it",
+  area: "AI Modes",
+  chat: true,
+  covers: ["aiMode.create.api", "aiMode.edit.api"],
+  requires: ["action", "db", "derived"],
+  run: async (ctx) => {
+    const before = await prefRow(ctx, "ai_modes");
+    ctx.cleanup(() => restorePref("ai_modes", before));
+    const T = ctx.tag;
+
+    // Records for the analyses to stand on (each kind a different source).
+    const day = (n: number) => { const d = new Date(`${ctx.today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    for (const [title, due] of [[`${T} Book the dentist`, day(0)], [`${T} Renew car registration`, day(-4)], [`${T} Call the plumber`, day(2)]] as const) {
+      const t = must(await ctx.api("POST", "/tasks", { title, dueDate: due, priority: "medium" }), "task");
+      ctx.cleanup(() => ctx.api("DELETE", `/tasks/${t.id}`));
+    }
+    for (const [amount, category, description, n] of [[86.4, "groceries", `${T} Market`, -1], [42, "transport", `${T} Fuel`, -3], [18.5, "dining", `${T} Lunch`, -2]] as const) {
+      const e = must(await ctx.api("POST", "/expenses", { amount, category, description, date: day(n) }), "expense");
+      ctx.cleanup(() => ctx.api("DELETE", `/expenses/${e.id}`));
+    }
+    const sleep = must(await ctx.api("POST", "/trackers", { name: `${T} Sleep`, category: "health", unit: "hours", fields: [{ name: "hours", type: "number", unit: "h", isPrimary: true }] }), "tracker");
+    ctx.cleanup(() => ctx.api("DELETE", `/trackers/${sleep.id}`));
+    for (let i = 0; i < 6; i++) must(await ctx.api("POST", `/trackers/${sleep.id}/entries`, { values: { hours: 5.5 + (i % 3) * 0.9 }, timestamp: `${day(-i)}T07:00:00.000Z`, allowDuplicate: true }), "sleep entry");
+    const goal = must(await ctx.api("POST", "/goals", { title: `${T} Emergency fund`, type: "savings", target: 3000, unit: "USD", deadline: day(200) }), "goal");
+    ctx.cleanup(() => ctx.api("DELETE", `/goals/${goal.id}`));
+    const car = must(await ctx.api("POST", "/profiles", { name: `${T} Civic`, type: "vehicle", fields: { value: 9000, mileage: 81000 } }), "vehicle");
+    ctx.cleanup(() => ctx.api("DELETE", `/profiles/${car.id}`));
+
+    // ── 1. Each description is BUILT, by the model, as a valid and specialized mode ──
+    ctx.step(`describe ${TWENTY.length} different AIs to POST /workspace/modes/generate, one at a time`);
+    const built: Array<{ said: string; mode: any; by: string }> = [];
+    for (const [i, said] of TWENTY.entries()) {
+      const gen = await ctx.api("POST", "/workspace/modes/generate", { description: said });
+      const m = gen.data?.mode;
+      ctx.check("action", gen.status === 200 && !!m?.name, `#${i + 1} "${said.slice(0, 60)}" is built (${gen.status}, by ${gen.data?.by})`);
+      if (m) built.push({ said, mode: m, by: String(gen.data?.by) });
+    }
+    const byAi = built.filter((b) => b.by === "ai");
+    ctx.check("action", byAi.length >= TWENTY.length - 2, `the model itself designed at least ${TWENTY.length - 2} of ${TWENTY.length} (the fixed rules stand in when its answer is unusable)`, `${byAi.length} by the model; by rules: ${built.filter((b) => b.by !== "ai").map((b) => b.said.slice(0, 30)).join(" | ")}`);
+    const bad: string[] = [];
+    for (const { mode: m } of built) {
+      const tabs: any[] = Array.isArray(m.tabs) ? m.tabs : [];
+      const titles = tabs.map((t) => String(t.title || ""));
+      const why: string[] = [];
+      if (String(m.greeting || "").length < 12) why.push("no greeting of its own");
+      if (String(m.personality || "").length < 4) why.push("no personality");
+      if (String(m.instructions || "").length < 30) why.push("no instructions");
+      if (!SCENES.includes(m.theme?.scene)) why.push(`scene ${m.theme?.scene}`);
+      if (tabs.length < 3) why.push(`${tabs.length} tabs`);
+      if (tabs.at(-1)?.kind !== "chat" || tabs.filter((t) => t.kind === "chat").length !== 1) why.push("not exactly one Chat tab, last");
+      if (!tabs.every((t) => TAB_KINDS.includes(t.kind))) why.push("a tab of an unknown kind");
+      if (tabs.filter((t) => t.kind === "insights").length > 2) why.push(`${tabs.filter((t) => t.kind === "insights").length} analysis tabs (at most two)`);
+      if (!tabs.some((t) => t.kind !== "chat" && t.kind !== "insights")) why.push("nothing but questions: no list, graph, log or overview");
+      if (!titles.some((t) => !GENERIC_TABS.has(t.toLowerCase()))) why.push(`only generic tab names (${titles.join(", ")})`);
+      if (new Set(titles.map((t) => t.toLowerCase())).size !== titles.length) why.push("two tabs with one name");
+      if (tabs.some((t) => t.kind === "insights" && String(t.focus || "").length < 15)) why.push("an analysis tab with no question");
+      if (!Array.isArray(m.access) || m.access.length === 0 || !m.access.every((s: string) => SOURCES.includes(s))) why.push("reads nothing, or something unknown");
+      if ((m.access || []).includes("journal")) why.push("the journal switched on by the builder");
+      if (why.length) bad.push(`${m.name}: ${why.join("; ")}`);
+      ctx.step(`built "${m.name}" — ${m.icon}/${m.color}/${m.theme?.scene} — tabs: ${tabs.map((t) => `${t.title} (${t.kind})`).join(", ")} — reads ${(m.access || []).join(", ")}`);
+    }
+    ctx.check("derived", bad.length === 0, `every one of them is a whole mode: its own greeting, personality and instructions, a look, a specialized workspace around ONE Chat tab, at most two analysis tabs, and it reads only what it names`, bad.join(" || "));
+    const distinct = (f: (m: any) => string) => new Set(built.map((b) => f(b.mode))).size;
+    ctx.check("derived", distinct((m) => String(m.name).toLowerCase()) === built.length, "no two of them share a name");
+    ctx.check("derived", distinct((m) => m.theme?.scene) >= 5 && distinct((m) => m.color) >= 5 && distinct((m) => m.icon) >= 8, `they do not all look alike (${distinct((m) => m.theme?.scene)} scenes, ${distinct((m) => m.color)} colors, ${distinct((m) => m.icon)} icons)`);
+    ctx.check("derived", distinct((m) => String(m.greeting)) >= built.length - 1, "each greets in its own words");
+    const rowsBefore = await storedModes(ctx);
+    ctx.same("db", rowsBefore.length, before ? rowsBefore.length : 0, "building twenty proposals stored nothing");
+
+    // ── 2. Saved ──
+    const saved: Array<{ id: string; mode: any }> = [];
+    for (const { mode } of built) {
+      const r = await ctx.api("POST", "/workspace/modes", { mode: { ...mode, name: `${String(mode.name).slice(0, 28)} ${T}` } });
+      if (r.status === 201 && r.data?.mode?.id) { saved.push({ id: r.data.mode.id, mode: r.data.mode }); ctx.cleanup(() => dbWrite("DELETE", `preferences?key=eq.${enc(digestKey(r.data.mode.id))}&${mine}`).catch(() => [])); }
+    }
+    ctx.same("action", saved.length, built.length, "every one of them saves");
+    const stored = await storedModes(ctx);
+    ctx.check("db", saved.every((s) => { const row = stored.find((m) => m.id === s.id); return !!row && row.theme?.scene === s.mode.theme.scene && row.greeting === s.mode.greeting && row.tabs.length === s.mode.tabs.length; }), "the stored row holds each mode with its look, greeting and tabs");
+
+    // ── 3. Its analysis fills itself, from what it may read, and is kept ──
+    let answered = 0; let withFindings = 0; let nothingToRead = 0; let keptAgain = 0; let other = 0;
+    const outside: string[] = [];
+    let target: { id: string; tabId: string; access: string[] } | null = null;
+    for (const s of saved) {
+      const tab = s.mode.tabs.find((t: any) => t.kind === "insights");
+      if (!tab) continue;
+      const first = await ctx.api("POST", "/workspace/modes/insights", { modeId: s.id, tabId: tab.id });
+      if (first.status === 400) { nothingToRead++; continue; }
+      if (first.status !== 200 || !Array.isArray(first.data?.items)) { other++; continue; }
+      answered++;
+      if (first.data.items.length > 0) withFindings++;
+      for (const it of first.data.items) if (!(it.sources || []).every((x: string) => s.mode.access.includes(x))) outside.push(`${s.mode.name}: ${it.title} from ${(it.sources || []).join(",")}`);
+      const again = await ctx.api("POST", "/workspace/modes/insights", { modeId: s.id, tabId: tab.id });
+      if (again.status === 200 && again.data?.kept === true && again.data?.at === first.data.at) keptAgain++;
+      if (!target && first.data.items.length > 0 && s.mode.access.includes("tasks")) target = { id: s.id, tabId: tab.id, access: s.mode.access };
+    }
+    ctx.check("action", other === 0, `every analysis tab answers when it is opened, with no Analyze step (${answered} answered, ${nothingToRead} had nothing on file to read)`, `${other} failed`);
+    ctx.check("derived", withFindings >= 8, `the analyses find something in the records (${withFindings} of ${answered} had findings)`);
+    ctx.check("derived", outside.length === 0, "no finding stands on a source its mode may not read", outside.slice(0, 4).join(" | "));
+    ctx.same("derived", keptAgain, answered, "opening a tab again answers from the kept run (same time, no new model call)");
+    const digestRows = (await Promise.all(saved.slice(0, 6).map((s) => prefRow(ctx, digestKey(s.id))))).filter(Boolean);
+    ctx.check("db", digestRows.length > 0 && digestRows.every((r: any) => { const v = JSON.parse(r.value); return v.runs && Object.values(v.runs).every((run: any) => typeof run.at === "string" && Array.isArray(run.items)); }), "each answer is kept in its mode's own digest row");
+
+    // ── 4. …and is redone when the records it reads change — once ──
+    if (ctx.check("derived", !!target, "one mode that reads tasks has findings to follow")) {
+      const tg = target!;
+      const ask = () => ctx.api("POST", "/workspace/modes/insights", { modeId: tg.id, tabId: tg.tabId });
+      await ageKeptRun(ctx, tg.id, tg.tabId, 45);
+      ctx.same("derived", (await ask()).data?.kept, true, "45 minutes on with nothing changed: still the kept answer");
+      const t = must(await ctx.api("POST", "/tasks", { title: `${T} Replace the smoke alarm battery`, dueDate: day(-9), priority: "high" }), "a new overdue task");
+      ctx.cleanup(() => ctx.api("DELETE", `/tasks/${t.id}`));
+      await new Promise((r) => setTimeout(r, 2600)); // the server's view of the versions is refreshed every ~2 s
+      const redone = await ask();
+      ctx.check("derived", redone.status === 200 && redone.data?.kept === false, "a task was added and the answer was 45 minutes old: it is worked out again", `${redone.status} kept=${redone.data?.kept}`);
+      const t2 = must(await ctx.api("POST", "/tasks", { title: `${T} Descale the kettle`, dueDate: day(1) }), "another task");
+      ctx.cleanup(() => ctx.api("DELETE", `/tasks/${t2.id}`));
+      await new Promise((r) => setTimeout(r, 2600));
+      const calls = await Promise.all([ask(), ask(), ask()]);
+      ctx.check("derived", calls.every((c) => c.status === 200 && c.data?.kept === true), "another change minutes later does not ask the model again (at most once per half hour)");
+      const e = must(await ctx.api("POST", "/expenses", { amount: 7.25, category: "dining", description: `${T} Coffee`, date: day(0) }), "an expense");
+      ctx.cleanup(() => ctx.api("DELETE", `/expenses/${e.id}`));
+      if (!tg.access.includes("finance")) {
+        await ageKeptRun(ctx, tg.id, tg.tabId, 45);
+        const sameKept = await ask();
+        // The two tasks above are already in this run; only the expense is new, and this mode does not read money.
+        ctx.same("derived", sameKept.data?.kept, true, "a change to something this mode does not read (an expense) is no reason to ask again");
+      }
+    }
+
+    // ── 5. Its conversation answers; a wish about the mode becomes its setup ──
+    let talks = 0;
+    for (const s of saved) {
+      const r = await ctx.api("POST", "/workspace/modes/chat", { modeId: s.id, messages: [{ role: "user", content: "In one sentence, what can you help me with?" }] });
+      if (r.status === 200 && typeof r.data?.answer === "string" && r.data.answer.length > 10 && !r.data.proposal) talks++;
+    }
+    ctx.same("action", talks, saved.length, "every one of them answers in its conversation (and an ordinary question proposes no change)");
+    let applied = 0;
+    for (const s of saved.slice(0, 3)) {
+      const wish = await ctx.api("POST", "/workspace/modes/chat", { modeId: s.id, messages: [{ role: "user", content: "Be more direct with me" }] });
+      const proposal = wish.data?.proposal;
+      if (!ctx.check("action", wish.status === 200 && Array.isArray(proposal?.changes) && proposal.changes.length > 0, `"Be more direct with me", said to ${s.mode.name}, comes back with a change to apply`, `${wish.status} ${JSON.stringify(proposal?.changes ?? null).slice(0, 160)}`)) continue;
+      const unchanged = (await storedModes(ctx)).find((m) => m.id === s.id);
+      ctx.same("db", unchanged?.personality, s.mode.personality, "…and nothing is stored until it is applied");
+      const { id: _i, createdAt: _c, updatedAt: _u, pinned: _p, ...patch } = proposal.mode;
+      must(await ctx.api("PATCH", `/workspace/modes/${s.id}`, { patch }), "apply the change");
+      const after = (await storedModes(ctx)).find((m) => m.id === s.id);
+      if (after && after.personality === proposal.mode.personality && after.personality !== s.mode.personality && after.id === s.id) applied++;
+    }
+    ctx.same("db", applied, 3, "applied, the new manner is in the stored mode (the same mode, the same id)");
+
+    // ── 6. Another account sees none of it ──
+    const theirs = await ctx.apiAsOther("GET", "/workspace/modes");
+    ctx.check("action", theirs.status === 200 && !(theirs.data?.modes || []).some((m: any) => saved.some((s) => s.id === m.id) || String(m.name).includes(T)), "another account's list holds none of these modes");
+    const s0 = saved[0];
+    const theirPatch = await ctx.apiAsOther("PATCH", `/workspace/modes/${s0.id}`, { patch: { name: "taken" } });
+    const theirChat = await ctx.apiAsOther("POST", "/workspace/modes/chat", { modeId: s0.id, messages: [{ role: "user", content: "hello" }] });
+    const insightTab = s0.mode.tabs.find((t: any) => t.kind === "insights");
+    const theirInsights = insightTab ? await ctx.apiAsOther("POST", "/workspace/modes/insights", { modeId: s0.id, tabId: insightTab.id }) : { status: 404 };
+    ctx.check("action", theirPatch.status === 404 && theirChat.status === 404 && theirInsights.status === 404, `another account can neither change, talk to nor analyse with one of them (${theirPatch.status}, ${theirChat.status}, ${theirInsights.status})`);
+    ctx.same("db", (await storedModes(ctx)).find((m) => m.id === s0.id)?.name, (await ctx.api("GET", "/workspace/modes")).data?.modes?.find((m: any) => m.id === s0.id)?.name, "its name is untouched");
+
+    for (const s of saved) await ctx.api("DELETE", `/workspace/modes/${s.id}`);
+    ctx.same("db", (await storedModes(ctx)).filter((m) => saved.some((s) => s.id === m.id)).length, 0, "deleted, none of them is left in the stored row");
+  },
+});
+
+scenario({
+  id: "chat.ai-mode-talk-and-customize",
+  title: "A mode by hand (touch, real model): its analysis is there on opening, \"Talk about this\" carries the finding into the conversation and is answered, a wish said to it is applied and still holds after a reload; on desktop the same mode opens on the kept findings",
+  area: "AI Modes",
+  chat: true,
+  browser: true,
+  covers: ["aiMode.edit.api"],
+  requires: ["action", "db", "screen"],
+  run: async (ctx) => {
+    const before = await prefRow(ctx, "ai_modes");
+    ctx.cleanup(() => restorePref("ai_modes", before));
+    const T = ctx.tag;
+    const t = (id: string) => `[data-testid="${id}"]`;
+    const day = (n: number) => { const d = new Date(`${ctx.today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+    for (const [title, due] of [[`${T} File the insurance claim`, day(-6)], [`${T} Pay the plumber`, day(-2)], [`${T} Book the dentist`, day(0)], [`${T} Order contact lenses`, day(3)]] as const) {
+      const task = must(await ctx.api("POST", "/tasks", { title, dueDate: due, priority: "high" }), "task");
+      ctx.cleanup(() => ctx.api("DELETE", `/tasks/${task.id}`));
+    }
+    const mode = {
+      name: `Organiser ${T}`, icon: "target", color: "amber", tagline: "Priorities, without the noise",
+      greeting: `What is the one thing weighing on you today, ${T}?`,
+      personality: "Warm and patient", instructions: "Help me decide what to do next from my open tasks. Use only what is on file.",
+      access: ["tasks"], remember: true, pinned: false, prompts: [],
+      theme: { scene: "grid", accent2: "gold", motion: "still", glow: true },
+      tabs: [
+        { id: "overview", title: "Overview", kind: "overview", widgets: [{ id: "open", title: "Open tasks", icon: "check", source: "tasks", limit: 5 }] },
+        { id: "overdue", title: "Overdue Review", kind: "insights", focus: "Which of my tasks are overdue or due today, and which one should I do first?" },
+        { id: "chat", title: "Chat", kind: "chat" },
+      ],
+    };
+    const made = must(await ctx.api("POST", "/workspace/modes", { mode }), "the mode");
+    const id = made.mode.id as string;
+    ctx.cleanup(() => ctx.api("DELETE", `/workspace/modes/${id}`));
+    ctx.cleanup(() => dbWrite("DELETE", `preferences?key=eq.${enc(digestKey(id))}&${mine}`).catch(() => []));
+
+    const s = ctx.ui!.phone;
+    const L = (x: string) => `[phone] ${x}`;
+    const requests: string[] = [];
+    const onRequest = (r: any) => { try { const u = new URL(r.url()); if (u.pathname.startsWith("/api/workspace/modes/")) requests.push(`${r.method()} ${u.pathname}`); } catch { /* not a URL */ } };
+    s.page.on("request", onRequest);
+    await s.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, `/workspace/mode/${id}`);
+    await s.page.waitForSelector(t("mode-hero-name"), { timeout: 30000 });
+    ctx.check("screen", (await s.page.locator(t("mode-chat-opening")).innerText().catch(() => "")).includes(mode.greeting), L("the mode opens on its conversation, with its own greeting"));
+    ctx.step(L("open the Overdue Review tab — press nothing else"));
+    await s.press(t("workspace-tab-overdue"));
+    const filled = await s.page.locator(t("mode-insight-discuss")).first().waitFor({ timeout: 90000 }).then(() => true, () => false);
+    const page = await s.page.locator(t("mode-insights-overdue")).innerText().catch(() => "");
+    ctx.check("screen", filled && !/\bAnalyze\b/.test(page), L("its findings are there on opening — no Analyze button was pressed"), page.slice(0, 200));
+    ctx.check("screen", new RegExp(`${T} (File the insurance claim|Pay the plumber|Book the dentist)`).test(page), L("the findings name the person's own tasks"), page.slice(0, 300));
+    const firstTitle = (await s.page.locator(`${t("mode-insights-overdue")} li p`).first().innerText().catch(() => "")).trim();
+    await s.press(t("mode-insight-discuss"));
+    const said = await s.page.locator(t("mode-chat-user")).first().waitFor({ timeout: 15000 }).then(() => s.page.locator(t("mode-chat-user")).first().innerText(), () => "");
+    ctx.check("screen", (await s.page.locator(t("workspace-tab-chat")).getAttribute("aria-selected")) === "true" && said.includes("Let's talk about this:") && firstTitle.length > 3 && said.includes(firstTitle), L("\"Talk about this\" opens the conversation with that finding as what was said"), `${said.slice(0, 160)} | finding: ${firstTitle}`);
+    const answered = await s.page.locator(t("mode-chat-assistant")).first().waitFor({ timeout: 90000 }).then(() => true, () => false);
+    ctx.check("screen", answered, L("…and the mode answers it"));
+
+    ctx.step(L("type \"Be more direct with me\" in its conversation and send it"));
+    const stillWarm = (await storedModes(ctx)).find((m) => m.id === id)?.personality;
+    await s.page.fill(t("mode-chat-input"), "Be more direct with me");
+    await s.press(t("mode-chat-send"));
+    const offered = await s.page.locator(t("mode-chat-change-apply")).waitFor({ timeout: 120000 }).then(() => true, () => false);
+    ctx.check("screen", offered, L("the wish comes back as a change to apply, under the reply"));
+    ctx.same("db", (await storedModes(ctx)).find((m) => m.id === id)?.personality, stillWarm, L("nothing is stored until Apply"));
+    if (offered) {
+      await s.press(t("mode-chat-change-apply"));
+      const savedNote = await s.page.getByText("Saved to this mode").first().waitFor({ timeout: 20000 }).then(() => true, () => false);
+      ctx.check("action", savedNote, L("Apply says it is saved to the mode"));
+      const now = (await storedModes(ctx)).find((m) => m.id === id);
+      ctx.check("db", !!now && now.personality !== stillWarm && String(now.personality).length > 3, L("the stored mode holds the new manner"), `${stillWarm} → ${now?.personality}`);
+      ctx.step(L("reload the page and open Settings"));
+      await s.page.reload();
+      await s.page.waitForSelector(t("mode-hero-name"), { timeout: 40000 });
+      await s.press(t("workspace-tab-__settings"));
+      const field = s.page.locator(t("mode-personality"));
+      await field.waitFor({ timeout: 20000 });
+      ctx.same("screen", await field.inputValue(), now?.personality, L("after a reload, Settings shows the manner that was asked for in conversation"));
+    }
+    s.page.off("request", onRequest);
+    const insightCalls = requests.filter((r) => r.endsWith("/workspace/modes/insights")).length;
+    ctx.check("screen", insightCalls <= 3, L(`the analysis was asked for ${insightCalls} time(s) through all of this (at most 3: on opening, after the change, after the reload)`));
+
+    const d = ctx.ui!.desktop;
+    await d.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, `/workspace/mode/${id}`);
+    await d.page.waitForSelector(t("mode-hero-name"), { timeout: 30000 });
+    ctx.check("screen", (await d.page.locator(t("workspace-header")).getAttribute("data-scene")) === "grid", "[desktop] the same mode wears its look on another device");
+    await d.press(t("workspace-tab-overdue"));
+    const kept = await d.page.locator(t("mode-insight-discuss")).first().waitFor({ timeout: 30000 }).then(() => true, () => false);
+    ctx.check("screen", kept, "[desktop] another device opens the tab on the findings already worked out");
+    await s.page.evaluate(() => { window.location.hash = "#/chat"; });
+    await d.page.evaluate(() => { window.location.hash = "#/chat"; });
+  },
+});
