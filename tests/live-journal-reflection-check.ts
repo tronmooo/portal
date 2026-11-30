@@ -119,6 +119,31 @@ const check = (ok: boolean, what: string, detail?: unknown) => {
         check(gone, "screen: Delete (two taps) removes it");
         await api("DELETE", `/journal/${uiEntry.id}`).catch(() => {});
       }
+      // ── the phone (touch): a short entry says what it needs; Ask AI answers a tap ──
+      const dev = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, timezoneId: "America/Los_Angeles" };
+      const phone = await (await browser.newContext(dev)).newPage();
+      const pt = (id: string) => phone.locator(`[data-testid="${id}"]`).first();
+      await phone.goto(UI_BASE);
+      await pt("input-signin-email").waitFor({ timeout: 30000 });
+      await pt("input-signin-email").fill(LIVE_EMAIL);
+      await pt("input-signin-password").fill(LIVE_PASSWORD);
+      await phone.keyboard.press("Enter");
+      await phone.waitForSelector('[data-testid="page-dashboard"]', { timeout: 30000 });
+      await phone.goto(`${UI_BASE}/#/workspace/journal`);
+      await pt("input-journal-free-text").waitFor({ timeout: 30000 });
+      const shortText = `Phone check ${Date.now()} nothing`;
+      await pt("input-journal-free-text").fill(shortText);
+      await pt("button-journal-reflection").tap();
+      check(await pt("journal-reflection-too-short").waitFor({ timeout: 10000 }).then(() => true, () => false), "phone: a tap on a short entry says how many more words it needs");
+      await pt("button-journal-reflection-close").tap();
+      await pt("input-journal-free-text").evaluate((el: HTMLElement) => el.blur());
+      await pt("journal-ai-input").waitFor({ state: "visible", timeout: 10000 });
+      await pt("journal-ai-input").tap();
+      await pt("journal-ai-input").fill("What went well today?");
+      await pt("journal-ai-send").tap();
+      check(await pt("journal-ai-answer").waitFor({ timeout: 90000 }).then(() => true, () => false), "phone: a tap on Ask AI gets an answer");
+      const phoneEntries: any[] = (await api("GET", "/journal")).data;
+      for (const e of phoneEntries.filter((e) => String(e.content || "").startsWith("Phone check "))) await api("DELETE", `/journal/${e.id}`).catch(() => {});
     } finally {
       await browser.close();
     }
