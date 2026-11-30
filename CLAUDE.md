@@ -1629,7 +1629,11 @@ Payment", "Log Income": `isMoneyLogTab`, in `withBuilderLimits`) — money typed
 into a tracker would never reach Finance, a balance or a budget (Rule 1; the
 real model proposed both, 2026-11-30). The rule is narrow on purpose: a field
 is never judged by its name ("Total reps"), "Sleep debt" and "Time with Bill"
-are not money, and a revision, a template or a stored mode is never touched
+are not money, and a revision, a template or a stored mode is never touched.
+It is a name heuristic for a NEW proposal only: it still misses a ledger
+named without those words ("Rent") and takes a few that only sound like one
+("Emotional expenses"), and a form the person explicitly asked for is left out
+without a word — known, low, listed in `docs/autonomy/OPEN_ISSUES.md`
 (a first, wider version stripped tabs the person already had and was refused
 by the independent verifier). A
 reminder turned on IS a recurring task tagged `reminderTaskTag(mode, reminder)`;
@@ -1925,7 +1929,7 @@ way (a link, `location.hash = …`) is cleaned by `installStaleRouteQueryGuard`.
 which then drew the Liabilities section — read in CI as "a tracker made on
 another device never arrives".)
 *Guard:* `tests/stale-route-query.dom.test.ts`.
-*Two-device matrix (isolated stack only; 13 kinds × create / change / delete ×
+*Two-device matrix (isolated stack only; 16 kinds × create / change / delete ×
 desktop and phone, every request counted, no reload, an idle minute):*
 `npx tsx tests/isolated/sync-matrix-check.ts`.
 

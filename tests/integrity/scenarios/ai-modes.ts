@@ -383,8 +383,8 @@ scenario({
     };
     const made = must(await ctx.api("POST", "/workspace/modes", { mode }), "the mode");
     const id = made.mode.id as string;
-    ctx.cleanup(() => ctx.api("DELETE", `/workspace/modes/${id}`));
-    ctx.cleanup(() => dropModeRows(id));
+    // One undo, in this order: deleting the mode writes its emptied memory row, so the rows are taken away after it.
+    ctx.cleanup(async () => { await ctx.api("DELETE", `/workspace/modes/${id}`); await dropModeRows(id); });
 
     const s = ctx.ui!.phone;
     const L = (x: string) => `[phone] ${x}`;

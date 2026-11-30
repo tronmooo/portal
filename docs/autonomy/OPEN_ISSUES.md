@@ -69,3 +69,12 @@ ships the fix. Each entry says how it was observed.
     in flight from being saved, WA13), but nothing ever removes it: the smoke
     account held 111 such rows on 2026-11-30. Harmless to behavior; a later
     clean-up (remove a cleared row older than a day) would stop the growth.
+11. **The builder's money-ledger rule is a name heuristic (verifier, 2026-11-30).**
+    `isMoneyLogTab` (new-mode model proposals only; nothing stored is touched)
+    misses a ledger named without its words ("Rent", "Savings deposits",
+    "Paychecks", "Bills paid") — only the prompt line guards those — and takes
+    a few forms that merely sound like one ("Emotional expenses", "Spending
+    quality time", "Invoices sent (count)"). A form the person explicitly asked
+    for ("log each rent payment") is left out of the proposal without saying
+    why. Low: the tab can be added afterwards. A better answer is to say, in
+    the proposal, that money is recorded in Finance.
