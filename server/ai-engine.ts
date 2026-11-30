@@ -227,6 +227,19 @@ import { financialSnapshotLine } from "./ai-financial-snapshot";
 // One resolver for "does a thing by this name exist?" — see server/entity-resolver.ts.
 import { resolveActionable, ofKind, crossKindHint } from "./entity-resolver";
 
+/**
+ * The due date chat SAYS for a bill: its next date, the one every list shows
+ * (A7: a recurring bill's elapsed date is assumed paid), never the stored date
+ * left behind months ago. A bill with nothing coming keeps its stored date.
+ * (Known gap until 2026-11-30: chat's bill table read "due July 25" beside a
+ * Bills screen saying November 25.)
+ */
+export function billDueForChat(o: any, todayISO: string): string {
+  const stored = typeof o?.nextDueDate === "string" ? o.nextDueDate : "";
+  if (!/^\d{4}-\d{2}-\d{2}/.test(stored)) return stored;
+  try { return nextBillDate(o, todayISO) ?? stored; } catch { return stored; }
+}
+
 /** The co-ownership tables for a scoped rule (shared/profile-filter): a
  * habit on the car Self half-owns is Self's to check in. */
 async function ownershipLinksFor(storage: any): Promise<{ assetPartyLinks: any[]; liabilityProfileLinks: any[] }> {
@@ -317,6 +330,7 @@ import { goalRequestDiffers, goalConflictQuestion } from "@shared/goal-duplicate
 import { explicitNewTrackerName, isTheNamedTracker } from "@shared/tracker-intent";
 import { retractsOwnClaim, RETRACTION_REPLY } from "@shared/chat-retraction";
 import { journalOwnerNamedInMessage } from "@shared/capture-target";
+import { nextBillDate, shownOccurrenceToPay } from "@shared/bills-timeline";
 import { correctBareWeekday, correctDayOfNextMonth, correctNextWeekday, asksForAChange, changesWhen } from "@shared/chat-date-intent";
 import { isHabitDoneOn } from "@shared/habit-schedule";
 import { withOwnerShare } from "@shared/owner-share";
@@ -8028,7 +8042,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         // extractedData; names alone forced a second lookup the model often
         // skipped, then it falsely reported "not in any linked documents".
         documents: detail.relatedDocuments.map(d => ({ name: d.name, type: d.type, fields: trimExtractedFields((d as any).extractedData) })),
-        obligations: detail.relatedObligations.map(o => ({ name: o.name, amount: o.amount, frequency: o.frequency, nextDue: o.nextDueDate })),
+        obligations: detail.relatedObligations.map(o => ({ name: o.name, amount: o.amount, frequency: o.frequency, nextDue: billDueForChat(o, getUserToday(aiUserTimezone())) })),
         childProfiles: (detail.childProfiles || []).map(c => {
           if (financialChildTypes.has(c.type) && c.fields && typeof c.fields === "object") {
             const stripped: Record<string, any> = {};
@@ -8101,7 +8115,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         const allObligations = await storage.getObligations();
         const obligations = filterProfileId ? allObligations.filter(o => o.linkedProfiles.includes(filterProfileId!)) : allObligations;
         const monthlyTotal = obligations.reduce((s, o) => s + o.amount, 0);
-        summary.obligations = { count: obligations.length, monthlyTotal, items: obligations.map(o => ({ id: o.id, name: o.name, amount: o.amount, nextDue: o.nextDueDate })) };
+        summary.obligations = { count: obligations.length, monthlyTotal, items: obligations.map(o => ({ id: o.id, name: o.name, amount: o.amount, nextDue: billDueForChat(o, getUserToday(aiUserTimezone())) })) };
       }
       if (entityType === "all" || entityType === "journal") {
         const entries = await storage.getJournalEntries();
@@ -12991,7 +13005,11 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // tool used to route to two different implementations depending on
       // phrasing ("pay my internet bill" vs "pay August's internet bill"),
       // with two different side-effect sets.
-      let occurrenceDate: string | null = null;
+      // With no date named, a bill whose stored date is stale is paid for the
+      // date the lists SHOW (its next date) — the same rule as the Pay button
+      // (shownOccurrenceToPay). "I paid Netflix" used to settle an old month
+      // and leave the row the person was looking at.
+      let occurrenceDate: string | null = (forMonth || dueDate) ? null : shownOccurrenceToPay(ob as any, getUserToday(aiUserTimezone()));
       let label = "next";
       if (forMonth || dueDate) {
         const sched = await storage.getLiabilitySchedule(ob.id, 24);
@@ -16212,7 +16230,7 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
   } else if (dataSource === "obligations") {
     const all = await storage.getObligations();
     rows = all.filter((o: any) => o.status !== "cancelled" && (!profileId || (o.linkedProfiles || []).includes(profileId)))
-      .map((o: any) => ({ name:o.name, amount:Number(o.amount)||0, frequency:o.frequency||"", nextDueDate:o.nextDueDate||"", category:o.category||"", autopay:o.autopay ? "Yes" : "No", id:o.id }));
+      .map((o: any) => ({ name:o.name, amount:Number(o.amount)||0, frequency:o.frequency||"", nextDueDate:billDueForChat(o, getUserToday(aiUserTimezone()))||"", category:o.category||"", autopay:o.autopay ? "Yes" : "No", id:o.id }));
     if (!inputColumns?.length) columns = [{key:"name",label:"Bill",align:"left"},{key:"amount",label:"Amount",format:"currency",align:"right"},{key:"frequency",label:"Frequency"},{key:"nextDueDate",label:"Next due",format:"date"}];
   } else if (dataSource === "goals") {
     const all = await storage.getGoals();

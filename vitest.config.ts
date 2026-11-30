@@ -12,6 +12,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/db-migration-safety.test.ts',
+      'tests/chat-bill-next-date.test.ts',
       'tests/profile-alerts-section.dom.test.tsx',
       'tests/chat-pr59-rebuilt.test.ts',
       'tests/version-lookup-does-not-undo-a-write.test.ts',

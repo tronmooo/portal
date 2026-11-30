@@ -1102,8 +1102,10 @@ not dismiss it.
 `tests/bell-dismiss-shared.dom.test.tsx`.
 *Live check:* `npx tsx tests/live-dashboard-consistency-check.ts`.
 *Known gaps (2026-11-22):* the bill page's schedule still lists unrecorded past
-dates as overdue (it is where one is recorded); chat's bill table and
-"I paid X" still read the stored date. (Closed 2026-11-30: "Clear document
+dates as overdue (it is where one is recorded). (Closed 2026-11-30: chat's
+bill table, summaries and a plain "I paid X" read the next date —
+`billDueForChat`, `shownOccurrenceToPay` in `pay_obligation`,
+`tests/chat-bill-next-date.test.ts`.) (Closed 2026-11-30: "Clear document
 alerts" on a person, pet or account page now dismisses into the server list
 through `useRecordAlerts`, like an asset's — `ProfileAlertsSection.tsx`,
 `tests/profile-alerts-section.dom.test.tsx`.)
