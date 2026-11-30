@@ -20032,7 +20032,10 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     // Persist every generated chart to the Artifacts tab so the user can reopen,
     // copy, and keep it (the full spec — data + KPIs + notes — is stored in
     // `content` so it re-renders identically without re-querying).
-    if (richCharts.length > 0) {
+    // Not on a question turn: a question changes nothing (Rule 1), so the chart
+    // is shown in the reply and not filed. The save used to be attempted and
+    // refused by the read-only budget, 17 times a week in the error log.
+    if (richCharts.length > 0 && turnScope.allowedMutations !== "none") {
       for (const chart of richCharts) {
         try {
           const chartTypeForArtifact = (["bar","line","area","pie"] as const).includes(chart.type as any) ? chart.type : "bar";
