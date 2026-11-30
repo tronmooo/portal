@@ -1,0 +1,11 @@
+# Tutorial Studio render worker (Python 3.11). CPU wheels of torch come from
+# the PyTorch index; everything else from PyPI.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchaudio
+kokoro>=0.9.4
+whisperx>=3.3
+moviepy>=2.1,<3
+soundfile
+pillow
+numpy

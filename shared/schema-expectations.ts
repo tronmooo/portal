@@ -65,6 +65,9 @@ export const EXPECTED_TABLES: ExpectedTable[] = [
   { table: "stripe_account_holders", migration: "20260805_stripe_financial_connections.sql" },
   { table: "user_data_versions", migration: "010_user_data_versions.sql" },
   { table: "user_notifications", migration: "20260711_user_notifications.sql" },
+  { table: "studio_jobs", migration: "20261130_tutorial_studio.sql" },
+  { table: "studio_job_chunks", migration: "20261130_tutorial_studio.sql" },
+  { table: "studio_ui_map", migration: "20261130_tutorial_studio.sql" },
 ];
 
 /** Tables a migration created that are deliberately not in the database now. */

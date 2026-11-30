@@ -2002,3 +2002,54 @@ GRANT EXECUTE ON FUNCTION public.captures_set_updated_at() TO anon;
 GRANT EXECUTE ON FUNCTION public.captures_set_updated_at() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.captures_set_updated_at() TO service_role;
 GRANT EXECUTE ON FUNCTION public.enforce_linked_profiles_ownership() TO service_role;
+
+-- Tutorial Studio (migrations/20261130_tutorial_studio.sql): the tables only;
+-- the isolated stack never runs the render worker.
+CREATE TABLE public.studio_jobs (
+    id uuid DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    prompt text NOT NULL,
+    plan jsonb,
+    options jsonb DEFAULT '{}'::jsonb NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    progress integer DEFAULT 0 NOT NULL,
+    stage text,
+    log jsonb DEFAULT '[]'::jsonb NOT NULL,
+    result jsonb,
+    video_url text,
+    thumb_url text,
+    captions_vtt text,
+    thumbnail_b64 text,
+    video_bytes integer,
+    chunk_count integer,
+    error text,
+    worker text,
+    attempts integer DEFAULT 0 NOT NULL,
+    claimed_at timestamp with time zone,
+    heartbeat_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE public.studio_job_chunks (
+    job_id uuid NOT NULL REFERENCES public.studio_jobs(id) ON DELETE CASCADE,
+    idx integer NOT NULL,
+    data text NOT NULL,
+    user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    PRIMARY KEY (job_id, idx)
+);
+CREATE TABLE public.studio_ui_map (
+    key text NOT NULL PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    map jsonb NOT NULL,
+    captured_at timestamp with time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE public.studio_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.studio_job_chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.studio_ui_map ENABLE ROW LEVEL SECURITY;
+CREATE POLICY studio_jobs_owner ON public.studio_jobs TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+CREATE POLICY studio_job_chunks_owner ON public.studio_job_chunks TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+CREATE POLICY studio_ui_map_owner ON public.studio_ui_map TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+GRANT ALL ON public.studio_jobs TO authenticated, service_role;
+GRANT ALL ON public.studio_job_chunks TO authenticated, service_role;
+GRANT ALL ON public.studio_ui_map TO authenticated, service_role;

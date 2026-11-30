@@ -1,0 +1,89 @@
+name: Tutorial Studio worker
+
+# Renders the tutorials queued from the Tutorial Studio artifact
+# (studio/README.md). The artifact queues a job in Supabase; this worker
+# claims it, records the real app at portol.me as the smoke account
+# (Playwright), narrates it (Kokoro), captions it (WhisperX), edits and
+# encodes it (MoviePy + FFmpeg) and hands the MP4 back through Supabase.
+#
+# A run serves the queue until it has been idle for STUDIO_IDLE_MINUTES, and
+# the schedule starts the next one, so a queued job waits at most about one
+# schedule tick plus setup when no run is alive.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "studio/**"
+      - ".github/workflows/tutorial-studio.yml"
+
+concurrency:
+  group: tutorial-studio
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      STUDIO_TTS: kokoro
+      STUDIO_VOICE: af_heart
+      STUDIO_IDLE_MINUTES: "14"
+      STUDIO_MAX_MINUTES: "300"
+      STUDIO_PYTHON: ${{ github.workspace }}/../studio-venv/bin/python
+      HF_HOME: ${{ github.workspace }}/../studio-cache/hf
+      TORCH_HOME: ${{ github.workspace }}/../studio-cache/torch
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: System packages (FFmpeg, espeak-ng, fonts)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng fonts-inter fonts-dejavu-core > /dev/null
+          ffmpeg -hide_banner -filters 2>/dev/null | grep -q subtitles
+      - run: npm ci
+      - name: Browser
+        run: |
+          npm install --no-save playwright@1.62.1
+          npx playwright install --with-deps chromium
+      - name: Restore the Python environment and models
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ github.workspace }}/../studio-venv
+            ${{ github.workspace }}/../studio-cache
+          key: studio-py311-${{ hashFiles('studio/requirements.txt') }}-v1
+      - name: Python environment (torch CPU, Kokoro, WhisperX, MoviePy)
+        run: |
+          set -o pipefail
+          V="${{ github.workspace }}/../studio-venv"
+          if [ ! -x "$V/bin/python" ]; then python -m venv "$V"; fi
+          "$V/bin/pip" install -q --upgrade pip 2>&1 | tee -a "$RUNNER_TEMP/setup.log"
+          "$V/bin/pip" install -q -r studio/requirements.txt 2>&1 | tee -a "$RUNNER_TEMP/setup.log"
+          "$V/bin/python" -c "import kokoro, whisperx, moviepy, soundfile; print('python ok', moviepy.__version__)" 2>&1 | tee -a "$RUNNER_TEMP/setup.log"
+      - name: Serve the queue
+        env:
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -o pipefail
+          npx tsx studio/worker.ts 2>&1 | tee "$RUNNER_TEMP/worker.log"
+      - name: Report a failure to the Studio
+        if: failure()
+        env:
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: |
+          cat "$RUNNER_TEMP/setup.log" "$RUNNER_TEMP/worker.log" > "$RUNNER_TEMP/all.log" 2>/dev/null || true
+          npx tsx studio/report.ts "$RUNNER_TEMP/all.log"
+          echo "::error title=Tutorial Studio worker failed::$(tail -c 1500 "$RUNNER_TEMP/all.log" | tr '\n' ' ' | tr -d '\r')"

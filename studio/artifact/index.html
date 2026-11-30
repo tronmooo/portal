@@ -1,0 +1,510 @@
+<title>Portol Tutorial Studio</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a production desk — the request and the render queue on the left, the monitor (player, chapters, proof) on the right; the library runs underneath like a film strip. */
+:root {
+  --bg: #f6f5fb; --panel: #ffffff; --ink: #17132b; --muted: #625d7a; --line: #e4e1f0;
+  --accent: #6a4cf0; --accent-ink: #ffffff; --accent-soft: #ece8ff;
+  --ok: #1d8a5b; --ok-soft: #e2f5ec; --warn: #a86400; --warn-soft: #fff1dc; --bad: #c0392b; --bad-soft: #fde8e5;
+  --monitor: #0f0c1f;
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --r: 14px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e0c19; --panel: #171427; --ink: #efecfb; --muted: #a39dbf; --line: #2a2640;
+  --accent: #8b74ff; --accent-ink: #0e0c19; --accent-soft: #241d45;
+  --ok: #5fd39b; --ok-soft: #12291f; --warn: #f0b552; --warn-soft: #2d2210; --bad: #ff8f80; --bad-soft: #321613;
+  --monitor: #07060f; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e0c19; --panel: #171427; --ink: #efecfb; --muted: #a39dbf; --line: #2a2640;
+  --accent: #8b74ff; --accent-ink: #0e0c19; --accent-soft: #241d45;
+  --ok: #5fd39b; --ok-soft: #12291f; --warn: #f0b552; --warn-soft: #2d2210; --bad: #ff8f80; --bad-soft: #321613;
+  --monitor: #07060f; color-scheme: dark }
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 40px }
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 18px }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; justify-content: space-between }
+h1 { font-family: var(--f-display); font-weight: 700; font-size: 26px; letter-spacing: -0.01em; margin: 0; text-wrap: balance }
+h1 small { display: block; font: 500 13px/1.3 var(--f-body); color: var(--muted); letter-spacing: 0; margin-top: 2px }
+h2 { font-family: var(--f-display); font-size: 15px; font-weight: 600; margin: 0; letter-spacing: 0.01em }
+.eyebrow { font: 600 11px/1 var(--f-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted) }
+.pill { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; font-weight: 600; font-size: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--muted) }
+.pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block }
+.pill.live i { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft) }
+.pill.busy i { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft) }
+.pill.down i { background: var(--bad) }
+.grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; align-items: start }
+@media (max-width: 900px) { .grid { grid-template-columns: minmax(0, 1fr) } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; display: grid; gap: 12px; min-width: 0 }
+textarea, select, input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100% }
+textarea { min-height: 92px; resize: vertical }
+textarea:focus, select:focus, button:focus-visible, .chip:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+.row > * { min-width: 0 }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden }
+.seg button { border: 0; background: transparent; padding: 8px 12px; font: 600 13px var(--f-body); color: var(--muted); cursor: pointer }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent) }
+.btn { border: 0; border-radius: 10px; padding: 10px 16px; font: 600 14px var(--f-body); cursor: pointer; background: var(--accent); color: var(--accent-ink) }
+.btn:disabled { opacity: .55; cursor: default }
+.btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line) }
+.btn.small { padding: 7px 11px; font-size: 13px }
+.chips { display: flex; flex-wrap: wrap; gap: 8px }
+.chip { border: 1px dashed var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 6px 11px; font: 500 12.5px var(--f-body); cursor: pointer; text-align: left }
+.chip:hover { color: var(--ink); border-style: solid }
+.voice { width: auto; min-width: 150px }
+.stages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px }
+.stage { font: 600 11px/1.2 var(--f-body); color: var(--muted); display: grid; gap: 6px }
+.stage b { height: 4px; border-radius: 4px; background: var(--line); display: block }
+.stage.done b { background: var(--ok) } .stage.now b { background: var(--accent) } .stage.now { color: var(--ink) }
+.stage.fail b { background: var(--bad) }
+.log { font: 12px/1.55 var(--f-mono); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; max-height: 210px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted) }
+.log b { color: var(--ink); font-weight: 500 }
+.note { padding: 10px 12px; border-radius: 10px; font-size: 13px; overflow-wrap: anywhere }
+.note.bad { background: var(--bad-soft); color: var(--bad) } .note.warn { background: var(--warn-soft); color: var(--warn) } .note.ok { background: var(--ok-soft); color: var(--ok) }
+.monitor { background: var(--monitor); border-radius: 12px; aspect-ratio: 16 / 9; max-width: 100%; display: grid; place-items: center; overflow: hidden; position: relative }
+.monitor video { width: 100%; height: 100%; display: block; background: #000 }
+.monitor img { width: 100%; height: 100%; object-fit: cover; opacity: .55 }
+.monitor .over { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: #e9e6f7; padding: 20px; font-size: 14px }
+.monitor .over strong { display: block; font: 600 18px var(--f-display); margin-bottom: 4px }
+.bar { height: 6px; border-radius: 6px; background: rgba(255,255,255,.12); overflow: hidden; width: min(320px, 70%); margin: 12px auto 0 }
+.bar span { display: block; height: 100%; background: var(--accent); transition: width .4s ease }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: 12.5px }
+.meta .tc { font-family: var(--f-mono); color: var(--ink) }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px }
+@media (max-width: 640px) { .cols { grid-template-columns: minmax(0, 1fr) } }
+ol.chap, ul.proof, ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px }
+ol.chap button { all: unset; cursor: pointer; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; padding: 6px 8px; border-radius: 8px; width: 100%; box-sizing: border-box }
+ol.chap button:hover, ol.chap button:focus-visible { background: var(--accent-soft) }
+ol.chap .tc { font: 12px var(--f-mono); color: var(--accent); padding-top: 1px }
+ul.proof li, ol.steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; font-size: 13px; padding: 3px 0 }
+.mark { font-weight: 700 } .mark.ok { color: var(--ok) } .mark.no { color: var(--bad) }
+.sub { color: var(--muted); font-size: 12px }
+.downloads { display: flex; flex-wrap: wrap; gap: 8px }
+.library { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px }
+.card { all: unset; cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: grid; min-width: 0 }
+.card[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft) }
+.card .thumb { aspect-ratio: 16 / 9; background: var(--monitor); display: grid; place-items: center; color: #b9b3d6; font-size: 12px }
+.card .thumb img { width: 100%; height: 100%; object-fit: cover; display: block }
+.card .body { padding: 10px 12px; display: grid; gap: 4px }
+.card .title { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical }
+.tag { display: inline-block; font: 600 11px var(--f-body); padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent) }
+.tag.done { background: var(--ok-soft); color: var(--ok) } .tag.failed { background: var(--bad-soft); color: var(--bad) } .tag.queued { background: var(--warn-soft); color: var(--warn) }
+.empty { color: var(--muted); font-size: 13px; padding: 18px; border: 1px dashed var(--line); border-radius: 12px; text-align: center }
+details summary { cursor: pointer; color: var(--muted); font-size: 12.5px }
+.plan { font: 12px/1.5 var(--f-mono); color: var(--muted) }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Tutorial Studio <small>Recorded live on portol.me with the test account, narrated, captioned and checked after a reload.</small></h1>
+    <span class="pill" id="workerPill"><i></i><span id="workerText">Connecting to the render queue…</span></span>
+  </header>
+
+  <div class="note warn" id="connNote" hidden></div>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="reqTitle">
+      <div class="eyebrow" id="reqTitle">New tutorial</div>
+      <label for="prompt" class="sub">What should the tutorial show? One request is enough. The Studio plans it from the app's real screens, records it, narrates it and hands you the MP4.</label>
+      <textarea id="prompt" placeholder="Show how to add a task with a due date and high priority"></textarea>
+      <div class="chips" id="examples" aria-label="Example requests"></div>
+      <div class="row">
+        <div class="seg" role="group" aria-label="Screen">
+          <button type="button" id="sDesktop" aria-pressed="true">Desktop</button>
+          <button type="button" id="sPhone" aria-pressed="false">Phone</button>
+        </div>
+        <select id="voice" class="voice" aria-label="Narration voice">
+          <option value="af_heart">Heart (US)</option>
+          <option value="af_bella">Bella (US)</option>
+          <option value="am_michael">Michael (US)</option>
+          <option value="am_fenrir">Fenrir (US)</option>
+          <option value="bf_emma">Emma (UK)</option>
+          <option value="bm_george">George (UK)</option>
+        </select>
+        <button class="btn" id="go" type="button">Make tutorial</button>
+      </div>
+      <div class="note bad" id="reqError" hidden></div>
+
+      <div id="jobBox" hidden>
+        <div class="row" style="justify-content:space-between">
+          <h2 id="jobTitle">Working</h2>
+          <span class="tag" id="jobTag">queued</span>
+        </div>
+        <div class="stages" id="stages" aria-label="Progress"></div>
+        <div class="sub" id="jobStage"></div>
+        <div class="log" id="jobLog" aria-live="polite"></div>
+        <details id="planBox" hidden><summary>The plan the Studio is recording</summary><div class="plan" id="planText"></div></details>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="monTitle">
+      <div class="row" style="justify-content:space-between">
+        <div class="eyebrow" id="monTitle">Monitor</div>
+        <div class="meta" id="vidMeta"></div>
+      </div>
+      <div class="monitor" id="monitor">
+        <div class="over"><div><strong>No tutorial selected</strong>Make one on the left, or pick one from the library below.</div></div>
+      </div>
+      <h2 id="vidTitle" hidden></h2>
+      <div class="downloads" id="downloads" hidden></div>
+      <div class="note" id="vidNote" hidden></div>
+      <div class="cols" id="vidDetail" hidden>
+        <div><div class="eyebrow" style="margin-bottom:6px">Chapters</div><ol class="chap" id="chapters"></ol></div>
+        <div><div class="eyebrow" style="margin-bottom:6px">Checked after reload</div><ul class="proof" id="proof"></ul>
+          <div class="eyebrow" style="margin:12px 0 6px">Steps recorded</div><ol class="steps" id="steps"></ol></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel" aria-labelledby="libTitle">
+    <div class="row" style="justify-content:space-between">
+      <div class="eyebrow" id="libTitle">Library</div>
+      <button class="btn ghost small" id="refresh" type="button">Refresh</button>
+    </div>
+    <div class="library" id="library"><div class="empty">Loading the tutorials rendered so far…</div></div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const PROJECT = "uvaniovwrezzzlzmizyg";
+  const SB = "Supabase";
+  // Kept word for word with studio/lib/plan-schema.ts (tests/studio-pipeline.test.ts checks it).
+  const PLAN_SCHEMA_PROMPT = `Write ONE JSON object and nothing else:
+{"title": "...", "summary": "one sentence", "intro": "spoken line for the title card", "outro": "spoken closing line",
+ "startRoute": "/dashboard", "surface": "desktop" | "phone",
+ "steps": [{"action": "goto"|"click"|"fill"|"press"|"select"|"hover"|"scroll"|"wait"|"verify",
+            "narration": "one or two short spoken sentences said while this step happens",
+            "target": {"role": "button"|"link"|"textbox"|"tab"|"menuitem"|"combobox"|"checkbox"|"option"|"switch", "name": "exact visible name", "testId": "data-testid if listed", "placeholder": "...", "label": "...", "text": "..."},
+            "value": "text to type (fill) or option (select)", "route": "/tasks (goto only)", "key": "Enter (press only)",
+            "expectText": "text that must be visible after the step"}],
+ "verify": {"route": "/tasks", "expectText": ["text that proves the work was saved"], "narration": "spoken line while the page reloads"}}
+Rules: use only routes and controls that appear in the UI map, copying names and testIds exactly; prefer testId when one is listed.
+Every step's narration explains what the viewer sees and why, in plain friendly words, present tense ("Now we tap Add task").
+Make records you create easy to recognise and realistic (for example a task titled "Pick up dry cleaning"), and put that exact text in verify.expectText.
+6 to 16 steps. Never include passwords, personal data, or steps that delete, pay, share or sign out.`;
+  const EXAMPLES = [
+    "Show how to add a task with a due date and high priority",
+    "Walk through creating a calendar event for a dentist appointment",
+    "Show how to write a journal entry and pick a mood",
+    "Show how to log a new expense in Finance",
+  ];
+  const STAGES = [["queued", "Queued"], ["recording", "Record"], ["narrating", "Narrate"], ["rendering", "Edit"], ["captions", "Captions"], ["done", "Publish"]];
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); for (const k of kids) if (k != null) n.append(k); return n; };
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const tc = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+  const ago = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString(); };
+
+  let mcp = null, sample = null, assets = null, db = null, downloads = null;
+  let surface = "desktop";
+  let activeId = null, shownId = null, pollTimer = null, rows = [];
+  const blobs = new Map();
+
+  // ---- the connector ----
+  function dq(s) { let tag; do { tag = "s" + Math.random().toString(36).slice(2, 8); } while (s.includes("$" + tag + "$")); return `$${tag}$${s}$${tag}$`; }
+  function parseRows(r) {
+    const p = r && r.payload;
+    if (Array.isArray(p)) return p;
+    let text = typeof p === "string" ? p : p && typeof p.result === "string" ? p.result : (r.content || []).map((c) => c.text || "").join("");
+    const m = text.match(/<untrusted-data-[^>]*>\s*([\s\S]*?)\s*<\/untrusted-data-[^>]*>/);
+    const body = m ? m[1] : text;
+    try { return JSON.parse(body); } catch { throw Object.assign(new Error(text.slice(0, 300)), { code: "parse" }); }
+  }
+  async function sql(q) {
+    const r = await mcp.callTool(SB, "execute_sql", { project_id: PROJECT, query: q }, { cache: false });
+    return parseRows(r);
+  }
+  function connError(e) {
+    const c = e && e.code;
+    const n = $("connNote");
+    n.hidden = false;
+    n.textContent = c === "server_not_connected" ? "Add the Supabase connector in claude.ai Settings → Connectors: the Studio reaches its render queue through it."
+      : c === "needs_reauth" ? "Reconnect Supabase in claude.ai Settings → Connectors, then press Refresh."
+      : c === "not_in_manifest" || c === "approval_required" ? "The Studio needs your OK to use the Supabase connector. Press Refresh and allow it."
+      : `The render queue did not answer (${c || "error"}). ${e && e.message ? e.message.slice(0, 160) : ""}`;
+  }
+
+  // ---- worker status ----
+  async function loadWorker() {
+    try {
+      const [w] = await sql("select map, captured_at from studio_ui_map where key = 'worker'");
+      const pill = $("workerPill"), t = $("workerText");
+      pill.className = "pill";
+      if (!w) { t.textContent = "Render worker has not started yet"; return; }
+      const m = w.map || {}, age = (Date.now() - Date.parse(m.at || w.captured_at)) / 60000;
+      if (m.state === "working") { pill.classList.add("busy"); t.textContent = "Rendering now"; }
+      else if (m.state === "polling" && age < 3) { pill.classList.add("live"); t.textContent = "Worker online · starts new jobs in seconds"; }
+      else if (m.state === "crashed") { pill.classList.add("down"); t.textContent = `Worker stopped with an error ${ago(m.at)}`; }
+      else { t.textContent = "Worker asleep · a new job starts within about 15 minutes"; }
+    } catch (e) { connError(e); }
+  }
+
+  // ---- library ----
+  async function loadLibrary() {
+    try {
+      rows = await sql(`select id, prompt, status, progress, stage, created_at, finished_at, error, thumbnail_b64,
+        result->>'title' as title, (result->>'durationMs')::int as duration_ms, (result->'verification'->>'ok')::boolean as verified
+        from studio_jobs order by created_at desc limit 30`);
+      $("connNote").hidden = true;
+      renderLibrary();
+      const live = rows.find((r) => !["done", "failed", "cancelled"].includes(r.status));
+      if (live && !activeId) { activeId = live.id; poll(); }
+    } catch (e) { connError(e); $("library").replaceChildren(el("div", { className: "empty", textContent: "Couldn't load the library. Press Refresh to try again." })); }
+  }
+  function renderLibrary() {
+    const lib = $("library");
+    if (!rows.length) { lib.replaceChildren(el("div", { className: "empty", textContent: "No tutorials yet. Your first one will appear here while it renders." })); return; }
+    lib.replaceChildren(...rows.map((r) => {
+      const thumb = el("div", { className: "thumb" });
+      if (r.thumbnail_b64) thumb.append(el("img", { src: "data:image/jpeg;base64," + r.thumbnail_b64, alt: "" }));
+      else thumb.textContent = r.status === "failed" ? "Did not finish" : r.status === "done" ? "" : `${r.progress || 0}% · ${r.stage || "Queued"}`;
+      const tag = el("span", { className: "tag " + (r.status === "done" ? "done" : r.status === "failed" ? "failed" : r.status === "queued" ? "queued" : ""), textContent: r.status === "done" ? (r.verified === false ? "done · check failed" : "ready") : r.status });
+      const card = el("button", { className: "card", type: "button" }, thumb,
+        el("div", { className: "body" }, el("div", { className: "title", textContent: r.title || r.prompt }),
+          el("div", { className: "row", style: "gap:8px" }, tag, el("span", { className: "sub", textContent: `${r.duration_ms ? tc(r.duration_ms) + " · " : ""}${ago(r.created_at)}` }))));
+      card.setAttribute("aria-current", String(r.id === shownId));
+      card.addEventListener("click", () => { if (r.status === "done") show(r.id); else { activeId = r.id; poll(); } });
+      return card;
+    }));
+  }
+
+  // ---- making a tutorial ----
+  function slimMap(map, maxChars) {
+    const lines = [];
+    for (const [route, items] of Object.entries(map.routes || {})) {
+      lines.push(`ROUTE ${route}`);
+      for (const i of items) if (i.role !== "generic") lines.push(`  ${i.role}: ${i.name || ""}${i.placeholder ? ` [placeholder "${i.placeholder}"]` : ""}${i.testId ? ` #${i.testId}` : ""}`);
+    }
+    for (const [form, items] of Object.entries(map.forms || {})) {
+      lines.push(`FORM opened from ${form}`);
+      for (const i of items) lines.push(`  ${i.role}: ${i.name || ""}${i.placeholder ? ` [placeholder "${i.placeholder}"]` : ""}${i.testId ? ` #${i.testId}` : ""}`);
+    }
+    let s = lines.join("\n");
+    return s.length > maxChars ? s.slice(0, maxChars) : s;
+  }
+  async function plan(request, failure) {
+    const [m] = await sql("select map, captured_at from studio_ui_map where key = 'routes'");
+    if (!m) throw new Error("The UI map has not been captured yet: the worker writes it on its first run.");
+    let cap = 60000;
+    try { const l = await sample.limits(); if (l && l.maxInputBytes) cap = Math.max(8000, Math.min(cap, l.maxInputBytes - 6000)); } catch {}
+    let input = `You plan a screen-recorded tutorial of the Portol web app (portol.me), recorded with a test account.\n${PLAN_SCHEMA_PROMPT}\nUse surface "${surface}".\n\nUI map captured ${m.captured_at}:\n${slimMap(m.map, cap)}\n\nRequest: ${request}`;
+    if (failure) input += `\n\nA previous attempt failed: ${failure.error}\nControls that WERE visible at that moment:\n${(failure.visible || []).join("\n")}\nWrite a corrected plan.`;
+    const p = await sample.json(input, { modelTier: "complex", cache: false });
+    if (!p || !Array.isArray(p.steps) || !p.steps.length) throw new Error("The planner returned no steps.");
+    p.surface = surface;
+    return p;
+  }
+  async function enqueue(request, p, extra = {}) {
+    const opts = { voice: $("voice").value, surface, ...extra };
+    const [r] = await sql(`select studio_enqueue(${dq(request)}, ${dq(JSON.stringify(p))}::jsonb, ${dq(JSON.stringify(opts))}::jsonb) as id`);
+    if (!r || !UUID.test(r.id)) throw new Error("The queue did not return a job id.");
+    return r.id;
+  }
+  async function make() {
+    const request = $("prompt").value.trim();
+    const err = $("reqError");
+    err.hidden = true;
+    if (request.length < 8) { err.hidden = false; err.textContent = "Describe what the tutorial should show, for example \"Show how to add a task with a due date\"."; return; }
+    if (!mcp) { err.hidden = false; err.textContent = "The Supabase connector isn't available in this view, so the Studio can't reach its render queue."; return; }
+    if (!sample) { err.hidden = false; err.textContent = "Planning needs Claude in this view. Open the artifact in claude.ai and allow it."; return; }
+    $("go").disabled = true;
+    showJobBox({ status: "queued", stage: "Planning from the app's real screens…", log: [], progress: 0 }, request);
+    try {
+      const p = await plan(request);
+      $("planBox").hidden = false;
+      $("planText").textContent = p.steps.map((s, i) => `${i + 1}. ${s.action}${s.target ? " " + (s.target.name || s.target.placeholder || s.target.testId || s.target.text || "") : s.route ? " " + s.route : ""}: ${s.narration}`).join("\n");
+      activeId = await enqueue(request, p);
+      await loadLibrary();
+      poll();
+    } catch (e) {
+      err.hidden = false;
+      err.textContent = e && e.code === "not_granted" ? "Planning needs your OK for Claude in this artifact." : `Couldn't start the tutorial: ${(e && e.message) || e}`;
+      $("jobBox").hidden = true;
+    } finally { $("go").disabled = false; }
+  }
+
+  // ---- following a job ----
+  function showJobBox(job, title) {
+    $("jobBox").hidden = false;
+    $("jobTitle").textContent = (job.result && job.result.title) || (job.plan && job.plan.title) || title || job.prompt || "Tutorial";
+    const tag = $("jobTag");
+    tag.textContent = job.status; tag.className = "tag " + (job.status === "done" ? "done" : job.status === "failed" ? "failed" : job.status === "queued" ? "queued" : "");
+    const p = job.progress || 0;
+    const at = job.status === "done" ? 6 : job.status === "queued" || job.status === "claimed" ? 0 : job.status === "recording" ? (p < 68 ? 1 : 2) : job.status === "rendering" ? (p >= 84 ? 4 : 3) : job.status === "uploading" ? 5 : 0;
+    $("stages").replaceChildren(...STAGES.map(([, label], i) => el("div", { className: "stage " + (job.status === "failed" && i === at ? "fail" : i < at ? "done" : i === at ? "now" : "") }, el("b"), label)));
+    $("jobStage").textContent = job.status === "failed" ? (job.error || "Failed") : `${p}% · ${job.stage || "Waiting for the render worker"}`;
+    const log = $("jobLog");
+    log.replaceChildren(...(job.log || []).slice(-60).map((l) => el("div", {}, el("b", { textContent: new Date(l.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + "  " }), l.msg)));
+    log.scrollTop = log.scrollHeight;
+  }
+  async function poll() {
+    clearTimeout(pollTimer);
+    if (!activeId || !UUID.test(activeId)) return;
+    try {
+      const [job] = await sql(`select id, prompt, plan, options, status, progress, stage, log, error, result, attempts from studio_jobs where id = '${activeId}'`);
+      if (!job) return;
+      showJobBox(job);
+      if (job.status === "done") {
+        await loadLibrary();
+        await show(job.id);
+        activeId = null;
+        return;
+      }
+      if (job.status === "failed") {
+        const f = job.result && job.result.failure;
+        const retried = job.options && job.options.retryOf;
+        if (f && f.kind === "target_not_found" && !retried && sample) {
+          $("jobStage").textContent = "A control wasn't where the plan expected. Re-planning from what was on screen…";
+          const p = await plan(job.prompt, { error: job.error, visible: f.visible });
+          activeId = await enqueue(job.prompt, p, { retryOf: job.id });
+          await loadLibrary();
+          pollTimer = setTimeout(poll, 4000);
+          return;
+        }
+        await loadLibrary();
+        activeId = null;
+        return;
+      }
+      if (job.status === "queued") loadWorker();
+      pollTimer = setTimeout(poll, job.status === "queued" ? 8000 : 4000);
+    } catch (e) { connError(e); pollTimer = setTimeout(poll, 15000); }
+  }
+
+  // ---- playing a finished tutorial ----
+  async function videoUrl(job, onProgress) {
+    if (blobs.has(job.id)) return blobs.get(job.id);
+    if (db) {
+      try { const d = await db.doc(`videos/${job.id}`).get(); if (d.exists && d.data().assetId) { const u = "/_blob/" + d.data().assetId; blobs.set(job.id, u); return u; } } catch {}
+    }
+    const n = job.chunk_count || 0;
+    if (!n) throw new Error("This tutorial has no video stored for the Studio.");
+    const parts = [];
+    let step = 3;
+    for (let i = 0; i < n;) {
+      try {
+        const got = await sql(`select idx, data from studio_job_chunks where job_id = '${job.id}' and idx >= ${i} and idx < ${i + step} order by idx`);
+        for (const g of got) parts[g.idx] = g.data;
+        i += step;
+        onProgress(Math.min(1, i / n));
+      } catch (e) { if (step > 1) step = 1; else throw e; }
+    }
+    const bin = atob(parts.join(""));
+    const bytes = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+    const blob = new Blob([bytes], { type: "video/mp4" });
+    let url = null;
+    if (assets) {
+      try {
+        const up = await assets.upload(blob, { type: "video/mp4" });
+        url = up.url;
+        if (db) db.doc(`videos/${job.id}`).set({ assetId: up.id, bytes: up.sizeBytes, savedAt: new Date().toISOString() }).catch(() => undefined);
+      } catch {}
+    }
+    if (!url) url = URL.createObjectURL(blob);
+    blobs.set(job.id, url);
+    job._blob = blob;
+    return url;
+  }
+  async function show(id) {
+    if (!UUID.test(id)) return;
+    shownId = id; renderLibrary();
+    const mon = $("monitor");
+    const [job] = await sql(`select id, prompt, result, video_url, thumb_url, captions_vtt, thumbnail_b64, chunk_count, video_bytes, created_at from studio_jobs where id = '${id}'`);
+    if (!job) return;
+    const res = job.result || {};
+    const over = el("div", { className: "over" });
+    const barFill = el("span", { style: "width:0%" });
+    over.append(el("div", {}, el("strong", { textContent: "Loading the video" }), `${((job.video_bytes || 0) / 1048576).toFixed(1)} MB from the render queue`, el("div", { className: "bar" }, barFill)));
+    mon.replaceChildren(job.thumbnail_b64 ? el("img", { src: "data:image/jpeg;base64," + job.thumbnail_b64, alt: "" }) : "", over);
+    $("vidTitle").hidden = false; $("vidTitle").textContent = res.title || job.prompt;
+    $("vidMeta").replaceChildren(el("span", { className: "tc", textContent: tc(res.durationMs || 0) }), el("span", { textContent: res.surface === "phone" ? "Phone" : "Desktop" }),
+      el("span", { textContent: `Voice: ${res.narration && res.narration.voice || res.narration && res.narration.engine || "—"}` }), el("span", { textContent: `Captions: ${res.captions && res.captions.source === "whisperx" ? "WhisperX" : "script timing"}` }));
+    renderDetail(job, res);
+    try {
+      const url = await videoUrl(job, (f) => { barFill.style.width = `${Math.round(f * 100)}%`; });
+      const v = el("video", { controls: true, playsInline: true, preload: "metadata", src: url });
+      if (job.thumbnail_b64) v.poster = "data:image/jpeg;base64," + job.thumbnail_b64;
+      mon.replaceChildren(v);
+      v.addEventListener("error", () => { mon.replaceChildren(el("div", { className: "over" }, el("div", {}, el("strong", { textContent: "This view can't play the video" }), "Use Download MP4 or Open video link below."))); }, { once: true });
+      wireDownloads(job, res);
+    } catch (e) {
+      over.replaceChildren(el("div", {}, el("strong", { textContent: "Couldn't load the video" }), String((e && e.message) || e).slice(0, 160)));
+      wireDownloads(job, res);
+    }
+  }
+  function renderDetail(job, res) {
+    $("vidDetail").hidden = false;
+    $("chapters").replaceChildren(...(res.chapters || []).map((c) => {
+      const b = el("button", { type: "button" }, el("span", { className: "tc", textContent: tc(c.atMs) }), el("span", { textContent: c.title }));
+      b.addEventListener("click", () => { const v = $("monitor").querySelector("video"); if (v) { v.currentTime = c.atMs / 1000; v.play().catch(() => {}); } });
+      return el("li", {}, b);
+    }));
+    const ver = res.verification;
+    $("proof").replaceChildren(...(ver && ver.checks && ver.checks.length ? ver.checks.map((c) => el("li", {}, el("span", { className: "mark " + (c.onScreen ? "ok" : "no"), textContent: c.onScreen ? "✓" : "✗" }),
+      el("span", {}, c.text, el("div", { className: "sub", textContent: `${c.onScreen ? "On screen after reload" : "Not on screen after reload"}${c.inSearch === true ? " · found by search" : c.inSearch === false ? " · not found by search" : ""}` })))) : [el("li", {}, el("span", { className: "mark", textContent: "–" }), el("span", { className: "sub", textContent: "This plan had nothing to check after a reload." }))]));
+    $("steps").replaceChildren(...(res.steps || []).map((s) => el("li", {}, el("span", { className: "mark " + (s.ok ? "ok" : "no"), textContent: s.ok ? "✓" : "✗" }), el("span", {}, s.narration || s.action, s.grounded && s.grounded !== "locator" ? el("div", { className: "sub", textContent: `found by ${s.grounded}` }) : null))));
+    const note = $("vidNote");
+    if (ver && !ver.ok) { note.hidden = false; note.className = "note bad"; note.textContent = "The reload check did not find everything the tutorial saved. The video shows what happened; see the list below."; }
+    else if (ver && ver.ok) { note.hidden = false; note.className = "note ok"; note.textContent = `Verified: after a full reload, ${ver.checks.length === 1 ? "the saved item was" : "every saved item was"} still there. Rendered ${ago(res.renderedAt || job.created_at)}.`; }
+    else note.hidden = true;
+  }
+  function wireDownloads(job, res) {
+    const box = $("downloads");
+    box.hidden = false;
+    const name = (res.title || "portol-tutorial").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "portol-tutorial";
+    const save = async (filename, data, btn) => {
+      if (!downloads) { btn.textContent = "Saving isn't available here"; return; }
+      try { await downloads.save({ filename, data }); } catch (e) { if (e && e.code !== "cancelled" && e.code !== "declined") btn.title = `Couldn't save: ${e.code || e}`; }
+    };
+    const buttons = [];
+    const mp4 = el("button", { className: "btn small", type: "button", textContent: "Download MP4" });
+    mp4.addEventListener("click", async () => {
+      let blob = job._blob;
+      if (!blob) { try { blob = await (await fetch(blobs.get(job.id))).blob(); } catch {} }
+      if (blob) save(`${name}.mp4`, blob, mp4); else mp4.textContent = "Use the video link";
+    });
+    buttons.push(mp4);
+    if (job.captions_vtt) {
+      const vtt = el("button", { className: "btn ghost small", type: "button", textContent: "Captions (.vtt)" });
+      vtt.addEventListener("click", () => save(`${name}.vtt`, new Blob([job.captions_vtt], { type: "text/vtt" }), vtt));
+      buttons.push(vtt);
+    }
+    if (job.thumbnail_b64) {
+      const th = el("button", { className: "btn ghost small", type: "button", textContent: "Thumbnail" });
+      th.addEventListener("click", () => { const b = atob(job.thumbnail_b64), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); save(`${name}-thumbnail.jpg`, new Blob([a], { type: "image/jpeg" }), th); });
+      buttons.push(th);
+    }
+    if (job.video_url && /^https:\/\//.test(job.video_url)) buttons.push(el("a", { className: "btn ghost small", href: job.video_url, target: "_blank", rel: "noopener", textContent: "Open video link" }));
+    box.replaceChildren(...buttons);
+  }
+
+  // ---- wiring ----
+  $("examples").replaceChildren(...EXAMPLES.map((t) => { const c = el("button", { className: "chip", type: "button", textContent: t }); c.addEventListener("click", () => { $("prompt").value = t; $("prompt").focus(); }); return c; }));
+  const setSurface = (s) => { surface = s; $("sDesktop").setAttribute("aria-pressed", String(s === "desktop")); $("sPhone").setAttribute("aria-pressed", String(s === "phone")); };
+  $("sDesktop").addEventListener("click", () => setSurface("desktop"));
+  $("sPhone").addEventListener("click", () => setSurface("phone"));
+  $("go").addEventListener("click", make);
+  $("prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) make(); });
+  $("refresh").addEventListener("click", () => { loadWorker(); loadLibrary(); });
+
+  (async () => {
+    const use = (n) => window.claude && window.claude.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
+    [mcp, sample, assets, db, downloads] = await Promise.all([use("mcp"), use("sample"), use("assets"), use("db"), use("downloads")]);
+    if (!mcp) {
+      $("workerText").textContent = "Render queue unavailable in this view";
+      $("library").replaceChildren(el("div", { className: "empty", textContent: "Open this artifact in claude.ai with the Supabase connector to see and make tutorials." }));
+      return;
+    }
+    await loadWorker();
+    await loadLibrary();
+    setInterval(() => { if (!document.hidden) { loadWorker(); if (!activeId) loadLibrary(); } }, 45000);
+  })();
+})();
+</script>
