@@ -21,6 +21,7 @@ const calls: Call[] = [];
 let entries: any[] = [];
 let saved: Record<string, any> = {};
 let reflectionReadFails = false;
+let reflectionUnavailable = false;
 
 const TEXT = "Work was a lot again today. My manager moved the deadline up and I said yes even though I'm stretched. I snapped at Sam.";
 const reflection = (entryId: string, text = TEXT) => ({
@@ -55,7 +56,7 @@ vi.mock("@/lib/queryClient", () => ({
     const m = /^\/api\/workspace\/journal\/entries\/([^/]+)\/reflection$/.exec(url);
     if (m) {
       const id = m[1];
-      if (method === "GET") { if (reflectionReadFails) throw new Error("500: boom"); data = { reflection: saved[id] ?? null }; }
+      if (method === "GET") { if (reflectionUnavailable) throw new Error("503: AI Reflection isn't available yet."); if (reflectionReadFails) throw new Error("500: boom"); data = { reflection: saved[id] ?? null }; }
       else if (method === "POST") { saved[id] = reflection(id); data = { reflection: saved[id] }; }
       else if (method === "DELETE") { delete saved[id]; data = { deleted: true }; }
     } else if (method === "GET" && url.startsWith("/api/journal")) data = entries;
@@ -77,7 +78,7 @@ const posts = (re: RegExp) => calls.filter((c) => c.method === "POST" && re.test
 
 beforeEach(() => {
   window.localStorage.clear();
-  calls.length = 0; entries = []; saved = {}; reflectionReadFails = false;
+  calls.length = 0; entries = []; saved = {}; reflectionReadFails = false; reflectionUnavailable = false;
 });
 afterEach(cleanup);
 
@@ -157,5 +158,18 @@ describe("AI Reflection in a journal entry", () => {
     fireEvent.click(screen.getByTestId("button-journal-reflection"));
     await screen.findByTestId("journal-reflection-load-error");
     expect(posts(/reflection$/)).toEqual([]);
+  });
+
+  it("a store that is not there yet says so plainly, not that the read failed", async () => {
+    entries = [{ id: "e1", date: "2026-11-29", mood: "bad", title: "", content: TEXT, tags: [], linkedProfiles: [], createdAt: "2026-11-29T20:00:00Z" }];
+    reflectionUnavailable = true;
+    mount();
+    fireEvent.click(await screen.findByTestId("journal-row-e1"));
+    await waitFor(() => expect(calls.some((c) => c.method === "GET" && c.url.endsWith("/e1/reflection"))).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    fireEvent.click(screen.getByTestId("button-journal-reflection"));
+    expect((await screen.findByTestId("journal-reflection-unavailable")).textContent).toMatch(/isn't switched on/);
+    expect(screen.queryByTestId("journal-reflection-load-error")).toBeNull();
+    expect(calls.filter((c) => c.method === "GET" && c.url.endsWith("/e1/reflection"))).toHaveLength(1); // not retried
   });
 });
