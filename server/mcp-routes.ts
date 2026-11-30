@@ -197,7 +197,7 @@ export function registerMcpRoutes(
         // profile-limited connection sees and changes only its profiles' rows,
         // and a record it adds without naming an owner is filed under them.
         runWithActiveScope(profileIds, () =>
-          runWithMcpAccess({ connectionId, readOnly: readOnly || !grantHasWrites(grant), profileIds }, () =>
+          runWithMcpAccess({ connectionId, readOnly: readOnly || !grantHasWrites(grant), profileIds, grant }, () =>
             engine.runToolDirect(chatTool, args, userId || undefined, "mcp", ids)));
 
       const answer = await handleMcpBody(req.body, {
@@ -205,15 +205,16 @@ export function registerMcpRoutes(
         allTools: String(req.query.tools || "") === "all",
         catalog,
         sessionId,
+        // The SAME matcher update_profile resolves a name with, so the
+        // category the call is held to is the category of the profile it
+        // will change. (An "includes" test here once missed "the <name>".)
         profileTypeByName: async (name) => {
-          const profiles = (await storage.getProfiles()) as Array<{ name?: string; type?: string }>;
+          const profiles = (await storage.getProfiles()) as Array<{ name: string; type?: string }>;
           const wanted = name.trim().toLowerCase();
-          if (wanted === "me" || wanted === "myself") return "self";
-          const exact = profiles.filter((p) => String(p.name || "").toLowerCase() === wanted);
-          const pool = exact.length ? exact : profiles.filter((p) => String(p.name || "").toLowerCase().includes(wanted));
-          // Several matches of different kinds: the stricter reading (a person) stands.
-          const types = new Set(pool.map((p) => String(p.type || "")));
-          return types.size === 1 ? [...types][0] : null;
+          const exact = profiles.find((p) => String(p.name || "").toLowerCase() === wanted);
+          if (exact) return String(exact.type || "");
+          const res = engine.resolveProfileByName(profiles as any, name) as any;
+          return res?.kind === "found" ? String(res.profile?.type || "") : null;
         },
         runTool: async (chatTool, args, { readOnly, requestKey }) => {
           if (readOnly || !requestKey) return { result: await execute(chatTool, args, readOnly) };

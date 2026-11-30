@@ -5,6 +5,7 @@
 import { describe, it, expect } from "vitest";
 import { storage, requestStorageContext } from "../server/storage";
 import { runWithMcpAccess, isMcpAccessError, rowVisible, currentMcpAccess } from "../server/mcp-access";
+import { sanitizeGrant } from "../shared/mcp-permissions";
 
 const SELF = { id: "self", type: "self", name: "Me", fields: {} };
 const ADA = { id: "ada", type: "person", name: "Ada", fields: {} };
@@ -160,6 +161,118 @@ describe("a connection limited to some profiles", () => {
     await inScope(impl, limited, async () => {
       await expect(storage.getTasks()).rejects.toThrow();
     });
+  });
+});
+
+describe("categories are held by the kind of each row (the verifier's findings, 2026-11-30)", () => {
+  const LOAN = { id: "loan", type: "loan", name: "Zeta Loan", fields: { balance: 12000 } };
+  const CAR = { id: "zcar", type: "vehicle", name: "Zeta Car", fields: {} };
+  const world = () => {
+    const f = fake();
+    f.db.profiles.push(LOAN as any, CAR as any);
+    const extra = {
+      habits: [{ id: "h1", name: "Stretch", linkedProfiles: [] }] as any[],
+      checkins: [] as string[],
+      expenses: [{ id: "e1", description: "Rent", amount: 900, linkedProfiles: [] }] as any[],
+    };
+    f.db.trackers.push({ id: "tr-med", name: "Secretmed", category: "medication", fields: [], entries: [], linkedProfiles: [] }, { id: "tr-steps", name: "Steps", category: "fitness", fields: [], entries: [], linkedProfiles: [] });
+    Object.assign(f.impl, {
+      getHabits: async () => extra.habits,
+      getExpenses: async () => extra.expenses,
+      getMemories: async () => [{ id: "m1", content: "locker 42" }],
+      checkinHabit: async (id: string) => { extra.checkins.push(id); return { id }; },
+      updateProfile: async (id: string, patch: any) => { const p: any = f.db.profiles.find((x) => x.id === id); if (p) Object.assign(p, patch); return p; },
+      mutateProfileFields: async (id: string, fields: any) => { const p: any = f.db.profiles.find((x) => x.id === id); if (p) p.fields = { ...p.fields, ...fields }; return p; },
+      createExpense: async (data: any) => { extra.expenses.push(data); return data; },
+      createTracker: async (data: any) => { const row = { id: `tr${f.db.trackers.length}`, fields: [], entries: [], ...data }; f.db.trackers.push(row); return row; },
+      saveMemory: async () => ({ id: "m2" }),
+      setPreference: async (k: string, v: string) => { f.db.prefs[k] = v; },
+    });
+    return { ...f, extra };
+  };
+  const as = <T,>(impl: any, cats: Record<string, string>, fn: () => Promise<T>) =>
+    requestStorageContext.run(impl, () => runWithMcpAccess({ connectionId: "c1", readOnly: false, profileIds: null, grant: sanitizeGrant({ categories: cats, profiles: "all" }) }, fn));
+  const code = async (fn: () => Promise<unknown>) => { try { await fn(); return null; } catch (e: any) { return e?.code ?? String(e); } };
+
+  it("People-only cannot change a loan or a car by its row, whatever the tool called itself", async () => {
+    const w = world();
+    await as(w.impl, { people: "write" }, async () => {
+      expect(await code(() => (storage as any).updateProfile("loan", { notes: "hijacked" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).mutateProfileFields("loan", { balance: 777 }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).updateProfile("zcar", { notes: "hijacked" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      // A profile about to be stored as an asset, whatever type the caller asked for.
+      expect(await code(() => (storage as any).createProfile({ type: "asset", name: "Sneak" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      // A row that cannot be read back is held to every profile category.
+      expect(await code(() => (storage as any).updateProfile("no-such-id", { notes: "x" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      await (storage as any).updateProfile("ada", { notes: "fine" });
+      await (storage as any).createProfile({ type: "person", name: "Eve" });
+    });
+    expect((w.db.profiles.find((p) => p.id === "loan") as any).fields.balance).toBe(12000);
+    expect((w.db.profiles.find((p) => p.id === "loan") as any).notes).toBeUndefined();
+    expect(w.db.profiles.some((p) => p.name === "Sneak")).toBe(false);
+    expect(w.db.profiles.some((p) => p.name === "Eve")).toBe(true);
+  });
+
+  it("Tasks-only cannot check in a habit, write an expense or a memory — and cannot even see them", async () => {
+    const w = world();
+    await as(w.impl, { tasks: "full" }, async () => {
+      expect(await code(() => (storage as any).checkinHabit("h1"))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).createExpense({ description: "x", amount: 1 }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).saveMemory({ content: "x" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await (storage as any).getHabits()).toEqual([]);
+      expect(await (storage as any).getExpenses()).toEqual([]);
+      expect(await (storage as any).getMemories()).toEqual([]);
+      expect(await storage.getTrackers()).toEqual([]);
+      // Only the account holder's own profile stays, so a record can find its owner.
+      expect((await storage.getProfiles()).map((p: any) => p.id)).toEqual(["self"]);
+      expect(await (storage as any).getProfile("loan")).toBeUndefined();
+      // Its own category is whole, and a setting is nobody's record.
+      expect(await storage.getTasks()).toHaveLength(4);
+      await storage.createTask({ title: "ok" } as any);
+      await storage.setPreference("k", "v");
+    });
+    expect(w.extra.checkins).toEqual([]);
+    expect(w.extra.expenses).toHaveLength(1);
+  });
+
+  it("Assets read-only sees owned things, never a debt; People read-only sees people, never things or debts", async () => {
+    const w = world();
+    await as(w.impl, { assets: "read" }, async () => {
+      expect((await storage.getProfiles()).map((p: any) => p.id)).toEqual(["self", "car", "zcar"]);
+      expect(await (storage as any).getProfile("loan")).toBeUndefined();
+    });
+    await as(w.impl, { people: "read" }, async () => {
+      expect((await storage.getProfiles()).map((p: any) => p.id)).toEqual(["self", "ada", "bram"]);
+    });
+  });
+
+  it("Health and Trackers are separate: each sees and writes only its own kind of tracker", async () => {
+    const w = world();
+    await as(w.impl, { trackers: "write" }, async () => {
+      expect((await storage.getTrackers()).map((t: any) => t.id)).toEqual(["tr-bram", "tr-ada", "tr-steps"]);
+      expect(await (storage as any).getTracker("tr-med")).toBeUndefined();
+      expect(await code(() => (storage as any).logEntry({ trackerId: "tr-med", values: { dose: 2 } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).createTracker({ name: "Othermed", category: "medication" }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      await (storage as any).logEntry({ trackerId: "tr-steps", values: { steps: 5 } });
+    });
+    await as(w.impl, { health: "write" }, async () => {
+      expect((await storage.getTrackers()).map((t: any) => t.id)).toEqual(["tr-med"]);
+      expect(await code(() => (storage as any).logEntry({ trackerId: "tr-steps", values: { steps: 5 } }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      await (storage as any).logEntry({ trackerId: "tr-med", values: { dose: 1 } });
+    });
+    expect(w.db.entries).toEqual([{ trackerId: "tr-steps", values: { steps: 5 } }, { trackerId: "tr-med", values: { dose: 1 } }]);
+  });
+
+  it("a grant for everything is not filtered or checked at all", async () => {
+    const w = world();
+    const all = Object.fromEntries(["tasks", "calendar", "finance", "assets", "health", "trackers", "journal", "documents", "people"].map((c) => [c, "full"]));
+    await as(w.impl, all, async () => {
+      expect(await storage.getProfiles()).toHaveLength(6);
+      expect(await (storage as any).getMemories()).toHaveLength(1);
+      await (storage as any).checkinHabit("h1");
+      await (storage as any).saveMemory({ content: "x" });
+    });
+    expect(w.extra.checkins).toEqual(["h1"]);
   });
 });
 

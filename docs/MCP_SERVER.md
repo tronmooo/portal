@@ -51,27 +51,46 @@ curl -s https://portol.me/api/mcp -H "Authorization: Bearer $PORTOL_API_KEY" -H 
 ## Permissions
 
 A connection holds a grant (`shared/mcp-permissions.ts`): for each **category**
-(tasks, calendar, finance, assets, health, trackers, habits & goals, journal,
+(tasks, calendar, finance, assets, health, trackers-habits-goals, journal,
 documents & notes, people & profiles) one **level** — none / read / write (add
 and change) / full (also delete) — and which **profiles** it may see (everyone,
 or a list).
 
-- A call runs only when every category it touches allows the action
-  (`grantAllows`); otherwise it is refused before the tool runs, and logged.
-- Cross-category tools (`MCP_CROSS_CATEGORY_TOOLS`: memory search, undo, bulk
-  actions, merging or deleting a profile, diagnostics…) need the level on
-  every category. `portol_search` and `portol_query_calendar` run with any
-  readable category and return only rows of readable categories.
-- A profile tool is placed by the kind of profile (a car is Assets, a loan is
-  Finance, a person is People).
+The grant is held in two places, because a tool's name says what it is for and
+not everything it touches on the way:
+
+1. **Before the tool runs** (`server/mcp-server.ts`): every category the call
+   names must allow the action (`grantAllowsTool`), else it is refused and
+   logged. Cross-category tools (`MCP_CROSS_CATEGORY_TOOLS`: memory search,
+   undo, bulk actions, merging or deleting a profile, diagnostics…) need the
+   level on every category. A profile tool is placed by the STORED type of the
+   profile (a car is Assets, a loan is Finance, a person is People; a type
+   nobody stores needs all three). `portol_search` and `portol_query_calendar`
+   run with any readable category and return only rows of readable categories.
+2. **At the storage layer** (`server/mcp-access.ts`, inside the `storage`
+   proxy): each write is placed by what is actually written
+   (`categoryForWriteNoun`; a profile by its stored type, a tracker by its
+   kind) and refused when the grant does not allow it; rows of a category the
+   grant may not read are not returned (`categoryForReadMethod`). A call that
+   may only read cannot write at all. So a Tasks-only connection cannot check
+   in a habit through `complete_task`, a People-only one cannot change a loan
+   by naming it loosely, and an Assets-only one cannot read a debt.
+
+- **Health and Trackers.** A medication tracker (and its doses) is Health;
+  every other tracker, and habits and goals, are Trackers. A tracker tool is
+  let through with either, and the storage layer holds it to the tracker's
+  own kind.
+- The account holder's own profile row stays readable under any grant (records
+  find their owner through it); a tool that would show its details is a People
+  tool.
 - **Profile-limited** connections use `MCP_PROFILE_SCOPED_TOOLS` only (tasks,
   calendar, expenses, trackers, habits, notes, documents, search, a profile's
-  page). The limit is held at the storage layer (`server/mcp-access.ts`):
-  reads are filtered with the app's own profile filter, a write to another
-  profile's row is refused, and what cannot be checked is refused.
-- A call that may only read cannot write through any storage method (the same
-  module), whatever the tool does internally.
+  page). Reads are filtered with the app's own profile filter, a write to
+  another profile's row is refused, and what cannot be checked is refused.
 - The Connect screen and the key form default to read only.
+- A write refused part-way through a tool that writes several things (a habit
+  check-in that also logs to a tracker of a category that is not granted) stops
+  there and is reported as refused; what was written before it stays.
 
 ## What is recorded
 
@@ -166,8 +185,11 @@ ledger is `ai_action_log`. There is no migration.
   app's own confirmation stand in).
 - Profile limits for account-wide data (budgets, net worth, bank data, memory):
   a profile-limited connection is not offered those tools at all.
-- "Health" covers medications; a health measurement logged in a tracker is
-  under Trackers.
+- "Health" is medications (medication trackers, doses, refills). Other health
+  measurements a person logs in a tracker (weight, blood pressure) are under
+  Trackers.
+- An invalid `idempotency_key` (spaces, non-ASCII, over 120 characters) is an
+  error, not ignored.
 
 ## Checks
 

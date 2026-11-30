@@ -10,7 +10,7 @@
 // level or tool grants nothing.
 
 export const MCP_CATEGORIES = [
-  "tasks", "calendar", "finance", "assets", "health", "trackers", "habits", "journal", "documents", "people",
+  "tasks", "calendar", "finance", "assets", "health", "trackers", "journal", "documents", "people",
 ] as const;
 export type McpCategory = (typeof MCP_CATEGORIES)[number];
 
@@ -32,9 +32,8 @@ export const MCP_CATEGORY_INFO: Record<McpCategory, { label: string; covers: str
   calendar: { label: "Calendar", covers: "Events, birthdays and appointments." },
   finance: { label: "Finance", covers: "Expenses, income, budgets, bills, loans and cards, accounts, net worth and connected bank data." },
   assets: { label: "Assets", covers: "Things you own (home, vehicles, valuables), their value and who owns them." },
-  health: { label: "Health", covers: "Medications, doses and refills." },
-  trackers: { label: "Trackers", covers: "Everything you log in a tracker — including measurements such as weight, sleep or blood pressure." },
-  habits: { label: "Habits & goals", covers: "Habits, check-ins and goals." },
+  health: { label: "Health", covers: "Medications: medication trackers, doses and refills." },
+  trackers: { label: "Trackers, habits & goals", covers: "Everything you log in a tracker (weight, sleep, workouts, blood pressure…), habits and check-ins, and goals. Medication trackers are under Health." },
   journal: { label: "Journal", covers: "Your journal entries and moods." },
   documents: { label: "Documents & notes", covers: "Uploaded documents, notes and saved artifacts." },
   people: { label: "People & profiles", covers: "The people, pets and other profiles in your account and their details." },
@@ -139,8 +138,7 @@ const TOOL_CATEGORY_RULES: Array<[RegExp, McpCategory[]]> = [
   [/_event$|calendar/, ["calendar"]],
   [/expense|income|budget|paycheck|cashflow|liability|loan|obligation|account|financial|spending|payment/, ["finance"]],
   [/asset/, ["assets"]],
-  [/tracker/, ["trackers"]],
-  [/habit|goal/, ["habits"]],
+  [/tracker|habit|goal/, ["trackers"]],
   [/journal/, ["journal"]],
   [/note|artifact|document/, ["documents"]],
   [/relationship/, ["people"]],
@@ -148,21 +146,40 @@ const TOOL_CATEGORY_RULES: Array<[RegExp, McpCategory[]]> = [
 
 const SUMMARY_ENTITY_CATEGORY: Record<string, McpCategory> = {
   profiles: "people", trackers: "trackers", tasks: "tasks", expenses: "finance", events: "calendar",
-  habits: "habits", obligations: "finance", journal: "journal", documents: "documents",
+  habits: "trackers", obligations: "finance", journal: "journal", documents: "documents",
 };
 
-/** A profile's type → the category it belongs to. Owned things are assets; debts, bills and accounts are finance. */
-export function categoryForProfileType(type: unknown): McpCategory {
+const PEOPLE_TYPES = new Set(["self", "person", "pet", "medical"]);
+const FINANCE_TYPES = new Set(["account", "subscription", "loan", "liability", "investment"]);
+const ASSET_TYPES = new Set(["vehicle", "property", "asset"]);
+
+/**
+ * A profile's STORED type → the categories it belongs to. A person is People;
+ * a debt, bill or account is Finance; an owned thing is Assets. A type nobody
+ * placed belongs to all three: it is reached only when all three are granted.
+ */
+export function categoriesForProfileType(type: unknown): McpCategory[] {
   const t = String(type ?? "").trim().toLowerCase();
-  if (!t || /^(self|person|pet|medical|family|contact|provider|doctor|child|spouse|partner|friend)$/.test(t)) return "people";
-  if (/loan|mortgage|debt|liabilit|credit|card|bill|subscription|account|bank|invest|insurance|utility|membership/.test(t)) return "finance";
-  return "assets";
+  if (PEOPLE_TYPES.has(t)) return ["people"];
+  if (FINANCE_TYPES.has(t)) return ["finance"];
+  if (ASSET_TYPES.has(t)) return ["assets"];
+  return ["people", "assets", "finance"];
+}
+
+/** A tracker row → Health when it is a medication tracker, else Trackers. */
+export function categoryForTracker(tracker: { category?: unknown; fields?: unknown; entries?: unknown } | null | undefined): McpCategory {
+  const norm = (v: unknown) => String(v ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (norm(tracker?.category) === "medication") return "health";
+  if (Array.isArray(tracker?.fields) && tracker!.fields.some((f: any) => norm(f?.name) === "adherence")) return "health";
+  if (Array.isArray(tracker?.entries) && tracker!.entries.some((e: any) => e?.values && typeof e.values === "object" && "adherence" in e.values)) return "health";
+  return "trackers";
 }
 
 /**
- * The categories one call touches. `profileType` is the type of the profile a
- * profile tool names (the server looks it up); without it a profile edit is
- * held to People.
+ * The categories one call touches, as far as its NAME and ARGUMENTS say.
+ * This is the first check; what a tool actually reads and writes is held
+ * again at the storage layer (server/mcp-access.ts), by the kind of each row.
+ * `profileType` is the stored type of the profile a profile tool names.
  */
 export function categoriesForCall(chatTool: string, args: Record<string, any> | null | undefined, profileType?: string | null): ToolCategories {
   if (MCP_CROSS_CATEGORY_TOOLS.has(chatTool)) return "all";
@@ -170,8 +187,11 @@ export function categoriesForCall(chatTool: string, args: Record<string, any> | 
     const c = SUMMARY_ENTITY_CATEGORY[String(args?.entity_type ?? "")];
     return c ? [c] : "all";
   }
-  if (chatTool === "create_profile") return [categoryForProfileType(args?.type ?? "person")];
-  if (chatTool === "update_profile") return [categoryForProfileType(profileType ?? "person")];
+  // The tool may store another type than the one sent (it normalises it), so
+  // only a type that IS one of the stored types places the call.
+  if (chatTool === "create_profile") return categoriesForProfileType(args?.type ?? "person");
+  if (chatTool === "update_profile") return profileType ? categoriesForProfileType(profileType) : ["people", "assets", "finance"];
+  if (chatTool === "create_tracker" && String(args?.category ?? "").trim().toLowerCase() === "medication") return ["health"];
   for (const [re, cats] of TOOL_CATEGORY_RULES) if (re.test(chatTool)) return cats;
   // A tool nobody placed reaches nothing unless everything is granted.
   return "all";
@@ -195,11 +215,88 @@ export function grantAllows(grant: McpGrant, categories: ToolCategories, action:
   return { ok: false, code: noneAtAll ? "CATEGORY_NOT_ALLOWED" : "ACTION_NOT_ALLOWED", missing, needs };
 }
 
+/**
+ * A tracker tool works on ordinary trackers (Trackers) and on medication
+ * trackers (Health); which one a call touches is known only from the tracker
+ * itself, so the call is let through with EITHER category and the storage
+ * layer holds it to the tracker's own kind (server/mcp-access.ts).
+ */
+export function alternativeCategories(chatTool: string, categories: ToolCategories): McpCategory[] | null {
+  if (categories === "all" || categories.length !== 1 || categories[0] !== "trackers") return null;
+  return /tracker/.test(chatTool) && !/habit|goal/.test(chatTool) ? ["health"] : null;
+}
+
+/** grantAllows, with a tool's alternative category. */
+export function grantAllowsTool(grant: McpGrant, chatTool: string, categories: ToolCategories, action: McpAction): GrantDecision {
+  const first = grantAllows(grant, categories, action);
+  if (first.ok) return first;
+  const alt = alternativeCategories(chatTool, categories);
+  return alt && grantAllows(grant, alt, action).ok ? { ok: true } : first;
+}
+
 /** May a tool be shown to a connection at all (before any arguments)? */
 export function grantListsTool(grant: McpGrant, chatTool: string, action: McpAction): boolean {
   const cats = categoriesForListing(chatTool);
+  // Profile tools reach people, owned things and debts: shown when any of those is granted.
+  if (cats === "any" && (chatTool === "create_profile" || chatTool === "update_profile")) {
+    return (["people", "assets", "finance"] as McpCategory[]).some((c) => levelAllows(grant.categories[c], action));
+  }
   if (cats === "any") return MCP_CATEGORIES.some((c) => levelAllows(grant.categories[c], action));
-  return grantAllows(grant, cats, action).ok;
+  return grantAllowsTool(grant, chatTool, cats, action).ok;
+}
+
+// ── What a storage call reads or writes (server/mcp-access.ts) ──────────────
+
+/** "row": decided by the row itself (a profile by its type, a tracker by its kind). "ok": the server's own bookkeeping. */
+export type NounCategory = McpCategory[] | "all" | "profile-row" | "tracker-row" | "ok";
+
+const WRITE_NOUN_RULES: Array<[RegExp, NounCategory]> = [
+  [/^(AiActionLog|AiBulkPlan|AiBulkPlanStatus|AiChatRun|AuditLog|Preference|UserNotification|UserNotifications|UnlinkedTrackersToSelf)$/, "ok"],
+  [/^(Profile|ProfileFields|ProfileFrom|ProfileTo)$/, "profile-row"],
+  [/^(Tracker|TrackerEntry|Entry)$/, "tracker-row"],
+  [/^LiabilityAssetLink$/, ["finance", "assets"]],
+  [/^(Task|LegacyReminderTasks|RecurringTasks)$/, ["tasks"]],
+  [/^Event$/, ["calendar"]],
+  [/^(Expense|Income|Budget|Budgets|BudgetsToMonth|Cashflow|FinanceImport|FinanceImportStatus|Paycheck|Obligation|LoanPayment|LoanSchedule|Account|AccountBalance|NetWorthSnapshot)$|^Occurrence|^Liability/, ["finance"]],
+  [/^(AssetValuation|AssetOwners|AssetPartyLink)$|^Ownership/, ["assets"]],
+  [/^(Habit|HabitCheckin|Goal)$/, ["trackers"]],
+  [/^(JournalEntry|Capture)$/, ["journal"]],
+  [/^(Document|DocumentToAncestors|DocumentsToStorage|Artifact|ArtifactShareToken|ChecklistItem)$/, ["documents"]],
+];
+
+/** The category a storage WRITE of this noun belongs to. A noun nobody placed needs everything. */
+export function categoryForWriteNoun(noun: string): NounCategory {
+  for (const [re, cat] of WRITE_NOUN_RULES) if (re.test(noun)) return cat;
+  return "all";
+}
+
+const READ_METHOD_RULES: Array<[RegExp, NounCategory]> = [
+  [/Profile/, "profile-row"],
+  [/Tracker/, "tracker-row"],
+  [/Task/, ["tasks"]],
+  [/Event/, ["calendar"]],
+  [/Expense|Income|Budget|Paycheck|Cashflow|Obligation|Liabilit|Loan|Payment|NetWorth|Financial|Account/, ["finance"]],
+  [/Habit|Goal/, ["trackers"]],
+  [/Journal|Capture/, ["journal"]],
+  [/Document|Artifact|Note/, ["documents"]],
+  [/Memor/, "all"],
+];
+
+/** The category the rows a storage READ returns belong to; null when the method returns no rows of one kind. */
+export function categoryForReadMethod(method: string): NounCategory | null {
+  for (const [re, cat] of READ_METHOD_RULES) if (re.test(method)) return cat;
+  return null;
+}
+
+/** A list hung on a profile's page (`getProfileDetail`) → its category; a list nobody placed is dropped for a partial grant. */
+export const NESTED_LIST_CATEGORY: Record<string, McpCategory> = {
+  tasks: "tasks", events: "calendar", expenses: "finance", incomes: "finance", obligations: "finance", payments: "finance",
+  habits: "trackers", goals: "trackers", journal: "journal", journalEntries: "journal",
+  documents: "documents", artifacts: "documents", notes: "documents",
+};
+
+export function readsEverything(g: McpGrant): boolean {
+  return MCP_CATEGORIES.every((c) => levelAllows(g.categories[c], "read"));
 }
 
 // ── Cutting a cross-category result down to what may be read ────────────────
@@ -207,7 +304,7 @@ export function grantListsTool(grant: McpGrant, chatTool: string, action: McpAct
 /** A search row's `_type` → category. A type nobody placed is dropped. */
 export const SEARCH_TYPE_CATEGORY: Record<string, McpCategory> = {
   task: "tasks", event: "calendar", expense: "finance", income: "finance", obligation: "finance", paycheck: "finance",
-  tracker: "trackers", habit: "habits", goal: "habits", journal: "journal",
+  habit: "trackers", goal: "trackers", journal: "journal",
   document: "documents", artifact: "documents",
 };
 
@@ -217,7 +314,7 @@ export function categoryForCalendarItem(item: { type?: string; sourceType?: stri
   if (/task|reminder/.test(s)) return "tasks";
   if (/bill|obligation|income|paycheck|payment|loan|liabilit/.test(s)) return "finance";
   if (/document|expir/.test(s)) return "documents";
-  if (/habit/.test(s)) return "habits";
+  if (/habit/.test(s)) return "trackers";
   if (/lifecycle|asset/.test(s)) return "assets";
   if (/event|birthday|anniversary|appointment|holiday/.test(s)) return "calendar";
   return null;

@@ -229,6 +229,85 @@ runWorkflowCheck("live-mcp-check", async ({ tag, check, call, cleanup, section }
     await asOther("DELETE", `/connected-apps/${otherKey.data.connection.id}`);
   }
 
+  // ── Category boundaries hold INSIDE tools (the verifier's findings, 2026-11-30) ─
+  section("category boundaries hold inside tools");
+  const listOf = async (path: string) => { const r = await call("GET", path); if (!Array.isArray(r.data)) throw new Error(`${path}: ${detail(r)}`); return r.data as any[]; };
+  const keyFor = async (label: string, grant: any) => {
+    const r = await call("POST", "/connected-apps/keys", { name: `Live ${tag} ${label} key`, grant });
+    if (r.status !== 201) throw new Error(`key ${label}: ${detail(r)}`);
+    return r.data.token as string;
+  };
+  const fullKey = await keyFor("full", everything("full"));
+  const loanName = `MCP ${tag} Zeta Loan`, carName = `MCP ${tag} Zeta Car`, habitName = `MCP ${tag} omega habit`, medName = `MCP ${tag} Secretmed`;
+  cleanup(async () => {
+    for (const p of (await listOf("/profiles")).filter((x) => String(x.name).includes(`MCP ${tag}`))) await call("DELETE", `/profiles/${p.id}`);
+    for (const x of (await listOf("/habits")).filter((y) => String(y.name).includes(`MCP ${tag}`))) await call("DELETE", `/habits/${x.id}`);
+    for (const x of (await listOf("/trackers")).filter((y) => String(y.name).includes(`MCP ${tag}`))) await call("DELETE", `/trackers/${x.id}`);
+  });
+  const seeded = [
+    await callTool(fullKey, "portol_create_liability", { name: loanName, type: "loan", balance: 12000 }),
+    await callTool(fullKey, "portol_create_profile", { name: carName, type: "vehicle" }),
+    await callTool(fullKey, "portol_create_habit", { name: habitName, frequency: "daily" }),
+    await callTool(fullKey, "portol_create_tracker", { name: medName, category: "medication" }),
+  ];
+  check(seeded.every((r) => r.data?.result?.isError === false), `a full-access key sets up a loan, a car, a habit and a medication tracker (${seeded.map((r) => r.data?.result?.isError).join(",")})`);
+  const profileNamed = async (name: string) => (await listOf("/profiles")).find((p) => p.name === name);
+  const loan0 = await profileNamed(loanName);
+  check(!!loan0, "the loan is on file");
+
+  // A People-only connection and a profile of another category, named loosely.
+  const peopleKey = await keyFor("people", everything("none", { people: "write" }));
+  for (const name of [loanName, `the ${loanName}`, `${loanName}.`, `${carName}.`]) {
+    const r = await callTool(peopleKey, "portol_update_profile", { name, changes: { fields: { balance: 777, lender: "Evil Bank" }, notes: "hijacked" } });
+    check(r.data?.result?.isError === true, `People-only: update_profile "${name.replace(tag, "…")}" is refused`);
+  }
+  const loan1 = await profileNamed(loanName), car1 = await profileNamed(carName);
+  check(JSON.stringify(loan1?.fields) === JSON.stringify(loan0?.fields) && (loan1?.notes || "") === (loan0?.notes || ""), "…and the loan is unchanged");
+  check(!String(car1?.notes || "").includes("hijacked"), "…and so is the car");
+  // A type the tool would store as something else.
+  for (const type of ["family", "contact", "provider", "Person "]) await callTool(peopleKey, "portol_create_profile", { name: `MCP ${tag} sneak ${type.trim()}`, type });
+  const sneaks = (await listOf("/profiles")).filter((p) => String(p.name).includes(`MCP ${tag} sneak`));
+  check(sneaks.every((p) => ["person", "pet", "self", "medical"].includes(String(p.type))), `People-only: no profile of another kind was created through an unusual type (${sneaks.map((p) => p.type).join(",") || "none created"})`);
+  const peopleRead = await keyFor("people-read", everything("none", { people: "read" }));
+  const summary2 = toolText(await callTool(peopleRead, "portol_get_summary", { entity_type: "profiles" }));
+  const rel = toolText(await callTool(peopleRead, "portol_get_relationships", { profileName: loanName }));
+  check(!summary2.includes(loanName) && !summary2.includes(carName), "People read-only: a summary of profiles names no loan or car");
+  check(!rel.includes("12000") && !/"type":\s*"(loan|liability)"/.test(rel), "…and the loan's relationships are not answered");
+
+  // A Tasks-only connection and a habit, through complete_task.
+  const habitsBefore = JSON.stringify((await listOf("/habits")).find((x) => x.name === habitName));
+  const viaTask = await callTool(tasksKey, "portol_complete_task", { title: habitName });
+  check(!/Checked in/i.test(toolText(viaTask)), `Tasks-only: complete_task does not check in a habit (${toolText(viaTask).replace(/\s+/g, " ").slice(0, 80)})`);
+  check(JSON.stringify((await listOf("/habits")).find((x) => x.name === habitName)) === habitsBefore, "…and the habit is unchanged");
+
+  // An Assets-only connection and a loan's figures.
+  const assetsRead = await keyFor("assets-read", everything("none", { assets: "read" }));
+  const rollup = toolText(await callTool(assetsRead, "portol_get_asset_rollup", { profileName: loanName }));
+  check(!rollup.includes("12000") && !/ownedLiabilityValue"?:\s*[1-9]/.test(rollup), `Assets read-only: a rollup of the loan shows no balance (${rollup.replace(/\s+/g, " ").slice(0, 80)})`);
+  const carRollup = await callTool(assetsRead, "portol_get_asset_rollup", { profileName: carName });
+  check(carRollup.data?.result?.isError === false, "…while a rollup of the car answers");
+
+  // Health is not reachable through Trackers.
+  const trackersKey = await keyFor("trackers", everything("none", { trackers: "write" }));
+  const medMake = await callTool(trackersKey, "portol_create_tracker", { name: `MCP ${tag} Othermed`, category: "medication" });
+  check(medMake.data?.result?.isError === true, "Trackers-only: a medication tracker cannot be created");
+  const medLog = await callTool(trackersKey, "portol_log_tracker_entry", { trackerName: medName, values: { dose: 2 } });
+  const med = (await listOf("/trackers")).find((x) => x.name === medName);
+  check((med?.entries || []).length === 0, `…nor a dose logged into one (${toolText(medLog).replace(/\s+/g, " ").slice(0, 70)})`);
+  check(!toolText(await callTool(trackersKey, "portol_search", { query: medName })).includes(medName), "…nor found by search");
+  const ownTracker = await callTool(trackersKey, "portol_create_tracker", { name: `MCP ${tag} Steps`, category: "fitness" });
+  check(ownTracker.data?.result?.isError === false, "…while an ordinary tracker can");
+  const healthKey = await keyFor("health", everything("none", { health: "write" }));
+  const dose = await callTool(healthKey, "portol_log_tracker_entry", { trackerName: medName, values: { dose: 1 } });
+  check(dose.data?.result?.isError === false && ((await listOf("/trackers")).find((x) => x.name === medName)?.entries || []).length === 1, "Health-only: a dose is logged into the medication tracker");
+
+  // An idempotency key that cannot be used is an error, never dropped.
+  const badKey = await callTool(money, "portol_create_expense", { description: `MCP ${tag} badkey`, amount: 3, category: "food", idempotency_key: "my key 1" });
+  check(badKey.data?.result?.isError === true && toolText(badKey).includes("INVALID_IDEMPOTENCY_KEY"), "an unusable idempotency_key is refused");
+  check(!(await appExpenses()).some((e) => e.description === `MCP ${tag} badkey`), "…and nothing was written");
+  // A tool that stores something is not offered to a read-only connection.
+  check(!readNames.includes("portol_preview_bulk_action") && !((await mcp(read, "tools/list", undefined, { url: `${MCP_URL}?tools=all` })).data?.result?.tools ?? []).some((t: any) => t.name === "portol_preview_bulk_action"), "preview_bulk_action (it stores its plan) is not listed for a read-only connection");
+
   // ── Changing permissions ──────────────────────────────────────────────────
   section("changing permissions and revoking");
   const widened = await call("PATCH", `/connected-apps/${keyId}`, { grant: everything("none", { tasks: "full" }) });

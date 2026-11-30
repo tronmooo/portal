@@ -14,7 +14,7 @@
 import { isDestructiveToolCall } from "@shared/destructive-intent";
 import {
   MCP_CATEGORIES, MCP_CATEGORY_INFO, MCP_FILTERED_TOOLS, MCP_PROFILE_SCOPED_TOOLS, SEARCH_TYPE_CATEGORY,
-  categoriesForCall, categoryForCalendarItem, categoryForProfileType, grantAllows, grantLimitsProfiles,
+  categoriesForCall, categoryForCalendarItem, categoriesForProfileType, categoryForTracker, grantAllowsTool, grantLimitsProfiles,
   grantListsTool, levelAllows, readableCategories,
   type McpAction, type McpCategory, type McpGrant, type ToolCategories,
 } from "@shared/mcp-permissions";
@@ -40,7 +40,8 @@ export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** Reads that chat files under an action type of their own. */
-const MCP_EXTRA_READS: ReadonlySet<string> = new Set(["recall_memory", "recall_actions", "preview_bulk_action"]);
+// (preview_bulk_action is NOT one: it stores the plan it previews.)
+const MCP_EXTRA_READS: ReadonlySet<string> = new Set(["recall_memory", "recall_actions"]);
 
 /** Destructive whatever their arguments, beyond shared/destructive-intent's list. */
 const MCP_EXTRA_DESTRUCTIVE: ReadonlySet<string> = new Set(["merge_profiles", "repair_relations", "repair_profile_types"]);
@@ -175,9 +176,11 @@ export function listedTools(catalog: McpTool[], grant: McpGrant, all: boolean): 
 }
 
 const IDEMPOTENCY_ARG = "idempotency_key";
+/** 1–120 printable ASCII characters, no spaces. */
+export const IDEMPOTENCY_KEY_RE = /^[\x21-\x7e]{1,120}$/;
 const IDEMPOTENCY_SCHEMA = {
-  type: "string", maxLength: 120,
-  description: "Optional. A value you choose for THIS one change (a UUID is fine). If the request is sent again with the same key — after a timeout, say — Portol answers with the first result and writes nothing twice. Use a new key for every separate change, including two that look identical.",
+  type: "string", minLength: 1, maxLength: 120, pattern: "^[!-~]{1,120}$",
+  description: "Optional. A value you choose for THIS one change: 1–120 printable characters, no spaces (a UUID is fine). If the request is sent again with the same key — after a timeout, say — Portol answers with the first result and writes nothing twice. Use a new key for every separate change, including two that look identical.",
 };
 
 function toolListing(t: McpTool) {
@@ -330,10 +333,12 @@ export function filterSearchRows(result: any, grant: McpGrant): any {
   return result.filter((row) => {
     if (!row || typeof row !== "object") return false;
     const type = String(row._type ?? "");
-    const cat = type === "profile" ? categoryForProfileType(row.type) : SEARCH_TYPE_CATEGORY[type];
+    const cats = type === "profile" ? categoriesForProfileType(row.type)
+      : type === "tracker" ? [categoryForTracker(row)]
+      : SEARCH_TYPE_CATEGORY[type] ? [SEARCH_TYPE_CATEGORY[type]] : null;
     // A kind of row nobody placed in a category is shown only to a connection that reads everything.
-    if (!cat) return everything && !limited;
-    if (!readable.has(cat)) return false;
+    if (!cats) return everything && !limited;
+    if (!cats.every((c) => readable.has(c))) return false;
     // A limited connection sees only rows that say whose they are.
     return !limited || type === "profile" || Array.isArray(row.linkedProfiles);
   });
@@ -358,7 +363,10 @@ async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpc
   let name = String(rawName ?? "");
   let args: Record<string, any> = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? { ...(rawArgs as Record<string, any>) } : {};
 
-  if (name === FIND_TOOLS) return textResult(findTools(ctx, args), false);
+  if (name === FIND_TOOLS) {
+    await ctx.log?.({ kind: "read", status: "ok", tool: FIND_TOOLS, categories: [], args });
+    return textResult(findTools(ctx, args), false);
+  }
   if (name === RUN_TOOL) {
     name = String(args.name ?? "");
     if (name && !name.startsWith(MCP_TOOL_PREFIX)) name = `${MCP_TOOL_PREFIX}${name}`;
@@ -371,11 +379,14 @@ async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpc
 
   const tool = ctx.catalog.find((t) => t.name === name);
   if (!tool || !tool.chatTool) {
-    return textResult({ error: `No tool named "${name}". Use ${FIND_TOOLS} to search the tools this server has.` }, true);
+    // Asked for, and not a tool: still part of what the app did.
+    await ctx.log?.({ kind: "read", status: "denied", tool: String(name).slice(0, 80) || "(no name)", categories: [], reason: "no such tool" });
+    return textResult({ error: `No tool named "${String(name).slice(0, 80)}". Use ${FIND_TOOLS} to search the tools this server has.` }, true);
   }
   const chatTool = tool.chatTool;
-  const explicitKey = typeof args[IDEMPOTENCY_ARG] === "string" && /^[\x21-\x7e]{1,120}$/.test(args[IDEMPOTENCY_ARG]) ? String(args[IDEMPOTENCY_ARG]) : null;
+  const sentKey = args[IDEMPOTENCY_ARG];
   delete args[IDEMPOTENCY_ARG];
+  const explicitKey = typeof sentKey === "string" && IDEMPOTENCY_KEY_RE.test(sentKey) ? sentKey : null;
   const action = actionOf(tool, args);
   const started = Date.now();
   const note = (status: McpActivityStatus, categories: ToolCategories, extra: Partial<McpActivityNote> = {}) =>
@@ -388,6 +399,12 @@ async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpc
     await note("denied", categories, { reason: error });
     return textResult({ error, code }, true);
   };
+
+  // A key that cannot be used is an error, never silently dropped: the caller
+  // believes a retry is safe, and without the key it would write twice.
+  if (sentKey !== undefined && sentKey !== null && !explicitKey && action !== "read") {
+    return deny("INVALID_IDEMPOTENCY_KEY", `idempotency_key must be 1 to 120 printable ASCII characters with no spaces (a UUID works). ${name} was not run and nothing was changed.`, "all");
+  }
 
   // 1. A connection limited to some profiles uses only tools whose rows say whose they are.
   if (grantLimitsProfiles(ctx.grant) && !MCP_PROFILE_SCOPED_TOOLS.has(chatTool)) {
@@ -406,7 +423,7 @@ async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpc
       try { profileType = await ctx.profileTypeByName(args.name); } catch { profileType = null; }
     }
     categories = categoriesForCall(chatTool, args, profileType);
-    const decision = grantAllows(ctx.grant, categories, action);
+    const decision = grantAllowsTool(ctx.grant, chatTool, categories, action);
     if (!decision.ok) {
       const what = categories === "all" ? "every kind of record" : labelsOf(decision.missing);
       const verb = action === "read" ? "read" : action === "write" ? "add or change" : "delete";
@@ -436,7 +453,7 @@ async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpc
     });
     return textResult(result, failed);
   } catch (e: any) {
-    const access = e && typeof e === "object" && (e.code === "MCP_READ_ONLY" || e.code === "MCP_PROFILE_NOT_ALLOWED");
+    const access = e && typeof e === "object" && /^MCP_(READ_ONLY|PROFILE_NOT_ALLOWED|CATEGORY_NOT_ALLOWED)$/.test(String(e.code));
     if (access) return deny(e.code, `${e.message} ${name} did not complete.`, categories);
     // The message of an internal failure can name tables or hosts: not sent.
     console.error(`[mcp] ${name} failed:`, e?.message || e);

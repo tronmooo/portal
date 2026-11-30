@@ -16,7 +16,7 @@ afterEach(async () => { await h.close(); });
 
 const REDIRECT = "https://app.example/callback";
 const grantOf = (level: string, over: Record<string, string> = {}, profiles: any = "all") => ({
-  categories: { tasks: level, calendar: level, finance: level, assets: level, health: level, trackers: level, habits: level, journal: level, documents: level, people: level, ...over },
+  categories: { tasks: level, calendar: level, finance: level, assets: level, health: level, trackers: level, journal: level, documents: level, people: level, ...over },
   profiles,
 });
 const formPost = async (path: string, body: Record<string, string>) => {
@@ -432,6 +432,18 @@ describe("retries write nothing twice", () => {
     expect(h.db.expenses).toHaveLength(2);
   });
 
+  it("an idempotency_key that cannot be used is an error, never dropped (a silent drop wrote twice)", async () => {
+    const c = await connect(grantOf("write"));
+    for (const key of ["my key 1", "k".repeat(121), "clé-é", 42, ""]) {
+      const r = await tool(c.access, "portol_create_expense", { description: "Bad key", amount: 3, category: "food", idempotency_key: key });
+      expect(r.data.result.isError, String(key)).toBe(true);
+      expect(toolJson(r).code).toBe("INVALID_IDEMPOTENCY_KEY");
+    }
+    expect(h.db.expenses).toEqual([]);
+    // On a read it is simply not needed.
+    expect((await tool(c.access, "portol_query_expenses", { idempotency_key: "my key 1" })).data.result.isError).toBe(false);
+  });
+
   it("a failed write is not remembered: the retry runs", async () => {
     const c = await connect(grantOf("write"));
     const bad = await tool(c.access, "portol_create_expense", { description: "", amount: -5, idempotency_key: "bad-1" });
@@ -492,6 +504,17 @@ describe("the activity log", () => {
       // The double of this storage layer has no duplicate guard for tasks: two rows, both logged as created.
       expect(h.db.tasks).toHaveLength(2);
     }
+  });
+
+  it("also records a tool search and a call to a tool that does not exist or is not offered", async () => {
+    const c = await connect(grantOf("read"), "Claude");
+    await tool(c.access, "portol_find_tools", { query: "budget" });
+    await tool(c.access, "portol_save_memory", { content: "x" });
+    await tool(c.access, "portol_run_tool", { name: "navigate", arguments: { page: "dashboard" } });
+    const tools = activity().map((r: any) => `${r.details.tool}:${r.details.status}`);
+    expect(tools).toContain("portol_find_tools:ok");
+    expect(tools).toContain("portol_save_memory:denied");
+    expect(tools).toContain("portol_navigate:denied");
   });
 
   it("pages, newest first", async () => {

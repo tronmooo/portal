@@ -4,7 +4,8 @@
 import { describe, it, expect } from "vitest";
 import {
   MCP_CATEGORIES, MCP_CROSS_CATEGORY_TOOLS, MCP_PROFILE_SCOPED_TOOLS, categoriesForCall, categoryForCalendarItem,
-  categoryForProfileType, describeGrant, grantAllows, grantIsEmpty, grantListsTool, sanitizeGrant, uniformGrant,
+  categoriesForProfileType, categoryForReadMethod, categoryForTracker, categoryForWriteNoun, describeGrant, grantAllows,
+  grantAllowsTool, grantIsEmpty, grantListsTool, sanitizeGrant, uniformGrant,
 } from "../shared/mcp-permissions";
 import {
   MCP_CONNECTIONS_PREF, decodeOAuthClient, encodeOAuthClient, formatMcpToken, parseConnectionsRow, parseMcpToken,
@@ -69,7 +70,10 @@ describe("which categories a tool touches", () => {
     expect(cat("get_accounts")).toEqual(["finance"]);
     expect(cat("log_medication_dose")).toEqual(["health"]);
     expect(cat("log_tracker_entry")).toEqual(["trackers"]);
-    expect(cat("checkin_habit")).toEqual(["habits"]);
+    expect(cat("checkin_habit")).toEqual(["trackers"]);
+    expect(cat("create_goal")).toEqual(["trackers"]);
+    expect(cat("create_tracker", { category: "medication" })).toEqual(["health"]);
+    expect(cat("get_summary", { entity_type: "habits" })).toEqual(["trackers"]);
     expect(cat("journal_entry")).toEqual(["journal"]);
     expect(cat("read_journal")).toEqual(["journal"]);
     expect(cat("create_note")).toEqual(["documents"]);
@@ -83,15 +87,68 @@ describe("which categories a tool touches", () => {
     expect(cat("a_tool_nobody_placed")).toBe("all");
   });
 
-  it("a profile tool is placed by the KIND of profile", () => {
-    expect(categoryForProfileType("person")).toBe("people");
-    expect(categoryForProfileType("vehicle")).toBe("assets");
-    expect(categoryForProfileType("loan")).toBe("finance");
-    expect(categoryForProfileType("account")).toBe("finance");
+  it("a profile tool is placed by the STORED kind of profile; a type nobody stores needs all three", () => {
+    expect(categoriesForProfileType("person")).toEqual(["people"]);
+    expect(categoriesForProfileType("self")).toEqual(["people"]);
+    expect(categoriesForProfileType("vehicle")).toEqual(["assets"]);
+    expect(categoriesForProfileType("loan")).toEqual(["finance"]);
+    expect(categoriesForProfileType("account")).toEqual(["finance"]);
+    // The verifier, 2026-11-30: "family", "contact", "provider" were read as
+    // People while the tool stored them as an asset.
+    for (const odd of ["family", "contact", "provider", "friend", "partner", "", "whatever", null]) {
+      expect(categoriesForProfileType(odd), String(odd)).toEqual(["people", "assets", "finance"]);
+    }
     expect(categoriesForCall("create_profile", { type: "vehicle" })).toEqual(["assets"]);
+    expect(categoriesForCall("create_profile", { type: "family" })).toEqual(["people", "assets", "finance"]);
     expect(categoriesForCall("update_profile", { name: "Honda" }, "vehicle")).toEqual(["assets"]);
-    // Unknown profile: held to People, the stricter reading for a person's details.
-    expect(categoriesForCall("update_profile", { name: "?" }, null)).toEqual(["people"]);
+    // A name that resolves to nothing known: every profile category, never just People.
+    expect(categoriesForCall("update_profile", { name: "?" }, null)).toEqual(["people", "assets", "finance"]);
+    const peopleOnly = only({ people: "write" });
+    expect(grantAllows(peopleOnly, categoriesForCall("create_profile", { type: "family" }), "write").ok).toBe(false);
+    expect(grantAllows(peopleOnly, categoriesForCall("update_profile", { name: "the Zeta Loan" }, null), "write").ok).toBe(false);
+    expect(grantAllows(peopleOnly, categoriesForCall("create_profile", { type: "person" }), "write").ok).toBe(true);
+  });
+
+  it("a tracker tool passes with Trackers or with Health; the storage layer holds it to the tracker's kind", () => {
+    expect(categoryForTracker({ category: "medication" })).toBe("health");
+    expect(categoryForTracker({ category: "fitness", fields: [{ name: "adherence" }] })).toBe("health");
+    expect(categoryForTracker({ category: "fitness" })).toBe("trackers");
+    const health = only({ health: "write" }), trackers = only({ trackers: "write" }), tasks = only({ tasks: "full" });
+    expect(grantAllowsTool(health, "log_tracker_entry", ["trackers"], "write").ok).toBe(true);
+    expect(grantAllowsTool(trackers, "log_tracker_entry", ["trackers"], "write").ok).toBe(true);
+    expect(grantAllowsTool(tasks, "log_tracker_entry", ["trackers"], "write").ok).toBe(false);
+    // Habits and goals are Trackers only: Health does not open them.
+    expect(grantAllowsTool(health, "checkin_habit", ["trackers"], "write").ok).toBe(false);
+    expect(grantListsTool(trackers, "create_tracker", "write")).toBe(true);
+    expect(grantListsTool(tasks, "create_tracker", "write")).toBe(false);
+    // A medication tracker created by name is Health, with no way round.
+    expect(grantAllowsTool(trackers, "create_tracker", categoriesForCall("create_tracker", { category: "medication" }), "write").ok).toBe(false);
+  });
+
+  it("every storage write and read is placed by what it touches", () => {
+    expect(categoryForWriteNoun("Task")).toEqual(["tasks"]);
+    expect(categoryForWriteNoun("Habit")).toEqual(["trackers"]);
+    expect(categoryForWriteNoun("HabitCheckin")).toEqual(["trackers"]);
+    expect(categoryForWriteNoun("Event")).toEqual(["calendar"]);
+    expect(categoryForWriteNoun("LiabilityPayment")).toEqual(["finance"]);
+    expect(categoryForWriteNoun("OccurrenceCharge")).toEqual(["finance"]);
+    expect(categoryForWriteNoun("AccountBalance")).toEqual(["finance"]);
+    expect(categoryForWriteNoun("JournalEntry")).toEqual(["journal"]);
+    expect(categoryForWriteNoun("Document")).toEqual(["documents"]);
+    expect(categoryForWriteNoun("Profile")).toBe("profile-row");
+    expect(categoryForWriteNoun("ProfileFields")).toBe("profile-row");
+    expect(categoryForWriteNoun("Entry")).toBe("tracker-row");
+    expect(categoryForWriteNoun("AiActionLog")).toBe("ok");
+    // Reaching across everything, or not placed: every category.
+    expect(categoryForWriteNoun("Memory")).toBe("all");
+    expect(categoryForWriteNoun("AllUserData")).toBe("all");
+    expect(categoryForWriteNoun("SomethingNew")).toBe("all");
+    expect(categoryForReadMethod("getHabits")).toEqual(["trackers"]);
+    expect(categoryForReadMethod("getExpenses")).toEqual(["finance"]);
+    expect(categoryForReadMethod("getProfiles")).toBe("profile-row");
+    expect(categoryForReadMethod("getTrackers")).toBe("tracker-row");
+    expect(categoryForReadMethod("getMemories")).toBe("all");
+    expect(categoryForReadMethod("getPreference")).toBeNull();
   });
 
   it("no journal or finance tool is shown to a connection without that category", () => {
@@ -100,8 +157,10 @@ describe("which categories a tool touches", () => {
     expect(shown).toContain("create_task");
     expect(shown).toContain("delete_task");
     for (const name of shown) {
-      expect(/journal|expense|income|budget|liabilit|obligation|account|medication|tracker|habit|goal|note|document|artifact/.test(String(name)), String(name)).toBe(false);
+      expect(/journal|expense|income|budget|liabilit|obligation|account|medication|tracker|habit|goal|note|document|artifact|profile/.test(String(name)), String(name)).toBe(false);
     }
+    // It stores the plan it previews, so it is a write tool: never shown to a read-only connection.
+    expect(listedTools(catalog, uniformGrant("read"), true).map((t) => t.chatTool)).not.toContain("preview_bulk_action");
     // Cross-category tools need every category.
     expect(shown).not.toContain("recall_memory");
     expect(shown).not.toContain("undo_last_action");
@@ -133,6 +192,13 @@ describe("cross-category results are cut down to what may be read", () => {
     { _type: "journal", id: "j" }, { _type: "memory", id: "m" },
     { _type: "profile", id: "p", type: "person" }, { _type: "profile", id: "car", type: "vehicle" }, null, "x",
   ];
+  it("a medication tracker is Health; an ordinary one Trackers; a profile of an unplaced type needs all three", () => {
+    const more = [{ _type: "tracker", id: "med", category: "medication", linkedProfiles: [] }, { _type: "tracker", id: "steps", category: "fitness", linkedProfiles: [] }, { _type: "profile", id: "odd", type: "family" }];
+    expect(filterSearchRows(more, only({ trackers: "read" })).map((r: any) => r.id)).toEqual(["steps"]);
+    expect(filterSearchRows(more, only({ health: "read" })).map((r: any) => r.id)).toEqual(["med"]);
+    expect(filterSearchRows(more, only({ people: "read" }))).toEqual([]);
+    expect(filterSearchRows(more, only({ people: "read", assets: "read", finance: "read" })).map((r: any) => r.id)).toEqual(["odd"]);
+  });
   it("search", () => {
     expect(filterSearchRows(rows, uniformGrant("read"))).toHaveLength(rows.length);
     expect(filterSearchRows(rows, only({ tasks: "read" })).map((r: any) => r.id)).toEqual(["t"]);
@@ -191,11 +257,15 @@ describe("credentials", () => {
 
 describe("OAuth clients and where they may send a person back", () => {
   it("accepts https, http on this device, and an app's own scheme", () => {
-    for (const ok of ["https://claude.ai/api/mcp/auth_callback", "http://localhost:3334/oauth/callback", "http://127.0.0.1:53682/cb", "http://[::1]:8080/cb", "cursor://anysphere.cursor-retrieval/oauth/callback", "vscode://vscode.github-authentication/did-authenticate"]) {
+    for (const ok of ["https://claude.ai/api/mcp/auth_callback", "http://localhost:3334/oauth/callback", "http://127.0.0.1:53682/cb", "http://[::1]:8080/cb", "cursor://anysphere.cursor-retrieval/oauth/callback", "vscode://vscode.github-authentication/did-authenticate", "com.example.app:/oauth2redirect"]) {
       expect(validRedirectUri(ok), ok).toBe(ok);
     }
   });
   it("refuses everything that could run code, leak the answer or hide where it goes", () => {
+    // The verifier, 2026-11-30: schemes the operating system hands to something else.
+    for (const bad of ["ms-msdt:/id", "mailto:a@b.example", "tel:+15551234", "sms:+15551234", "jar:https://x.example/a.jar!/b", "ab:alert(1)", "search-ms:query=x", "ssh://host/x", "x:y"]) {
+      expect(validRedirectUri(bad), bad).toBeNull();
+    }
     for (const bad of [
       "javascript:alert(1)", "JAVASCRIPT:alert(1)", "data:text/html,<script>", "vbscript:x", "file:///etc/passwd", "about:blank", "blob:https://x/y",
       "http://evil.example/cb", "http://localhost.evil.example/cb", "https://user:pass@claude.ai/cb", "https://claude.ai/cb#frag",

@@ -8,6 +8,13 @@
 //   READ-ONLY  A call that may only read (a read tool, or a connection with no
 //              write access) cannot write through ANY path — a helper three
 //              calls deep is refused exactly like the tool itself.
+//   CATEGORIES A tool's name says what it is FOR; what it reads and writes on
+//              the way is decided here, by the kind of each row: a write to a
+//              category the grant does not allow is refused, and rows of a
+//              category it may not read are not returned. (2026-11-30, the
+//              verifier: a People-only connection changed a loan by naming it
+//              loosely; a Tasks-only one checked in a habit through
+//              complete_task; an Assets-only one read a loan's balance.)
 //   PROFILES   A connection limited to some profiles sees only rows that
 //              belong to them (the app's own profile filter,
 //              shared/profile-filter.ts) and can change only those rows. What
@@ -17,6 +24,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isJournaledStorageMethod, targetForStorageMethod } from "@shared/storage-domains";
 import { passesProfileFilter, type ProfileFilterContext } from "@shared/profile-filter";
+import {
+  NESTED_LIST_CATEGORY, categoriesForProfileType, categoryForReadMethod, categoryForTracker, categoryForWriteNoun,
+  levelAllows, readsEverything, MCP_CATEGORIES, MCP_CATEGORY_INFO,
+  type McpCategory, type McpGrant,
+} from "@shared/mcp-permissions";
 
 export interface McpAccessScope {
   connectionId: string;
@@ -24,6 +36,8 @@ export interface McpAccessScope {
   readOnly: boolean;
   /** The profiles the connection is limited to; null = everyone. */
   profileIds: string[] | null;
+  /** The connection's grant: categories are held here by the kind of each row. Absent = no category limit. */
+  grant?: McpGrant;
   /** Storage writes refused during the call, for the activity log. */
   refused: string[];
   _ctx?: Promise<ProfileFilterContext>;
@@ -37,7 +51,7 @@ export function runWithMcpAccess<T>(scope: Omit<McpAccessScope, "refused" | "_ct
 export function currentMcpAccess(): McpAccessScope | undefined { return mcpAccessContext.getStore(); }
 
 export class McpAccessError extends Error {
-  readonly code: "MCP_READ_ONLY" | "MCP_PROFILE_NOT_ALLOWED";
+  readonly code: "MCP_READ_ONLY" | "MCP_PROFILE_NOT_ALLOWED" | "MCP_CATEGORY_NOT_ALLOWED";
   readonly method: string;
   constructor(code: McpAccessError["code"], method: string, message: string) {
     super(message);
@@ -47,7 +61,7 @@ export class McpAccessError extends Error {
   }
 }
 export function isMcpAccessError(e: unknown): e is McpAccessError {
-  return !!e && typeof e === "object" && ((e as any).code === "MCP_READ_ONLY" || (e as any).code === "MCP_PROFILE_NOT_ALLOWED");
+  return !!e && typeof e === "object" && /^MCP_(READ_ONLY|PROFILE_NOT_ALLOWED|CATEGORY_NOT_ALLOWED)$/.test(String((e as any).code));
 }
 
 /** Bookkeeping the server keeps about a call; never the person's records. */
@@ -161,6 +175,91 @@ async function assertWriteAllowed(method: string, args: unknown[], scope: McpAcc
   if (row && !rowVisible(row, ctx)) refuse("it belongs to another profile");
 }
 
+// ── Categories, by the kind of each row ─────────────────────────────────────
+
+const isSelf = (row: Record<string, any>) => String(row.type ?? "").toLowerCase() === "self";
+const looksLikeTracker = (row: Record<string, any>) => typeof row.name === "string" && Array.isArray(row.fields) && ("entries" in row || "category" in row) && typeof row.type !== "string";
+const canRead = (grant: McpGrant, cats: McpCategory[]) => cats.every((c) => levelAllows(grant.categories[c], "read"));
+const canWrite = (grant: McpGrant, cats: McpCategory[]) => cats.every((c) => levelAllows(grant.categories[c], "write"));
+
+/**
+ * May a row that carries its own category be read? `as` is the kind the
+ * METHOD returns (its rows are that kind whatever fields they happen to have);
+ * without it the row's shape decides.
+ */
+function rowReadable(row: unknown, grant: McpGrant, as?: "profile" | "tracker"): boolean {
+  if (!isRow(row)) return true;
+  const profile = as === "profile" || (!as && (looksLikeProfile(row) || row._type === "profile"));
+  if (profile) {
+    // The account holder's own profile is how records find their owner; a
+    // tool that would SHOW a profile's details is held to People by its name.
+    return isSelf(row) || canRead(grant, categoriesForProfileType(row.type));
+  }
+  if (as === "tracker" || looksLikeTracker(row) || row._type === "tracker") return canRead(grant, [categoryForTracker(row)]);
+  return true;
+}
+
+function filterByCategory(method: string, value: unknown, grant: McpGrant): unknown {
+  const kind = categoryForReadMethod(method);
+  if (kind === null || kind === "ok") return value;
+  const empty = Array.isArray(value) ? [] : value !== null && typeof value === "object" ? undefined : value;
+  if (kind === "all") return readsEverything(grant) ? value : empty;
+  if (kind !== "profile-row" && kind !== "tracker-row") return canRead(grant, kind) ? value : empty;
+  const as = kind === "profile-row" ? "profile" as const : "tracker" as const;
+  if (Array.isArray(value)) return value.filter((row) => rowReadable(row, grant, as));
+  if (!isRow(value)) return value;
+  // A single object from a profile/tracker method that IS such a row (it has a
+  // name); a figure object (a rollup, a value) is not a row.
+  const isTheRow = typeof value.name === "string" && typeof value.id === "string";
+  if (isTheRow && !rowReadable(value, grant, as)) return undefined;
+  // A profile's page carries lists of its records: each list by its own category.
+  let out: Record<string, any> | null = null;
+  for (const [k, v] of Object.entries(value)) {
+    if (!Array.isArray(v) || !v.some(isRow)) continue;
+    const listCat = NESTED_LIST_CATEGORY[k];
+    const kept = listCat ? (canRead(grant, [listCat]) ? v
+      : [])
+      : k === "trackers" ? v.filter((row) => rowReadable(row, grant, "tracker"))
+      // A list nobody placed: only rows that carry their own category survive.
+      : v.filter((row) => isRow(row) && (looksLikeProfile(row) || looksLikeTracker(row)) && rowReadable(row, grant));
+    if (kept.length !== v.length) { out = out || { ...value }; out[k] = kept; }
+  }
+  return out || value;
+}
+
+const names = (cats: McpCategory[]) => cats.map((c) => MCP_CATEGORY_INFO[c].label).join(", ");
+
+async function assertCategoryWrite(method: string, args: unknown[], scope: McpAccessScope, instance: any): Promise<void> {
+  const grant = scope.grant!;
+  const target = targetForStorageMethod(method);
+  if (!target) return;
+  const refuse = (cats: McpCategory[]): never => {
+    scope.refused.push(method);
+    throw new McpAccessError("MCP_CATEGORY_NOT_ALLOWED", method, `This connection may not add or change ${names(cats)}, so that part was not done.`);
+  };
+  const need = (cats: McpCategory[]) => { if (!canWrite(grant, cats)) refuse(cats.filter((c) => !levelAllows(grant.categories[c], "write"))); };
+  const kind = categoryForWriteNoun(target.noun);
+  if (kind === "ok") return;
+  if (kind === "all") return need([...MCP_CATEGORIES]);
+  const first = args[0];
+  const idOf = (v: unknown) => (typeof v === "string" ? v : isRow(v) && typeof v.id === "string" ? v.id : null);
+  if (kind === "profile-row") {
+    // A new profile: the type about to be STORED. An existing one: the stored row's.
+    if (target.op === "create" && isRow(first)) return need(categoriesForProfileType(first.type));
+    const id = idOf(first);
+    const row = id && typeof instance.getProfile === "function" ? await instance.getProfile(id) : null;
+    // A row that cannot be read back is held to every profile category.
+    return need(row ? categoriesForProfileType(row.type) : ["people", "assets", "finance"]);
+  }
+  if (kind === "tracker-row") {
+    if (target.noun === "Tracker" && target.op === "create" && isRow(first)) return need([categoryForTracker(first)]);
+    const id = target.noun === "Entry" && isRow(first) ? first.trackerId : idOf(first);
+    const row = typeof id === "string" && id && typeof instance.getTracker === "function" ? await instance.getTracker(id) : null;
+    return need(row ? [categoryForTracker(row)] : ["trackers", "health"]);
+  }
+  return need(kind);
+}
+
 /**
  * Called by the storage proxy for every method it hands out. Returns the
  * method unchanged outside an MCP call.
@@ -178,16 +277,25 @@ export function guardStorageMethod(method: string, bound: (...args: any[]) => an
         throw new McpAccessError("MCP_READ_ONLY", method, "This connection may only read here, so nothing was changed.");
       };
     }
-    if (!scope.profileIds) return bound;
+    const limited = !!scope.profileIds;
+    const partial = !!scope.grant && !MCP_CATEGORIES.every((c) => levelAllows(scope.grant!.categories[c], "write"));
+    if (!limited && !partial) return bound;
     return async (...args: any[]) => {
-      await assertWriteAllowed(method, args, scope, instance);
+      if (partial) await assertCategoryWrite(method, args, scope, instance);
+      if (limited) await assertWriteAllowed(method, args, scope, instance);
       return bound(...args);
     };
   }
-  if (!scope.profileIds || !READ_METHOD.test(method) || UNFILTERED_READS.has(method)) return bound;
+  if (!READ_METHOD.test(method) || UNFILTERED_READS.has(method)) return bound;
+  const byCategory = !!scope.grant && !readsEverything(scope.grant);
+  if (!scope.profileIds && !byCategory) return bound;
   return (...args: any[]) => {
     const out = bound(...args);
     if (!out || typeof out.then !== "function") return out;
-    return out.then(async (value: unknown) => filterResult(value, await filterContext(scope, instance)));
+    return out.then(async (value: unknown) => {
+      let v = byCategory ? filterByCategory(method, value, scope.grant!) : value;
+      if (scope.profileIds) v = filterResult(v, await filterContext(scope, instance));
+      return v;
+    });
   };
 }

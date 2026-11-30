@@ -2294,24 +2294,38 @@ PATH: `main.tsx` does not promote it to a hash route) shows the app's name and
 WHERE access goes, defaults to read only, and writes nothing until Allow
 (Rule 3). The public token endpoints are in `READONLY_POST_PATHS`: with no
 user on the request a "write" would clear every account's caches.
-**M4. The grant is checked before the tool runs, and held at the storage
-layer.** A grant (`shared/mcp-permissions.ts`) is a level per category (none /
-read / write / full) and "all" or a list of profiles; anything not understood
-grants nothing (`sanitizeGrant`). `grantAllows` needs the level on EVERY
-category a call touches; a tool nobody placed is cross-category
-(`categoriesForCall`; the guard test fails until a new chat tool is placed).
-`portol_run_tool` is held to the same check. A call that may only read runs
-under `runWithMcpAccess({ readOnly })`, where the storage proxy refuses every
-journaled write. A profile-limited connection gets `MCP_PROFILE_SCOPED_TOOLS`
-only, its reads are filtered and its writes checked by `guardStorageMethod`
-(`server/mcp-access.ts`), which fails closed. There is no typed user message
-here, so chat's checks on the person's own words (delete intent, Rule 13) do
-not run: the grant stands in. Never default a new connection above read.
+**M4. The grant is checked before the tool runs AND held at the storage
+layer, by what is actually read and written.** A grant
+(`shared/mcp-permissions.ts`) is a level per category (none / read / write /
+full; nine categories — habits and goals are Trackers, medication trackers are
+Health) and "all" or a list of profiles; anything not understood grants
+nothing (`sanitizeGrant`). Before the tool runs, `grantAllowsTool` needs the
+level on EVERY category the call names; a tool nobody placed is cross-category
+(`categoriesForCall`; the guard test fails until a new chat tool is placed);
+`portol_run_tool` is held to the same check. **A tool's name is not what it
+touches**: inside `runWithMcpAccess` the storage proxy (`guardStorageMethod`,
+`server/mcp-access.ts`) places every write by its noun
+(`categoryForWriteNoun`: a profile by its STORED type, a tracker by its kind;
+a noun nobody placed needs every category) and refuses one the grant does not
+allow, filters out rows of categories it may not read
+(`categoryForReadMethod`; the kind is the METHOD's, never guessed from a row's
+shape), and refuses every write of a read-only call. A profile-limited
+connection gets `MCP_PROFILE_SCOPED_TOOLS` only, with reads filtered and
+writes checked the same way; it fails closed. (2026-11-30, the independent
+verifier, before release: a People-only connection changed a loan's balance by
+calling it "the <name>"; `create_profile` with type "family" stored an asset;
+a Tasks-only connection checked in a habit through `complete_task`; an
+Assets-only one read a loan's balance; a Trackers-only one logged a dose.)
+There is no typed user message here, so chat's checks on the person's own
+words (delete intent, Rule 13) do not run: the grant stands in. Never default
+a new connection above read. A new storage write noun is placed in
+`WRITE_NOUN_RULES` or it needs everything.
 **M5. Everything a connection does is in the activity log**
 (`recordMcpActivity` → `audit_log`, source `mcp`): read / create / modify /
 delete, with ok / replayed / denied / error, shortened arguments
 (`summarizeArgs`: long text is only its length) and no credential. Connection
-events (connected, key created, permissions changed, revoked) are entries too.
+events (connected, key created, permissions changed, revoked), a tool search
+and a call to a tool that does not exist are entries too.
 `POST /api/audit-log` cannot write that source. A failed log read is an error
 with a retry, never "nothing yet" (Rule 7).
 **M6. A retried write writes nothing twice (Rule 2, I14).** A write is named by
@@ -2319,7 +2333,8 @@ with a retry, never "nothing yet" (Rule 7).
 arguments make an operation id whose ledger row answers the retry, under a
 per-account lock so two copies arriving together take turns
 (`server/mcp-routes.ts`). A different key is always another write. Without a
-session or a key nothing is assumed, and a failed write is not remembered.
+session or a key nothing is assumed, a failed write is not remembered, and a
+key that cannot be used is an error (`INVALID_IDEMPOTENCY_KEY`), never dropped.
 **M7. A read moves nothing; a write is seen everywhere.** `/api/mcp` is a
 conditional write path (`isConditionalWritePath`): a clean write journal bumps
 no version; a dirty one gets the full barrier, so open screens follow
