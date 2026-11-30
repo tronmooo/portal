@@ -1772,7 +1772,7 @@ ALTER TABLE public.user_notifications ENABLE ROW LEVEL SECURITY;
 -- @@section policies
 CREATE POLICY ai_action_log_owner ON public.ai_action_log AS PERMISSIVE FOR ALL TO public USING ((user_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 CREATE POLICY ai_bulk_plans_owner ON public.ai_bulk_plans AS PERMISSIVE FOR ALL TO public USING ((user_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
-CREATE POLICY ai_chat_runs_owner ON public.ai_chat_runs AS PERMISSIVE FOR ALL TO public USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+CREATE POLICY ai_chat_runs_owner ON public.ai_chat_runs AS PERMISSIVE FOR ALL TO public USING ((user_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 CREATE POLICY deny_all ON public.ai_mode_library AS PERMISSIVE FOR ALL TO public USING (false) WITH CHECK (false);
 CREATE POLICY deny_all ON public.ai_mode_library_reports AS PERMISSIVE FOR ALL TO public USING (false) WITH CHECK (false);
 CREATE POLICY "Users can delete own artifacts" ON public.artifacts AS PERMISSIVE FOR DELETE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
