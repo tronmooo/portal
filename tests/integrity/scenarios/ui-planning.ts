@@ -601,6 +601,13 @@ scenario({
           await s.press(t("cal-action-complete"));
           const done = await waitRow(ctx, "events", id, (r) => tagsOf(r).includes(`rd:done:${b}`));
           ctx.check("db", tagsOf(done).includes(`rd:done:${b}`) && done?.date === b && tagsOf(done).includes(`rd:skip:${skipDay}`), L(`checking ${b} off is a mark on that one date (rd:done:${b})`), JSON.stringify(tagsOf(done)));
+          // Let the check-off's own refresh land before arming End series: on the
+          // deployed app it arrives a moment after the database write, redraws
+          // the options (the series' next date has moved) and an arm made just
+          // before it is gone — the second tap then only arms again. A person
+          // sees the list settle first; in a browser by hand it ends on the
+          // second tap (checked on production, 2026-11-30).
+          await sleep(2500);
           if (!(await s.page.locator(t("calendar-item-detail")).locator("visible=true").count())) await openDetail(s, b, id);
           const armedOnly = await endSeries();
           ctx.check("db", armedOnly, L("the first tap on End series only arms it (Rule 8)"));
