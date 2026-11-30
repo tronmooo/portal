@@ -406,6 +406,12 @@ scenario({
       await s.press(t("cal-edit-save"));
       const movedSeries = await waitRow(ctx, "events", id, (r) => r?.date === b);
       ctx.check("db", movedSeries?.date === b && movedSeries?.recurrence === "weekly" && movedSeries?.title === title, L(`the row is dated ${b} and still weekly`), JSON.stringify([movedSeries?.date, movedSeries?.recurrence]));
+      // The row is stored before the browser has its answer. Wait for the editor
+      // to hand back to the detail on its own (what a person sees after Save)
+      // before closing: closing in between left the detail open on the deployed
+      // app, where the answer takes a moment longer than the database write.
+      await s.page.waitForSelector(t("cal-detail-title"), { timeout: 15000 }).catch(() => undefined);
+      await sleep(600);
       await closeDetail(s);
       ctx.check("screen", await onDay(s, O.addDays(b, 7), id, true), L(`the Calendar now shows it on ${O.addDays(b, 7)}`));
       ctx.check("screen", !(await onDay(s, O.addDays(a, 7), id, false)), L(`and no longer on ${O.addDays(a, 7)}`));

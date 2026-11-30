@@ -19,7 +19,7 @@
 // side that is "another device" exactly as a second phone would be. Every
 // figure B shows is held to the change A made, measured as a delta from what B
 // showed before, and every row is read straight from the database.
-import { scenario, must, type Ctx } from "../framework";
+import { scenario, must, type Ctx, settleAsAnotherDevice } from "../framework";
 import * as O from "../oracle";
 
 const t = (id: string) => `[data-testid="${id}"]`;
@@ -111,6 +111,14 @@ scenario({
       const amount = ctx.int(11, 49);
       const amount2 = amount + ctx.int(2, 9);
 
+      // B starts from what is TRUE now. The scenario before this one has just
+      // removed its records through the API — another device, to B — and B may
+      // still be inside the window in which it has not heard (I9: up to ~30 s).
+      // Read then, B's "before" figures were the previous scenario's leftovers
+      // ("Tasks Due 4→5 … got 1", production, 2026-11-30). A reload re-reads
+      // every list against the server's versions.
+      await settleAsAnotherDevice();
+      await B.page.reload();
       // B has used the app: every screen's list is in its cache (and saved on reload)
       for (const [r, id] of [["/dashboard", "page-dashboard"], ["/tasks", "page-tasks"], ["/finance", "page-finance"], ["/calendar", ""]] as const) await goto(B, r, id);
       await goto(B, "/finance", "page-finance");
