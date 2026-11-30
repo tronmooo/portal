@@ -85,32 +85,59 @@ jobs:
     runs-on: ubuntu-latest
     environment: production-db
     outputs:
+      configured: ${{ steps.config.outputs.configured }}
       pending: ${{ steps.plan.outputs.pending }}
       needs_approval: ${{ steps.plan.outputs.needs_approval }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
-      - run: npm ci
       - name: Configuration
+        id: config
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: |
           if [ -z "$DATABASE_URL" ]; then
-            echo "::error::The production-db environment has no SUPABASE_DB_URL secret yet (docs/autonomy/MIGRATIONS.md, 'One-time setup')."
-            exit 1
+            echo "::warning::The production-db environment has no SUPABASE_DB_URL secret yet: nothing was applied (docs/autonomy/MIGRATIONS.md, 'One-time setup')."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
+      - uses: actions/checkout@v6
+        if: steps.config.outputs.configured == 'true'
+      - uses: actions/setup-node@v6
+        if: steps.config.outputs.configured == 'true'
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+        if: steps.config.outputs.configured == 'true'
       - id: plan
+        if: steps.config.outputs.configured == 'true'
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: npx tsx scripts/db/migrate.ts plan
 
+  setup-needed:
+    name: setup needed
+    needs: plan
+    if: needs.plan.outputs.configured == 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const title = "Database migrations need attention";
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = `The migration pipeline is not configured yet, so nothing was applied (${run}). One-time setup: docs/autonomy/MIGRATIONS.md, "One-time setup" — the environments production-db and production-db-approval, each with the secret SUPABASE_DB_URL. After that, any push that touches migrations/ (or "Run workflow" on Database migrations) applies what is pending.`;
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
+            const existing = open.find((i) => i.title === title && !i.pull_request);
+            if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ ...context.repo, title, body });
+
   apply-routine:
     name: apply (routine)
     needs: plan
-    if: needs.plan.outputs.pending != ''
+    if: needs.plan.outputs.configured == 'true' && needs.plan.outputs.pending != ''
     runs-on: ubuntu-latest
     environment: production-db
     permissions:
@@ -187,7 +214,7 @@ jobs:
   production:
     name: verify production
     needs: [plan, apply-routine, apply-approved]
-    if: always() && needs.plan.result == 'success'
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.configured == 'true'
     runs-on: ubuntu-latest
     environment: production-db
     permissions:
