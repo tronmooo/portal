@@ -475,12 +475,25 @@ describe("an unusable answer is asked for once more — of the larger model, and
     expect(Object.keys(db.prefs).filter((k) => k.startsWith("ai_mode_digest:"))).toEqual([]);
   });
 
-  it("the model is told what to answer when the records say nothing, and an empty answer is a page with no findings, not an error", async () => {
+  it("an empty answer is a page with no findings, not an error — and costs one call", async () => {
     store([coach(["tasks"])]);
     modelReply = '{"items":[]}';
     const r = ok(await open());
     expect(r.items).toEqual([]);
     expect(modelCalls).toHaveLength(1);
-    expect(sentTo(modelCalls[0])).toContain('answer exactly {"items":[]}');
+    // Real model, 2026-11-30: an instruction to "answer exactly {"items":[]}" made the fast model give up (6 pages in 20 had findings).
+    expect(sentTo(modelCalls[0])).not.toMatch(/answer exactly/i);
+  });
+
+  it("a check-in's deadline is respected: no second call after a first that took most of a minute", async () => {
+    store([coach(["tasks"])]);
+    const realNow = Date.now;
+    let clock = realNow();
+    Date.now = () => clock;
+    try {
+      modelReplyBy = () => { clock += 50_000; return "Sorry, I am not sure."; };
+      expect(await open()).toMatchObject({ ok: false, status: 502 });
+      expect(modelCalls).toHaveLength(1);
+    } finally { Date.now = realNow; }
   });
 });

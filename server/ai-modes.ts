@@ -143,12 +143,12 @@ export async function generateMode(description: string): Promise<ProposalAnswer 
   const existing = await readModes();
   const now = new Date();
   const ctx = await trackerContext();
-  const rules = () => { const p = inferModeFromText(said, existing, now); return { ok: true as const, ...p, mode: withBuilderLimits(groundModeGraphs(p.mode, ctx.trackers)) }; };
+  const rules = () => { const p = inferModeFromText(said, existing, now); return { ok: true as const, ...p, mode: groundModeGraphs(p.mode, ctx.trackers) }; };
   if (!hasModel()) return rules();
   const out = await askParsed("mode builder", BUILDER, `${ctx.outline}\n\nWHAT THE USER WANTS:\n${said.slice(0, 1500)}`, 3000, (raw) => {
     const v = extractJson(raw) as any;
     const mode = v ? sanitizeAiMode({ ...v, remember: true, pinned: false }, { id: newModeId(existing, String(v.name || "")), now, keepJournal: false }) : null;
-    return mode ? { mode: withBuilderLimits(groundModeGraphs(mode, ctx.trackers)), suggestJournal: v.suggestJournal === true || /\bjournal\b/i.test(JSON.stringify(v.access ?? "")) } : null;
+    return mode ? { mode: groundModeGraphs(withBuilderLimits(mode), ctx.trackers), suggestJournal: v.suggestJournal === true || /\bjournal\b/i.test(JSON.stringify(v.access ?? "")) } : null;
   });
   // A failed or unusable answer: the fixed rules still build one (the builder always answers).
   if ("failed" in out) return rules();
@@ -348,6 +348,8 @@ export interface ModeInsightsAnswer { ok: true; items: ModeInsight[]; read: Mode
  * fast model, a short answer. On production the larger model took 13–19 s a
  * page (2026-11-29), which read as a page that never loaded.
  */
+/** No second call after a first that already took this long (askParsed's own rule): the request has a deadline. */
+const SECOND_CALL_WITHIN_MS = 45_000;
 const MODE_INSIGHT_MODEL = () => process.env.ANTHROPIC_MODE_INSIGHTS_MODEL || ASSET_SUMMARY_FAST_MODEL;
 
 /**
@@ -397,16 +399,19 @@ export async function modeInsights(input: { modeId: unknown; tabId: unknown; for
   const system = `${modeSystem(mode, "")}\n\nYou are answering one question from the user's records and returning ONLY JSON: ` +
     `{"items":[{"kind":"pattern"|"win"|"watch"|"next","title":"short","detail":"one to four plain sentences","sources":[the section keys you used, from ${JSON.stringify(data.read)}]}]}. ` +
     `kind: "pattern" = something the records show; "win" = something going well; "watch" = something to keep an eye on; "next" = one concrete step to take. Name the real figures, dates and names from the records in the detail. ` +
-    `At most 5 items, each detail one to three sentences. Every item names the sections it stands on. Say only what the records support. When the records say nothing about the question, answer exactly {"items":[]} — never a sentence, an apology or a question in place of the JSON.`;
+    `At most 5 items, each detail one to three sentences. Every item names the sections it stands on. Say only what the records support; an empty list is a fine answer when they say nothing.`;
   // Two calls at most (WA4). The fast model answers first; when its answer is
   // unusable the second — and last — call goes to the larger model, not to the
   // model that just failed. (Preview, 2026-11-30: the fast model's answer was
-  // unusable twice running for 2 pages in 20, each time for a question the
-  // records said little about; the larger model had answered 40 of 40.)
+  // unusable twice running for 2 pages in 20; the larger model had answered
+  // 40 of 40. Telling the fast model to "answer exactly {"items":[]}" when the
+  // records say little was tried and made it give up: 6 pages in 20 had
+  // findings instead of 13–16. The sentence above is the one that works.)
   const question = `QUESTION: ${tab.focus}\n\nRECORDS:\n${data.block}`;
   const parse = (raw: string) => parseModeInsights(raw, data.read);
+  const firstAsked = Date.now();
   let out = await askParsed("mode insights", system, question, 1400, parse, MODE_INSIGHT_MODEL(), 1);
-  if ("failed" in out) out = await askParsed("mode insights (second model)", system, question, 2200, parse, undefined, 1);
+  if ("failed" in out && Date.now() - firstAsked <= SECOND_CALL_WITHIN_MS) out = await askParsed("mode insights (second model)", system, question, 2200, parse, undefined, 1);
   if ("failed" in out) {
     // Opening the tab never trades a page of findings for an error; Refresh says what went wrong.
     if (lastForThisQuestion && !forced) return answerKept();

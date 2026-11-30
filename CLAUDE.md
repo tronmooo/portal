@@ -1596,11 +1596,14 @@ a tracker the person lacks is dropped unless the mode's own Log tab creates
 it (`groundModeGraphs`; the builder sees tracker names and number fields,
 never a reading — H8). A Log tab's tracker is created only on the person's
 tap, through `POST /api/trackers` (Rule 11 reuses one with the name). A
-builder's Log tab is never a second ledger for money: a proposed "Log
-Payment" / "Log Income" form is dropped and a dollar field is taken off any
-other log (`withoutMoneyLogs`, inside `groundModeGraphs`) — money typed into a
-tracker would never reach Finance, a balance or a budget (Rule 1; the real
-model proposed both, 2026-11-30). A
+NEW mode's model proposal has no Log tab NAMED as a money ledger ("Log
+Payment", "Log Income": `isMoneyLogTab`, in `withBuilderLimits`) — money typed
+into a tracker would never reach Finance, a balance or a budget (Rule 1; the
+real model proposed both, 2026-11-30). The rule is narrow on purpose: a field
+is never judged by its name ("Total reps"), "Sleep debt" and "Time with Bill"
+are not money, and a revision, a template or a stored mode is never touched
+(a first, wider version stripped tabs the person already had and was refused
+by the independent verifier). A
 reminder turned on IS a recurring task tagged `reminderTaskTag(mode, reminder)`;
 whether it is on is read from the task list (Rule 5); off takes two taps. A
 check-in is one of the mode's Analysis tabs run by the daily cron
@@ -1753,13 +1756,17 @@ personalized information, and interactive features").
   for a refresh.
   An analysis page is the small request (a fast model, a short answer); when
   that answer is unusable the ONE further call (WA4) goes to the larger model,
-  not back to the one that just failed, and the model is told to answer
-  `{"items":[]}` when the records say nothing — a bare list is read as the
-  same answer (`parseModeInsights`). (Real model, 2026-11-30: 2 pages in 20
-  answered 502 on first opening; both calls had gone to the fast model.)
-  A builder's proposal keeps at most `MAX_BUILT_ANALYSIS_TABS` analysis tabs
-  (`withBuilderLimits`): the prompt asked, and one description in twenty still
-  came back with three.
+  not back to the one that just failed (and not after a first call that took
+  most of a minute); a bare list of findings is read as the same answer
+  (`parseModeInsights`). (Real model, 2026-11-30: 2 pages in 20 answered 502
+  on first opening; both calls had gone to the fast model.) Do NOT tell the
+  model to "answer exactly `{"items":[]}`" when the records say little: tried
+  the same day, it made the fast model give up — 6 pages in 20 had findings
+  instead of 13–16.
+  A NEW mode's model proposal keeps at most `MAX_BUILT_ANALYSIS_TABS` analysis
+  tabs (`withBuilderLimits`; the prompt asked, and one description in twenty
+  still came back with three), and a check-in on a tab taken out goes with it.
+  Templates, revisions and stored modes are not cut.
 - **Findings have a kind** (`INSIGHT_KINDS`: pattern / win / watch / next;
   `groupInsights`): the page is laid out in that order whatever order the
   model answered in, and a kind the model made up is a pattern. Each finding

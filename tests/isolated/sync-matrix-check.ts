@@ -214,6 +214,8 @@ async function main() {
     for (const surface of ["desktop", "phone"] as const) {
       const b = await openSignedIn(browser, surface);
       const want = (process.env.SYNC_KINDS || "").split(",").map((x) => x.trim()).filter(Boolean);
+      const unknown = want.filter((w) => !KINDS.some((k) => k.name === w));
+      if (unknown.length) { check(false, `SYNC_KINDS names no such kind: ${unknown.join(", ")} (known: ${KINDS.map((k) => k.name).join(", ")})`); break; }
       try { await exercise(b, want.length ? KINDS.filter((k) => want.includes(k.name)) : KINDS); } finally { await b.close(); }
     }
   } finally { await browser.close(); }

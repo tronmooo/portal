@@ -152,6 +152,9 @@ const TWENTY: string[] = [
 ];
 
 const digestKey = (id: string) => `ai_mode_digest:${id}`;
+/** A deleted mode's memory row is emptied, not removed (its `clearedAt` stops a reply in flight from being saved): the run takes its own away. */
+const memoryKey = (id: string) => `ai_memory:mode-${id}`;
+const dropModeRows = (id: string) => Promise.all([digestKey(id), memoryKey(id)].map((k) => dbWrite("DELETE", `preferences?key=eq.${enc(k)}&${mine}`).catch(() => [])));
 /** Move a kept analysis back in time, so "half an hour later" does not take half an hour. */
 async function ageKeptRun(ctx: Ctx, modeId: string, tabId: string, minutes: number): Promise<string | null> {
   const row = await prefRow(ctx, digestKey(modeId));
@@ -224,7 +227,7 @@ scenario({
       if (tabs.some((t) => t.kind === "insights" && String(t.focus || "").length < 15)) why.push("an analysis tab with no question");
       if (!Array.isArray(m.access) || m.access.length === 0 || !m.access.every((s: string) => SOURCES.includes(s))) why.push("reads nothing, or something unknown");
       if ((m.access || []).includes("journal")) why.push("the journal switched on by the builder");
-      const moneyLog = tabs.find((t) => t.kind === "log" && /\b(payments?|income|expenses?|spending|bills?|invoices?)\b/i.test(`${t.title} ${t.tracker?.name ?? ""}`));
+      const moneyLog = tabs.find((t) => t.kind === "log" && /\b(payments?|income|expenses?|invoices?)\b|\bspending\b(?!\s+time)/i.test(`${t.title} ${t.tracker?.name ?? ""}`));
       if (moneyLog) why.push(`a form that would keep money outside Finance ("${moneyLog.title}")`);
       if (why.length) bad.push(`${m.name}: ${why.join("; ")}`);
       ctx.step(`built "${m.name}" — ${m.icon}/${m.color}/${m.theme?.scene} — tabs: ${tabs.map((t) => `${t.title} (${t.kind})`).join(", ")} — reads ${(m.access || []).join(", ")}`);
@@ -241,7 +244,7 @@ scenario({
     const saved: Array<{ id: string; mode: any }> = [];
     for (const { mode } of built) {
       const r = await ctx.api("POST", "/workspace/modes", { mode: { ...mode, name: `${String(mode.name).slice(0, 28)} ${T}` } });
-      if (r.status === 201 && r.data?.mode?.id) { saved.push({ id: r.data.mode.id, mode: r.data.mode }); ctx.cleanup(() => dbWrite("DELETE", `preferences?key=eq.${enc(digestKey(r.data.mode.id))}&${mine}`).catch(() => [])); }
+      if (r.status === 201 && r.data?.mode?.id) { saved.push({ id: r.data.mode.id, mode: r.data.mode }); ctx.cleanup(() => dropModeRows(r.data.mode.id)); }
     }
     ctx.same("action", saved.length, built.length, "every one of them saves");
     const stored = await storedModes(ctx);
@@ -371,7 +374,7 @@ scenario({
     const made = must(await ctx.api("POST", "/workspace/modes", { mode }), "the mode");
     const id = made.mode.id as string;
     ctx.cleanup(() => ctx.api("DELETE", `/workspace/modes/${id}`));
-    ctx.cleanup(() => dbWrite("DELETE", `preferences?key=eq.${enc(digestKey(id))}&${mine}`).catch(() => []));
+    ctx.cleanup(() => dropModeRows(id));
 
     const s = ctx.ui!.phone;
     const L = (x: string) => `[phone] ${x}`;

@@ -1029,7 +1029,7 @@ export const MODE_SCHEMA_PROMPT =
   `  {"title":"…","kind":"widgets","widgets":[CARD,…]}   (lists drawn from the user's records)\n` +
   `  {"title":"…","kind":"insights","focus":"the question the AI answers from the records when the user taps"}\n` +
   `  {"title":"…","kind":"charts","range":"7d"|"30d"|"90d"|"1y","graphs":[GRAPH,…]}  (graphs over time, at most ${MAX_TAB_GRAPHS})\n` +
-  `  {"title":"…","kind":"log","tracker":{"name":"Tracker name","unit":"optional","fields":[{"key":"minutes","label":"Minutes","type":"number"|"text","unit":"optional"}]}}  (a form that saves an entry to that tracker; NEVER for money — no payment, income, expense, bill or spending log: money is recorded in Finance and the mode reads it from there)\n` +
+  `  {"title":"…","kind":"log","tracker":{"name":"Tracker name","unit":"optional","fields":[{"key":"minutes","label":"Minutes","type":"number"|"text","unit":"optional"}]}}  (a form that saves an entry to that tracker; never a log of payments, income, expenses or spending — money is recorded in Finance and the mode reads it from there)\n` +
   `  GRAPH = {"title":"…","kind":"metric","source":{"kind":"metric","key":one of ["sleep_hours","steps","weight","heart_rate"]} or {"kind":"tracker","key":"<a tracker name>","field":"<number field>"} or {"kind":"workouts"} or {"kind":"mood"},"calc":"average"|"total"|"latest"|"count","display":"line"|"bar"}\n` +
   `  CARD = {"title":"…","source": one of ["profiles","trackers","expenses","bills","events","journal","notes","tasks","goals","habits"], "match":"optional word to filter by", ` +
   `"types":["vehicle"|"pet"|"property"|"person"|"account"|"investment"|… only for profiles], "days": optional number, "limit": 1–8}\n` +
@@ -1055,7 +1055,7 @@ export function extractJson(raw: string): unknown {
 function bareList(raw: string): unknown[] | null {
   const s = String(raw || "").replace(/```(?:json)?/gi, "").trim();
   if (!s.startsWith("[") || !s.endsWith("]")) return null;
-  try { const v = JSON.parse(s); return Array.isArray(v) && v.every((x) => x && typeof x === "object") ? v : null; } catch { return null; }
+  try { const v = JSON.parse(s); return Array.isArray(v) && v.every((x) => x && typeof x === "object" && !Array.isArray(x) && typeof (x as any).title === "string") ? v : null; } catch { return null; }
 }
 
 // ── Insights: grounded in the sources that were sent ────────────────────────
@@ -1096,54 +1096,38 @@ export function parseModeInsights(raw: string, sent: readonly ModeSource[]): Mod
 /** The memory row's app name for a mode (shared/ai-memory). */
 export const modeMemoryApp = (id: string) => `mode-${id}` as const;
 
-// ── A built mode is a workspace, not a list of questions ─────────────────────
+// ── What a builder's model may propose ───────────────────────────────────────
 
-/** How many analysis tabs a BUILDER may propose (AM15). The person may add more by asking. */
+/** How many analysis tabs the builder's MODEL may propose (AM15). The person may add more by asking. */
 export const MAX_BUILT_ANALYSIS_TABS = 2;
-/**
- * The prompt asks for at most two analysis tabs; the real model still returned
- * three for one description in twenty (2026-11-30). Asking is not enforcing:
- * the first two are kept, in the order the builder put them.
- */
-export function withBuilderLimits(mode: AiMode): AiMode {
-  let seen = 0;
-  const tabs = mode.tabs.filter((t) => t.kind !== "insights" || ++seen <= MAX_BUILT_ANALYSIS_TABS);
-  return tabs.length === mode.tabs.length ? mode : { ...mode, tabs };
-}
 
-// ── A built Log tab is never a second ledger ─────────────────────────────────
-
-const MONEY_LOG_RE = /\b(payments?|paid|income|earnings?|invoices?|expenses?|spend(?:ing)?|purchases?|bills?|debts?|loans?|deposits?|transactions?)\b/i;
-const MONEY_FIELD_RE = /^(amount|cost|price|total|paid|payment|spent|income|balance)$/i;
-
-/**
- * Money has one set of books (Rule 1, A4): an expense, an income or a payment
- * typed into a tracker would never reach Finance, a balance or a budget. A
- * builder that proposes "Log Payment" / "Log Income" gets no such form — the
- * mode still has its lists and analyses over the real records, and money is
- * recorded where it always is (Finance, or by telling Portol's chat). Applied
- * to what a builder or a revision PROPOSES; a tab the person adds by hand in
- * Settings is theirs.
- */
+// A form whose NAME says it is a money ledger. Narrow on purpose: "Sleep debt",
+// "Time with Bill", "Book loans", "Paid leave" and "Spending time outdoors"
+// are not money, and a field is never judged by its name ("Total reps").
+const MONEY_LOG_RE = /\b(payments?|income|expenses?|invoices?)\b|\bspending\b(?!\s+time)/i;
 export function isMoneyLogTab(tab: Pick<ModeTab, "kind" | "title" | "tracker">): boolean {
   if (tab.kind !== "log" || !tab.tracker) return false;
   return MONEY_LOG_RE.test(tab.title) || MONEY_LOG_RE.test(tab.tracker.name);
 }
-const isMoneyField = (f: { key: string; label: string; unit?: string }) =>
-  MONEY_FIELD_RE.test(f.key) || MONEY_FIELD_RE.test(f.label) || /^(usd|\$|dollars?)$/i.test(String(f.unit ?? ""));
-/** A log about money is dropped; a log about something else ("Log Service") keeps its form without the dollar field. */
-export function withoutMoneyLogs(mode: AiMode): AiMode {
-  let changed = false;
-  const tabs: ModeTab[] = [];
-  for (const t of mode.tabs) {
-    if (t.kind !== "log" || !t.tracker) { tabs.push(t); continue; }
-    if (isMoneyLogTab(t)) { changed = true; continue; }
-    const fields = t.tracker.fields.filter((f) => !isMoneyField(f));
-    if (fields.length === t.tracker.fields.length) { tabs.push(t); continue; }
-    changed = true;
-    if (fields.length > 0) tabs.push({ ...t, tracker: { ...t.tracker, fields } });
-  }
-  return changed ? { ...mode, tabs } : mode;
+
+/**
+ * Applied to what the builder's MODEL returns for a NEW mode, before its
+ * graphs are grounded — never to a revision, a stored mode, a template or
+ * anything the person keeps by hand:
+ * - at most two analysis tabs. The prompt asks; the real model still returned
+ *   three for one description in twenty (2026-11-30). The first two are kept.
+ * - no Log tab that is a money ledger ("Log Payment", "Log Income"). Money has
+ *   one set of books (Rule 1, A4): typed into a tracker it would never reach
+ *   Finance, a balance or a budget. The mode still reads the real records.
+ * A check-in that pointed at a tab taken out goes with it. A graph over a
+ * removed form's tracker is dropped by the grounding that follows.
+ */
+export function withBuilderLimits(mode: AiMode): AiMode {
+  let seen = 0;
+  const tabs = mode.tabs.filter((t) => (t.kind === "insights" ? ++seen <= MAX_BUILT_ANALYSIS_TABS : !isMoneyLogTab(t)));
+  if (tabs.length === mode.tabs.length) return mode;
+  const ids = new Set(tabs.map((t) => t.id));
+  return { ...mode, tabs, checkins: mode.checkins.filter((c) => ids.has(c.tabId)) };
 }
 
 // ── Graphs are grounded in what the person tracks ────────────────────────────
@@ -1155,8 +1139,7 @@ export function withoutMoneyLogs(mode: AiMode): AiMode {
  * A Log tab's own tracker counts as existing: the graph fills in once
  * entries are saved.
  */
-export function groundModeGraphs(built: AiMode, trackers: readonly any[]): AiMode {
-  const mode = withoutMoneyLogs(built);
+export function groundModeGraphs(mode: AiMode, trackers: readonly any[]): AiMode {
   const declared = mode.tabs.filter((t) => t.kind === "log" && t.tracker).map((t) => ({ name: t.tracker!.name, fields: t.tracker!.fields.map((f) => ({ name: f.key, type: f.type })), entries: [] }));
   const known = [...trackers, ...declared];
   const tabs = mode.tabs.map((t) => {

@@ -189,6 +189,8 @@ describe("insights are grounded in what was sent", () => {
     expect(parseModeInsights(list, ["health"])!.map((i) => i.title)).toEqual(["Sleep is steady"]);
     expect(parseModeInsights("I looked at your records [health] and found nothing.", ["health"])).toBeNull();
     expect(parseModeInsights('["a","b"]', ["health"])).toBeNull();
+    expect(parseModeInsights("[[1],[2]]", ["health"])).toBeNull();
+    expect(parseModeInsights('[{"note":"I am not sure what you mean"}]', ["health"])).toBeNull();
   });
 });
 
@@ -201,7 +203,7 @@ describe("describeModeChanges", () => {
 });
 
 // ── Graphs, log forms, reminders and check-ins (owner, 2026-11-27, second round) ──
-import { checkinDue, groundModeGraphs, parseModeDigest, reminderTask, reminderTaskTag, withBuilderLimits } from "../shared/ai-modes";
+import { checkinDue, groundModeGraphs, parseModeDigest, isMoneyLogTab, reminderTask, reminderTaskTag, withBuilderLimits } from "../shared/ai-modes";
 import { notificationRoute } from "../client/src/lib/notification-route";
 
 describe("graphs and log forms are approved parts too", () => {
@@ -240,37 +242,47 @@ describe("graphs and log forms are approved parts too", () => {
 
   // Real-model run, 2026-11-30: a debt planner came back with a "Log Payment"
   // form and a bookkeeper with "Log Income" — entries that would sit in a
-  // tracker and never reach Finance, a balance or a budget (Rule 1).
-  it("a builder's Log tab is never a second ledger for money; a log about something else loses only its dollar field", () => {
+  // tracker and never reach Finance, a balance or a budget (Rule 1). One
+  // description in twenty also came back with three analysis tabs.
+  it("the builder's model may not propose a money ledger or a third analysis tab — and nothing else is touched", () => {
     const m = sanitizeAiMode(base({ tabs: [
+      { title: "Market Analysis", kind: "insights", focus: "What does my spending say about the market I am in?" },
       { title: "Log Payment", kind: "log", tracker: { name: "Debt payments", fields: [{ key: "amount", label: "Amount", type: "number" }] } },
+      { title: "Risks", kind: "insights", focus: "Which of my plans carries the most risk right now?" },
       { title: "Log Income", kind: "log", tracker: { name: "Freelance income", fields: [{ key: "client", label: "Client", type: "text" }] } },
-      { title: "Log Service", kind: "log", tracker: { name: "Car service", fields: [{ key: "work", label: "Work done", type: "text" }, { key: "cost", label: "Cost", type: "number", unit: "USD" }, { key: "miles", label: "Odometer", type: "number" }] } },
-      { title: "Tip Jar", kind: "log", tracker: { name: "Tips", fields: [{ key: "total", label: "Total", type: "number", unit: "$" }] } },
-      { title: "Practice Log", kind: "log", tracker: { name: "Guitar practice", fields: [{ key: "minutes", label: "Minutes", type: "number" }] } },
-    ] }), { now: NOW })!;
-    expect(m.tabs.filter((t) => t.kind === "log")).toHaveLength(5); // what a person keeps by hand is theirs
-    const built = groundModeGraphs(m, []);
-    const logs = built.tabs.filter((t) => t.kind === "log");
-    expect(logs.map((t) => t.title)).toEqual(["Log Service", "Practice Log"]);
-    expect(logs[0].tracker!.fields.map((f) => f.key)).toEqual(["work", "miles"]);
-    expect(built.tabs.at(-1)!.kind).toBe("chat");
-    expect(groundModeGraphs(built, [])).toEqual(built); // nothing left to take out
+      { title: "Opportunities", kind: "insights", focus: "Where is the best opportunity in what I have on file?" },
+      { title: "Log Service", kind: "log", tracker: { name: "Car service", fields: [{ key: "work", label: "Work done", type: "text" }, { key: "cost", label: "Cost", type: "number", unit: "USD" }] } },
+      { title: "Graphs", kind: "charts", graphs: [
+        { title: "Paid down", kind: "metric", source: { kind: "tracker", key: "Debt payments", field: "amount" }, display: "bar" },
+        { title: "Service cost", kind: "metric", source: { kind: "tracker", key: "Car service", field: "cost" }, display: "bar" },
+      ] },
+    ], checkins: [{ tabId: "opportunities", freq: "weekly" }, { tabId: "risks", freq: "weekly" }] }), { now: NOW })!;
+    expect(m.tabs.filter((t) => t.kind === "insights")).toHaveLength(3); // a stored mode keeps what it has
+    expect(m.checkins.map((c) => c.tabId).sort()).toEqual(["opportunities", "risks"]);
+    const built = groundModeGraphs(withBuilderLimits(m), []);
+    expect(built.tabs.map((t) => t.title)).toEqual(["Market Analysis", "Risks", "Log Service", "Graphs", "Chat"]);
+    // A form that is not a ledger keeps every field, its dollar one included: the graph over it still has its field.
+    expect(built.tabs.find((t) => t.title === "Log Service")!.tracker!.fields.map((f) => f.key)).toEqual(["work", "cost"]);
+    expect(built.tabs.find((t) => t.kind === "charts")!.graphs!.map((g) => g.title)).toEqual(["Service cost"]);
+    // The check-in on the analysis tab that was taken out goes with it.
+    expect(built.checkins.map((c) => c.tabId)).toEqual(["risks"]);
+    expect(withBuilderLimits(built)).toBe(built);
   });
 
-  // Real-model run, 2026-11-30: one description in twenty came back with three analysis tabs.
-  it("a builder's proposal keeps at most two analysis tabs — the first two, with everything else where it was", () => {
-    const m = sanitizeAiMode(base({ tabs: [
-      { title: "Overview", kind: "overview" },
-      { title: "Market Analysis", kind: "insights", focus: "What does my spending say about the market I am in?" },
-      { title: "Open Tasks", kind: "widgets", widgets: [{ title: "Tasks", source: "tasks" }] },
-      { title: "Risks", kind: "insights", focus: "Which of my plans carries the most risk right now?" },
-      { title: "Opportunities", kind: "insights", focus: "Where is the best opportunity in what I have on file?" },
-    ] }), { now: NOW })!;
-    expect(m.tabs.filter((t) => t.kind === "insights")).toHaveLength(3); // a person may keep three
-    const built = withBuilderLimits(m);
-    expect(built.tabs.map((t) => t.title)).toEqual(["Overview", "Market Analysis", "Open Tasks", "Risks", "Chat"]);
-    expect(withBuilderLimits(built)).toBe(built);
+  it("only a form NAMED as a money ledger is one: a word that merely sounds like money is not", () => {
+    const log = (title: string, name: string, key = "minutes") => ({ kind: "log" as const, title, tracker: { name, fields: [{ key, label: key, type: "number" as const }] } });
+    for (const [title, name] of [["Log Payment", "Payments"], ["Income", "Freelance income"], ["Expenses", "Trip expenses"], ["Invoices", "Sent invoices"], ["Log a Trip", "Grocery spending"]]) {
+      expect(isMoneyLogTab(log(title, name)), `${title} / ${name}`).toBe(true);
+    }
+    for (const [title, name, key] of [
+      ["Time with Bill", "Visits with Bill"], ["Book Loans", "Loans of books"], ["Sleep Debt", "Sleep debt"], ["Outdoors", "Spending time outdoors"],
+      ["Blood Bank", "Plasma deposits"], ["Leave", "Paid leave days"], ["Pool", "Swim", "total"], ["Workout", "Strength", "total"], ["Balance Work", "Balance exercises", "balance"], ["Diet", "Calories", "cost"],
+    ]) {
+      expect(isMoneyLogTab(log(title, name, key)), `${title} / ${name}`).toBe(false);
+    }
+    // And such a form is handed back whole.
+    const m = sanitizeAiMode(base({ tabs: [log("Workout", "Strength", "total"), log("Sleep Debt", "Sleep debt")] }), { now: NOW })!;
+    expect(withBuilderLimits(m)).toBe(m);
   });
 });
 
