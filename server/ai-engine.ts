@@ -753,6 +753,26 @@ async function perplexityValuation(
 // "Jim" → a microcap crypto, etc. and writes those phantom valuations onto
 // the person's profile.
 const VALUABLE_TYPES = new Set(["vehicle", "asset", "property", "investment"]);
+/** What update_obligation may write onto a recurring bill. */
+const OBLIGATION_EDITABLE_KEYS = ["name", "amount", "frequency", "nextDueDate", "category", "notes", "status", "recurrenceEnd"];
+
+/**
+ * The field changes one update_obligation call carries, whichever way the
+ * model spelled them: inside `changes` or (for the end date) at the top
+ * level, under any of the names it uses for "the series stops on".
+ * `autopay` is not here: Auto Pay has its own operation (server/autopay).
+ */
+export function normalizeObligationChanges(input: any): Record<string, any> {
+  const out: Record<string, any> = { ...(input?.changes && typeof input.changes === "object" ? input.changes : {}) };
+  delete out.autopay;
+  for (const alias of ["endDate", "until", "endsOn", "recurrence_end"]) {
+    if (out[alias] !== undefined) { if (out.recurrenceEnd === undefined) out.recurrenceEnd = out[alias]; delete out[alias]; }
+  }
+  if (input?.recurrenceEnd !== undefined && out.recurrenceEnd === undefined) out.recurrenceEnd = input.recurrenceEnd;
+  if (out.monthlyAmount !== undefined) { if (out.amount === undefined) out.amount = out.monthlyAmount; delete out.monthlyAmount; }
+  return out;
+}
+
 export function isValuableType(t: string | undefined | null): boolean {
   return !!t && VALUABLE_TYPES.has(t);
 }
@@ -5227,7 +5247,8 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
       type: "object" as const,
       properties: {
         name: { type: "string", description: "Name of the obligation (partial match)" },
-        changes: { type: "object", description: "Fields to update — can include 'name', 'amount', 'frequency' (weekly|biweekly|monthly|quarterly|yearly), 'nextDueDate' (YYYY-MM-DD), 'dueDay' (1-31), 'category', 'autopay', 'notes'" },
+        changes: { type: "object", description: "Fields to update — can include 'name', 'amount', 'frequency' (weekly|biweekly|monthly|quarterly|yearly), 'nextDueDate' (YYYY-MM-DD), 'dueDay' (1-31), 'category', 'autopay', 'notes', 'recurrenceEnd' (YYYY-MM-DD, the last date the bill recurs; null clears it). Send every change for one bill in ONE call. Confirm only what the result's `saved` shows; anything listed in `notApplied` was not changed." },
+        recurrenceEnd: { type: "string", description: "The date the bill stops recurring (YYYY-MM-DD). Resolve a spoken span to it: 'for the next two years' from 2026-11-29 → '2028-11-29'. Omit to leave the end as it is." },
         skip: { type: "string", description: "Skip one occurrence: 'next' for the next due one, or a YYYY-MM (month) / YYYY-MM-DD (exact) date." },
         pause: { type: "boolean", description: "Pause the recurring payments (stop generating occurrences)." },
         pauseUntil: { type: "string", description: "Resume automatically on this date (YYYY-MM-DD). Use with pause." },
@@ -13640,6 +13661,13 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const wantsAutoPay = typeof input.autopay === "boolean" || input.autopayFromAccount || typeof input.autopayReminders === "boolean";
       const wantsStatus = !!input.paymentStatus;
       const changesAutoPay = input.changes && typeof input.changes === "object" && typeof input.changes.autopay === "boolean";
+      // Everything else the call asks to change on the bill itself. One call
+      // may carry Auto Pay AND field changes ("$10 a month … auto pay"): the
+      // Auto Pay branch used to return first and drop the rest, and the reply
+      // then confirmed an amount that was never written (owner, 2026-11-29).
+      const fieldChanges: Record<string, any> = normalizeObligationChanges(input);
+      let autoPayOut: Record<string, any> | null = null;
+      let presetBillId: string | null = null;
       if (wantsAutoPay || wantsStatus || changesAutoPay) {
         const allProfiles: any[] = await storage.getProfiles();
         const liabilities = allProfiles.filter((p: any) => p.type === "liability" || p.type === "loan" || p.type === "subscription");
@@ -13719,13 +13747,28 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           if (!isRecurringBillProfile(freshLiab)) out.balance = autopayResolveBalance(freshLiab);
           out.nextDue = after?.nextDue?.effectiveDate ?? null;
         }
-        return out;
+        const rest = Object.keys(fieldChanges);
+        if (rest.length === 0) return out;
+        if (!isRecurringBillProfile(liab)) {
+          // A loan or card is not edited here: say so rather than imply it.
+          out.notApplied = rest;
+          out.note = `Only the Auto Pay / payment change was saved. ${rest.join(", ")} was NOT changed on ${liab.name} — do not say it was.`;
+          return out;
+        }
+        autoPayOut = out;
+        presetBillId = liab.id;
       }
 
       const obligations = await storage.getObligations();
-      const uoResult = safeMatchEntity(obligations, input.name || "", o => o.name);
-      if (!uoResult.match) return { error: uoResult.error || `No obligation found matching "${input.name}"`, candidates: uoResult.candidates };
-      const match = uoResult.match;
+      let match: any;
+      if (presetBillId) {
+        match = obligations.find((o: any) => o.id === presetBillId);
+        if (!match) return { ...(autoPayOut || {}), notApplied: Object.keys(fieldChanges), note: `Only the Auto Pay change was saved; the other changes were NOT applied — do not say they were.` };
+      } else {
+        const uoResult = safeMatchEntity(obligations, input.name || "", o => o.name);
+        if (!uoResult.match) return { error: uoResult.error || `No obligation found matching "${input.name}"`, candidates: uoResult.candidates };
+        match = uoResult.match;
+      }
 
       // Series actions operate on the EXISTING bill + its generated calendar
       // series — they never create a new record.
@@ -13780,7 +13823,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
 
       // Field edits. Normalize a few natural inputs the model tends to send.
-      const changes: any = { ...(input.changes || {}) };
+      const changes: any = { ...fieldChanges };
       if (changes.dueDay != null && !changes.nextDueDate) {
         // "move to the 18th" → set the next due date to the 18th of the current
         // (or next, if already past) cycle, preserving the day-of-month.
@@ -13796,8 +13839,53 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
       const FREQ_ALIASES: Record<string, string> = { annual: "yearly", annually: "yearly", "bi-weekly": "biweekly", "every other week": "biweekly", quarter: "quarterly" };
       if (changes.frequency) changes.frequency = FREQ_ALIASES[String(changes.frequency).toLowerCase()] || String(changes.frequency).toLowerCase();
-      const updated = await storage.updateObligation(match.id, changes);
-      return { updated: true, obligation: updated };
+      // Only what the bill can hold is written; anything else is NAMED as not
+      // applied. A key the storage layer ignores used to come back "updated"
+      // ("through November 29, 2028" for an end date that was never stored).
+      const notApplied = Object.keys(changes).filter((k) => !OBLIGATION_EDITABLE_KEYS.includes(k));
+      const toWrite: Record<string, any> = {};
+      for (const k of OBLIGATION_EDITABLE_KEYS) if (changes[k] !== undefined) toWrite[k] = changes[k];
+      if (toWrite.amount !== undefined) {
+        const amt = Number(toWrite.amount);
+        if (!isFinite(amt) || amt < 0) return { error: `Invalid amount: ${toWrite.amount}` };
+        toWrite.amount = amt;
+      }
+      if (toWrite.nextDueDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(toWrite.nextDueDate).slice(0, 10))) {
+        return { error: `nextDueDate must be YYYY-MM-DD (got "${toWrite.nextDueDate}")` };
+      }
+      if (toWrite.recurrenceEnd !== undefined) {
+        const end = toWrite.recurrenceEnd == null || toWrite.recurrenceEnd === "" ? null : String(toWrite.recurrenceEnd).slice(0, 10);
+        if (end !== null && !/^\d{4}-\d{2}-\d{2}$/.test(end)) return { error: `recurrenceEnd must be YYYY-MM-DD (got "${toWrite.recurrenceEnd}")` };
+        toWrite.recurrenceEnd = end;
+      }
+      const notAppliedNote = notApplied.length
+        ? `${notApplied.join(", ")} was NOT changed on ${match.name} (a bill has no such setting) — do not say it was.`
+        : undefined;
+      if (Object.keys(toWrite).length === 0) {
+        if (autoPayOut) return { ...autoPayOut, ...(notApplied.length ? { notApplied, note: notAppliedNote } : {}) };
+        return { error: `Nothing was changed on ${match.name}.${notApplied.length ? ` I can't set ${notApplied.join(", ")} on a bill.` : " No changes were given."}` };
+      }
+      const updated = await storage.updateObligation(match.id, toWrite);
+      if (!updated) return { error: `Couldn't update ${match.name}.`, ...(autoPayOut ? { autopaySaved: true } : {}) };
+      // The confirmation is a read-back of the saved bill (L2), never the request.
+      const savedBill: any = (await storage.getObligation(match.id)) || updated;
+      const unsaved: string[] = [];
+      if (toWrite.amount !== undefined && Number(savedBill.amount) !== toWrite.amount) unsaved.push("amount");
+      if (toWrite.frequency !== undefined && String(savedBill.frequency) !== String(toWrite.frequency)) unsaved.push("frequency");
+      if (toWrite.nextDueDate !== undefined && String(savedBill.nextDueDate || "").slice(0, 10) !== String(toWrite.nextDueDate).slice(0, 10)) unsaved.push("nextDueDate");
+      if (toWrite.recurrenceEnd !== undefined && (savedBill.recurrenceEnd ?? null) !== toWrite.recurrenceEnd) unsaved.push("recurrenceEnd");
+      if (unsaved.length) return { error: `${match.name}: ${unsaved.join(", ")} did not save. Tell the user it was not changed.`, obligation: savedBill };
+      return {
+        ...(autoPayOut || {}),
+        updated: true,
+        obligation: savedBill,
+        saved: {
+          name: savedBill.name, amount: savedBill.amount, frequency: savedBill.frequency,
+          nextDueDate: savedBill.nextDueDate ?? null, endsOn: savedBill.recurrenceEnd ?? null,
+          autopay: savedBill.autopay === true,
+        },
+        ...(notApplied.length ? { notApplied, note: notAppliedNote } : {}),
+      };
     }
 
     case "undo_last_payment": {

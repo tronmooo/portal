@@ -430,7 +430,19 @@ That includes WHERE a record sits: the parent named in a confirmation is the
 saved row's own parent (`verifyProfileWrite` → `FieldReceipt.parentName`,
 "Assets → Tutorial Camera → 50mm Lens"), and the model's line about placement
 is dropped (2026-11-24: chat named a different parent than the lens had).
-*Guards:* `tests/chat-liability-one-record.test.ts`, `tests/profile-field-canon.test.ts`.
+**A bill edit from chat confirms what the bill now holds.** `update_obligation`
+applies every change one call carries (Auto Pay and an amount together), writes
+only `OBLIGATION_EDITABLE_KEYS`, names anything else in `notApplied`, and
+answers with `saved`, a read-back of the stored bill; a call that changed
+nothing is an error, never "updated". An end date ("for the next two years")
+is `recurrenceEnd`, stored by an edit as it is by a create. A holding with no
+owner at all is the account holder's on the Assets / Liabilities lists
+(`isOwnerlessHolding`, `client/src/lib/holding-visibility.ts`), as it already
+is in net worth. (2026-11-29: "Spotify Premium updated — $10/month, autopay
+on, through November 29, 2028": only Auto Pay was stored, on a bill no screen
+listed.)
+*Guards:* `tests/chat-liability-one-record.test.ts`, `tests/profile-field-canon.test.ts`,
+`tests/chat-bill-update-confirms-what-was-stored.test.ts`.
 
 **L3. A rate is a percent, and the record says so.** `interestRate` is stored
 as a percent (6.25) beside the marker `_interestRateUnit: "percent"`

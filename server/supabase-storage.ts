@@ -6436,6 +6436,13 @@ export class SupabaseStorage implements IStorage {
       fieldsPatch.firstPaymentDate = data.nextDueDate;
     }
     if (data.autopay !== undefined) fieldsPatch.autopay = data.autopay;
+    // The date the series stops ("for the next two years"). createObligation
+    // stores it; an edit could not, so chat's "through November 2028" on an
+    // existing bill was written nowhere. null / "" clears it.
+    if ((data as any).recurrenceEnd !== undefined) {
+      const end = (data as any).recurrenceEnd;
+      fieldsPatch.recurrenceEnd = end ? String(end).slice(0, 10) : null;
+    }
     if ((data as any).category !== undefined) fieldsPatch.category = canonicalObligationCategory((data as any).category);
     if (data.status !== undefined) fieldsPatch.status = data.status;
     if (data.notes !== undefined) fieldsPatch.notes = data.notes;
