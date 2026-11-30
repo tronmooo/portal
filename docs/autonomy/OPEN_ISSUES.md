@@ -6,12 +6,32 @@ ships the fix. Each entry says how it was observed.
 1. **Migration `20260918_artifact_share_token_unique` not applied in production.**
    Index `artifacts_share_token_uq` is absent (pg_indexes, 2026-11-30). Check
    for duplicate share tokens before creating it.
+   Audit 2026-11-30 02:05 UTC: still absent; 0 duplicate share tokens, so the
+   index can be created as-is. Applying it was refused by this run's tool
+   permissions, so it is waiting on the owner (dashboard request, P1).
 2. **Trigger `trg_cascade_tracker_soft_delete` (migration 20260729) missing in
    production.** 3 live tracker entries sit on soft-deleted trackers
    (2026-11-30 count). Restoring the trigger is additive; soft-deleting the 3
    orphaned entries changes user rows and needs the owner's approval.
+   Audit 2026-11-30 02:05 UTC: trigger still absent, still 3 live entries on
+   soft-deleted trackers. Applying the trigger-only part was refused by this
+   run's tool permissions, so it is waiting on the owner (dashboard request, P1).
 3. **Supabase advisors (2026-11-30):** leaked password protection off;
    `auth_rls_initplan` on `ai_chat_runs`.
 4. **Needs review, likely superseded:** objects from
    `20260725_profiles_owner_rls`, `20260511_ownership_invariant`,
    `20260511_linkage_v2` are absent in production.
+5. **Historic duplicate rows, none new (audit 2026-11-30).** Read-only counts:
+   15 live profile groups with the same user, type and name (3 users, newest
+   2026-07-03, none in the last 7 days); 3 event groups created in the same
+   minute with the same title/date/time (1 user, newest 2026-04-29); 3
+   same-day check-in pairs on habits with target_per_day 1 (2 users, newest
+   2026-09-02). Merging them changes user rows and needs the owner. 165
+   check-ins belong to soft-deleted habits (habit_checkins has no deleted_at);
+   check that no stat query counts them.
+6. **Chat intent vs. tool disagreements (Vercel runtime logs, 2026-11-29
+   15:29-15:30 UTC, 1 user):** an expense create/update turn wrote
+   `create_account` / `update_account_balance` to a profile, and note/task
+   create turns ran update tools. Telemetry only (calls were allowed); look
+   for a reproducible prompt before changing routing. PR 59 (chat intent)
+   touches this area, so coordinate with it.
