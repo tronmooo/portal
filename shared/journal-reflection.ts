@@ -30,7 +30,7 @@ export const REFLECTION_NEED_TO_HEAR = "What You Might Need to Hear";
 export interface JournalReflection { summary: string }
 
 /** The words a summary aims for; a longer answer is cut back at a sentence. */
-export const REFLECTION_WORDS = { min: 25, target: 70, max: 85 } as const;
+export const REFLECTION_WORDS = { min: 25, target: 60, max: 75 } as const;
 
 /** A saved reflection, as the server answers it. */
 export interface SavedJournalReflection {

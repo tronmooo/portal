@@ -60,7 +60,7 @@ async function apiPart() {
     check(r1.ok && !!s?.reflection?.summary, `api: a reflection is made (${secs} s)`, { status: r1.status, data: r1.data });
     if (!s) return;
     const words = wordCount(s.reflection.summary);
-    check(words >= 25 && words <= 90 && !/\n\s*\n/.test(s.reflection.summary), `api: it is one short paragraph (${words} words)`, s.reflection.summary);
+    check(words >= 25 && words <= 75 && !/\n\s*\n/.test(s.reflection.summary), `api: it is one short paragraph (${words} words)`, s.reflection.summary);
     check(secs <= 20, `api: it comes back quickly (${secs} s)`);
     check(s.fingerprint === entryFingerprint(TEXT), "api: it is a reflection of the saved text");
     check(/not a therapist|companion/i.test(String(s.boundary)), "api: the boundary line comes with it");
@@ -119,7 +119,10 @@ async function screenPart(browser: any, phone: boolean) {
     check((await tid("input-journal-free-text").inputValue()) === "", `${who}: + New opens a blank entry at once`);
     await typeEntry(texts[1]);
     await sleep(2500);
-    await (phone ? page.getByRole("tab", { name: /New Entry/ }).tap() : page.getByRole("tab", { name: /New Entry/ }).click());
+    // The tabs step aside while the keyboard is up (W11): put it away first, as a person would.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await tid("workspace-tab-new").waitFor({ state: "visible", timeout: 10000 });
+    await press("workspace-tab-new");
     check((await tid("input-journal-free-text").inputValue()) === "", `${who}: the New Entry tab opens a blank entry`);
     await typeEntry(texts[2]);
     await sleep(3000);
@@ -137,6 +140,7 @@ async function screenPart(browser: any, phone: boolean) {
 
     // Reflect on A, and on B while A's is still on its way.
     const openRow = async (id: string) => {
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       if (phone && !(await tid(`journal-row-${id}`).isVisible().catch(() => false))) await press("button-journal-rail");
       await tid(`journal-row-${id}`).waitFor({ timeout: 15000 });
       await press(`journal-row-${id}`);
@@ -154,7 +158,7 @@ async function screenPart(browser: any, phone: boolean) {
       const box = await panel.boundingBox();
       const writing = await tid("input-journal-free-text").boundingBox();
       check(!!box && !!writing && box.y >= writing.y + writing.height - 2, `${who}: it sits directly under the entry`);
-      check(wordCount(await tid("reflection-summary").innerText()) <= 90, `${who}: it is short`);
+      check(wordCount(await tid("reflection-summary").innerText()) <= 75, `${who}: it is short`);
       await press("button-journal-reflection-toggle");
       check(!(await tid("reflection-summary").isVisible()), `${who}: it folds away`);
       await press("button-journal-reflection-toggle");
@@ -203,11 +207,14 @@ async function screenPart(browser: any, phone: boolean) {
 (async () => {
   const release = await acquireGateLock(preferenceLockIo((m, p, b) => api(m, p, b)), { gate: "live-journal-reflection-check" });
   try {
-    await apiPart();
+    const only = process.env.ONLY; // "api" | "desktop" | "phone", for a quicker rerun
+    if (!only || only === "api") await apiPart();
     const browser = await chromium.launch();
     try {
-      await screenPart(browser, false);
-      await screenPart(browser, true);
+      for (const phone of [false, true].filter((p) => !only || only === (p ? "phone" : "desktop"))) {
+        try { await screenPart(browser, phone); }
+        catch (err) { check(false, `${phone ? "phone" : "desktop"}: the screen run stopped`, String((err as Error)?.stack || err).slice(0, 600)); }
+      }
     } finally {
       await browser.close();
     }
