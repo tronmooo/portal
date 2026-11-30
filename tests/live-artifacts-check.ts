@@ -190,46 +190,37 @@ const overflow = (page: any, within?: string) => page.evaluate((sel: string | un
         const o = await overflow(page);
         check(o === "", L(`the Artifacts tab fits the screen in ${v} view${o ? ` (${o})` : ""}`));
       }
-      // The List view: real previews, kind · format · time, tags, Send.
+      // The List view (owner, 2026-11-30): a table grouped by person — each
+      // row is name · TYPE · date · delete, no preview, inside the screen.
       await press(t("view-list"));
+      await page.locator(t("artifacts-list-view")).waitFor({ timeout: 15000 });
+      check(await page.locator('[data-testid^="artifacts-list-group-"]').count() >= 1, L("the List view groups rows under a person"));
       for (const [k, id] of Object.entries(docs)) {
         const row = page.locator(t(`artifact-card-${id}`));
         await row.scrollIntoViewIfNeeded();
-        const thumb = row.locator(t(`doc-thumb-${id}`));
-        const drawn = await thumb.locator(k === "pdf" ? "canvas" : "img").first().waitFor({ timeout: 30000 }).then(() => true).catch(() => false);
-        let ok = drawn;
-        if (drawn && k === "png") ok = await thumb.locator("img").first().evaluate((im: any) => im.complete && im.naturalWidth > 0);
-        if (drawn && k === "pdf") ok = await thumb.locator("canvas").first().evaluate((c: any) => c.width > 0 && c.height > 0);
-        check(ok, L(`the ${k === "pdf" ? "PDF's first page" : "photo"} is the row's preview`));
-        const meta = (await row.locator(t(`artifact-row-meta-${id}`)).textContent()) || "";
-        check(k === "pdf" ? /^Document · PDF · (Today|Yesterday|\w{3} \d)/.test(meta) : /^Scan · /.test(meta), L(`the row says "${meta}"`));
-        check(await row.getByText("Send").locator("visible=true").count() === 1, L(`the ${k} row has one Send`));
+        const date = ((await row.locator(t(`artifact-row-date-${id}`)).textContent()) || "").trim();
+        check(/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(date) || /\d/.test(date), L(`the ${k} row shows its date ("${date}")`));
+        check(await row.locator(t(`button-row-delete-${id}`)).count() === 1, L(`the ${k} row has a delete button`));
+        check(await row.locator(t(`doc-thumb-${id}`)).count() === 0, L(`the ${k} row has no preview thumbnail`));
       }
-      await page.waitForTimeout(500);
-      // Every row keeps its preview at the side: the thumbnail is narrower
-      // than the row and the text column starts to its right, inside the row.
       const rowsBad = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="artifact-card-"]')].map((row) => {
         const r = row.getBoundingClientRect();
-        const kids = [...row.children] as HTMLElement[];
-        const thumb = kids[0]?.getBoundingClientRect(); const text = kids[1]?.getBoundingClientRect();
-        // Nothing inside the text column overlaps another control (the star
-        // over the owner chip, 2026-11-26).
-        const els = [...(kids[1]?.querySelectorAll("button, span.rounded-full") || [])].map((n) => (n as HTMLElement).getBoundingClientRect()).filter((b) => b.width > 0);
-        const overlap = els.some((a, i) => els.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1 && !(a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom) && !(b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom)));
-        const bad = !thumb || !text || overlap || thumb.width > r.width * 0.45 || text.left < thumb.right - 1 || text.right > r.right + 1 || text.width < 120;
-        return bad ? `${row.getAttribute("data-testid")}${overlap ? " controls overlap" : ""} thumb ${Math.round(thumb?.width ?? 0)} text ${Math.round(text?.left ?? 0)}..${Math.round(text?.right ?? 0)} of ${Math.round(r.right)}` : "";
+        const out = [...row.querySelectorAll("*")].some((n) => { const b = (n as HTMLElement).getBoundingClientRect(); return b.width > 0 && (b.right > r.right + 1 || b.left < r.left - 1); });
+        return out || r.height > 80 ? `${row.getAttribute("data-testid")} h=${Math.round(r.height)}${out ? " content outside the row" : ""}` : "";
       }).filter(Boolean));
-      check(rowsBad.length === 0, L(`every List row keeps its preview at the side and its text inside${rowsBad.length ? ` (${rowsBad.join("; ")})` : ""}`));
+      check(rowsBad.length === 0, L(`every List row is one compact line inside the screen${rowsBad.length ? ` (${rowsBad.join("; ")})` : ""}`));
       const ol = await overflow(page);
       check(ol === "", L(`the List view fits the screen${ol ? ` (${ol})` : ""}`));
       if (SHOTS) {
         await page.locator(t(`artifact-card-${docs.pdf}`)).scrollIntoViewIfNeeded();
         await page.screenshot({ path: `${SHOTS}/${surface.name.replace(" ", "-")}-list.png` });
       }
+      await press(t("view-grid"));
       if (surface.phone) {
         // Send on an uploaded document hands the share sheet the file itself.
         const row = page.locator(t(`artifact-card-${docs.pdf}`));
-        await row.getByText("Send").locator("visible=true").first().tap();
+        await row.scrollIntoViewIfNeeded();
+        await row.locator(t("button-artifact-share")).first().tap();
         await page.locator(t("share-document-file")).waitFor({ timeout: 10000 });
         await page.locator(t("share-document-file")).tap();
         await page.waitForFunction(() => ((window as any).__shared || []).some((x: any) => x.files?.length), undefined, { timeout: 20000 }).catch(() => undefined);

@@ -54,7 +54,7 @@ describe("3. extracted receipt data renders as text, never [object Object]", () 
 
   it("every renderer of extractedData goes through the safe stringifier", () => {
     for (const file of [
-      "client/src/pages/artifacts.tsx",
+      "client/src/components/artifacts/ArtifactCard.tsx",
       "client/src/pages/profile-detail.tsx",
       "client/src/pages/document-detail.tsx",
       "client/src/components/DocumentViewer.tsx",

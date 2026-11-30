@@ -1,0 +1,78 @@
+name: Production monitor
+
+# Lightweight production monitoring every 15 minutes (owner, 2026-11-30).
+# scripts/monitor/probe.ts makes about six read-only requests (one smoke
+# sign-in, no writes, the schema probe once an hour), so it adds no real load
+# on Supabase. A check that fails twice in a row, a minute apart, opens (or
+# comments on) one "Production monitor alert" issue; the next clean run closes
+# it. The hourly autonomous development run treats an open alert as P0
+# (docs/autonomy/README.md).
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: production-monitor
+  cancel-in-progress: false
+
+env:
+  ISSUE_TITLE: "Production monitor alert"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            scripts/monitor
+            tests/smoke/fixture/account.ts
+            .nvmrc
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+      - name: Probe production
+        id: probe
+        run: |
+          if node scripts/monitor/probe.ts > report.json; then cat report.json; exit 0; fi
+          echo "First probe failed; trying again in 60 s"; cat report.json; sleep 60
+          node scripts/monitor/probe.ts > report.json; rc=$?; cat report.json; exit $rc
+
+      - name: Open or update the alert issue
+        if: failure()
+        uses: actions/github-script@v8
+        env:
+          SUMMARY: ${{ steps.probe.outputs.summary }}
+        with:
+          script: |
+            const title = process.env.ISSUE_TITLE;
+            const body = [
+              `The production monitor found a problem on **portol.me** twice in a row.`,
+              ``,
+              process.env.SUMMARY || "- the probe did not report (see the run)",
+              ``,
+              `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            ].join("\n");
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
+            const existing = open.find((i) => i.title === title && !i.pull_request);
+            if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
+            else await github.rest.issues.create({ ...context.repo, title, body });
+
+      - name: Close the alert issue once healthy
+        if: success()
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const title = process.env.ISSUE_TITLE;
+            const { data: open } = await github.rest.issues.listForRepo({ ...context.repo, state: "open", per_page: 100 });
+            for (const i of open.filter((x) => x.title === title && !x.pull_request)) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: i.number, body: "Resolved: every monitor check passed." });
+              await github.rest.issues.update({ ...context.repo, issue_number: i.number, state: "closed", state_reason: "completed" });
+            }
