@@ -73,6 +73,28 @@ describe("the release gate", () => {
   });
 });
 
+describe("a red copy of a UI shard gets one re-run", () => {
+  const failed = (name: string, conclusion: string, runId: number) => ({
+    name, status: "completed", conclusion,
+    details_url: `https://github.com/tronmooo/portal/actions/runs/${runId}/job/9`,
+  });
+  it("names the workflow runs of failed, cancelled or timed-out checks, once each", () => {
+    expect(am.rerunCandidates([
+      failed("isolated (ui-records)", "failure", 11),
+      failed("isolated (chat)", "timed_out", 11),
+      failed("build", "cancelled", 12),
+      { ...failed("isolated (records-api)", "success", 13) },
+    ]).sort()).toEqual([11, 12]);
+  });
+  it("never its own check, a running check or a check outside Actions", () => {
+    expect(am.rerunCandidates([
+      failed(am.SELF_CHECK, "failure", 14),
+      { ...failed("isolated (ui-records)", "failure", 15), status: "in_progress" },
+      { name: "Vercel", status: "completed", conclusion: "failure", details_url: "https://vercel.com/x" },
+    ])).toEqual([]);
+  });
+});
+
 describe("after a merge", () => {
   it("starts the push-to-main workflows a token merge would not", () => {
     expect(am.workflowsToDispatch([{ filename: "client/src/App.tsx" }])).toEqual(["ci.yml", "deploy-verify.yml"]);

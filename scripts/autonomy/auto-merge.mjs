@@ -56,6 +56,24 @@ export function checksGreen(checkRuns, statuses = []) {
   return { ok: true };
 }
 
+/**
+ * Workflow runs whose failed jobs may be re-run ONCE: a GitHub Actions check
+ * that failed, cancelled or timed out on its first attempt. The UI shards are
+ * timing-sensitive (a 30 s tap timeout on a busy runner), and a session cannot
+ * re-run a job (403), so one red copy used to leave a finished PR stuck.
+ * A second failure stays red: the run that owns the PR must fix it.
+ */
+export function rerunCandidates(checkRuns) {
+  const ids = new Set();
+  for (const c of checkRuns || []) {
+    if (c.name === SELF_CHECK || c.status !== "completed") continue;
+    if (!["failure", "cancelled", "timed_out"].includes(c.conclusion)) continue;
+    const m = /\/actions\/runs\/(\d+)\//.exec(c.details_url || "");
+    if (m) ids.add(Number(m[1]));
+  }
+  return [...ids];
+}
+
 /** Merge states GitHub reports that allow a merge (behind = main moved, no conflict). */
 export function mergeableState(state) {
   if (state === "clean" || state === "behind" || state === "has_hooks") return { ok: true };
@@ -94,6 +112,18 @@ export async function run({ github, context, core }) {
     const mergeable = mergeableState(pr.mergeable_state);
     if (!green.ok || !mergeable.ok) {
       core.info(`#${pr.number} ${pr.head.ref}: not merging (${!green.ok ? green.why : mergeable.why})`);
+      if (!green.ok && !green.wait) {
+        for (const runId of rerunCandidates(checks)) {
+          try {
+            const { data: wr } = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: runId });
+            if (wr.run_attempt !== 1 || wr.head_sha !== sha) continue;
+            await github.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: runId });
+            core.info(`#${pr.number}: re-running the failed jobs of run ${runId} once`);
+          } catch (e) {
+            core.warning(`#${pr.number}: could not re-run run ${runId}: ${e.message}`);
+          }
+        }
+      }
       continue;
     }
     const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });

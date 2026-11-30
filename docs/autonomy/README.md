@@ -94,7 +94,8 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
     (`scripts/autonomy/auto-merge.mjs`) squash-merges a `claude/auto-*` PR from
     this repository as soon as every check on its head commit has completed and
     passed, nothing is pending or conflicted, and it is not draft or labelled
-    `hold`; it then starts CI, `Production serves main` (which chains the
+    `hold` (a check that fails on its first attempt has its failed jobs re-run
+    once by the workflow; a second failure stays red); it then starts CI, `Production serves main` (which chains the
     monitor and Live E2E) and, for SQL, `Database migrations` on `main`. A run
     may also try `gh api -X PUT repos/tronmooo/portal/pulls/N/merge -f
     merge_method=squash` once checks are green; if its session refuses that
