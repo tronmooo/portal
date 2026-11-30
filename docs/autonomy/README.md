@@ -6,6 +6,9 @@ This file is the instruction set every run follows; change the system by
 changing this file. The Project Status dashboard
 (https://claude.ai/artifact/Gm99T17GBz9fK9T4jz8LD6) is the control panel; its
 shared store holds the controls, lock, queue, verification ledger and run log.
+**`DASHBOARD.md` is the contract between the two**: what every button makes a
+run do, and which run step keeps every section of the page true. A run follows
+this file and that one together.
 This directory is the durable development memory. **This repository is public:
 nothing private goes in it** (CLAUDE.md, "Data and credentials").
 
@@ -41,15 +44,18 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
 2. **Lock.** Read `lock`. Held and `expires_at` in the future: log
    `skipped (locked)`, stop. Else write `{holder: <session>, acquired_at,
    expires_at: now + budget_minutes_per_run}` pinned with `if_version`; a
-   conflict means another run won: stop.
+   conflict means another run won: stop. Then write this run's `runs` row at
+   once (`kind: running`, DASHBOARD.md section 2), and close any older row
+   still `running` whose lock has expired as `abandoned`.
 3. **Budget.** Count today's (UTC) rows in `runs` with kind `work` or `audit`.
    At `budget_work_runs_per_day`: log `skipped (daily budget)`, release, stop.
    A run that is cut off by a usage limit logs `skipped (usage limit)`; after
    two such runs in a day the run sets `state.budget_work_runs_per_day` to the
    number already done that day and says so in the run row.
-4. **Commands**, oldest first: `start`/`resume` → running; `pause` → paused
-   (log, release, stop); `continuous_on`/`off`; `full_audit` and
-   `fix_all_confirmed` become this run's work. Mark each `done` with a result.
+4. **Commands**, oldest first, exactly as DASHBOARD.md section 1 says:
+   `start`/`resume` → running; `pause` → paused (log, release, stop);
+   `continuous_on`/`off`; `full_audit` and `fix_all_confirmed` become this
+   run's work; anything else is `refused`. Close each with a result.
 5. **Discover.** Always, cheaply: open GitHub issues titled "Production
    monitor alert", "Production is not serving main" or opened by the integrity
    workflows; failed checks on `main`; Vercel runtime errors since the last run
@@ -80,7 +86,11 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
     production. A red gate, a failed probe, or a jump in runtime errors on the
     new build not explained within minutes: roll back per `docs/ROLLBACK.md`
     (promote the previous deployment, then revert on `main`), record why.
-12. **Record** (below), release the lock.
+12. **Record** (below) and **update the dashboard** (DASHBOARD.md sections
+    2–4: run row, monitor status, next run time, requests, verifications,
+    and the snapshot when a table changed or a release happened), check it
+    (section 6), then release the lock. An idle or skipped run still writes
+    section 2.
 
 ## Stage 1: develop
 
@@ -160,6 +170,9 @@ becomes a request at its priority level. Set `state.last_audit_at`.
 - Screenshots: `docs/autonomy/evidence/<date>/<slug>.png`, smoke account only;
   linked from the verification row.
 - Update the request or command with status and result.
+- Snapshot tables (features, sync, queue, memory, evidence, scenarios,
+  dependencies): edit `docs/autonomy/dashboard/curated.json`, rebuild and
+  upload (DASHBOARD.md section 4).
 
 ## Guardrails (from the owner, verbatim)
 

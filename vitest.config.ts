@@ -691,6 +691,8 @@ export default defineConfig({
       'tests/read-breaker.test.ts',
       'tests/read-rate-limit.test.ts',
       'tests/integrity-shards.test.ts',
+      // The Project Status dashboard snapshot the hourly runs rebuild (docs/autonomy/DASHBOARD.md).
+      'tests/autonomy-dashboard-snapshot.test.ts',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],
     testTimeout: 30000,
