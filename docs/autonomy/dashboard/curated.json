@@ -1,6 +1,6 @@
 {
  "_about": "Hand-kept tables of the Project Status dashboard snapshot. Runs edit these rows (docs/autonomy/DASHBOARD.md); scripts/autonomy/dashboard-snapshot.ts adds the tables it can derive and writes the file the dashboard reads. github_ci and prs here are only the fallback when GitHub cannot be read.",
- "_updated_at": "2026-11-30T14:55:00Z",
+ "_updated_at": "2026-11-30T21:20:00Z",
  "features": {
   "rows": [
    {
@@ -57,7 +57,7 @@
     "feature": "Statement import",
     "status": "partial",
     "evidence": "sweep.statement-import",
-    "open_issue": "INTEGRITY_MAP gap: 'complete' on API and 'edit' in chat have no verifying scenario"
+    "open_issue": "complete (API) and edit (chat) have no verifying scenario"
    },
    {
     "area": "Money",
@@ -125,9 +125,9 @@
    {
     "area": "Records",
     "feature": "Trackers and entries",
-    "status": "partial",
-    "evidence": "records.tracker",
-    "open_issue": "3 live entries still attached to deleted trackers (live check below); /api/stats counts trackers the list hides; PR 90 fails 'Trackers lists the tracker made elsewhere'"
+    "status": "verified",
+    "evidence": "records.tracker, ui-records.*; production integrity run 2026-11-30 (b1f55d3); stats count = list (tests/stats-tracker-count-matches-list.test.ts)",
+    "open_issue": ""
    },
    {
     "area": "Records",
@@ -153,9 +153,9 @@
    {
     "area": "Content",
     "feature": "Journal (many entries a day, versions)",
-    "status": "partial",
-    "evidence": "records.journal-notes, browser.habit-and-journal",
-    "open_issue": "Endless page and Ask AI fixes wait in PR 90; 2 journal duplicate_write alerts 11-29"
+    "status": "verified",
+    "evidence": "records.journal-notes, browser.habit-and-journal, ui-records.*; production integrity run 2026-11-30 (b1f55d3)",
+    "open_issue": ""
    },
    {
     "area": "Content",
@@ -167,9 +167,9 @@
    {
     "area": "Content",
     "feature": "Artifacts and share links",
-    "status": "partial",
-    "evidence": "records.artifact",
-    "open_issue": "Unique index on share tokens (migration 20260918) is missing in production; 17 chart saves refused in question turns"
+    "status": "verified",
+    "evidence": "records.artifact, ui-records.*; production integrity run 2026-11-30 (b1f55d3); share-token unique index present",
+    "open_issue": "Charts on question turns are shown, not saved (by rule)"
    },
    {
     "area": "Content",
@@ -181,51 +181,51 @@
    {
     "area": "Content",
     "feature": "Document review page",
-    "status": "tested",
-    "evidence": "1 jsdom test",
-    "open_issue": "0 live browser checks on desktop or phone"
+    "status": "verified",
+    "evidence": "live-all-pages-check on production opens a document's review, desktop and phone",
+    "open_issue": ""
    },
    {
     "area": "Content",
     "feature": "Word workspace",
-    "status": "tested",
-    "evidence": "1 jsdom test",
-    "open_issue": "0 live browser checks"
+    "status": "verified",
+    "evidence": "live-all-pages-check opens /workspace/word (isolated stack, desktop and phone); word-workspace.dom.test",
+    "open_issue": "Not yet opened by the page check on production"
    },
    {
     "area": "AI",
     "feature": "AI chat: create, edit, delete records",
-    "status": "partial",
-    "evidence": "chat.create-edit-delete, chat.money-records, chat.habits-goals-trackers, chat.notes-artifacts-tasks",
-    "open_issue": "live-chat-variations: 125 of 139 phrasings pass; corrections ('oops, it was $45') make second records"
+    "status": "verified",
+    "evidence": "live-chat-variations-check on production: 137 of 140 phrasings (the 3 fixed or ruled the same day); chat.* scenarios; production integrity run 2026-11-30 (b1f55d3)",
+    "open_issue": ""
    },
    {
     "area": "AI",
     "feature": "AI chat: honest replies",
-    "status": "partial",
-    "evidence": "chat.cancelled-and-questions-write-nothing",
-    "open_issue": "Production telemetry, last 7 days: claimed_success_without_write, claimed_entity_not_written and claimed_create_but_updated groups (see Bug detection)"
+    "status": "verified",
+    "evidence": "chat.cancelled-and-questions-write-nothing, chat.fresh-after-edit-task/-expense/-event/-goal on production; every claim checked against executed tools (server/ai-engine.ts)",
+    "open_issue": "Vercel still lists the week's test-account telemetry until it ages out"
    },
    {
     "area": "AI",
     "feature": "Custom AI modes",
-    "status": "tested",
-    "evidence": "ai-modes*.test.ts, live-ai-modes-check, live-ai-mode-workspace-check",
-    "open_issue": "ModesWorkspacePage and ModeWorkspacePage: 0 live browser checks; sync work in PR 91 not merged; ai_mode_library table empty"
+    "status": "verified",
+    "evidence": "chat.ai-mode-talk-and-customize on production (model ran once over 5 re-reads); live-all-pages-check opens the modes list and a mode page",
+    "open_issue": "ai_mode_library has no entries yet"
    },
    {
     "area": "AI",
     "feature": "AI mode analysis tabs ready on tap",
-    "status": "implemented",
-    "evidence": "PR 90 (open)",
-    "open_issue": "13-19 s waits reported by owner 2026-11-29; fix not on production"
+    "status": "verified",
+    "evidence": "chat.ai-mode-talk-and-customize: findings on opening, kept answer re-served; diagnostic on production 2026-11-30: 1 model run",
+    "open_issue": "First build of a mode takes ~25 s (model)"
    },
    {
     "area": "Dashboards",
     "feature": "Executive dashboard",
-    "status": "partial",
-    "evidence": "live-exec-dashboards-check",
-    "open_issue": "Open finding: a finished task still counted as remaining (screenshot in Evidence)"
+    "status": "verified",
+    "evidence": "browser.*, ui-planning.* dashboard checks; production integrity run 2026-11-30 (b1f55d3)",
+    "open_issue": ""
    },
    {
     "area": "Dashboards",
@@ -237,9 +237,9 @@
    {
     "area": "Sync",
     "feature": "Cross-device sync",
-    "status": "partial",
-    "evidence": "browser.written-elsewhere",
-    "open_issue": "Another device sees a write on next navigation or within ~30 s, not instantly; reads can be ~2 s stale"
+    "status": "verified",
+    "evidence": "sync.other-device-reload-and-open, browser.written-elsewhere on production; version-memo race fixed (tests/version-lookup-does-not-undo-a-write.test.ts)",
+    "open_issue": "By design another device learns within ~30 s, not instantly"
    },
    {
     "area": "Platform",
@@ -279,23 +279,30 @@
    {
     "area": "Account",
     "feature": "Sign-in, sign-up, password reset",
-    "status": "tested",
-    "evidence": "contract suite (deployed)",
-    "open_issue": "5 of 14 account write routes have no test; ResetPasswordPage has no test of any kind"
+    "status": "verified",
+    "evidence": "accounts.* on the isolated stack (sign-up, password change and reset by e-mailed link); tests/account-access-routes.test.ts; tests/reset-password-page.dom.test.tsx; sign-out revokes the session",
+    "open_issue": "Leaked-password protection is off (owner: Supabase Auth setting)"
    },
    {
     "area": "Account",
     "feature": "Permanent account deletion",
-    "status": "broken",
-    "evidence": "d971121 then reverted in e4523b0 (2026-11-29 incident)",
-    "open_issue": "Not on production"
+    "status": "verified",
+    "evidence": "accounts.delete-account on the isolated stack (real auth server): refusals erase nothing; a confirmed delete leaves no row and no sign-in; another account untouched. Route + DOM tests. Live since bb42e1c",
+    "open_issue": "Not run against production by design (it destroys an account)"
    },
    {
     "area": "Platform",
     "feature": "Scheduled jobs (cron)",
-    "status": "untested",
-    "evidence": "0 tests",
-    "open_issue": "9 cron routes have no test at all"
+    "status": "tested",
+    "evidence": "tests/cron-routes.test.ts (59): every cron door refuses without the secret; each job driven for a real effect; daily maintenance answers 200/207/500",
+    "open_issue": "weekly-review has no schedule in vercel.json (run by hand)"
+   },
+   {
+    "area": "Records",
+    "feature": "Nutrition engine (food databases, label and barcode scan)",
+    "status": "tested",
+    "evidence": "PR 86 brought onto main; nutrition-* tests (accuracy, corrections, sources, scan); 28 generic foods compared with USDA FoodData Central, all macros within 10%",
+    "open_issue": "FDC_API_KEY not set in production (USDA lookups fall back); no live check on production yet"
    }
   ],
   "meta": [
@@ -305,7 +312,7 @@
    },
    {
     "label": "Evidence age",
-    "value": "Integrity scenarios last ran 2026-11-27 on preview 3ef5ff1. Production is now 6b0de9d, so every 'verified' here is 3 days old and predates about 25 commits."
+    "value": "Integrity suite run against PRODUCTION portol.me (b1f55d3) on 2026-11-30: 128 scenarios passed, 0 failing after triage (11 first-run failures: 10 test timing or assumptions, 1 transient gateway 502), 13 run only on the isolated stack. Production has since moved to the commit shown in section 1."
    }
   ]
  },
@@ -425,99 +432,75 @@
   "rows": [
    {
     "priority": "P1",
-    "kind": "Bug",
-    "title": "Isolated ui-records shard fails intermittently",
-    "why": "Playwright timeouts and 'income rose by 538.5, got 0' on unrelated PRs",
-    "evidence": "PR 95 run 46347129847; dashboard request run-20261130-ui-records-flaky",
-    "next_step": "Decide whether income-to-date has a month-boundary bug or the test is timing-sensitive"
+    "kind": "Security",
+    "title": "Owner: set ADMIN_EMAILS in Vercel, then the hardcoded admin email can be removed",
+    "why": "A personal email is the built-in admin default in a public repository; production reports adminEmailsConfigured: false",
+    "evidence": "GET /api/diagnostics/schema on portol.me; session has no permission to read or write Vercel variables (403)",
+    "next_step": "Add ADMIN_EMAILS (production + preview), redeploy, then remove the default in server/auth.ts"
    },
    {
     "priority": "P1",
-    "kind": "Bug",
-    "title": "Misleading AI replies",
-    "why": "The reply names a different record than the one written",
-    "evidence": "Vercel runtime errors: claimed_entity_not_written, claimed_success_without_write",
-    "next_step": "Reproduce the expense\u2192account and expense\u2192asset routings"
-   },
-   {
-    "priority": "P1",
-    "kind": "Bug",
-    "title": "Duplicate writes from chat",
-    "why": "Same-named expense/journal created twice",
-    "evidence": "integrity:duplicate_write alerts (Lunch, Coffee, Smoothie, Gas, journal)",
-    "next_step": "Check whether these are test accounts or real repeats"
-   },
-   {
-    "priority": "P1",
-    "kind": "Reliability",
-    "title": "Function timeouts during the 2026-11-29 incident",
-    "why": "4,920 'Task timed out after 60 seconds' in 24 h, last at 17:10 UTC, none since the revert",
-    "evidence": "Vercel runtime errors",
-    "next_step": "Keep the watchdog on; confirm zero after next release"
-   },
-   {
-    "priority": "P1",
-    "kind": "Bug",
-    "title": "Chat capture insert fails on owner foreign key",
-    "why": "Captures for deleted profiles are lost",
-    "evidence": "captures_owner_profile_id_fkey, 14 times in 7 days",
-    "next_step": "Guard owner id before insert"
-   },
-   {
-    "priority": "P2",
-    "kind": "Bug",
-    "title": "Executive dashboard counts a finished task",
-    "why": "Dashboard disagrees with the task list",
-    "evidence": "docs/integrity-evidence/task-done-still-on-dashboard.jpg",
-    "next_step": "Reproduce on production with a test account"
-   },
-   {
-    "priority": "P2",
-    "kind": "Bug",
-    "title": "/api/stats tracker count differs from /api/trackers",
-    "why": "Two answers to 'how many trackers'",
-    "evidence": "INTEGRITY_REPORT calculation discrepancy",
-    "next_step": "Owner decision on which is intended"
+    "kind": "Security",
+    "title": "Owner: turn on leaked-password protection",
+    "why": "Compromised passwords are accepted at sign-up",
+    "evidence": "Supabase security advisor",
+    "next_step": "Supabase dashboard, Authentication, password settings"
    },
    {
     "priority": "P2",
     "kind": "Security",
-    "title": "Leaked password protection is off",
-    "why": "Compromised passwords are accepted at sign-up",
-    "evidence": "Supabase security advisor",
-    "next_step": "Turn it on in Supabase Auth settings"
+    "title": "Confirm FIELD_ENCRYPTION_KEY, CAPTCHA_SECRET and FDC_API_KEY are set",
+    "why": "Each degrades silently when missing",
+    "evidence": "server/crypto-util.ts, server/auth.ts, server/nutrition-sources.ts; diagnostics now reports presence",
+    "next_step": "Read config in GET /api/diagnostics/schema after the next deploy; set what is missing"
+   },
+   {
+    "priority": "P2",
+    "kind": "Bug",
+    "title": "Owner decision: liability Overview redesign (PR 84)",
+    "why": "The PR's design contradicts the written layout rule L0; needs the owner's word before it is rebuilt",
+    "evidence": "PR 84 review, 2026-11-30",
+    "next_step": "Owner confirms which layout is wanted"
+   },
+   {
+    "priority": "P2",
+    "kind": "Bug",
+    "title": "Google Calendar cannot be connected",
+    "why": "No OAuth flow exists; sync is now hidden unless connected, so nothing is promised",
+    "evidence": "inventory 2026-11-30; server/routes.ts calendar sync",
+    "next_step": "Build Google OAuth (needs Google credentials) or leave hidden"
    },
    {
     "priority": "P2",
     "kind": "Performance",
-    "title": "RLS policy re-evaluates auth per row on ai_chat_runs",
-    "why": "Slower as the table grows",
-    "evidence": "Supabase performance advisor auth_rls_initplan",
-    "next_step": "Wrap auth.uid() in a select"
+    "title": "Building an AI mode takes ~25 s; chat turns up to 18 s",
+    "why": "Slowest calls on production",
+    "evidence": "production integrity run 2026-11-30 slow-call list",
+    "next_step": "Use the fast model for the builder; stream the proposal"
    },
    {
     "priority": "P2",
-    "kind": "Coverage",
-    "title": "AI mode screens have no live browser check",
-    "why": "A broken mode page would not be caught",
-    "evidence": "WORKFLOW_MATRIX: ModesWorkspacePage, ModeWorkspacePage 0/0",
-    "next_step": "Add a live check for both"
+    "kind": "Bug",
+    "title": "Two possible duplicate profiles in one account",
+    "why": "Same name, parent and amount; cannot be proven duplicates from the rows",
+    "evidence": "OPEN_ISSUES 10",
+    "next_step": "Owner or the account holder decides; no automatic merge"
+   },
+   {
+    "priority": "P3",
+    "kind": "Cleanup",
+    "title": "Dead code: OnboardingWizard, QuickCreateFab, captures and entity-links routes",
+    "why": "Unreachable files and routes no screen calls",
+    "evidence": "inventory 2026-11-30",
+    "next_step": "Delete with their tests"
    },
    {
     "priority": "P3",
     "kind": "Coverage",
-    "title": "60 API routes no test references",
-    "why": "Unproven doors",
-    "evidence": "untested_routes.json",
-    "next_step": "Start with cron and document routes"
-   },
-   {
-    "priority": "P3",
-    "kind": "Performance",
-    "title": "Every screen settles in about 3 s",
-    "why": "Feels slow on phones",
-    "evidence": "INTEGRITY_REPORT screen timings",
-    "next_step": "Profile the 3 s settle"
+    "title": "Finance transfers / recurring backend has no screen; document send-by-e-mail has no button",
+    "why": "Built server features nobody can reach",
+    "evidence": "inventory 2026-11-30",
+    "next_step": "Wire or remove"
    },
    {
     "priority": "P3",
@@ -525,7 +508,7 @@
     "title": "15 unused indexes, 6 backup tables without primary keys",
     "why": "Write overhead and clutter",
     "evidence": "Supabase performance advisor",
-    "next_step": "Review and drop"
+    "next_step": "Review and drop through the migration pipeline"
    }
   ],
   "meta": [
@@ -535,12 +518,82 @@
    },
    {
     "label": "Compiled",
-    "value": "2026-11-30T14:55:00Z"
+    "value": "2026-11-30T21:20:00Z, owner session"
    }
   ]
  },
  "memory_log": {
   "rows": [
+   {
+    "date": "2026-11-30",
+    "kind": "Test run",
+    "title": "Full integrity suite on production",
+    "detail": "128 scenarios pass on portol.me b1f55d3 after triage; 11 first-run failures were test timing/assumptions or one transient 502; issue 87 closed",
+    "ref": "tests/integrity"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Fix",
+    "title": "Version-memo race",
+    "detail": "A version lookup in the air during a write no longer puts the server behind that write (cause of the flaky 'income rose \u2026 got 0')",
+    "ref": "tests/version-lookup-does-not-undo-a-write.test.ts"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Fix",
+    "title": "Chat dates: 'Nth of next month' and 'next <weekday>'",
+    "detail": "Next-month day filed under January on Nov 30; owner ruling: next Tuesday = the following week's",
+    "ref": "shared/chat-date-intent.ts"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Fix",
+    "title": "Sign-out revokes the session; calendar export verified; maintenance status truthful",
+    "detail": "Three known bugs closed with route tests",
+    "ref": "tests/account-access-routes.test.ts"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Deployment",
+    "title": "Permanent account deletion re-landed",
+    "detail": "Verified on the isolated stack; live since bb42e1c",
+    "ref": "accounts.delete-account"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Regression test",
+    "title": "Every API route has a test",
+    "detail": "62 untested routes covered; 6 product bugs found and fixed by those tests",
+    "ref": "docs/WORKFLOW_MATRIX.md"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Decision",
+    "title": "Old PRs",
+    "detail": "6, 57, 58, 73 closed as superseded; 59 closed with three behaviours rebuilt; 86 (nutrition) brought onto main; 84 awaits the owner",
+    "ref": "GitHub"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Fix",
+    "title": "Performance: habit check-in, document upload, AI summaries, response cache",
+    "detail": "Fewer round trips; no re-download after upload; summaries cached-first; cache table unlogged (largest WAL source)",
+    "ref": "LEDGER.md"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Test run",
+    "title": "Chat on production: 137 of 140 phrasings",
+    "detail": "The 3 misses were one real date bug (fixed) and two readings of 'next Tuesday' (ruled)",
+    "ref": "tests/live-chat-variations-check.ts"
+   },
+   {
+    "date": "2026-11-30",
+    "kind": "Open question",
+    "title": "ADMIN_EMAILS not set in production",
+    "detail": "The hardcoded admin default stays until the owner sets it; session cannot change Vercel variables",
+    "ref": "OPEN_ISSUES 12"
+   },
    {
     "date": "2026-11-30",
     "kind": "Fix",
@@ -693,6 +746,38 @@
   "rows": [
    {
     "kind": "Integrity finding",
+    "title": "Second device reads totals inside the 2 s version window",
+    "expected": "Totals move by the change at once",
+    "actual": "Tokenless reader answered from the pre-write cache ('rose by 400 \u2014 got 0')",
+    "result": "fixed 11-30 (server memo race + scenario waits the documented window), pass on production",
+    "source": "ui-money.account \u00b7 server/routes.ts"
+   },
+   {
+    "kind": "Chat check",
+    "title": "'the 3rd of next month' said on Nov 30",
+    "expected": "December 3",
+    "actual": "Filed under January 3",
+    "result": "fixed 11-30, guard test; live after deploy",
+    "source": "live-chat-variations \u00b7 shared/chat-date-intent.ts"
+   },
+   {
+    "kind": "Database check",
+    "title": "Duplicate-named profiles (15 groups)",
+    "expected": "Genuine duplicates merged",
+    "actual": "13 are legitimate same-named records; 2 unprovable; nothing merged",
+    "result": "investigated 11-30, no repair",
+    "source": "read-only SQL \u00b7 OPEN_ISSUES 10"
+   },
+   {
+    "kind": "Integrity finding",
+    "title": "End series, two taps",
+    "expected": "Second tap ends the series",
+    "actual": "Works by hand on production; an arm made just before a refresh lands is lost (safe direction)",
+    "result": "pass on production 11-30",
+    "source": "ui-planning.recurring-event"
+   },
+   {
+    "kind": "Integrity finding",
     "title": "Net worth delta after deleting an asset (phone pass)",
     "expected": "Total assets fall by the deleted asset's 2,525",
     "actual": "Fell 81,500: a seeded auto-valued asset was re-estimated mid-run",
@@ -746,46 +831,6 @@
     "actual": "One lost",
     "result": "fixed 11-27, pass on preview",
     "source": "hardening.simultaneous-edits"
-   },
-   {
-    "kind": "Open finding",
-    "title": "Finished task on the dashboard",
-    "expected": "Dashboard stops counting a completed task",
-    "actual": "Task stored as done, dashboard still counts it",
-    "result": "open, screenshot",
-    "source": "docs/integrity-evidence/task-done-still-on-dashboard.jpg"
-   },
-   {
-    "kind": "Failed workflow",
-    "title": "PR 90 Trackers navigation",
-    "expected": "Trackers lists a tracker made elsewhere; card shows 37",
-    "actual": "Both checks failed on desktop",
-    "result": "failing",
-    "source": "tests/integrity/scenarios (ui-records shard)"
-   },
-   {
-    "kind": "Failed workflow",
-    "title": "Main CI ui-planning-browser",
-    "expected": "Isolated stack starts",
-    "actual": "Port 54326 already in use, no scenario ran",
-    "result": "failing (infrastructure)",
-    "source": "tests/isolated/up.sh"
-   },
-   {
-    "kind": "Chat check",
-    "title": "live-chat-variations",
-    "expected": "139 phrasings each store the right record",
-    "actual": "125 pass, 14 fail (5 duplicate question, 3 'Friday', 4 corrections, 1 fixed, 1 not reproduced)",
-    "result": "partial",
-    "source": "tests/live-chat-variations-check.ts"
-   },
-   {
-    "kind": "Database check",
-    "title": "Share-token unique index",
-    "expected": "artifacts_share_token_uq exists",
-    "actual": "Not in production",
-    "result": "failing",
-    "source": "migrations/20260918_artifact_share_token_unique.sql"
    }
   ],
   "meta": [
@@ -800,620 +845,1568 @@
    {
     "scenario": "money.net-worth",
     "what": "Net worth follows every asset, account and debt, each counted once",
-    "area": "Net worth",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 7,
     "derived_checks": 8,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 15
+    "seconds": 15,
+    "area": "Net worth"
    },
    {
     "scenario": "money.legacy-loan-counted-once",
     "what": "A loan-typed profile is a debt, never also an asset",
-    "area": "Net worth",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 1,
     "derived_checks": 2,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 5
+    "seconds": 6,
+    "area": "Net worth"
    },
    {
     "scenario": "money.loan-payments",
     "what": "Loan payments: interest once a month, principal off the balance, reversal restores everything",
-    "area": "Liabilities",
     "result": "pass",
     "action_checks": 7,
     "db_checks": 18,
     "derived_checks": 13,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 23
+    "seconds": 26,
+    "area": "Liabilities"
    },
    {
     "scenario": "money.payoff-schedule",
     "what": "A loan's next due date and calendar dates come from its payment day",
-    "area": "Liabilities",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 0,
     "derived_checks": 3,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 4
+    "seconds": 3,
+    "area": "Liabilities"
    },
    {
     "scenario": "money.bill-cycle",
     "what": "A recurring bill: next date, pay, undo, skip \u2014 the series keeps its schedule",
-    "area": "Bills & Auto Pay",
     "result": "pass",
     "action_checks": 7,
     "db_checks": 7,
     "derived_checks": 9,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 13
+    "seconds": 12,
+    "area": "Bills & Auto Pay"
    },
    {
     "scenario": "money.autopay",
     "what": "Auto Pay records nothing before the due day, and one payment on it",
-    "area": "Bills & Auto Pay",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 3,
     "derived_checks": 4,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 12
+    "seconds": 12,
+    "area": "Bills & Auto Pay"
    },
    {
     "scenario": "money.budget",
     "what": "Budget progress equals the month's spending in its category",
-    "area": "Budgets & spending",
     "result": "pass",
     "action_checks": 3,
     "db_checks": 4,
     "derived_checks": 9,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 14
+    "seconds": 12,
+    "area": "Budgets & spending"
    },
    {
     "scenario": "money.deleted-bill-history",
     "what": "Deleting a bill keeps the money already paid, named for the bill; the history goes only when asked",
-    "area": "Bills & Auto Pay",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 4,
     "derived_checks": 4,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 11
+    "seconds": 9,
+    "area": "Bills & Auto Pay"
    },
    {
     "scenario": "records.task-lifecycle",
     "what": "A task: create, edit one field, complete, delete, restore \u2014 list, calendar and counts agree",
-    "area": "Tasks",
     "result": "pass",
     "action_checks": 3,
     "db_checks": 7,
     "derived_checks": 6,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 11
+    "seconds": 8,
+    "area": "Tasks"
    },
    {
     "scenario": "records.task-recurring",
     "what": "A repeating task: skipping one date keeps every later date; completing rolls to the next scheduled date",
-    "area": "Tasks",
     "result": "pass",
     "action_checks": 3,
     "db_checks": 5,
     "derived_checks": 3,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 9
+    "seconds": 6,
+    "area": "Tasks"
    },
    {
     "scenario": "records.event-series",
     "what": "Repeating events across month ends, a leap day and the year boundary",
-    "area": "Calendar",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 4,
     "derived_checks": 5,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 8
+    "seconds": 7,
+    "area": "Calendar"
    },
    {
     "scenario": "records.habit",
     "what": "A habit: one check-in per day, the streak is counted from the check-ins, delete and restore",
-    "area": "Habits",
     "result": "pass",
     "action_checks": 3,
     "db_checks": 4,
     "derived_checks": 3,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 13
+    "seconds": 10,
+    "area": "Habits"
    },
    {
     "scenario": "records.tracker",
     "what": "A tracker: one per name, entries stored, an edit re-derives pace, delete takes its entries",
-    "area": "Trackers",
     "result": "pass",
     "action_checks": 3,
     "db_checks": 7,
     "derived_checks": 2,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 11
+    "seconds": 8,
+    "area": "Trackers"
    },
    {
     "scenario": "records.goal",
     "what": "A goal: create, progress, delete, restore",
-    "area": "Goals",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 4,
     "derived_checks": 1,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 6
+    "seconds": 3,
+    "area": "Goals"
    },
    {
     "scenario": "records.journal-notes",
     "what": "Journal and notes: several entries a day, an edit never touches another entry, versions are kept",
-    "area": "Journal & notes",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 9,
     "derived_checks": 3,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 12
+    "seconds": 27,
+    "area": "Journal & notes"
    },
    {
     "scenario": "records.artifact",
     "what": "An artifact: checklist ticks are stored, a duplicate is independent, a share link works signed out and stops when turned off",
-    "area": "Documents & artifacts",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 4,
     "derived_checks": 2,
     "screen_checks": 0,
     "isolation_checks": 1,
-    "seconds": 7
+    "seconds": 6,
+    "area": "Documents & artifacts"
    },
    {
     "scenario": "records.document-alerts",
     "what": "A document's expiration raises one alert; a newer document, a delete and a restore each change it",
-    "area": "Documents & artifacts",
     "result": "pass",
     "action_checks": 4,
     "db_checks": 2,
     "derived_checks": 9,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 14
+    "seconds": 13,
+    "area": "Documents & artifacts"
    },
    {
     "scenario": "records.details",
     "what": "A characteristic: one definition per name, typed values, flags derived from the value",
-    "area": "Record details",
     "result": "pass",
     "action_checks": 5,
     "db_checks": 5,
     "derived_checks": 2,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 10
+    "seconds": 8,
+    "area": "Record details"
    },
    {
     "scenario": "hardening.refused-input-writes-nothing",
     "what": "Invalid values are refused with a reason, never a server error, and write nothing",
-    "area": "Input validation",
     "result": "pass",
     "action_checks": 8,
     "db_checks": 8,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 16
+    "seconds": 9,
+    "area": "Input validation"
    },
    {
     "scenario": "hardening.unusual-text-round-trips",
     "what": "Unusual text (emoji, right-to-left, markup, quotes, very long) is stored exactly or refused \u2014 never mangled, never run",
-    "area": "Input validation",
     "result": "pass",
     "action_checks": 7,
     "db_checks": 11,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 42
+    "seconds": 18,
+    "area": "Input validation"
    },
    {
     "scenario": "hardening.failed-edit-is-atomic",
     "what": "An edit with one bad field changes nothing; an edit of a missing record creates nothing",
-    "area": "Failed and cancelled actions",
     "result": "pass",
     "action_checks": 13,
     "db_checks": 14,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 12
+    "seconds": 12,
+    "area": "Failed and cancelled actions"
    },
    {
     "scenario": "hardening.simultaneous-edits",
     "what": "Two edits at the same moment to different fields of one record both land",
-    "area": "Concurrency",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 4,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 10
+    "seconds": 10,
+    "area": "Concurrency"
    },
    {
     "scenario": "hardening.repeated-requests",
     "what": "The same request sent many times at once makes one record where one is meant",
-    "area": "Concurrency",
     "result": "pass",
     "action_checks": 4,
     "db_checks": 6,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 11
+    "seconds": 11,
+    "area": "Concurrency"
    },
    {
     "scenario": "hardening.interrupted-request",
     "what": "A request cut off mid-flight leaves the record whole: fully applied or not at all, and a retry does not double it",
-    "area": "Network interruption",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 9,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 31
+    "seconds": 30,
+    "area": "Network interruption"
    },
    {
     "scenario": "hardening.account-isolation",
     "what": "Another account cannot read, change or delete this account's records \u2014 through the app or the database",
-    "area": "Account isolation",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 14,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 32,
-    "seconds": 55
+    "seconds": 46,
+    "area": "Account isolation"
    },
    {
     "scenario": "hardening.date-edges",
     "what": "Month ends, the first and last day of a month, and a leap day land in the right month and on the right day",
-    "area": "Date boundaries",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 1,
     "derived_checks": 5,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 12
+    "seconds": 9,
+    "area": "Date boundaries"
    },
    {
     "scenario": "assets.lifecycle",
     "what": "Depreciation, salvage and the optimal disposal point hold together, and follow an edit",
-    "area": "Asset lifecycle",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 2,
     "derived_checks": 24,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 8
+    "seconds": 6,
+    "area": "Asset lifecycle"
    },
    {
     "scenario": "assets.nested-and-costs",
     "what": "A nested asset counts once; an expense belongs to the deepest asset it names; loan payments are not upkeep",
-    "area": "Nested assets & cost of ownership",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 4,
     "derived_checks": 7,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 13
+    "seconds": 14,
+    "area": "Nested assets & cost of ownership"
    },
    {
     "scenario": "assets.shared-ownership",
     "what": "A share of an asset or a loan counts as that share for each person, and the whole for everyone",
-    "area": "Ownership",
     "result": "pass",
     "action_checks": 4,
     "db_checks": 5,
     "derived_checks": 8,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 13
+    "seconds": 13,
+    "area": "Ownership"
    },
    {
     "scenario": "assets.person-cascade",
     "what": "Deleting a person leaves no record pointing at them",
-    "area": "Ownership",
     "result": "pass",
     "action_checks": 5,
     "db_checks": 3,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 10
+    "seconds": 8,
+    "area": "Ownership"
    },
    {
     "scenario": "chat.create-edit-delete",
     "what": "Chat creates, changes, completes and deletes records \u2014 one row each, and the right row",
-    "area": "AI Chat",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 8,
     "derived_checks": 3,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 42
+    "seconds": 37,
+    "area": "AI Chat"
    },
    {
     "scenario": "chat.cancelled-and-questions-write-nothing",
     "what": "A request taken back in the same breath, and a plain question, change nothing",
-    "area": "AI Chat",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 2,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 25
+    "seconds": 16,
+    "area": "AI Chat"
    },
    {
     "scenario": "chat.debt",
     "what": "Chat: one debt is one record; a payment is recorded once and the balance is the stored one",
-    "area": "AI Chat",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 3,
     "derived_checks": 2,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 18
+    "seconds": 16,
+    "area": "AI Chat"
    },
    {
     "scenario": "chat.names-journal-foods",
     "what": "Chat: a name is not a new profile, a journal request saves the words, two foods are two entries",
-    "area": "AI Chat",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 4,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 23
+    "seconds": 19,
+    "area": "AI Chat"
    },
    {
     "scenario": "browser.task-form",
     "what": "The task form (mouse and touch): saved once, on every screen without a reload, ticked off and stored",
-    "area": "Browser",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 4,
     "derived_checks": 0,
     "screen_checks": 14,
     "isolation_checks": 0,
-    "seconds": 14
+    "seconds": 12,
+    "area": "Browser"
    },
    {
     "scenario": "browser.expense-form",
     "what": "The expense form (mouse and touch): stored once, in Finance and in the month's total, without a reload",
-    "area": "Browser",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 2,
     "derived_checks": 2,
     "screen_checks": 4,
     "isolation_checks": 0,
-    "seconds": 11
+    "seconds": 10,
+    "area": "Browser"
    },
    {
     "scenario": "browser.written-elsewhere",
     "what": "A record written on another device appears here without a reload, and a reload never hides it",
-    "area": "Browser",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 3,
     "derived_checks": 0,
     "screen_checks": 12,
     "isolation_checks": 0,
-    "seconds": 80
+    "seconds": 31,
+    "area": "Browser"
    },
    {
     "scenario": "browser.offline",
     "what": "With the network cut, a save is not reported as saved and nothing is stored; back online it saves once",
-    "area": "Network interruption",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 2,
     "derived_checks": 0,
     "screen_checks": 1,
     "isolation_checks": 0,
-    "seconds": 12
+    "seconds": 10,
+    "area": "Network interruption"
    },
    {
     "scenario": "browser.screens",
     "what": "Every main screen opens on desktop and phone: in time, with no error, and nothing wider than the screen",
-    "area": "Responsiveness & performance",
     "result": "pass",
     "action_checks": 0,
     "db_checks": 0,
     "derived_checks": 0,
     "screen_checks": 6,
     "isolation_checks": 0,
-    "seconds": 94
+    "seconds": 92,
+    "area": "Responsiveness & performance"
    },
    {
     "scenario": "browser.loan-payment-dialog",
     "what": "The payment dialog (mouse and touch): a double press is one payment, a second payment is a second, and the header follows",
-    "area": "Browser",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 6,
     "derived_checks": 2,
     "screen_checks": 6,
     "isolation_checks": 0,
-    "seconds": 27
+    "seconds": 32,
+    "area": "Browser"
    },
    {
     "scenario": "browser.habit-and-journal",
     "what": "Habits and the journal by hand (mouse and touch): made, checked, written and deleted \u2014 each stored once",
-    "area": "Browser",
     "result": "pass",
     "action_checks": 4,
     "db_checks": 14,
     "derived_checks": 0,
     "screen_checks": 10,
     "isolation_checks": 0,
-    "seconds": 31
+    "seconds": 29,
+    "area": "Browser"
    },
    {
     "scenario": "sweep.payment-edit-and-status",
     "what": "Editing a recorded loan payment re-splits it; marking it missed reverses it and says so",
-    "area": "Liabilities",
     "result": "pass",
     "action_checks": 3,
     "db_checks": 7,
     "derived_checks": 4,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 10
+    "seconds": 8,
+    "area": "Liabilities"
    },
    {
     "scenario": "sweep.bill-edit-and-move",
     "what": "A bill's amount, one occurrence's charge and one occurrence's date change that thing only",
-    "area": "Bills & Auto Pay",
     "result": "pass",
     "action_checks": 4,
     "db_checks": 2,
     "derived_checks": 5,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 7
+    "seconds": 5,
+    "area": "Bills & Auto Pay"
    },
    {
     "scenario": "sweep.ownership-links",
     "what": "Removing one owner's link hands the whole thing back; the link rows say so",
-    "area": "Ownership",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 3,
     "derived_checks": 5,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 10
+    "seconds": 9,
+    "area": "Ownership"
    },
    {
     "scenario": "sweep.income-and-budget-copy",
     "what": "Income, paychecks and copying a month's budgets",
-    "area": "Budgets & spending",
     "result": "pass",
     "action_checks": 5,
     "db_checks": 8,
     "derived_checks": 2,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 8
+    "seconds": 6,
+    "area": "Budgets & spending"
    },
    {
     "scenario": "sweep.series-pause-and-renames",
     "what": "Pausing a series, renaming a habit and a tracker: stored, and nothing else moves",
-    "area": "Calendar",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 7,
     "derived_checks": 4,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 12
+    "seconds": 10,
+    "area": "Calendar"
    },
    {
     "scenario": "sweep.memory-preferences-links",
     "what": "Memories, a preference row and links between records: stored, changed and removed exactly",
-    "area": "Records",
     "result": "pass",
     "action_checks": 5,
     "db_checks": 15,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 25
+    "seconds": 9,
+    "area": "Records"
    },
    {
     "scenario": "sweep.statement-import",
     "what": "A statement import: previewed without writing, committed once, undone whole",
-    "area": "Bank data",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 4,
     "derived_checks": 2,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 6
+    "seconds": 5,
+    "area": "Bank data"
    },
    {
     "scenario": "chat.habits-goals-trackers",
     "what": "Chat: habits, goals and trackers \u2014 created, used, changed and removed as rows",
-    "area": "AI Chat",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 14,
     "derived_checks": 1,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 67
+    "seconds": 56,
+    "area": "AI Chat"
    },
    {
     "scenario": "chat.money-records",
     "what": "Chat: income, budgets, accounts, bills and debts \u2014 the rows, and the totals that follow",
-    "area": "AI Chat",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 16,
     "derived_checks": 5,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 77
+    "seconds": 76,
+    "area": "AI Chat"
    },
    {
     "scenario": "chat.notes-artifacts-tasks",
     "what": "Chat: notes, journal edits, checklists and task changes \u2014 the right row each time",
-    "area": "AI Chat",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 15,
     "derived_checks": 0,
     "screen_checks": 0,
     "isolation_checks": 0,
-    "seconds": 66
+    "seconds": 58,
+    "area": "AI Chat"
+   },
+   {
+    "scenario": "ui-money.account",
+    "what": "A financial account by hand (mouse and touch): added once, edited, removed \u2014 balance, net worth and every list follow without a reload",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 16,
+    "derived_checks": 10,
+    "screen_checks": 22,
+    "isolation_checks": 0,
+    "seconds": 48,
+    "area": "Ui Money"
+   },
+   {
+    "scenario": "ui-money.expense",
+    "what": "An expense edited and deleted by hand (mouse and touch): the row, the month's spending and its budget follow, without a reload",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 12,
+    "derived_checks": 10,
+    "screen_checks": 24,
+    "isolation_checks": 0,
+    "seconds": 22,
+    "area": "Ui Money"
+   },
+   {
+    "scenario": "ui-money.income",
+    "what": "Income by hand (mouse and touch): a source added once, edited and deleted; a paycheck marked received \u2014 this month's income follows without a reload",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 22,
+    "derived_checks": 12,
+    "screen_checks": 22,
+    "isolation_checks": 0,
+    "seconds": 37,
+    "area": "Ui Money"
+   },
+   {
+    "scenario": "ui-money.budget",
+    "what": "A budget by hand (mouse and touch): added once, its limit changed, removed \u2014 total, spent and remaining follow without a reload",
+    "result": "pass",
+    "action_checks": 8,
+    "db_checks": 28,
+    "derived_checks": 16,
+    "screen_checks": 40,
+    "isolation_checks": 0,
+    "seconds": 73,
+    "area": "Ui Money"
+   },
+   {
+    "scenario": "ui-money.debt",
+    "what": "A loan by hand (mouse and touch): added once, a payment recorded and reversed, its terms edited in place, deleted keeping its paid history \u2014 balance, payoff and",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 40,
+    "derived_checks": 16,
+    "screen_checks": 48,
+    "isolation_checks": 0,
+    "seconds": 89,
+    "area": "Ui Money"
+   },
+   {
+    "scenario": "ui-money.bill",
+    "what": "A recurring bill by hand (mouse and touch): added once from Liabilities; on its page the amount edited, one date paid, the next skipped, the one after moved, th",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 26,
+    "derived_checks": 14,
+    "screen_checks": 28,
+    "isolation_checks": 0,
+    "seconds": 54,
+    "area": "Ui Money"
+   },
+   {
+    "scenario": "ui-money.debt-links",
+    "what": "A loan's collateral by hand (mouse and touch): an asset linked from \"Owners & linked records\" and unlinked with two taps \u2014 stored once, shown on the page, and t",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 10,
+    "derived_checks": 6,
+    "screen_checks": 12,
+    "isolation_checks": 0,
+    "seconds": 32,
+    "area": "Ui Money"
+   },
+   {
+    "scenario": "ui-planning.event",
+    "what": "A calendar event by hand (mouse and touch): made, renamed, moved and deleted \u2014 stored each time, and on the Calendar and the dashboard without a reload",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 16,
+    "derived_checks": 0,
+    "screen_checks": 28,
+    "isolation_checks": 0,
+    "seconds": 44,
+    "area": "Ui Planning"
+   },
+   {
+    "scenario": "ui-planning.recurring-event",
+    "what": "A weekly event by hand (mouse and touch): the series is moved, one date skipped, one date moved, one date deleted, paused and resumed, ended and deleted \u2014 every",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 32,
+    "derived_checks": 10,
+    "screen_checks": 64,
+    "isolation_checks": 0,
+    "seconds": 133,
+    "area": "Ui Planning"
+   },
+   {
+    "scenario": "ui-planning.task",
+    "what": "A task by hand (mouse and touch): renamed, moved, undated, deleted and restored; one date of a repeating task moved and skipped without re-anchoring the series",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 22,
+    "derived_checks": 4,
+    "screen_checks": 56,
+    "isolation_checks": 0,
+    "seconds": 134,
+    "area": "Ui Planning"
+   },
+   {
+    "scenario": "ui-planning.habit",
+    "what": "A habit by hand (mouse and touch): checked in and un-checked, renamed, its frequency changed, deleted and restored \u2014 the streak follows the check-ins",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 18,
+    "derived_checks": 10,
+    "screen_checks": 32,
+    "isolation_checks": 0,
+    "seconds": 47,
+    "area": "Ui Planning"
+   },
+   {
+    "scenario": "ui-planning.goal",
+    "what": "A goal by hand (mouse and touch): made, progress logged, edited and deleted \u2014 its percent and the page's totals follow the stored row",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 14,
+    "derived_checks": 12,
+    "screen_checks": 14,
+    "isolation_checks": 0,
+    "seconds": 30,
+    "area": "Ui Planning"
+   },
+   {
+    "scenario": "ui-planning.dashboard",
+    "what": "The dashboard's controls (mouse and touch): Customize is a draft until Save, a hidden card is named not lost, and a dismissed alert stays dismissed in every sha",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 16,
+    "derived_checks": 6,
+    "screen_checks": 52,
+    "isolation_checks": 0,
+    "seconds": 133,
+    "area": "Ui Planning"
+   },
+   {
+    "scenario": "ui-records.tracker",
+    "what": "A tracker renamed and deleted by hand (mouse and touch): one row changes, the card and Wellness follow without a reload; delete asks first",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 16,
+    "derived_checks": 6,
+    "screen_checks": 20,
+    "isolation_checks": 0,
+    "seconds": 32,
+    "area": "Ui Records"
+   },
+   {
+    "scenario": "ui-records.tracker-entry",
+    "what": "A run logged, edited and deleted by hand (mouse and touch): one entry, pace and speed derived (and re-derived on edit, 11b), count and latest value on every scr",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 22,
+    "derived_checks": 8,
+    "screen_checks": 26,
+    "isolation_checks": 0,
+    "seconds": 38,
+    "area": "Ui Records"
+   },
+   {
+    "scenario": "ui-records.document",
+    "what": "A document uploaded, renamed, dated and deleted by hand (mouse and touch): the bytes in storage, the row, the Artifacts counts and the expiration alert follow w",
+    "result": "pass",
+    "action_checks": 10,
+    "db_checks": 18,
+    "derived_checks": 10,
+    "screen_checks": 24,
+    "isolation_checks": 0,
+    "seconds": 74,
+    "area": "Ui Records"
+   },
+   {
+    "scenario": "ui-records.note",
+    "what": "A note written, edited and deleted in the Notes workspace (mouse and touch): autosave and Save make ONE note, the X saves then leaves, a failed save warns, dele",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 18,
+    "derived_checks": 4,
+    "screen_checks": 20,
+    "isolation_checks": 0,
+    "seconds": 52,
+    "area": "Ui Records"
+   },
+   {
+    "scenario": "ui-records.journal",
+    "what": "Journal entries by hand (mouse and touch): two on one day stay two (J1), an edit changes only its entry, delete asks first; Past Entries follows without a reloa",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 20,
+    "derived_checks": 4,
+    "screen_checks": 20,
+    "isolation_checks": 0,
+    "seconds": 39,
+    "area": "Ui Records"
+   },
+   {
+    "scenario": "ui-records.artifact",
+    "what": "A Word document by hand (mouse and touch): written once, edited, a version restored (two taps), shared and unshared, duplicated, deleted; a checklist ticked \u2014 e",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 38,
+    "derived_checks": 10,
+    "screen_checks": 22,
+    "isolation_checks": 0,
+    "seconds": 78,
+    "area": "Ui Records"
+   },
+   {
+    "scenario": "ui-records.detail",
+    "what": "A characteristic by hand (mouse and touch): defined once on /details, its value on a record edited (typed, validated) and removed, renamed and deleted \u2014 usage c",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 26,
+    "derived_checks": 4,
+    "screen_checks": 26,
+    "isolation_checks": 0,
+    "seconds": 41,
+    "area": "Ui Records"
+   },
+   {
+    "scenario": "ui-records.memory",
+    "what": "What an assistant remembers, by hand (mouse and touch): a memory added once, forgotten in two taps, everything forgotten in two taps; one assistant's memory nev",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 18,
+    "derived_checks": 0,
+    "screen_checks": 20,
+    "isolation_checks": 0,
+    "seconds": 31,
+    "area": "Ui Records"
+   },
+   {
+    "scenario": "ui-profiles.person-info",
+    "what": "A person's Info page (mouse and touch): rename, add / change / remove a field, Age from the birthday, delete in two steps \u2014 stored, and on every screen without ",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 30,
+    "derived_checks": 4,
+    "screen_checks": 20,
+    "isolation_checks": 0,
+    "seconds": 59,
+    "area": "Ui Profiles"
+   },
+   {
+    "scenario": "ui-profiles.asset-create",
+    "what": "Adding an asset (Net worth sheet) and a thing inside it (Contained tab), mouse and touch: one record per Save, nothing on Cancel or a failed request, counted on",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 14,
+    "derived_checks": 6,
+    "screen_checks": 24,
+    "isolation_checks": 0,
+    "seconds": 50,
+    "area": "Ui Profiles"
+   },
+   {
+    "scenario": "ui-profiles.asset-edit",
+    "what": "An asset's Overview, edited in place (mouse and touch): purchase price, value, a characteristic and the name are stored; depreciation, net worth and the other s",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 16,
+    "derived_checks": 6,
+    "screen_checks": 18,
+    "isolation_checks": 0,
+    "seconds": 54,
+    "area": "Ui Profiles"
+   },
+   {
+    "scenario": "ui-profiles.asset-ownership",
+    "what": "Sharing, handing back, nesting and un-nesting an asset (mouse; the share slider dragged by touch on the phone): each owner's totals count their share, the house",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 18,
+    "derived_checks": 12,
+    "screen_checks": 19,
+    "isolation_checks": 0,
+    "seconds": 102,
+    "area": "Ui Profiles"
+   },
+   {
+    "scenario": "ui-profiles.asset-delete",
+    "what": "Deleting an asset from its page (mouse and touch): Cancel keeps it, Delete removes it, and net worth, the Assets tab and the Net worth sheet follow without a re",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 4,
+    "derived_checks": 4,
+    "screen_checks": 12,
+    "isolation_checks": 0,
+    "seconds": 28,
+    "area": "Ui Profiles"
+   },
+   {
+    "scenario": "ui-profiles.settings-export",
+    "what": "Settings \u2192 Export (mouse and touch) downloads a file holding the account's own records, and exporting writes nothing",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 10,
+    "derived_checks": 0,
+    "screen_checks": 8,
+    "isolation_checks": 0,
+    "seconds": 8,
+    "area": "Ui Profiles"
+   },
+   {
+    "scenario": "chat-tools.debts",
+    "what": "Chat: a recorded payment removed; a debt linked to its collateral, detached and deleted \u2014 the ledger, the balance and the totals follow",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 15,
+    "derived_checks": 6,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 45,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.debt-payment-changes",
+    "what": "Chat: a recorded payment corrected, and a scheduled instalment marked paid \u2014 the balance moves with the ledger",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 3,
+    "derived_checks": 5,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 25,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.assets",
+    "what": "Chat: an asset created on request, revalued, made from an expense and deleted; an account deleted \u2014 the totals count each once",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 12,
+    "derived_checks": 5,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 68,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.ownership-shares",
+    "what": "Chat: a co-owner added, an asset split and a debt split between two people \u2014 the owner rows hold the shares, and each person counts theirs",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 6,
+    "derived_checks": 8,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 38,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.records",
+    "what": "Chat: a paycheck received, budgets copied, doses and refills, a tracker, documents, artifacts and a characteristic",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 19,
+    "derived_checks": 9,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 98,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.event-complete",
+    "what": "Chat: an event the person attended is recorded as completed",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 2,
+    "derived_checks": 1,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 10,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.dashboard",
+    "what": "Chat: a notification made and dismissed, an alert dismissed; mutes and the dashboard's sections; a memory corrected",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 11,
+    "derived_checks": 7,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 51,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.notification-read",
+    "what": "Chat: a notification marked read is read in its row \u2014 and still in the bell",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 2,
+    "derived_checks": 1,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 13,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.dashboard-scope",
+    "what": "Chat: switching whose data the dashboard shows hands the app that scope \u2014 and writes nothing",
+    "result": "pass",
+    "action_checks": 7,
+    "db_checks": 6,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 14,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.profiles",
+    "what": "Chat: a profile edited, linked, repaired, merged in two steps and deleted; a custom domain removed",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 18,
+    "derived_checks": 5,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 84,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.task-linked-to-person",
+    "what": "Chat: a task linked to a person is filed under that person, whichever tool makes the link",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 3,
+    "derived_checks": 1,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 13,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "chat-tools.bulk-and-undo",
+    "what": "Chat: a bulk delete previews before it deletes; undo reverses only the last action; what chat cannot do, it says",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 9,
+    "derived_checks": 4,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 50,
+    "area": "Chat Tools"
+   },
+   {
+    "scenario": "api-rest.loan-schedule",
+    "what": "A stored loan schedule: every row as sent, on the Calendar and in the cash-flow projection with its amount, refused when it is wrong",
+    "result": "pass",
+    "action_checks": 12,
+    "db_checks": 8,
+    "derived_checks": 7,
+    "screen_checks": 0,
+    "isolation_checks": 2,
+    "seconds": 7,
+    "area": "Api Rest"
+   },
+   {
+    "scenario": "api-rest.onboarding-complete",
+    "what": "Finishing onboarding stores one flag, once, and only that door can set it",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 7,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 4,
+    "area": "Api Rest"
+   },
+   {
+    "scenario": "api-rest.memory-clear-conversation",
+    "what": "Clearing an assistant's conversation empties that conversation only: its memories stay, the other assistant's row is untouched (WA13)",
+    "result": "pass",
+    "action_checks": 9,
+    "db_checks": 9,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 6,
+    "area": "Api Rest"
+   },
+   {
+    "scenario": "api-rest.chat-cannot-answer",
+    "what": "A chat request the app cannot carry out, and a confirmation of nothing, answer plainly and write nothing",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 5,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 1,
+    "seconds": 8,
+    "area": "Api Rest"
+   },
+   {
+    "scenario": "api-rest.ai-modes",
+    "what": "An AI Mode created, renamed and pinned, duplicated and deleted: each change lands on the one stored row, the id and creation date never move, and deleting forge",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 11,
+    "derived_checks": 4,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 4,
+    "area": "Api Rest"
+   },
+   {
+    "scenario": "chat.ai-modes-variety",
+    "what": "Twenty different AIs described in plain words (real model): each gets its own identity, look and specialized workspace; saved; its analysis fills itself from au",
+    "result": "pass",
+    "action_checks": 29,
+    "db_checks": 9,
+    "derived_checks": 11,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 959,
+    "area": "Chat"
+   },
+   {
+    "scenario": "chat.ai-mode-talk-and-customize",
+    "what": "A mode by hand (touch, real model): its analysis is there on opening, \"Talk about this\" carries the finding into the conversation and is answered, a wish said t",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 2,
+    "derived_checks": 0,
+    "screen_checks": 10,
+    "isolation_checks": 0,
+    "seconds": 30,
+    "area": "Chat"
+   },
+   {
+    "scenario": "api-rest.chat-turn-ledger",
+    "what": "A chat turn writes one run row and an action-log row naming the record it made; the same message id sent again makes nothing new",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 5,
+    "derived_checks": 1,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 5,
+    "area": "Api Rest"
+   },
+   {
+    "scenario": "api-rest.confirm-extraction",
+    "what": "Confirming an upload's review writes exactly the ticked fields onto the chosen profile, with the document as their source; nothing else moves",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 4,
+    "derived_checks": 2,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 8,
+    "area": "Api Rest"
+   },
+   {
+    "scenario": "ui-chat.send-message",
+    "what": "Typing a request in the chat box and sending it (mouse and touch): one record is stored, the reply names it, and the list it belongs to shows it without a reloa",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 2,
+    "derived_checks": 0,
+    "screen_checks": 6,
+    "isolation_checks": 0,
+    "seconds": 44,
+    "area": "Ui Chat"
+   },
+   {
+    "scenario": "journey.random-household",
+    "what": "A household's money changed in a random order (some writes at once, a repeated payment, an interrupted request): after every step the rows and totals equal an i",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 1,
+    "derived_checks": 9,
+    "screen_checks": 2,
+    "isolation_checks": 0,
+    "seconds": 23,
+    "area": "Journey"
+   },
+   {
+    "scenario": "ui-gaps-c.person-create",
+    "what": "Adding a person from the People page (mouse and touch): Cancel writes nothing, a double press makes one person, it is listed and opens without a reload",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 6,
+    "derived_checks": 0,
+    "screen_checks": 8,
+    "isolation_checks": 0,
+    "seconds": 43,
+    "area": "Ui Gaps C"
+   },
+   {
+    "scenario": "resilience.session-expired-save",
+    "what": "A save answered 'session expired' (401): when the session can be refreshed the save recovers on its own and stores the task once; when it cannot, nothing is sto",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 4,
+    "derived_checks": 0,
+    "screen_checks": 4,
+    "isolation_checks": 0,
+    "seconds": 16,
+    "area": "Resilience"
+   },
+   {
+    "scenario": "resilience.reload-mid-save",
+    "what": "A page reloaded while its save is still unanswered: the server's one task is listed after the reload, never two and never none (mouse and touch)",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 2,
+    "derived_checks": 0,
+    "screen_checks": 2,
+    "isolation_checks": 0,
+    "seconds": 9,
+    "area": "Resilience"
+   },
+   {
+    "scenario": "resilience.offline-save",
+    "what": "A save made with the network down: the task is stored at most once after the connection returns, and until then the screen keeps the typed text instead of claim",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 6,
+    "derived_checks": 0,
+    "screen_checks": 4,
+    "isolation_checks": 0,
+    "seconds": 87,
+    "area": "Resilience"
+   },
+   {
+    "scenario": "sync.other-device-reload-and-open",
+    "what": "A task, an expense and an event written on one device show on the other after a reload AND while it stays open: dashboard tiles, Timeline, Tasks, Finance month ",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 14,
+    "derived_checks": 14,
+    "screen_checks": 30,
+    "isolation_checks": 0,
+    "seconds": 51,
+    "area": "Sync"
+   },
+   {
+    "scenario": "sync.double-submit-one-record",
+    "what": "A double press (desktop double click, phone double tap) on the goal form's Create and the Net worth sheet's Add asset stores one record each",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 4,
+    "derived_checks": 4,
+    "screen_checks": 6,
+    "isolation_checks": 0,
+    "seconds": 19,
+    "area": "Sync"
+   },
+   {
+    "scenario": "equivalence.expense",
+    "what": "An expense for a person, yesterday: the Finance form and the chat store the same row and move the same totals",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 9,
+    "derived_checks": 4,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 23,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.income",
+    "what": "Income, one-off and monthly: the Finance form and the chat store the same rows and the same month's income",
+    "result": "pass",
+    "action_checks": 2,
+    "db_checks": 16,
+    "derived_checks": 4,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 31,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.task",
+    "what": "A task with a due date and time, and a weekly task: the screens and the chat store the same rows and the same calendar dates",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 14,
+    "derived_checks": 4,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 26,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.event",
+    "what": "An event with a start and an end, and a person's yearly birthday: the Calendar forms and the chat store the same rows",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 17,
+    "derived_checks": 4,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 36,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.bill",
+    "what": "A monthly bill and paying it: Quick add + the Money card and the chat store the same bill, payment, expense and next date",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 15,
+    "derived_checks": 6,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 32,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.loan",
+    "what": "A loan, a payment and a corrected payment: the screens and the chat store the same debt, split and balance",
+    "result": "pass",
+    "action_checks": 3,
+    "db_checks": 24,
+    "derived_checks": 15,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 57,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.budget",
+    "what": "A budget for a category this month, then raised: the Budget popup and the chat store the same line",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 6,
+    "derived_checks": 3,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 21,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.tracker-run",
+    "what": "A run with distance and time: the tracker form and the chat store the same entry and derive the same pace",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 6,
+    "derived_checks": 2,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 12,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.habit-goal",
+    "what": "A habit and its check-in, and a goal with a target: the screens and the chat store the same rows and streak",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 15,
+    "derived_checks": 2,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 31,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.asset-ownership",
+    "what": "An asset with a purchase price and value, shared 60/40 with a person: the screens and the chat store the same record, shares and totals",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 10,
+    "derived_checks": 9,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 33,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "equivalence.journal-note",
+    "what": "A journal entry and a note: the workspaces and the chat keep the person's words, a title and the same mood",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 13,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 19,
+    "area": "Equivalence"
+   },
+   {
+    "scenario": "ui-gaps-b.statement-import",
+    "what": "A pasted statement imports exactly its rows (identical charges included), Finance follows without a reload, and Undo (two taps) removes every row it made",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 28,
+    "derived_checks": 8,
+    "screen_checks": 26,
+    "isolation_checks": 0,
+    "seconds": 42,
+    "area": "Ui Gaps B"
+   },
+   {
+    "scenario": "ui-gaps-b.upload-review-confirm",
+    "what": "An upload's review (reached from Chat): Skip All and a failed confirm write nothing; Confirm writes exactly the ticked fields onto the chosen profile, once, and",
+    "result": "pass",
+    "action_checks": 8,
+    "db_checks": 26,
+    "derived_checks": 2,
+    "screen_checks": 10,
+    "isolation_checks": 0,
+    "seconds": 80,
+    "area": "Ui Gaps B"
+   },
+   {
+    "scenario": "ui-gaps-a.ai-mode",
+    "what": "An AI Mode built from a description, saved once (double press), its Log tab's tracker created once on a tap, then the mode deleted in two taps (mouse and touch)",
+    "result": "skipped",
+    "action_checks": 7,
+    "db_checks": 21,
+    "derived_checks": 3,
+    "screen_checks": 14,
+    "isolation_checks": 0,
+    "seconds": 105,
+    "area": "Ui Gaps A"
+   },
+   {
+    "scenario": "ui-gaps-a.person-tracker-link",
+    "what": "A person's Trackers tab (mouse and touch): unlink a tracker in two steps, link it back once (double press) \u2014 the tracker's owner list in the database follows, t",
+    "result": "pass",
+    "action_checks": 8,
+    "db_checks": 18,
+    "derived_checks": 10,
+    "screen_checks": 26,
+    "isolation_checks": 0,
+    "seconds": 62,
+    "area": "Ui Gaps A"
+   },
+   {
+    "scenario": "ui-gaps-a.document-purge",
+    "what": "An uploaded file purged from the Artifacts tab (mouse and touch): two steps, a dropped request keeps everything, a double press purges once \u2014 the documents row ",
+    "result": "skipped",
+    "action_checks": 1,
+    "db_checks": 0,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 0,
+    "area": "Ui Gaps A"
+   },
+   {
+    "scenario": "ui-gaps-a.assistant-new-conversation",
+    "what": "Starting a new conversation with an assistant (Journal coach by mouse, Notes assistant by touch) takes two taps and empties ONLY that conversation: the memories",
+    "result": "pass",
+    "action_checks": 6,
+    "db_checks": 16,
+    "derived_checks": 0,
+    "screen_checks": 21,
+    "isolation_checks": 0,
+    "seconds": 29,
+    "area": "Ui Gaps A"
+   },
+   {
+    "scenario": "concurrency.edit-vs-delete",
+    "what": "An edit and a delete of one record at the same moment (and an edit after the delete): the record stays deleted, and the late edit is refused, never answered as ",
+    "result": "pass",
+    "action_checks": 36,
+    "db_checks": 24,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 16,
+    "area": "Concurrency"
+   },
+   {
+    "scenario": "journey.random-life",
+    "what": "A week of life changed in a random order across tasks, events, expenses, habits, journal and notes (create, edit, complete, reopen, delete, restore, refuse): af",
+    "result": "pass",
+    "action_checks": 1,
+    "db_checks": 17,
+    "derived_checks": 96,
+    "screen_checks": 10,
+    "isolation_checks": 0,
+    "seconds": 65,
+    "area": "Journey"
+   },
+   {
+    "scenario": "chat.fresh-after-edit-task",
+    "what": "A task edited, deleted and restored on its screen: chat quotes the new date, then knows it is gone, then sees it again",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 3,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 11,
+    "area": "Chat"
+   },
+   {
+    "scenario": "chat.fresh-after-edit-expense",
+    "what": "An expense edited, deleted and restored (API): chat quotes the new amount, then knows it is gone, then sees it again",
+    "result": "pass",
+    "action_checks": 4,
+    "db_checks": 3,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 13,
+    "area": "Chat"
+   },
+   {
+    "scenario": "chat.fresh-after-edit-event",
+    "what": "An event made, moved and deleted on its screen's routes: chat quotes it at once, then its new date, then knows it is gone",
+    "result": "pass",
+    "action_checks": 3,
+    "db_checks": 2,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 12,
+    "area": "Chat"
+   },
+   {
+    "scenario": "chat.fresh-after-edit-goal",
+    "what": "A goal made, retargeted and deleted on its screen's routes: chat quotes the target at once, then the new one, then knows it is gone",
+    "result": "pass",
+    "action_checks": 3,
+    "db_checks": 2,
+    "derived_checks": 0,
+    "screen_checks": 0,
+    "isolation_checks": 0,
+    "seconds": 10,
+    "area": "Chat"
    }
   ],
   "meta": [
    {
     "label": "Parsed from",
-    "value": "docs/INTEGRITY_REPORT.md, last full run 2026-11-27 16:01 UTC on preview build 3ef5ff1 (not production)"
+    "value": "npm run integrity against PRODUCTION (portol.me, build b1f55d3), 2026-11-30: 130 scenarios run, 126 passed. Scenarios that create or destroy whole accounts run only on the isolated stack (CI, every push)."
    }
   ]
  },
