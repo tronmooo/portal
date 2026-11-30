@@ -33,7 +33,7 @@ vi.mock("@/lib/queryClient", async () => {
 
 import { ArtifactViewer } from "../client/src/components/artifacts/ArtifactViewer";
 import { ArtifactPanel } from "../client/src/components/ArtifactPanel";
-import ArtifactsPage, { rowWhen } from "../client/src/pages/artifacts";
+import ArtifactsPage, { rowWhen, groupByOwner, rowTypeLabel } from "../client/src/pages/artifacts";
 import { artifactFile, artifactPlainText, sheetToCsv } from "../client/src/lib/artifact-share";
 
 const writes = () => calls.filter((c) => c.method !== "GET");
@@ -185,26 +185,58 @@ describe("the Artifacts tab", () => {
   });
 });
 
-describe("the List view (owner's design, 2026-11-26)", () => {
+describe("the List view (owner's design, 2026-11-30: the Documents table, grouped by person)", () => {
   const PDF = {
-    id: "d-pdf", name: "Resume.pdf", title: "Résumé", type: "other", mimeType: "application/pdf",
-    createdAt: "2026-11-25T22:42:00.000Z", linkedProfiles: [], extractedData: { name: "Avery Chen" }, tags: ["plan", "career"], hasFile: true,
+    id: "d-pdf", name: "Resume.pdf", title: "Résumé", type: "insurance_card", mimeType: "application/pdf",
+    createdAt: "2026-11-25T22:42:00.000Z", linkedProfiles: ["p-sam"], extractedData: { name: "Avery Chen" }, tags: ["plan", "career"], hasFile: true,
   };
+  const PROFILES = [
+    { id: "p-self", type: "self", name: "Robin Self" },
+    { id: "p-sam", type: "person", name: "Sam Lee" },
+  ];
   beforeEach(() => {
     try { localStorage.setItem("portol_artifacts_view", "list"); } catch { /* jsdom */ }
-    respond = (_m, url) => (url === "/api/artifacts" ? [{ ...MARKDOWN, source: "chat", tags: ["sleep", "energy"] }] : url === "/api/documents" ? [PDF] : []);
+    respond = (_m, url) => (url === "/api/artifacts" ? [{ ...MARKDOWN, source: "chat", tags: ["sleep", "energy"] }]
+      : url === "/api/documents" ? [PDF]
+      : url === "/api/profiles" ? PROFILES : []);
   });
   afterEach(() => { try { localStorage.removeItem("portol_artifacts_view"); } catch { /* jsdom */ } });
 
-  it("each row names its kind, format and time, shows its tags and a Send button", async () => {
+  it("groups rows under each person with a count, then name · TYPE · date · delete", async () => {
     mount(<ArtifactsPage />);
     const row = await screen.findByTestId("artifact-card-d-pdf");
-    expect(within(row).getByTestId("artifact-row-meta-d-pdf").textContent).toMatch(/^Document · PDF · /);
-    expect(within(row).getAllByText("#plan").length).toBeGreaterThan(0);
-    expect(within(row).getAllByText("Send").length).toBeGreaterThan(0);
-    const note = screen.getByTestId("artifact-card-md-1");
-    expect(within(note).getByTestId("artifact-row-meta-md-1").textContent).toMatch(/^AI Note · /);
-    expect(screen.getAllByText(/Gallery shows larger previews/).length).toBeGreaterThan(0);
+    const sam = await screen.findByTestId("artifacts-list-group-Sam Lee");
+    expect(within(sam).getByText("1 item")).toBeTruthy();
+    expect(within(sam).getByTestId("artifact-card-d-pdf")).toBe(row);
+    expect(within(row).getByTestId("artifact-row-type-d-pdf").textContent).toBe("insurance_card");
+    expect(within(row).getByTestId("artifact-row-date-d-pdf").textContent).toBe(new Date(PDF.createdAt).toLocaleDateString());
+    // An item with no owner is the account holder's, listed first.
+    const self = screen.getByTestId("artifacts-list-group-Robin Self");
+    expect(within(self).getByTestId("artifact-card-md-1")).toBeTruthy();
+    const groups = screen.getAllByTestId(/^artifacts-list-group-/).map((g) => g.getAttribute("data-testid"));
+    expect(groups).toEqual(["artifacts-list-group-Robin Self", "artifacts-list-group-Sam Lee"]);
+    // No preview thumbnails in the table.
+    expect(within(row).queryByTestId("doc-thumb-d-pdf")).toBeNull();
+  });
+
+  it("the row's delete asks first and deletes nothing on the first tap (Rule 8)", async () => {
+    mount(<ArtifactsPage />);
+    const row = await screen.findByTestId("artifact-card-d-pdf");
+    fireEvent.click(within(row).getByTestId("button-row-delete-d-pdf"));
+    await screen.findByRole("alertdialog");
+    expect(writes()).toEqual([]);
+  });
+
+  it("groups and labels by the same rule", () => {
+    const base = { title: "x", typeLabel: "", date: "", preview: "", profileName: "", tags: [] } as any;
+    const g = groupByOwner([
+      { ...base, id: "1", type: "document", owners: ["Zed"], source: { type: "receipt" } },
+      { ...base, id: "2", type: "document", owners: [], source: { type: "citation" } },
+      { ...base, id: "3", type: "document", owners: ["Amy"], source: {} },
+    ], "Me");
+    expect(g.map((x) => x.name)).toEqual(["Me", "Amy", "Zed"]);
+    expect(rowTypeLabel(g[0].items[0])).toBe("citation");
+    expect(rowTypeLabel({ ...base, id: "4", type: "scan", owners: [], source: {} })).toBe("scan");
   });
 
   it("a file preview downloads nothing until its row is on screen, and opening the list writes nothing", async () => {

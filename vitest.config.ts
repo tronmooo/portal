@@ -496,6 +496,7 @@ export default defineConfig({
       'tests/public-auth-ui.dom.test.tsx',
       'tests/artifact-panel-failures.dom.test.tsx',
       'tests/artifact-viewer.dom.test.tsx',
+      'tests/documents-tab-artifact-grid.dom.test.tsx',
       'tests/clipboard-in-dialog.dom.test.tsx',
       'tests/chat-artifact-card-id.test.ts',
       'tests/editor-mobile-controls.test.ts',
