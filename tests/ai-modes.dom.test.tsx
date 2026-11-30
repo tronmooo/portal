@@ -146,6 +146,42 @@ describe("a mode is its own app", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("its analysis pages are asked for as the mode opens, once each, so a page is there when its tab is tapped", async () => {
+    // Owner, 2026-11-29: "Reading your records…" — on production a page took
+    // 13–19 s, and only started when its tab was tapped.
+    const coach = modeFromTemplate(MODE_TEMPLATES.find((t) => t.key === "life-coach")!, [], new Date());
+    modes = [coach];
+    answers["/api/workspace/modes/insights"] = { at: new Date().toISOString(), items: [{ kind: "win", title: "Ready", detail: "Already here.", sources: ["tasks"] }], read: ["tasks"] };
+    mount(<ModeWorkspacePage params={{ id: "life-coach" }} />);
+    await screen.findByTestId("workspace-tab-patterns");
+    const pages = coach.tabs.filter((t) => t.kind === "insights").map((t) => t.id).sort();
+    const asked = () => calls.filter((c) => c.url === "/api/workspace/modes/insights");
+    // No tab has been tapped: the conversation is what shows.
+    await waitFor(() => expect(asked().map((c) => c.body.tabId).sort()).toEqual(pages));
+    expect(asked().every((c) => c.body.force === undefined)).toBe(true);
+    fireEvent.click(screen.getByTestId("workspace-tab-patterns"));
+    expect((await screen.findByTestId("mode-insights-items-patterns")).textContent).toContain("Already here.");
+    // Opening the tab used the answer already asked for.
+    expect(asked().map((c) => c.body.tabId).sort()).toEqual(pages);
+    expect(writes()).toEqual([]);
+  });
+
+  it("a kept answer over a day old is shown at once and renewed behind it, once", async () => {
+    const coach = modeFromTemplate(MODE_TEMPLATES.find((t) => t.key === "life-coach")!, [], new Date());
+    modes = [coach];
+    const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    answers["/api/workspace/modes/insights"] = (body: any) => (body.force
+      ? { at: new Date().toISOString(), items: [{ kind: "win", title: "Today's finding", detail: "Fresh.", sources: ["tasks"] }], read: ["tasks"] }
+      : { at: old, stale: true, items: [{ kind: "win", title: "Kept finding", detail: "From before.", sources: ["tasks"] }], read: ["tasks"] });
+    mount(<ModeWorkspacePage params={{ id: "life-coach" }} />);
+    fireEvent.click(await screen.findByTestId("workspace-tab-patterns"));
+    const page = await screen.findByTestId("mode-insights-patterns");
+    await waitFor(() => expect(page.textContent).toContain("Today's finding"));
+    expect(page.textContent).not.toContain("Kept finding");
+    const forPage = calls.filter((c) => c.url === "/api/workspace/modes/insights" && c.body.tabId === "patterns").map((c) => c.body.force);
+    expect(forPage).toEqual([undefined, true]);
+  });
+
   it("a finding can be taken into the conversation: Chat opens and it is sent", async () => {
     // (Was: "a suggested conversation on the Overview goes to Chat". The owner
     // removed stored prompts from the Overview on 2026-11-29: "a collection of
@@ -478,11 +514,11 @@ describe("the workspace around the conversation (owner, 2026-11-29)", () => {
     // One request to fill it; looking away and back asks nothing more.
     fireEvent.click(screen.getByTestId("workspace-tab-chat"));
     fireEvent.click(screen.getByTestId("workspace-tab-patterns"));
-    expect(calls.filter((c) => c.url === "/api/workspace/modes/insights")).toHaveLength(1);
+    expect(calls.filter((c) => c.url === "/api/workspace/modes/insights" && c.body.tabId === "patterns")).toHaveLength(1);
     // Refresh asks now, and says so to the server.
     fireEvent.click(screen.getByTestId("mode-insights-run-patterns"));
     await waitFor(() => expect(page.textContent).toContain("Refreshed step"));
-    expect(calls.filter((c) => c.url === "/api/workspace/modes/insights").map((c) => c.body.force)).toEqual([undefined, true]);
+    expect(calls.filter((c) => c.url === "/api/workspace/modes/insights" && c.body.tabId === "patterns").map((c) => c.body.force)).toEqual([undefined, true]);
     expect(writes()).toEqual([]);
   });
 

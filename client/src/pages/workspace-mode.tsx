@@ -33,7 +33,7 @@ import { ModeFrame } from "@/components/modes/ModeFrame";
 import { MODE_ICON_COMPONENTS, ModeGlyph, modeHsl } from "@/components/modes/ModeIcon";
 import { ModeEditor } from "@/components/modes/ModeEditor";
 import { ChartsTab, LogTab, RemindersPanel } from "@/components/modes/ModeParts";
-import { AnalysisTab, ModeDashboardSection } from "@/components/modes/ModeWorkspaceTabs";
+import { AnalysisTab, ModeDashboardSection, usePrepareAnalyses } from "@/components/modes/ModeWorkspaceTabs";
 import type { HomeTarget } from "@shared/chat-home";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -329,6 +329,8 @@ function ModeWorkspace({ id }: { id: string }) {
   }, [mode]);
   const dirty = !!(mode && draft && JSON.stringify(draft) !== JSON.stringify(mode));
   useUnsavedWarning(dirty);
+  // Its analysis pages are asked for now, so each is there when its tab is tapped.
+  usePrepareAnalyses(mode);
 
   const tabIds = useMemo(() => (mode ? [...mode.tabs.map((t) => t.id), MEMORY, SETTINGS] : []), [mode]);
   const chatTab = mode?.tabs.find((t) => t.kind === "chat");

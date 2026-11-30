@@ -37,7 +37,7 @@ import DOMPurify from "dompurify";
 import { apiRequest } from "@/lib/queryClient";
 import {
   AttachMenu, WorkspaceAiBar, WorkspaceCloseButton, WorkspaceKeyboardProvider, WorkspacePortal, WorkspaceSaveButton, UnsavedLeaveBar,
-  aiErrorText, readFileAsDataUrl, useFullScreenWorkspace, useVisualViewportBox, viewportBoxStyle, type WorkspaceSaveState,
+  aiErrorText, readFileAsDataUrl, useFullScreenWorkspace, useKeyboardOpen, useVisualViewportBox, viewportBoxStyle, type WorkspaceSaveState,
 } from "@/components/workspace/WorkspaceShell";
 import { getProfileFilter } from "@/lib/profileFilter";
 import { useToast } from "@/hooks/use-toast";
@@ -211,6 +211,7 @@ export default function EditorPage() {
   // Pinned to the visual viewport: the header stays on screen and the
   // formatting bar sits above the phone's keyboard.
   const viewportBox = useVisualViewportBox();
+  const keyboardUp = useKeyboardOpen(viewportBox);
 
   // Determine mode from URL: ?source=chat lets us post a chat card on save.
   const search = typeof window !== "undefined" ? window.location.hash.split("?")[1] || "" : "";
@@ -1365,9 +1366,9 @@ export default function EditorPage() {
 
   return (
     <WorkspacePortal>
-    <WorkspaceKeyboardProvider value={viewportBox.keyboardOpen}>
+    <WorkspaceKeyboardProvider value={keyboardUp}>
     <div className="workspace-surface fixed inset-0 z-40 flex flex-col bg-background overflow-hidden" style={viewportBoxStyle(viewportBox)}
-      data-keyboard={viewportBox.keyboardOpen ? "1" : undefined} data-testid="workspace-document" aria-label="Document workspace">
+      data-keyboard={keyboardUp ? "1" : undefined} data-testid="workspace-document" aria-label="Document workspace">
       {/* ───────────────────── Phone header ─────────────────────
           The editors' one header (owner, 2026-11-23): X at the left, the
           title and its save status, undo/redo for a document, the ⋯ menu,
@@ -1776,7 +1777,7 @@ export default function EditorPage() {
               follows the visual viewport, so it rides above the keyboard. */}
           <div
             className="md:hidden border-t bg-card flex items-center gap-0.5 px-1 shrink-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
-            style={{ height: 44, paddingBottom: viewportBox.keyboardOpen ? 0 : "env(safe-area-inset-bottom, 0px)", boxSizing: "content-box" }}
+            style={{ height: 44, paddingBottom: keyboardUp ? 0 : "env(safe-area-inset-bottom, 0px)", boxSizing: "content-box" }}
             data-swipe-ignore
             data-testid="toolbar-doc-mobile"
           >
