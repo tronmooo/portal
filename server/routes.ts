@@ -55,7 +55,7 @@ import { registerFinanceRoutes } from "./finance-routes";
 import { registerRecordDetailRoutes } from "./record-details-routes";
 import { registerWorkspaceRoutes, WORKSPACE_AI_PATHS } from "./workspace-routes";
 import { registerMcpRoutes } from "./mcp-routes";
-import { MCP_KEYS_PREF } from "@shared/mcp-keys";
+import { MCP_CONNECTIONS_PREF } from "@shared/mcp-connections";
 import { forgetVersions, keepVersionBeforeWrite, readRecordText } from "./content-versions";
 import { writeFromStoredRow } from "./stored-row-write";
 import { paymentExpensesOf, withDeletedSourceTag } from "@shared/deleted-source";
@@ -1031,6 +1031,12 @@ const READONLY_POST_PATHS = new Set<string>([
   "/api/finance-import/preview",
   // The workspaces' AI boxes return proposals; the workspace saves.
   ...WORKSPACE_AI_PATHS,
+  // OAuth's public endpoints (server/mcp-oauth.ts) carry no session and write
+  // none of the person's records: with no user on the request, a "write" here
+  // would otherwise clear every account's caches on this instance.
+  "/api/oauth/token",
+  "/api/oauth/register",
+  "/api/oauth/revoke",
 ]);
 function isReadOnlyPost(req: any): boolean {
   return req.method === "POST" && READONLY_POST_PATHS.has(req.path);
@@ -1604,7 +1610,7 @@ export async function registerRoutes(
   app.use((req, res, next) => {
     // The MCP endpoint answers its own CORS (server/mcp-routes.ts): it is
     // called from outside AI apps' origins with a key, never with credentials.
-    if (req.path === "/api/mcp") return next();
+    if (req.path === "/api/mcp" || /^\/api\/oauth\/(token|register|revoke)$/.test(req.path) || req.path.startsWith("/.well-known/")) return next();
     const allowedOrigins = [
       "https://portol.me",
       "capacitor://localhost",
@@ -1833,7 +1839,7 @@ export async function registerRoutes(
       // /mcp too (MCP_CALLS_PER_MINUTE, server/mcp-routes.ts): most of an
       // outside AI app's requests are reads, and they must not spend the
       // budget the person's own writes in the app draw on.
-      if (!req.path.startsWith("/chat") && !req.path.startsWith("/upload") && req.path !== "/mcp") {
+      if (!req.path.startsWith("/chat") && !req.path.startsWith("/upload") && req.path !== "/mcp" && !/^\/oauth\/(token|register|revoke)$/.test(req.path)) {
         if (rateLimit(`write:${uid}`, WRITE_LIMIT_PER_MINUTE)) {
           return res.status(429).json({ error: "Too many requests. Please slow down." });
         }
@@ -12032,7 +12038,10 @@ No emojis. No prose outside the JSON.`,
           try { return JSON.stringify(body.details).length > 20_000 ? { truncated: true } : body.details; }
           catch { return {}; }
         })(),
-        source: typeof body.source === "string" ? body.source.slice(0, 100) : "manual",
+        // "mcp" is the MCP activity log's (server/mcp-activity.ts): only the
+        // server writes rows under it, so the log of what connected apps did
+        // cannot be added to from a browser.
+        source: typeof body.source === "string" && body.source.trim().toLowerCase() !== "mcp" ? body.source.slice(0, 100) : "manual",
       };
       const { data, error } = await (storage as any).supabase
         .from("audit_log")
@@ -12108,7 +12117,7 @@ No emojis. No prose outside the JSON.`,
       // OAuth and system keys are written by the server only; there is no
       // reason for a client to read a refresh token back.
       const key = req.params.key;
-      if (["gcal_", "oauth_", "system_", "internal_", MCP_KEYS_PREF].some(p => key.startsWith(p))) {
+      if (["gcal_", "oauth_", "system_", "internal_", MCP_CONNECTIONS_PREF].some(p => key.startsWith(p))) {
         return res.status(404).json({ error: "Preference not found" });
       }
       const value = await storage.getPreference(key);
@@ -12129,7 +12138,7 @@ No emojis. No prose outside the JSON.`,
       const key = req.params.key;
       // `details:` rows and the detail catalog are written only through
       // /api/details/*, which validates each value against its definition.
-      const PREF_KEY_PREFIX_DENY = ["gcal_", "oauth_", "system_", "internal_", "details:", "detail_definitions", "versions:", "ai_memory:", "ai_modes", "ai_mode_digest:", MCP_KEYS_PREF];
+      const PREF_KEY_PREFIX_DENY = ["gcal_", "oauth_", "system_", "internal_", "details:", "detail_definitions", "versions:", "ai_memory:", "ai_modes", "ai_mode_digest:", MCP_CONNECTIONS_PREF];
       const PREF_KEY_DENYLIST = new Set([
         "gcal_refresh_token", "gcal_access_token",
         "onboarding_completed", "ai_digest", "admin_override",

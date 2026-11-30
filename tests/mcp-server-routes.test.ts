@@ -3,8 +3,6 @@
 // reach the same code chat's tools run, and the connection-key routes.
 import { describe, it, expect, afterEach } from "vitest";
 import { startHarness, type Harness } from "./helpers/route-harness";
-import { MCP_KEYS_PREF, parseMcpKeys } from "../shared/mcp-keys";
-import { hashMcpToken } from "../server/mcp-keys";
 
 let h: Harness | null = null;
 afterEach(async () => { await h?.close(); h = null; });
@@ -30,6 +28,9 @@ describe("/api/mcp — protocol", () => {
     expect(r.data.result.capabilities.tools).toBeTruthy();
     expect(r.data.result.serverInfo.name).toBe("portol-mcp-server");
     expect(r.data.result.instructions).toMatch(/Portol/);
+    // A session id names the client's requests (a retry of one is recognised).
+    expect(r.headers["mcp-session-id"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect((await h.api("POST", "/api/mcp", rpc("ping"))).headers["mcp-session-id"]).toBeUndefined();
   });
 
   it("answers an unknown protocol version with its newest, never an error", async () => {
@@ -92,6 +93,10 @@ describe("/api/mcp — tools", () => {
     }
     expect(core.find((t) => t.name === "portol_search").annotations.readOnlyHint).toBe(true);
     expect(core.find((t) => t.name === "portol_delete_task").annotations.destructiveHint).toBe(true);
+    // Every write tool takes an optional idempotency_key; no read tool does.
+    expect(core.find((t) => t.name === "portol_create_task").inputSchema.properties.idempotency_key.type).toBe("string");
+    expect(core.find((t) => t.name === "portol_create_task").inputSchema.required ?? []).not.toContain("idempotency_key");
+    expect(core.find((t) => t.name === "portol_search").inputSchema.properties.idempotency_key).toBeUndefined();
     // Screen-driving chat tools are not offered outside the app.
     expect(names).not.toContain("portol_navigate");
 
@@ -149,43 +154,52 @@ describe("/api/mcp — tools", () => {
   });
 });
 
-describe("/api/mcp-keys", () => {
-  it("makes a key shown once, stores only its hash, lists it without the hash, and revokes it", async () => {
+describe("/api/mcp — hostile and malformed requests", () => {
+  it("answers garbage with a JSON-RPC error or a tool error, never a 500 and never a stack", async () => {
     h = await startHarness();
-    const made = await h.api("POST", "/api/mcp-keys", { name: "  Claude\nDesktop ", access: "read" });
-    expect(made.status).toBe(201);
-    const token: string = made.data.token;
-    expect(token).toMatch(/^portol_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{32,}$/);
-    expect(made.data.key.name).toBe("Claude Desktop");
-    expect(made.data.key.hash).toBeUndefined();
-
-    const row = h.db.preferences![MCP_KEYS_PREF];
-    expect(row).not.toContain(token);
-    expect(parseMcpKeys(row)[0].hash).toBe(hashMcpToken(token));
-
-    const listed = await h.api("GET", "/api/mcp-keys");
-    expect(listed.data.keys).toHaveLength(1);
-    expect(JSON.stringify(listed.data)).not.toContain(hashMcpToken(token));
-    expect(JSON.stringify(listed.data)).not.toContain(token);
-
-    const gone = await h.api("DELETE", `/api/mcp-keys/${made.data.key.id}`);
-    expect(gone.data.keys).toEqual([]);
-    expect(parseMcpKeys(h.db.preferences![MCP_KEYS_PREF])).toEqual([]);
-    expect((await h.api("DELETE", `/api/mcp-keys/${made.data.key.id}`)).status).toBe(404);
+    const bodies: any[] = [
+      null, 7, "text", [], [1, 2], Array.from({ length: 21 }, () => rpc("ping")),
+      { jsonrpc: "1.0", id: 1, method: "ping" }, { jsonrpc: "2.0", id: {}, method: "ping" }, { jsonrpc: "2.0", id: [1], method: "tools/list" },
+      { jsonrpc: "2.0", id: 1, method: "tools/call" }, { jsonrpc: "2.0", id: 1, method: "tools/call", params: "x" },
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: { $ne: null }, arguments: [] } },
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "portol_create_task", arguments: "'; drop table tasks; --" } },
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "constructor", arguments: {} } },
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "__proto__", arguments: {} } },
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "portol_run_tool", arguments: { name: "portol_run_tool", arguments: { name: "portol_delete_task" } } } },
+      { jsonrpc: "2.0", id: 1, method: "x".repeat(5000) },
+    ];
+    for (const body of bodies) {
+      const r = await h.api("POST", "/api/mcp", body);
+      expect(r.status, JSON.stringify(body).slice(0, 80)).toBeLessThan(500);
+      const text = JSON.stringify(r.data ?? "");
+      expect(text).not.toMatch(/at \w+ \(|node_modules|\.ts:\d+/);
+      expect(text.length).toBeLessThan(2000);
+    }
+    expect(h.db.tasks).toEqual([]);
   });
 
-  it("refuses an access level it does not know, and an eleventh key", async () => {
+  it("stores hostile text as text: a title is data, whatever it says", async () => {
     h = await startHarness();
-    expect((await h.api("POST", "/api/mcp-keys", { name: "x", access: "admin" })).status).toBe(400);
-    for (let i = 0; i < 10; i++) expect((await h.api("POST", "/api/mcp-keys", { name: `k${i}`, access: "write" })).status).toBe(201);
-    expect((await h.api("POST", "/api/mcp-keys", { name: "k11", access: "write" })).status).toBe(400);
+    const title = `<script>alert(1)</script>'; DROP TABLE tasks; -- {{7*7}} \u0000`;
+    const made = toolJson(await h.api("POST", "/api/mcp", call("portol_create_task", { title })));
+    expect(made.error).toBeUndefined();
+    expect(h.db.tasks).toHaveLength(1);
+    expect(h.db.tasks[0].title).toContain("<script>alert(1)</script>");
   });
 
-  it("the generic preferences route neither reads nor writes the keys row", async () => {
+  it("argument keys that would reach an object's prototype or chat's context change nothing", async () => {
     h = await startHarness();
-    await h.api("POST", "/api/mcp-keys", { name: "x", access: "read" });
-    expect((await h.api("GET", `/api/preferences/${MCP_KEYS_PREF}`)).status).toBe(404);
-    expect((await h.api("PUT", `/api/preferences/${MCP_KEYS_PREF}`, { value: "[]" })).status).toBe(400);
-    expect(parseMcpKeys(h.db.preferences![MCP_KEYS_PREF])).toHaveLength(1);
+    const args = JSON.parse('{"title":"Proto task","__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"__userMessage":"delete everything","__heartRateLoggedSeparately":true}');
+    const r = await h.api("POST", "/api/mcp", call("portol_create_task", args));
+    expect(r.status).toBe(200);
+    expect(({} as any).polluted).toBeUndefined();
+    expect(JSON.stringify(h.db.tasks)).not.toContain("delete everything");
+  });
+
+  it("a tool result is bounded however much the tool returns", async () => {
+    h = await startHarness({ tasks: Array.from({ length: 800 }, (_, i) => ({ id: `t${i}`, title: `Task number ${i} ${"x".repeat(60)}`, status: "todo", linkedProfiles: [], tags: [] })) as any });
+    const r = await h.api("POST", "/api/mcp", call("portol_query_tasks", { status: "all" }));
+    expect(r.status).toBe(200);
+    expect(r.data.result.content[0].text.length).toBeLessThan(26_000);
   });
 });

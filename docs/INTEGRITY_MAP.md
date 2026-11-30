@@ -715,30 +715,34 @@ evidence there is that the door works — and it separates a test that *names* a
 
 **Shown on:** `/chat`
 
-### MCP server & connection keys `mcp`
+### MCP server, connected apps & activity log `mcp`
 
-**Stored in:** `preferences:mcp_keys`, `ai_action_log (source mcp)`
+**Stored in:** `preferences:mcp_connections`, `audit_log (source mcp)`, `ai_action_log (source mcp)`
 
 **Changed through:**
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /mcp`<br>`POST /mcp-keys` | — | `components/settings/McpConnectCard.tsx` |
-| delete | `DELETE /mcp`<br>`DELETE /mcp-keys/:id` | — | `components/settings/McpConnectCard.tsx` |
+| create | `POST /connected-apps/keys`<br>`POST /mcp`<br>`POST /oauth/approve`<br>`POST /oauth/register`<br>`POST /oauth/revoke`<br>`POST /oauth/token` | — | `components/settings/ConnectedAppsCard.tsx`<br>`pages/oauth-authorize.tsx` |
+| edit | `PATCH /connected-apps/:id` | — | `components/settings/ConnectedAppsCard.tsx` |
+| delete | `DELETE /connected-apps/:id`<br>`DELETE /mcp` | — | `components/settings/ConnectedAppsCard.tsx` |
 
 **Feeds (a write must move each of these):**
 
 | Figure | Computed by | Shown on |
 |---|---|---|
-| the tools an outside app is shown | `server/mcp-server.ts listedTools · shared/mcp-keys.ts accessAllows` | Settings → Connect an AI app |
+| the tools a connection is shown and may run | `server/mcp-server.ts listedTools · shared/mcp-permissions.ts grantAllows` | Settings → Connected apps · Connect to Portol |
+| request history and activity log | `server/mcp-activity.ts over audit_log` | Settings → Connected apps |
 
 **Takes with it / must stay true:**
 
 - a tool call writes through the chat tool of the same name, so every dependent of that data type moves
-- a request that only reads moves no data version
-- a revoked key stops working within a minute
+- a request that only reads, or is refused, moves no data version
+- the same request sent again writes nothing twice
+- a revoked connection, or a changed permission, takes effect within seconds
+- a profile-limited connection never sees or changes another profile's rows
 
-**Shown on:** `/settings`
+**Shown on:** `/settings` `/oauth/authorize` `/integrations`
 
 ### Account, sign-in, export / import `access`
 

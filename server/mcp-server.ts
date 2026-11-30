@@ -12,10 +12,16 @@
 // Kept free of imports from ai-engine so the route can load that (large)
 // module lazily and tests can drive the protocol with a small catalog.
 import { isDestructiveToolCall } from "@shared/destructive-intent";
-import { accessAllows, type McpAccess } from "@shared/mcp-keys";
+import {
+  MCP_CATEGORIES, MCP_CATEGORY_INFO, MCP_FILTERED_TOOLS, MCP_PROFILE_SCOPED_TOOLS, SEARCH_TYPE_CATEGORY,
+  categoriesForCall, categoryForCalendarItem, categoryForProfileType, grantAllows, grantLimitsProfiles,
+  grantListsTool, levelAllows, readableCategories,
+  type McpAction, type McpCategory, type McpGrant, type ToolCategories,
+} from "@shared/mcp-permissions";
+import type { McpActivityKind, McpActivityStatus } from "@shared/mcp-activity";
 
 export const MCP_SERVER_NAME = "portol-mcp-server";
-export const MCP_SERVER_VERSION = "1.0.0";
+export const MCP_SERVER_VERSION = "2.0.0";
 /** Newest first. An initialize asking for another version is answered with the newest. */
 export const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 export const MCP_TOOL_PREFIX = "portol_";
@@ -146,21 +152,43 @@ function metaTools(): McpTool[] {
   ];
 }
 
-/** The tools a connection is SHOWN: what its access allows, core only unless `all`. */
-export function listedTools(catalog: McpTool[], access: McpAccess, all: boolean): McpTool[] {
-  const allowed = catalog.filter((t) => accessAllows(access, t));
+/** What a call does, for the grant: a read, a write, or a delete. */
+export function actionOf(tool: McpTool, args: Record<string, any> | null | undefined): McpAction {
+  if (tool.readOnly) return "read";
+  return isDestructiveCall(tool, args) ? "delete" : "write";
+}
+
+/** May this connection be SHOWN the tool at all (before any arguments)? */
+export function toolOffered(tool: McpTool, grant: McpGrant): boolean {
+  if (!tool.chatTool) return true;
+  if (grantLimitsProfiles(grant) && !MCP_PROFILE_SCOPED_TOOLS.has(tool.chatTool)) return false;
+  return grantListsTool(grant, tool.chatTool, tool.readOnly ? "read" : tool.destructive ? "delete" : "write");
+}
+
+/** The tools a connection is SHOWN: what its grant allows, core only unless `all`. */
+export function listedTools(catalog: McpTool[], grant: McpGrant, all: boolean): McpTool[] {
+  const allowed = catalog.filter((t) => toolOffered(t, grant));
   if (all) return allowed;
   const core = allowed.filter((t) => t.core);
   // The two catalog tools are listed only when they reach something not shown.
   return allowed.length > core.length ? [...core, ...metaTools()] : core;
 }
 
+const IDEMPOTENCY_ARG = "idempotency_key";
+const IDEMPOTENCY_SCHEMA = {
+  type: "string", maxLength: 120,
+  description: "Optional. A value you choose for THIS one change (a UUID is fine). If the request is sent again with the same key — after a timeout, say — Portol answers with the first result and writes nothing twice. Use a new key for every separate change, including two that look identical.",
+};
+
 function toolListing(t: McpTool) {
+  const schema = t.readOnly || !t.chatTool
+    ? t.inputSchema
+    : { ...t.inputSchema, properties: { ...(t.inputSchema.properties || {}), [IDEMPOTENCY_ARG]: IDEMPOTENCY_SCHEMA } };
   return {
     name: t.name,
     title: t.title,
     description: t.description,
-    inputSchema: t.inputSchema,
+    inputSchema: schema,
     annotations: {
       title: t.title,
       readOnlyHint: t.readOnly,
@@ -171,32 +199,62 @@ function toolListing(t: McpTool) {
   };
 }
 
-export function mcpInstructions(access: McpAccess): string {
+export function mcpInstructions(grant: McpGrant): string {
+  const readable = readableCategories(grant);
+  const canWrite = MCP_CATEGORIES.filter((c) => levelAllows(grant.categories[c], "write"));
+  const canDelete = MCP_CATEGORIES.filter((c) => levelAllows(grant.categories[c], "delete"));
+  const names = (cs: McpCategory[]) => cs.map((c) => MCP_CATEGORY_INFO[c].label).join(", ");
+  const everything = readable.length === MCP_CATEGORIES.length;
   return [
     "Portol is one person's life dashboard: tasks, calendar, money (expenses, income, bills, loans, accounts, assets, net worth), health trackers, habits, goals, journal, notes, documents, and the people, pets and things they belong to.",
-    "Look before you write: use portol_search or portol_recall_memory to find an existing record rather than creating a second one.",
+    "Look before you write: find an existing record (portol_search, or the query tool for that kind of record) rather than creating a second one.",
     "Report only what a tool result confirms. A result with an error, or with fields listed as not stored, was not (fully) saved: say so.",
     "Dates are calendar days as YYYY-MM-DD in the person's own time zone. Money is in dollars.",
     "A loan or card is one record: its payment amount and due day are fields on it, never a second bill beside it.",
     "Journal entries and notes are saved in the person's own words; do not paraphrase what they asked you to save.",
-    access === "read"
-      ? "This connection is read-only: it can look things up and changes nothing."
-      : access === "write"
-        ? "This connection can add and change records but cannot delete, merge or undo."
-        : "This connection can also delete, merge and undo. Do that only when the person asked for exactly that.",
+    "If a write request may be sent twice (a retry after a timeout), pass the same idempotency_key both times; use a new one for every separate change.",
+    everything
+      ? "This connection can read every kind of record."
+      : `This connection can read only: ${names(readable) || "nothing"}. Anything else is refused; the person changes what an app may reach in Portol → Settings → Connected apps.`,
+    canWrite.length === 0
+      ? "It is read-only: it changes nothing."
+      : `It can add and change: ${names(canWrite)}.${canDelete.length ? ` It can delete: ${names(canDelete)} — only when the person asked for exactly that.` : " It cannot delete."}`,
+    ...(grantLimitsProfiles(grant) ? ["It is limited to some of the account's profiles: records of other people are not visible to it, and account-wide figures (budgets, net worth, bank data) are not offered."] : []),
     "More tools than are listed exist: portol_find_tools searches them and portol_run_tool runs one.",
   ].join("\n");
 }
 
 // ── JSON-RPC ────────────────────────────────────────────────────────────────
 
+export interface McpActivityNote {
+  kind: McpActivityKind;
+  status: McpActivityStatus;
+  tool: string;
+  categories: string[];
+  recordId?: string | null;
+  recordName?: string | null;
+  args?: unknown;
+  reason?: string | null;
+  ms?: number;
+}
+
 export interface McpContext {
-  access: McpAccess;
+  grant: McpGrant;
   /** List every tool instead of the core set (`?tools=all`). */
   allTools: boolean;
   catalog: McpTool[];
-  /** Runs one chat tool for the authenticated account and returns its result. */
-  runTool: (chatTool: string, args: Record<string, any>) => Promise<any>;
+  /** The session the client was given at initialize (it names a retry of the same request). */
+  sessionId?: string | null;
+  /** The type of the profile a profile tool names, to place the call in a category. */
+  profileTypeByName?: (name: string) => Promise<string | null>;
+  /**
+   * Runs one chat tool for the authenticated account under the call's access
+   * scope. `requestKey` names the request: the same key answers with the first
+   * result instead of writing again.
+   */
+  runTool: (chatTool: string, args: Record<string, any>, opts: { readOnly: boolean; requestKey: string | null }) => Promise<{ result: any; replayed?: boolean }>;
+  /** Appends one entry to the activity log. */
+  log?: (note: McpActivityNote) => Promise<void>;
 }
 
 type JsonRpcId = string | number | null;
@@ -219,8 +277,24 @@ function resultFailed(result: any): boolean {
   return !!result.error || result.success === false;
 }
 
+/** The record a write's result names, for the activity log. */
+function resultTarget(result: any): { id?: string; name?: string } {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return {};
+  const e = result.entity || result.task || result.expense || result.event || result.habit || result.obligation
+    || result.income || result.artifact || result.profile || result.goal || result.tracker || result.note || result;
+  const id = e?.id ?? result.id;
+  const name = e?.name ?? e?.title ?? e?.description ?? result.name ?? result.title;
+  return { ...(typeof id === "string" ? { id } : {}), ...(typeof name === "string" && name ? { name } : {}) };
+}
+
+function writeKind(chatTool: string, action: McpAction): McpActivityKind {
+  if (action === "read") return "read";
+  if (action === "delete") return "delete";
+  return /^(create_|log_|add_|duplicate_|journal_entry$|append_journal_entry$|set_budget$)/.test(chatTool) ? "create" : "modify";
+}
+
 function findTools(ctx: McpContext, args: Record<string, any>) {
-  const allowed = ctx.catalog.filter((t) => accessAllows(ctx.access, t));
+  const allowed = ctx.catalog.filter((t) => toolOffered(t, ctx.grant));
   const words = String(args.query ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1);
   if (words.length === 0) {
     return { total: allowed.length, tools: allowed.map((t) => t.name), note: "Call again with a query to get descriptions and input schemas." };
@@ -238,7 +312,7 @@ function findTools(ctx: McpContext, args: Record<string, any>) {
   return {
     total: scored.length,
     tools: scored.slice(0, limit).map(({ t }) => ({
-      name: t.name, description: t.description, inputSchema: t.inputSchema,
+      name: t.name, description: t.description, inputSchema: toolListing(t).inputSchema,
       readOnly: t.readOnly, destructive: t.destructive,
     })),
     ...(scored.length > limit ? { note: `${scored.length - limit} more matched. Narrow the query or raise limit.` } : {}),
@@ -246,16 +320,52 @@ function findTools(ctx: McpContext, args: Record<string, any>) {
   };
 }
 
-async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown): Promise<ReturnType<typeof textResult>> {
+/** Search rows cut down to the categories (and, for a limited connection, the kinds of row) the grant may read. */
+export function filterSearchRows(result: any, grant: McpGrant): any {
+  if (!Array.isArray(result)) return result;
+  const readable = new Set(readableCategories(grant));
+  const everything = readable.size === MCP_CATEGORIES.length;
+  const limited = grantLimitsProfiles(grant);
+  if (everything && !limited) return result;
+  return result.filter((row) => {
+    if (!row || typeof row !== "object") return false;
+    const type = String(row._type ?? "");
+    const cat = type === "profile" ? categoryForProfileType(row.type) : SEARCH_TYPE_CATEGORY[type];
+    // A kind of row nobody placed in a category is shown only to a connection that reads everything.
+    if (!cat) return everything && !limited;
+    if (!readable.has(cat)) return false;
+    // A limited connection sees only rows that say whose they are.
+    return !limited || type === "profile" || Array.isArray(row.linkedProfiles);
+  });
+}
+
+/** Calendar items cut down the same way. */
+export function filterCalendarResult(result: any, grant: McpGrant): any {
+  if (!result || typeof result !== "object" || !Array.isArray(result.items)) return result;
+  const readable = new Set(readableCategories(grant));
+  if (readable.size === MCP_CATEGORIES.length) return result;
+  const items = result.items.filter((item: any) => {
+    const cat = categoryForCalendarItem(item);
+    return !!cat && readable.has(cat);
+  });
+  return { ...result, items, count: items.length };
+}
+
+const labelsOf = (cats: McpCategory[]) => cats.map((c) => MCP_CATEGORY_INFO[c].label).join(", ");
+const SETTINGS_HINT = "The person can change what this app may reach in Portol → Settings → Connected apps.";
+
+async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpcId: JsonRpcId): Promise<ReturnType<typeof textResult>> {
   let name = String(rawName ?? "");
-  let args: Record<string, any> = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? (rawArgs as Record<string, any>) : {};
+  let args: Record<string, any> = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? { ...(rawArgs as Record<string, any>) } : {};
 
   if (name === FIND_TOOLS) return textResult(findTools(ctx, args), false);
   if (name === RUN_TOOL) {
     name = String(args.name ?? "");
     if (name && !name.startsWith(MCP_TOOL_PREFIX)) name = `${MCP_TOOL_PREFIX}${name}`;
     const inner = args.arguments;
-    args = inner && typeof inner === "object" && !Array.isArray(inner) ? inner : {};
+    const outerKey = args[IDEMPOTENCY_ARG];
+    args = inner && typeof inner === "object" && !Array.isArray(inner) ? { ...inner } : {};
+    if (outerKey !== undefined && args[IDEMPOTENCY_ARG] === undefined) args[IDEMPOTENCY_ARG] = outerKey;
     if (name === RUN_TOOL || name === FIND_TOOLS) return textResult({ error: "Call that tool directly." }, true);
   }
 
@@ -263,21 +373,74 @@ async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown): Pr
   if (!tool || !tool.chatTool) {
     return textResult({ error: `No tool named "${name}". Use ${FIND_TOOLS} to search the tools this server has.` }, true);
   }
-  const destructive = isDestructiveCall(tool, args);
-  if (!accessAllows(ctx.access, { readOnly: tool.readOnly, destructive })) {
-    return textResult({
-      error: ctx.access === "read"
-        ? `This connection is read-only, so ${name} was not run and nothing was changed. The person can make a connection key with more access in Portol → Settings → Connect an AI app.`
-        : `This connection cannot delete, merge or undo, so ${name} was not run and nothing was changed. The person can make a Full access key in Portol → Settings → Connect an AI app.`,
-      code: "ACCESS_NOT_ALLOWED",
-    }, true);
+  const chatTool = tool.chatTool;
+  const explicitKey = typeof args[IDEMPOTENCY_ARG] === "string" && /^[\x21-\x7e]{1,120}$/.test(args[IDEMPOTENCY_ARG]) ? String(args[IDEMPOTENCY_ARG]) : null;
+  delete args[IDEMPOTENCY_ARG];
+  const action = actionOf(tool, args);
+  const started = Date.now();
+  const note = (status: McpActivityStatus, categories: ToolCategories, extra: Partial<McpActivityNote> = {}) =>
+    ctx.log?.({
+      kind: writeKind(chatTool, action), status, tool: name,
+      categories: categories === "all" ? ["everything"] : categories,
+      args, ms: Date.now() - started, ...extra,
+    });
+  const deny = async (code: string, error: string, categories: ToolCategories) => {
+    await note("denied", categories, { reason: error });
+    return textResult({ error, code }, true);
+  };
+
+  // 1. A connection limited to some profiles uses only tools whose rows say whose they are.
+  if (grantLimitsProfiles(ctx.grant) && !MCP_PROFILE_SCOPED_TOOLS.has(chatTool)) {
+    return deny("PROFILE_LIMITED", `This connection is limited to some of the account's profiles, and ${name} works across the whole account, so it was not run and nothing was changed. ${SETTINGS_HINT}`, "all");
   }
+
+  // 2. The categories the call touches, and whether the grant allows the action on each.
+  let categories: ToolCategories;
+  const filtered = MCP_FILTERED_TOOLS.has(chatTool);
+  if (filtered) {
+    categories = readableCategories(ctx.grant);
+    if (categories.length === 0) return deny("CATEGORY_NOT_ALLOWED", `This connection may not read anything, so ${name} was not run. ${SETTINGS_HINT}`, "all");
+  } else {
+    let profileType: string | null = null;
+    if (chatTool === "update_profile" && ctx.profileTypeByName && typeof args.name === "string") {
+      try { profileType = await ctx.profileTypeByName(args.name); } catch { profileType = null; }
+    }
+    categories = categoriesForCall(chatTool, args, profileType);
+    const decision = grantAllows(ctx.grant, categories, action);
+    if (!decision.ok) {
+      const what = categories === "all" ? "every kind of record" : labelsOf(decision.missing);
+      const verb = action === "read" ? "read" : action === "write" ? "add or change" : "delete";
+      return deny(decision.code,
+        `This connection may not ${verb} ${what}, so ${name} was not run and nothing was changed. ${SETTINGS_HINT}`, categories);
+    }
+  }
+
+  // 3. Run it. The same request (the same idempotency key, or a retry of the
+  //    same JSON-RPC request in the same session) is answered from the first run.
+  const requestKey = action === "read" ? null
+    : explicitKey ? `k:${explicitKey}`
+    : ctx.sessionId && rpcId !== null && rpcId !== undefined ? `s:${ctx.sessionId}:${typeof rpcId}:${rpcId}` : null;
   try {
-    const result = await ctx.runTool(tool.chatTool, args);
-    return textResult(result, resultFailed(result));
+    const { result: raw, replayed } = await ctx.runTool(chatTool, args, { readOnly: action === "read", requestKey });
+    const result = chatTool === "search" ? filterSearchRows(raw, ctx.grant)
+      : chatTool === "query_calendar" ? filterCalendarResult(raw, ctx.grant)
+      : raw;
+    const failed = resultFailed(result);
+    const target = action === "read" ? {} : resultTarget(result);
+    // A create that found the record already there wrote nothing: the log says so.
+    const existed = !failed && action !== "read" && result && typeof result === "object" && (result as any).deduped === true;
+    await note(failed ? "error" : replayed ? "replayed" : "ok", categories, {
+      ...(existed ? { kind: "read" as const } : {}),
+      recordId: target.id ?? null, recordName: target.name ?? null,
+      ...(failed ? { reason: String(result?.error || "the change was not stored") } : existed ? { reason: "already existed; nothing new was created" } : {}),
+    });
+    return textResult(result, failed);
   } catch (e: any) {
+    const access = e && typeof e === "object" && (e.code === "MCP_READ_ONLY" || e.code === "MCP_PROFILE_NOT_ALLOWED");
+    if (access) return deny(e.code, `${e.message} ${name} did not complete.`, categories);
     // The message of an internal failure can name tables or hosts: not sent.
     console.error(`[mcp] ${name} failed:`, e?.message || e);
+    await note("error", categories, { reason: "internal error" });
     return textResult({ error: `${name} failed inside Portol and nothing is confirmed saved. Read the record back before trying again.` }, true);
   }
 }
@@ -290,8 +453,9 @@ async function handleOne(msg: any, ctx: McpContext): Promise<object | null> {
   if (typeof msg.method !== "string") return null;
   const isNotification = msg.id === undefined || msg.id === null;
   if (isNotification) return null;
+  if (typeof msg.id !== "string" && typeof msg.id !== "number") return rpcError(null, -32600, "Invalid Request: id must be a string or a number.");
   const id: JsonRpcId = msg.id;
-  const params = msg.params && typeof msg.params === "object" ? msg.params : {};
+  const params = msg.params && typeof msg.params === "object" && !Array.isArray(msg.params) ? msg.params : {};
 
   switch (msg.method) {
     case "initialize": {
@@ -301,22 +465,27 @@ async function handleOne(msg: any, ctx: McpContext): Promise<object | null> {
         protocolVersion: version,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: MCP_SERVER_NAME, title: "Portol", version: MCP_SERVER_VERSION },
-        instructions: mcpInstructions(ctx.access),
+        instructions: mcpInstructions(ctx.grant),
       });
     }
     case "ping":
       return rpcResult(id, {});
     case "tools/list":
-      return rpcResult(id, { tools: listedTools(ctx.catalog, ctx.access, ctx.allTools).map(toolListing) });
+      return rpcResult(id, { tools: listedTools(ctx.catalog, ctx.grant, ctx.allTools).map(toolListing) });
     case "tools/call":
-      return rpcResult(id, await callTool(ctx, params.name, params.arguments));
+      return rpcResult(id, await callTool(ctx, params.name, params.arguments, id));
     // Not offered, but asked for by some clients whatever the capabilities say.
     case "resources/list": return rpcResult(id, { resources: [] });
     case "resources/templates/list": return rpcResult(id, { resourceTemplates: [] });
     case "prompts/list": return rpcResult(id, { prompts: [] });
     default:
-      return rpcError(id, -32601, `Method not found: ${msg.method}`);
+      return rpcError(id, -32601, `Method not found: ${String(msg.method).slice(0, 80)}`);
   }
+}
+
+/** Does a POST body start a session (an initialize request)? */
+export function bodyInitializes(body: unknown): boolean {
+  return (Array.isArray(body) ? body : [body]).some((m: any) => m && typeof m === "object" && m.method === "initialize" && m.id !== undefined && m.id !== null);
 }
 
 /**

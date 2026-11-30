@@ -6,7 +6,7 @@ import { runWithActiveScope } from "./active-scope-context";
 import { ACTIVE_PROFILE_HEADER, parseActiveProfileIds } from "@shared/active-scope";
 import { createSharedRateLimiter } from "./auth-rate-limit";
 import { ensureSelfProfile, boundedWait } from "./self-profile-gate";
-import { authenticateMcpToken, mcpTokenFromRequest, recentlyCheckedMcpToken, type McpAuth } from "./mcp-keys";
+import { authenticateMcpRequest } from "./mcp-routes";
 
 /** How long an account's first request waits for its Self profile. */
 const SELF_PROFILE_WAIT_MS = 4000;
@@ -321,9 +321,17 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
   }
 
   // The MCP endpoint (server/mcp-routes.ts) is reached by outside AI apps
-  // with a CONNECTION KEY the person made in Settings, never an app session.
-  if (req.path === "/mcp" || req.path.startsWith("/mcp/")) {
-    return mcpKeyAuth(req, res, next);
+  // with a personal API key or an OAuth access token in the Authorization
+  // header — never an app session, and never a credential in the address:
+  // there is no `/api/mcp/<anything>` route at all.
+  if (req.path === "/mcp") return mcpCredentialAuth(req, res, next);
+  if (req.path.startsWith("/mcp/")) {
+    return res.status(404).json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "Not found. The MCP endpoint is /api/mcp; credentials go in the Authorization header." } });
+  }
+  // OAuth's public endpoints (server/mcp-oauth.ts): a client registering
+  // itself, exchanging a code or refreshing a token has no session.
+  if (req.path === "/oauth/token" || req.path === "/oauth/register" || req.path === "/oauth/revoke") {
+    return next();
   }
 
   // Allow auth endpoints without auth
@@ -435,63 +443,16 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
   }
 }
 
-// ── Connection-key auth for /api/mcp ────────────────────────────────────────
-/** Wrong keys one address may send per minute before it is told to wait. */
-const MCP_BAD_KEY_LIMIT = 20;
-const mcpBadKeys = new Map<string, { count: number; resetAt: number }>();
-function mcpBadKeyBlocked(ip: string, record: boolean, now = Date.now()): boolean {
-  const e = mcpBadKeys.get(ip);
-  if (!e || now > e.resetAt) {
-    if (record) {
-      if (mcpBadKeys.size > 5000) mcpBadKeys.clear();
-      mcpBadKeys.set(ip, { count: 1, resetAt: now + 60_000 });
-    }
-    return false;
-  }
-  if (record) e.count++;
-  return e.count > MCP_BAD_KEY_LIMIT;
-}
-
-async function mcpKeyAuth(req: Request, res: Response, next: NextFunction) {
-  // A CORS preflight carries no key.
+// ── Credential auth for /api/mcp ────────────────────────────────────────────
+async function mcpCredentialAuth(req: Request, res: Response, next: NextFunction) {
+  // A CORS preflight carries no credential.
   if (req.method === "OPTIONS") return next();
-  const unauthorized = (message: string) => {
-    res.setHeader("WWW-Authenticate", 'Bearer realm="Portol MCP"');
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    return res.status(401).json({ jsonrpc: "2.0", id: null, error: { code: -32001, message } });
-  };
-  const ip = getClientIp(req);
-  const token = mcpTokenFromRequest(req.headers, req.path);
-  // A key in the address (`/api/mcp/<key>`, for apps that cannot send a
-  // header) is taken OUT of it before anything logs or routes the request.
-  if (req.path !== "/mcp") {
-    const q = req.url.indexOf("?");
-    req.url = "/mcp" + (q >= 0 ? req.url.slice(q) : "");
-  }
-  if (!token) return unauthorized("A Portol connection key is required. Make one in Portol → Settings → Connect an AI app, and send it as 'Authorization: Bearer <key>'.");
-  let auth: McpAuth | null;
-  try {
-    // An address that keeps sending wrong keys gets no more database lookups
-    // for a minute. Outside AI apps share addresses, so a key this instance
-    // already knows to be good is still answered.
-    if (mcpBadKeyBlocked(ip, false) && !recentlyCheckedMcpToken(token)) {
-      res.setHeader("Retry-After", "60");
-      return res.status(429).json({ jsonrpc: "2.0", id: null, error: { code: -32002, message: "Too many attempts with a wrong key from this address. Wait a minute." } });
-    }
-    auth = await authenticateMcpToken(token);
-  } catch (e: any) {
-    console.error("[mcp] key lookup failed:", e?.message || e);
-    res.setHeader("Retry-After", "10");
-    return res.status(503).json({ jsonrpc: "2.0", id: null, error: { code: -32003, message: "Portol could not check the connection key just now. Try again." } });
-  }
-  if (!auth) {
-    mcpBadKeyBlocked(ip, true);
-    return unauthorized("That connection key is not valid, or it was revoked. Make a new one in Portol → Settings → Connect an AI app.");
-  }
+  const auth = await authenticateMcpRequest(req, res);
+  if (!auth) return; // answered: 401 / 429 / 503
   req.userId = auth.userId;
   (req as any).mcpAuth = auth;
   const scopedStorage = createScopedStorage(auth.userId);
-  // No profile selection rides on an MCP request: the whole account.
+  // The route sets the profile scope from the connection's grant.
   requestStorageContext.run(scopedStorage, () => runWithActiveScope(null as any, () => next()));
 }
 

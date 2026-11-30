@@ -73,7 +73,9 @@ hydrateQueryCache();
   // Anything that's not the root path AND has no hash yet should be promoted.
   // Skip auth and known static paths the server handles directly.
   const STATIC_PATHS = new Set(["/", ""]);
-  const SERVER_PATHS = ["/api/", "/auth/callback"];
+  // "/oauth/authorize" is the Connect to Portol screen: an outside app sends
+  // the person to that PATH with the request in the query (App.tsx AuthGate).
+  const SERVER_PATHS = ["/api/", "/auth/callback", "/oauth/authorize"];
   if (hash) return; // already a hash route, leave alone
   if (STATIC_PATHS.has(pathname)) {
     hashNavigate("/");

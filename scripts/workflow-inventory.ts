@@ -91,7 +91,7 @@ const SEGMENT_DOMAIN: Record<string, Domain> = {
   journal: "Journal & notes", notes: "Journal & notes", captures: "Journal & notes",
   details: "Record details",
   chat: "AI chat", ai: "AI chat", "ai-transform": "AI chat", memories: "AI chat", search: "AI chat",
-  enrich: "AI chat", mcp: "AI chat", "mcp-keys": "Account & access",
+  enrich: "AI chat", mcp: "AI chat", "connected-apps": "Account & access", oauth: "Account & access",
   cron: "System (not a user workflow)", warmup: "System (not a user workflow)",
   version: "System (not a user workflow)", "data-version": "System (not a user workflow)", diagnostics: "System (not a user workflow)",
   "client-errors": "System (not a user workflow)", cleanup: "System (not a user workflow)",

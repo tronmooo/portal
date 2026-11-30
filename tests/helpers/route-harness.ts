@@ -48,6 +48,12 @@ export interface FakeDb {
   lastBumpedDomains: string[];
   /** The preferences table (key → value), which record details live in. */
   preferences?: Record<string, string>;
+  /** The strict preference read fails (a database under load). */
+  failPreferenceReads?: boolean;
+  /** audit_log rows (the MCP activity log). */
+  auditLog?: any[];
+  /** ai_action_log rows (the write ledger). */
+  aiActions?: any[];
 }
 
 let seq = 0;
@@ -108,7 +114,23 @@ export function makeFakeStorage(db: FakeDb) {
 
     // Preferences, and the record-detail methods built on them — the same
     // keys SupabaseStorage uses, so a test can read the stored rows.
+    // audit_log: the MCP activity log (server/mcp-activity.ts).
+    insertAuditLog: async (row: any) => { (db.auditLog ||= []).push({ ...row, id: id("audit"), createdAt: new Date(Date.now() + (db.auditLog || []).length).toISOString() }); },
+    listAuditLog: async (opts: any) => (db.auditLog || [])
+      .filter((r: any) => r.source === opts.source && (!opts.before || r.createdAt < opts.before)
+        && Object.entries(opts.detailsEq || {}).every(([k, v]) => String(r.details?.[k] ?? "") === v))
+      .sort((a: any, b: any) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit),
+    // ai_action_log: the ledger a completed write leaves (idempotent replays).
+    createAiActionLog: async (entry: any) => {
+      const rows = (db.aiActions ||= []);
+      if (entry.operationId) { const prior = rows.find((r: any) => r.operationId === entry.operationId); if (prior) return prior; }
+      const row = { id: id("action"), createdAt: new Date().toISOString(), undoneAt: null, ...entry };
+      rows.push(row);
+      return row;
+    },
+    findAiActionByOperationId: async (operationId: string) => (db.aiActions || []).find((r: any) => r.operationId === operationId),
     getPreference: async (key: string) => (db.preferences ||= {})[key] ?? null,
+    getPreferenceStrict: async (key: string) => { if (db.failPreferenceReads) throw new Error("preferences read failed"); return (db.preferences ||= {})[key] ?? null; },
     setPreference: async (key: string, value: string) => { (db.preferences ||= {})[key] = value; },
     getDetailDefinitions: async () => parseDefinitions((db.preferences ||= {})[DETAIL_DEFS_PREF] ?? null),
     saveDetailDefinitions: async (defs: any[]) => { (db.preferences ||= {})[DETAIL_DEFS_PREF] = JSON.stringify(defs); },
@@ -468,6 +490,8 @@ export async function startHarness(seed: Partial<FakeDb> = {}): Promise<Harness>
 
   const app: Express = express();
   app.use(express.json());
+  // As in server/vercel-entry.ts: OAuth's token endpoint is posted as a form.
+  app.use(express.urlencoded({ extended: false }));
   // Stand in for server/index.ts's authMiddleware: give every request a user
   // and bind the fake storage for the duration of the request, exactly the way
   // the real per-request scoped storage is bound in production.

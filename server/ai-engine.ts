@@ -7816,7 +7816,7 @@ export async function executeTool(name: string, input: any, userId?: string): Pr
  *
  * There is no typed user message here, so the checks that read the user's own
  * words (`__userMessage`) do not run; the caller decides what the connection
- * may do (shared/mcp-keys `accessAllows`) BEFORE calling. Keys starting with
+ * may do (shared/mcp-permissions `grantAllows`) BEFORE calling. Keys starting with
  * `__` are chat's own context and are never accepted from outside.
  */
 export async function runToolDirect(
@@ -7824,6 +7824,8 @@ export async function runToolDirect(
   rawInput: Record<string, any> | null | undefined,
   userId: string | undefined,
   source: string = "mcp",
+  /** Rule 2: the request's identity, so a retry finds the ledger row the first run left. */
+  ids?: { requestId: string; operationId: string },
 ): Promise<any> {
   if (!TOOL_DEFINITIONS.some((t) => t.name === name)) return { error: `Unknown tool: ${name}` };
   const cleaned: Record<string, any> = {};
@@ -7837,7 +7839,8 @@ export async function runToolDirect(
   const inputs = parts && parts.length > 0 ? parts : [cleaned];
   const verifyCtx = buildTurnVerifyContext(storage);
   const outcomes: any[] = [];
-  for (const one of inputs) {
+  for (let part = 0; part < inputs.length; part++) {
+    const one = inputs[part];
     const validation = validateToolInput(name, one);
     if (!validation.valid) {
       outcomes.push({ error: `Validation failed: ${validation.errors.join(". ")}` });
@@ -7852,8 +7855,11 @@ export async function runToolDirect(
     const result = raw && !raw.error
       ? await finalizeToolResult(name, actionType, input, raw, verifyCtx, beforeRows)
       : raw;
-    if (result && !result.error && result.success !== false) {
-      await recordActionLog(verifyCtx, name, actionType, input, result, beforeRows, source);
+    // A create answered with the record that already existed wrote nothing:
+    // it leaves no ledger row, so "undo" can never remove the earlier record.
+    if (result && !result.error && result.success !== false && result.deduped !== true) {
+      await recordActionLog(verifyCtx, name, actionType, input, result, beforeRows, source,
+        ids ? { requestId: ids.requestId, operationId: part === 0 ? ids.operationId : `${ids.operationId}_p${part}` } : undefined);
     }
     outcomes.push(result);
   }

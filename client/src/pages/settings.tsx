@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { ChatGPTImportDialog, ChatGPTImportHistory } from "@/components/ChatGPTImportDialog";
 import { FinanceConnectionCard } from "@/components/finance/FinanceConnectionCard";
-import { McpConnectCard } from "@/components/settings/McpConnectCard";
+import { ConnectedAppsCard } from "@/components/settings/ConnectedAppsCard";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { useTheme, COLOR_PRESETS } from "@/components/theme-provider";
@@ -1083,8 +1083,8 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* ─── Connect an AI app (MCP server, server/mcp-server.ts) ─── */}
-        <McpConnectCard />
+        {/* ─── Connected apps (MCP server: OAuth apps and API keys, their permissions and activity) ─── */}
+        <ConnectedAppsCard />
 
         {/* ─── About ─── */}
         <Card data-testid="card-about">
