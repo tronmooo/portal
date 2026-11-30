@@ -1,6 +1,31 @@
 -- @@section sequences
 
 -- @@section functions
+CREATE OR REPLACE FUNCTION public.ai_mode_library_installed(p_id uuid)
+ RETURNS void
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  UPDATE public.ai_mode_library SET installs = installs + 1 WHERE id = p_id;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.ai_mode_library_report(p_id uuid, p_reporter uuid)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE n integer;
+BEGIN
+  INSERT INTO public.ai_mode_library_reports (library_id, reporter_id) VALUES (p_id, p_reporter) ON CONFLICT DO NOTHING;
+  SELECT count(*) INTO n FROM public.ai_mode_library_reports WHERE library_id = p_id;
+  UPDATE public.ai_mode_library SET reports = n WHERE id = p_id;
+  RETURN n;
+END $function$
+;
+
 CREATE OR REPLACE FUNCTION public.auth_rate_limit_hit(p_key text, p_max integer, p_window_ms integer)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -86,6 +111,34 @@ CREATE OR REPLACE FUNCTION public.captures_set_updated_at()
 AS $function$
 BEGIN
   NEW.updated_at = now();
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.cascade_tracker_soft_delete()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF NEW.deleted_at IS DISTINCT FROM OLD.deleted_at THEN
+    IF NEW.deleted_at IS NOT NULL THEN
+      -- Tracker retired → retire its live entries.
+      UPDATE public.tracker_entries
+         SET deleted_at = NEW.deleted_at
+       WHERE tracker_id = NEW.id
+         AND deleted_at IS NULL;
+    ELSE
+      -- Tracker restored → restore exactly the entries that went down WITH
+      -- it (matching timestamp), never entries deleted individually before.
+      UPDATE public.tracker_entries
+         SET deleted_at = NULL
+       WHERE tracker_id = NEW.id
+         AND deleted_at = OLD.deleted_at;
+    END IF;
+  END IF;
   RETURN NEW;
 END;
 $function$
@@ -542,6 +595,25 @@ CREATE TABLE public.ai_chat_runs (
   updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
+CREATE TABLE public.ai_mode_library (
+  id uuid DEFAULT gen_random_uuid() NOT NULL,
+  author_id uuid NOT NULL,
+  name text NOT NULL,
+  tagline text DEFAULT ''::text NOT NULL,
+  icon text DEFAULT 'sparkles'::text NOT NULL,
+  color text DEFAULT 'violet'::text NOT NULL,
+  template jsonb NOT NULL,
+  installs integer DEFAULT 0 NOT NULL,
+  reports integer DEFAULT 0 NOT NULL,
+  created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE public.ai_mode_library_reports (
+  library_id uuid NOT NULL,
+  reporter_id uuid NOT NULL,
+  created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE public.artifacts (
   id uuid DEFAULT uuid_generate_v4() NOT NULL,
   user_id uuid NOT NULL,
@@ -993,6 +1065,17 @@ CREATE TABLE public.journal_entries (
   title text
 );
 
+CREATE TABLE public.journal_reflections (
+  id uuid DEFAULT gen_random_uuid() NOT NULL,
+  user_id uuid NOT NULL,
+  entry_id uuid NOT NULL,
+  reflection jsonb NOT NULL,
+  entry_fingerprint text NOT NULL,
+  model text,
+  created_at timestamp with time zone DEFAULT now() NOT NULL,
+  updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
 CREATE TABLE public.liability_asset_links (
   id uuid DEFAULT gen_random_uuid() NOT NULL,
   user_id uuid NOT NULL,
@@ -1250,6 +1333,8 @@ CREATE TABLE public.user_notifications (
 ALTER TABLE public.ai_action_log ADD CONSTRAINT ai_action_log_pkey PRIMARY KEY (id);
 ALTER TABLE public.ai_bulk_plans ADD CONSTRAINT ai_bulk_plans_pkey PRIMARY KEY (id);
 ALTER TABLE public.ai_chat_runs ADD CONSTRAINT ai_chat_runs_pkey PRIMARY KEY (id);
+ALTER TABLE public.ai_mode_library ADD CONSTRAINT ai_mode_library_pkey PRIMARY KEY (id);
+ALTER TABLE public.ai_mode_library_reports ADD CONSTRAINT ai_mode_library_reports_pkey PRIMARY KEY (library_id, reporter_id);
 ALTER TABLE public.artifacts ADD CONSTRAINT artifacts_pkey PRIMARY KEY (id);
 ALTER TABLE public.asset_party_links ADD CONSTRAINT asset_party_links_pkey PRIMARY KEY (id);
 ALTER TABLE public.audit_log ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
@@ -1279,6 +1364,7 @@ ALTER TABLE public.habit_checkins ADD CONSTRAINT habit_checkins_pkey PRIMARY KEY
 ALTER TABLE public.habits ADD CONSTRAINT habits_pkey PRIMARY KEY (id);
 ALTER TABLE public.incomes ADD CONSTRAINT incomes_pkey PRIMARY KEY (id);
 ALTER TABLE public.journal_entries ADD CONSTRAINT journal_entries_pkey PRIMARY KEY (id);
+ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_pkey PRIMARY KEY (id);
 ALTER TABLE public.liability_asset_links ADD CONSTRAINT liability_asset_links_pkey PRIMARY KEY (id);
 ALTER TABLE public.liability_payments ADD CONSTRAINT liability_payments_pkey PRIMARY KEY (id);
 ALTER TABLE public.liability_profile_links ADD CONSTRAINT liability_profile_links_pkey PRIMARY KEY (id);
@@ -1303,6 +1389,7 @@ ALTER TABLE public.asset_party_links ADD CONSTRAINT asset_party_links_asset_prof
 ALTER TABLE public.cashflow_projections ADD CONSTRAINT cashflow_projections_user_id_month_week_key UNIQUE (user_id, month, week);
 ALTER TABLE public.domains ADD CONSTRAINT domains_unique_slug UNIQUE (user_id, slug);
 ALTER TABLE public.entity_links ADD CONSTRAINT entity_links_unique_pair UNIQUE (user_id, source_type, source_id, target_type, target_id);
+ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_entry_uq UNIQUE (user_id, entry_id);
 ALTER TABLE public.liability_asset_links ADD CONSTRAINT liability_asset_links_liability_profile_id_asset_profile_id_key UNIQUE (liability_profile_id, asset_profile_id);
 ALTER TABLE public.liability_profile_links ADD CONSTRAINT liability_profile_links_liability_profile_id_party_profile__key UNIQUE (liability_profile_id, party_profile_id, role);
 ALTER TABLE public.memories ADD CONSTRAINT memories_unique_key UNIQUE (user_id, key);
@@ -1347,6 +1434,7 @@ ALTER TABLE public.tracker_entries ADD CONSTRAINT tracker_entries_mood_check CHE
 ALTER TABLE public.ai_action_log ADD CONSTRAINT ai_action_log_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE public.ai_bulk_plans ADD CONSTRAINT ai_bulk_plans_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE public.ai_chat_runs ADD CONSTRAINT ai_chat_runs_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+ALTER TABLE public.ai_mode_library_reports ADD CONSTRAINT ai_mode_library_reports_library_id_fkey FOREIGN KEY (library_id) REFERENCES ai_mode_library(id) ON DELETE CASCADE;
 ALTER TABLE public.artifacts ADD CONSTRAINT artifacts_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE public.asset_party_links ADD CONSTRAINT asset_party_links_asset_profile_id_fkey FOREIGN KEY (asset_profile_id) REFERENCES profiles(id) ON DELETE CASCADE;
 ALTER TABLE public.asset_party_links ADD CONSTRAINT asset_party_links_party_profile_id_fkey FOREIGN KEY (party_profile_id) REFERENCES profiles(id) ON DELETE CASCADE;
@@ -1395,6 +1483,8 @@ ALTER TABLE public.habit_checkins ADD CONSTRAINT habit_checkins_user_id_fkey FOR
 ALTER TABLE public.habits ADD CONSTRAINT habits_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE public.incomes ADD CONSTRAINT incomes_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE public.journal_entries ADD CONSTRAINT journal_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES journal_entries(id) ON DELETE CASCADE;
+ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 ALTER TABLE public.liability_asset_links ADD CONSTRAINT liability_asset_links_asset_profile_id_fkey FOREIGN KEY (asset_profile_id) REFERENCES profiles(id) ON DELETE CASCADE;
 ALTER TABLE public.liability_asset_links ADD CONSTRAINT liability_asset_links_liability_profile_id_fkey FOREIGN KEY (liability_profile_id) REFERENCES profiles(id) ON DELETE CASCADE;
 ALTER TABLE public.liability_asset_links ADD CONSTRAINT liability_asset_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
@@ -1426,6 +1516,9 @@ CREATE INDEX ai_action_log_request_idx ON public.ai_action_log USING btree (user
 CREATE INDEX ai_action_log_user_created_idx ON public.ai_action_log USING btree (user_id, created_at DESC);
 CREATE INDEX ai_bulk_plans_user_idx ON public.ai_bulk_plans USING btree (user_id, created_at DESC);
 CREATE INDEX ai_chat_runs_user_updated_idx ON public.ai_chat_runs USING btree (user_id, updated_at DESC);
+CREATE INDEX ai_mode_library_author_idx ON public.ai_mode_library USING btree (author_id);
+CREATE INDEX ai_mode_library_popular_idx ON public.ai_mode_library USING btree (reports, installs DESC, created_at DESC);
+CREATE UNIQUE INDEX artifacts_share_token_uq ON public.artifacts USING btree (((metadata ->> 'shareToken'::text))) WHERE ((metadata ->> 'shareToken'::text) IS NOT NULL);
 CREATE INDEX auth_rate_limits_reset_at_idx ON public.auth_rate_limits USING btree (reset_at);
 CREATE INDEX captures_owner_profile_idx ON public.captures USING btree (owner_profile_id) WHERE (owner_profile_id IS NOT NULL);
 CREATE INDEX captures_user_created_idx ON public.captures USING btree (user_id, created_at DESC);
@@ -1565,6 +1658,7 @@ CREATE INDEX idx_trackers_linked_profiles_gin ON public.trackers USING gin (link
 CREATE UNIQUE INDEX idx_trackers_name_owner ON public.trackers USING btree (user_id, COALESCE(owner_profile_id, '00000000-0000-0000-0000-000000000000'::uuid), lower(name)) WHERE (deleted_at IS NULL);
 CREATE INDEX idx_trackers_name_search ON public.trackers USING gin (to_tsvector('english'::regconfig, ((name || ' '::text) || category)));
 CREATE INDEX idx_trackers_user ON public.trackers USING btree (user_id);
+CREATE INDEX journal_reflections_entry_idx ON public.journal_reflections USING btree (entry_id);
 CREATE UNIQUE INDEX net_worth_snapshots_unique ON public.net_worth_snapshots USING btree (user_id, COALESCE(profile_id, '00000000-0000-0000-0000-000000000000'::uuid), snapshot_date);
 CREATE INDEX net_worth_snapshots_user_date ON public.net_worth_snapshots USING btree (user_id, snapshot_date DESC);
 CREATE INDEX profiles_deleted_at_idx ON public.profiles USING btree (user_id) WHERE (deleted_at IS NULL);
@@ -1617,12 +1711,15 @@ CREATE TRIGGER trg_linked_profiles_ownership BEFORE INSERT OR UPDATE OF linked_p
 CREATE TRIGGER trg_tasks_updated_at BEFORE UPDATE ON public.tasks FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.tracker_entries FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 CREATE TRIGGER set_updated_at BEFORE UPDATE ON public.trackers FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+CREATE TRIGGER trg_cascade_tracker_soft_delete AFTER UPDATE OF deleted_at ON public.trackers FOR EACH ROW EXECUTE FUNCTION cascade_tracker_soft_delete();
 CREATE TRIGGER trg_linked_profiles_ownership BEFORE INSERT OR UPDATE OF linked_profiles ON public.trackers FOR EACH ROW EXECUTE FUNCTION enforce_linked_profiles_ownership();
 CREATE TRIGGER trg_trackers_updated_at BEFORE UPDATE ON public.trackers FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 -- @@section rls
 ALTER TABLE public.ai_action_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ai_bulk_plans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ai_chat_runs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_mode_library ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_mode_library_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.artifacts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.asset_party_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
@@ -1652,6 +1749,7 @@ ALTER TABLE public.habit_checkins ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.habits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.incomes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.journal_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.journal_reflections ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.liability_asset_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.liability_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.liability_profile_links ENABLE ROW LEVEL SECURITY;
@@ -1675,6 +1773,8 @@ ALTER TABLE public.user_notifications ENABLE ROW LEVEL SECURITY;
 CREATE POLICY ai_action_log_owner ON public.ai_action_log AS PERMISSIVE FOR ALL TO public USING ((user_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 CREATE POLICY ai_bulk_plans_owner ON public.ai_bulk_plans AS PERMISSIVE FOR ALL TO public USING ((user_id = ( SELECT auth.uid() AS uid))) WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 CREATE POLICY ai_chat_runs_owner ON public.ai_chat_runs AS PERMISSIVE FOR ALL TO public USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+CREATE POLICY deny_all ON public.ai_mode_library AS PERMISSIVE FOR ALL TO public USING (false) WITH CHECK (false);
+CREATE POLICY deny_all ON public.ai_mode_library_reports AS PERMISSIVE FOR ALL TO public USING (false) WITH CHECK (false);
 CREATE POLICY "Users can delete own artifacts" ON public.artifacts AS PERMISSIVE FOR DELETE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can insert own artifacts" ON public.artifacts AS PERMISSIVE FOR INSERT TO public WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can update own artifacts" ON public.artifacts AS PERMISSIVE FOR UPDATE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
@@ -1771,6 +1871,8 @@ CREATE POLICY "Users can delete own journal_entries" ON public.journal_entries A
 CREATE POLICY "Users can insert own journal_entries" ON public.journal_entries AS PERMISSIVE FOR INSERT TO public WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can update own journal_entries" ON public.journal_entries AS PERMISSIVE FOR UPDATE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can view own journal_entries" ON public.journal_entries AS PERMISSIVE FOR SELECT TO public USING ((( SELECT auth.uid() AS uid) = user_id));
+CREATE POLICY "Users can delete own journal_reflections" ON public.journal_reflections AS PERMISSIVE FOR DELETE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
+CREATE POLICY "Users can view own journal_reflections" ON public.journal_reflections AS PERMISSIVE FOR SELECT TO public USING ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can delete own liability_asset_links" ON public.liability_asset_links AS PERMISSIVE FOR DELETE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can insert own liability_asset_links" ON public.liability_asset_links AS PERMISSIVE FOR INSERT TO public WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can update own liability_asset_links" ON public.liability_asset_links AS PERMISSIVE FOR UPDATE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
@@ -1841,6 +1943,8 @@ GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.ai
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.ai_chat_runs TO anon;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.ai_chat_runs TO authenticated;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.ai_chat_runs TO service_role;
+GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.ai_mode_library TO service_role;
+GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.ai_mode_library_reports TO service_role;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.artifacts TO anon;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.artifacts TO authenticated;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.artifacts TO service_role;
@@ -1924,6 +2028,8 @@ GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.in
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.journal_entries TO anon;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.journal_entries TO authenticated;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.journal_entries TO service_role;
+GRANT DELETE, REFERENCES, SELECT, TRIGGER, TRUNCATE ON public.journal_reflections TO authenticated;
+GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.journal_reflections TO service_role;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.liability_asset_links TO anon;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.liability_asset_links TO authenticated;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.liability_asset_links TO service_role;
@@ -1994,33 +2100,14 @@ GRANT EXECUTE ON FUNCTION public.guard_liability_party_ownership_sum() TO anon;
 GRANT EXECUTE ON FUNCTION public.guard_liability_party_ownership_sum() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.guard_liability_party_ownership_sum() TO service_role;
 GRANT EXECUTE ON FUNCTION public.auth_rate_limit_hit(p_key text, p_max integer, p_window_ms integer) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ai_mode_library_installed(p_id uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.ai_mode_library_report(p_id uuid, p_reporter uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.finance_touch_updated_at() TO anon;
 GRANT EXECUTE ON FUNCTION public.finance_touch_updated_at() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.finance_touch_updated_at() TO service_role;
+GRANT EXECUTE ON FUNCTION public.cascade_tracker_soft_delete() TO service_role;
 GRANT EXECUTE ON FUNCTION public.bump_user_domain_versions(p_user_id uuid, p_domains text[]) TO service_role;
 GRANT EXECUTE ON FUNCTION public.captures_set_updated_at() TO anon;
 GRANT EXECUTE ON FUNCTION public.captures_set_updated_at() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.captures_set_updated_at() TO service_role;
 GRANT EXECUTE ON FUNCTION public.enforce_linked_profiles_ownership() TO service_role;
-
--- 20261130_journal_reflections.sql (added by hand until the next dump)
-CREATE TABLE public.journal_reflections (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    user_id uuid NOT NULL,
-    entry_id uuid NOT NULL,
-    reflection jsonb NOT NULL,
-    entry_fingerprint text NOT NULL,
-    model text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
-);
-ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_pkey PRIMARY KEY (id);
-ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_entry_uq UNIQUE (user_id, entry_id);
-ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
-ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.journal_entries(id) ON DELETE CASCADE;
-CREATE INDEX journal_reflections_entry_idx ON public.journal_reflections USING btree (entry_id);
-ALTER TABLE public.journal_reflections ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Users can view own journal_reflections" ON public.journal_reflections AS PERMISSIVE FOR SELECT TO public USING ((( SELECT auth.uid() AS uid) = user_id));
-CREATE POLICY "Users can delete own journal_reflections" ON public.journal_reflections AS PERMISSIVE FOR DELETE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
-GRANT DELETE, REFERENCES, SELECT, TRIGGER, TRUNCATE ON public.journal_reflections TO authenticated;
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.journal_reflections TO service_role;
