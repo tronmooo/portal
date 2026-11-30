@@ -8,7 +8,11 @@ changing this file. The Project Status dashboard
 shared store holds the controls, lock, queue, verification ledger and run log.
 **`DASHBOARD.md` is the contract between the two**: what every button makes a
 run do, and which run step keeps every section of the page true. A run follows
-this file and that one together.
+this file and that one together. Where the scheduled task's own prompt differs from
+these two files (it is older and cannot be edited in place), these files win:
+for example SQL goes through the migration pipeline, never to the owner as a
+blocked request, and every run updates the dashboard before it releases the
+lock.
 This directory is the durable development memory. **This repository is public:
 nothing private goes in it** (CLAUDE.md, "Data and credentials").
 
