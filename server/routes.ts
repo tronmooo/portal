@@ -662,6 +662,7 @@ async function currentVersions(uid: string): Promise<Record<string, number>> {
   // lookups — production incident 2026-11-29. Callers fail open: no version.
   // Guard: tests/sync-version-loop.test.ts.
   let map: Record<string, number> = {};
+  const startedAt = Date.now();
   const raw = await (storage as any).getDataVersions?.();
   // `!Array.isArray`: an array is an object, and a storage double that answers
   // unknown methods with [] would otherwise be read as "no versions at all".
@@ -670,9 +671,23 @@ async function currentVersions(uid: string): Promise<Record<string, number>> {
     const legacy = Number(await (storage as any).getDataVersion?.());
     if (Number.isFinite(legacy)) map = { [EPOCH_KEY]: legacy };
   }
+  // A lookup that was in the air while a write bumped the versions comes back
+  // with the PRE-write map; remembered as it is, it would put this instance
+  // behind its own write for 2 s (the next read is then answered from the
+  // pre-write cache: "this month's income rose by 538.5, got 0", isolated CI,
+  // 2026-11-30). Counters only rise, so what the memo learned meanwhile wins.
+  const meanwhile = versionMemo.get(uid);
+  if (meanwhile && meanwhile.at >= startedAt) map = newerVersions(meanwhile.v, map);
   if (versionMemo.size > 5000) versionMemo.clear();
   versionMemo.set(uid, { v: map, at: Date.now() });
   return map;
+}
+
+/** Per-domain maximum of two version maps (versions are counters that only rise). */
+export function newerVersions(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = { ...a };
+  for (const [k, v] of Object.entries(b)) if (!(k in out) || v > out[k]) out[k] = v;
+  return out;
 }
 
 /**

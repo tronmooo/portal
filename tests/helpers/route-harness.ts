@@ -45,6 +45,8 @@ export interface FakeDb {
   domainVersions: Record<string, number>;
   /** The version lookup fails (a database under load): getDataVersions throws. */
   failDataVersions?: boolean;
+  /** A slow version lookup: the map is read, then the answer waits on this. */
+  holdDataVersions?: () => Promise<void>;
   lastBumpedDomains: string[];
   /** The preferences table (key → value), which record details live in. */
   preferences?: Record<string, string>;
@@ -136,7 +138,9 @@ export function makeFakeStorage(db: FakeDb) {
     // account-wide epoch and therefore invalidates every cache key.
     getDataVersions: async () => {
       if (db.failDataVersions) throw new Error("version lookup failed");
-      return { epoch: db.bumpDataVersionCalls, ...db.domainVersions };
+      const read = { epoch: db.bumpDataVersionCalls, ...db.domainVersions };
+      if (db.holdDataVersions) await db.holdDataVersions();
+      return read;
     },
     bumpDataVersions: async (domains: string[] = []) => {
       db.bumpDataVersionCalls++;
