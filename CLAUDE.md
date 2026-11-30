@@ -497,8 +497,12 @@ a save already on its way, a failed save keeps the dialog open ("Close
 without saving" on the second press), and leaving the page with a save
 pending warns (QA 2026-11-24: a plan changed, Done, reload — the old plan). A saved edit is written into the profile-detail
 cache at once so the header does not show the old value until a refetch.
-After deleting a liability the app returns to the Liabilities list
-(`/linked?tab=liabilities`), not the Info tab.
+After deleting a liability, an asset or a person the app returns to where
+the person was before the record's page (`leaveDeletedRecord`,
+`client/src/lib/leave-deleted.ts`: the in-app route trail, the deleted page
+replaced in history), else the list it lives in (`/linked?tab=liabilities`,
+`/linked?tab=assets`, `/profiles/list`) — never the Info tab (owner,
+2026-11-30).
 *Guards:* `tests/autosave-edit-forms.dom.test.tsx`, `tests/profile-autosave.test.ts`,
 `tests/liability-qa-2026-11-18-followup.test.ts`, `tests/liability-term-and-status.test.ts`.
 
