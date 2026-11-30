@@ -9,18 +9,28 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [ -f .run/env ] || node keys.mjs
 set -a; . .run/env; set +a
-docker compose up -d db
+# The stack's host ports (54321-54326) sit inside Linux's ephemeral range, so an
+# outgoing connection made just before (npm, the image pulls) can still hold one
+# and the container fails with "address already in use". Retry a few times.
+compose_up() {
+  for i in 1 2 3 4 5; do
+    docker compose up -d "$@" && return 0
+    echo "docker compose up $* failed (attempt $i); retrying"; sleep $((i * 3))
+  done
+  docker compose up -d "$@"
+}
+compose_up db
 until [ "$(docker inspect -f '{{.State.Health.Status}}' isolated-db-1 2>/dev/null)" = "healthy" ]; do sleep 2; done
 # the image creates these roles; this run's password lets auth and REST sign in
 until docker exec isolated-db-1 psql -U supabase_admin -d postgres -q -v ON_ERROR_STOP=1 \
   -c "alter user authenticator with password '$ISOLATED_DB_PASSWORD'; alter user supabase_auth_admin with password '$ISOLATED_DB_PASSWORD'; alter user supabase_storage_admin with password '$ISOLATED_DB_PASSWORD';" >/dev/null 2>&1; do sleep 2; done
-docker compose up -d mail auth rest
+compose_up mail auth rest
 for _ in $(seq 1 60); do curl -s -o /dev/null --noproxy '*' -f http://127.0.0.1:54323/health && break; sleep 2; done
 if [ "$(docker exec isolated-db-1 psql -U supabase_admin -d postgres -Atc "select count(*) from pg_tables where schemaname='public'")" = "0" ]; then
   echo "applying schema.sql"; ./apply-schema.sh
 fi
 docker restart isolated-rest-1 >/dev/null   # pick up the schema
-docker compose up -d storage
+compose_up storage
 for _ in $(seq 1 60); do curl -s -o /dev/null --noproxy '*' -f http://127.0.0.1:54326/status && break; sleep 2; done
 # the two buckets the app uses (private, as in production)
 for b in documents profile-photos; do
