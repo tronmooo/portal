@@ -45,7 +45,12 @@ async function boot() {
   h = await startMemHarness();
   const mem = h.mem;
   const self = await mem.createProfile({ type: "self", name: "Tron Moore", fields: { email: "tron@example.test", occupation: "Nurse" } });
-  const note = (title: string, content: string, tags: string[] = []) => mem.createArtifact({ type: "note", title, content, tags, items: [], linkedProfiles: [], pinned: false });
+  // A few milliseconds apart: notes are listed newest first, and three made in
+  // the same millisecond could be labelled N1..N3 in any order under load.
+  const note = async (title: string, content: string, tags: string[] = []) => {
+    await new Promise((r) => setTimeout(r, 5));
+    return mem.createArtifact({ type: "note", title, content, tags, items: [], linkedProfiles: [], pinned: false });
+  };
   const entry = (date: string, content: string) => mem.createJournalEntry({ date, mood: "okay", content, tags: [], linkedProfiles: [] });
   seeded = {
     self: self.id,
