@@ -103,6 +103,15 @@ export function createVersionTracker() {
   };
 }
 const smokeVersions = createVersionTracker();
+/**
+ * Learn the smoke account's data version from a response that did not come
+ * through `api()` — a write made as the smoke account through another door
+ * (the MCP endpoint). Without it the next `api()` read can be answered ~2 s
+ * behind that write by another instance.
+ */
+export function noteSmokeVersions(headers: { get?: (name: string) => string | null } | undefined): void {
+  smokeVersions.noteResponse(headers);
+}
 
 export async function api<T = any>(
   method: string,

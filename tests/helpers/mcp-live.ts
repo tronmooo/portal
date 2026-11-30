@@ -1,7 +1,7 @@
 // Shared by the live MCP checks (tests/live-mcp-*.ts): speaking MCP and OAuth
 // to the deployed app (or the isolated stack) the way an outside app does.
 // Every request goes through fetchWithRateLimitRetry (a gate never calls fetch).
-import { fetchWithRateLimitRetry } from "../smoke/fixture/api";
+import { fetchWithRateLimitRetry, noteSmokeVersions } from "../smoke/fixture/api";
 import { UI_BASE } from "../smoke/fixture/account";
 import { detail } from "./live-workflow";
 
@@ -11,6 +11,10 @@ export type Res = { status: number; data: any; headers: Headers };
 
 export async function send(url: string, init: RequestInit): Promise<Res> {
   const { response } = await fetchWithRateLimitRetry(url, init);
+  // Every connection these checks use belongs to the smoke account: what a
+  // write through MCP says about the account's data version is what the next
+  // read through the app must be at least as new as (read-your-writes).
+  if (url.startsWith(MCP_URL)) noteSmokeVersions(response.headers);
   const text = await response.text();
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
