@@ -470,6 +470,7 @@ export default defineConfig({
       'tests/one-food-one-entry.test.ts',
       'tests/chat-one-food-one-entry.test.ts',
       'tests/live-gate-rate-limit.test.ts',
+      'tests/live-gate-read-your-writes.test.ts',
       'tests/intent-plan-activity-reports.test.ts',
       'tests/no-intent-veto.test.ts',
       'tests/shared-activity-routing.test.ts',
