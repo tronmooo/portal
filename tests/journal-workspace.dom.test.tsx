@@ -165,7 +165,7 @@ describe("Journal workspace", () => {
     fireEvent.click(screen.getByText("Summarize today"));
     await waitFor(() => expect(screen.getByTestId("journal-ai-answer").textContent).toContain("You wrote about a calm walk."));
     expect(screen.getByTestId("journal-ai-answer").textContent).toMatch(/your entries are not changed/);
-    expect(calls.find((c) => c.url.includes("/reflect"))!.body).toEqual({ instruction: "Summarize today", draft: "Tired tonight." });
+    expect(calls.find((c) => c.url === "/api/workspace/journal/reflect")!.body).toEqual({ instruction: "Summarize today", draft: "Tired tonight." });
     expect((screen.getByTestId("input-journal-free-text") as HTMLTextAreaElement).value).toBe("Tired tonight.");
     await settle();
     expect(writes()).toHaveLength(1);
