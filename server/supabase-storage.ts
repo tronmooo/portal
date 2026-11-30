@@ -5521,6 +5521,11 @@ export class SupabaseStorage implements IStorage {
     let storagePath: string | null = null;
     let fileDataForDB: string = data.fileData || "";
 
+    // The owners are resolved WHILE the file uploads (they are independent, and
+    // the upload is the long part of the request).
+    const ownersPromise = this.resolveOwnersAndValidate("document", data as any)
+      .then((owners) => ({ owners }), (failed) => ({ failed }));
+
     // Upload to Supabase Storage if we have base64 file data
     if (data.fileData && data.fileData.length > 0) {
       try {
@@ -5547,7 +5552,13 @@ export class SupabaseStorage implements IStorage {
 
     // Rule 6/34: owner = explicit → the single active profile → self (never
     // a guess); every owner must exist. See resolveOwnersAndValidate.
-    const linkedProfiles = await this.resolveOwnersAndValidate("document", data as any);
+    const resolved = await ownersPromise;
+    if ("failed" in resolved) {
+      // The owner check refused: the bytes just uploaded must not be left behind.
+      if (storagePath) await this.supabase.storage.from(DOCUMENTS_BUCKET).remove([storagePath]).catch(() => undefined);
+      throw resolved.failed;
+    }
+    const linkedProfiles = resolved.owners;
     const { error } = await this.supabase.from("documents").insert({
       id, user_id: this.userId, name: data.name, type: data.type || "other",
       mime_type: data.mimeType || "image/jpeg", file_data: fileDataForDB,
@@ -5566,6 +5577,17 @@ export class SupabaseStorage implements IStorage {
       )
     );
     this.logActivity("document", `Stored document: ${data.name}`);
+    // The answer is the stored row plus the bytes that were just sent. It used
+    // to be `getDocument(id)`, which DOWNLOADED the file it had uploaded a
+    // moment before (POST /documents: 2.2 s against a 1.5 s budget,
+    // 2026-11-27). The base64 fallback (no storage path) still reads the row.
+    if (storagePath) {
+      const meta = await this.getDocumentMeta(id);
+      if (meta) {
+        const { hasFile: _hasFile, ...row } = meta as any;
+        return { ...row, fileData: data.fileData } as Document;
+      }
+    }
     return (await this.getDocument(id))!;
   }
 
