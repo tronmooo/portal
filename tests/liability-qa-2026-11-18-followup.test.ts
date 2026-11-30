@@ -31,13 +31,15 @@ describe("a loan's Overview does not invent dates", () => {
 });
 
 describe("deleting a liability", () => {
-  it("returns to the Liabilities list, not the Info tab", () => {
+  // Owner, 2026-11-30: a delete goes back to where the person was; the
+  // Liabilities list is the fallback when there is no earlier screen.
+  it("returns to where the person was (else the Liabilities list), not the Info tab", () => {
     const page = src("client/src/pages/liability-detail.tsx");
     const at = page.indexOf("const deleteProfileMutation");
     expect(at).toBeGreaterThan(-1);
     // the whole mutation, however long its success message is
     const del = page.slice(at, page.indexOf("\n  });", at));
-    expect(del).toContain('navigate("/linked?tab=liabilities")');
+    expect(del).toContain('leaveDeletedRecord(profile.id, "/linked?tab=liabilities")');
     expect(del).not.toContain('navigate("/profiles")');
   });
 });

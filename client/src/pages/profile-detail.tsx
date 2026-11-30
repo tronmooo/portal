@@ -1,6 +1,6 @@
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
 import { linkableTrackers } from "@/lib/linkable-trackers";
-import { stillOnDeletedRecord } from "@/lib/leave-deleted";
+import { leaveDeletedRecord } from "@/lib/leave-deleted";
 import { DetailValueCells } from "@/components/details/DetailValueCells";
 import { AddFieldPanel } from "@/components/AddFieldPanel";
 import { AssetOverviewBody, AssetAlertMenuItems, AssetHeroValue, AssetAddDateDialog } from "@/components/asset/AssetOverviewLayout";
@@ -13254,7 +13254,10 @@ export default function ProfileDetailPage() {
       toast({ title: `Profile deleted`, description: "All linked data has been removed" });
       // Cascade: profile delete also removes linked obligations, events, expenses, etc.
       invalidateDomains("profiles", "obligations", "events", "expenses", "tasks", "trackers");
-      if (stillOnDeletedRecord(id)) navigate("/profiles");
+      // Back where the person was (the Assets tab, Liabilities, Finance…);
+      // with no earlier screen, the list this kind of record lives in.
+      leaveDeletedRecord(id, isLiabilityTabProfile(profile as any) ? "/linked?tab=liabilities"
+        : isAssetTabProfile(profile as any) ? "/linked?tab=assets" : "/profiles/list");
     },
     onError: (err: Error) => {
       toast({ title: "Delete failed", description: formatApiError(err), variant: "destructive" });
