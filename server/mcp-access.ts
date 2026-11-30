@@ -266,7 +266,10 @@ async function assertCategoryWrite(method: string, args: unknown[], scope: McpAc
     if (!isRow(body)) continue;
     for (const [field, cat] of REFERENCE_FIELDS) {
       const v = body[field];
-      if ((Array.isArray(v) ? v.length > 0 : typeof v === "string" && v !== "") && !canRead(grant, [cat])) {
+      // ANY value that is not plainly empty counts, whatever its shape: an
+      // object standing in for a list once carried an id past an array-only check.
+      const empty = v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+      if (!empty && !canRead(grant, [cat])) {
         scope.refused.push(method);
         throw new McpAccessError("MCP_CATEGORY_NOT_ALLOWED", method, `This connection may not reach ${names([cat])}, so that link was not made.`);
       }

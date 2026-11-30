@@ -305,7 +305,12 @@ describe("categories are held by the kind of each row (the verifier's findings, 
     await as(w.impl, { calendar: "full" }, async () => {
       expect(await code(() => (storage as any).updateEvent("ev1", { linkedDocuments: ["d1"] }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
       expect(await code(() => (storage as any).createEvent({ title: "x", linkedDocuments: ["d1"] }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      // Whatever shape the value takes.
+      for (const v of [{ 0: "d1", length: 1 }, { 0: "d1" }, {}, "d1", [["d1"]], [{ id: "d1" }], 7, true]) {
+        expect(await code(() => (storage as any).updateEvent("ev1", { linkedDocuments: v })), JSON.stringify(v)).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      }
       await (storage as any).updateEvent("ev1", { title: "fine", linkedDocuments: [] });
+      await (storage as any).updateEvent("ev1", { title: "fine", linkedDocuments: null });
     });
     await as(w.impl, { calendar: "full", documents: "read" }, async () => {
       expect((await (storage as any).updateEvent("ev1", { linkedDocuments: ["d1"] })).linkedDocuments).toEqual(["d1"]);
