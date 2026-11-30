@@ -1029,7 +1029,7 @@ export const MODE_SCHEMA_PROMPT =
   `  {"title":"…","kind":"widgets","widgets":[CARD,…]}   (lists drawn from the user's records)\n` +
   `  {"title":"…","kind":"insights","focus":"the question the AI answers from the records when the user taps"}\n` +
   `  {"title":"…","kind":"charts","range":"7d"|"30d"|"90d"|"1y","graphs":[GRAPH,…]}  (graphs over time, at most ${MAX_TAB_GRAPHS})\n` +
-  `  {"title":"…","kind":"log","tracker":{"name":"Tracker name","unit":"optional","fields":[{"key":"minutes","label":"Minutes","type":"number"|"text","unit":"optional"}]}}  (a form that saves an entry to that tracker)\n` +
+  `  {"title":"…","kind":"log","tracker":{"name":"Tracker name","unit":"optional","fields":[{"key":"minutes","label":"Minutes","type":"number"|"text","unit":"optional"}]}}  (a form that saves an entry to that tracker; NEVER for money — no payment, income, expense, bill or spending log: money is recorded in Finance and the mode reads it from there)\n` +
   `  GRAPH = {"title":"…","kind":"metric","source":{"kind":"metric","key":one of ["sleep_hours","steps","weight","heart_rate"]} or {"kind":"tracker","key":"<a tracker name>","field":"<number field>"} or {"kind":"workouts"} or {"kind":"mood"},"calc":"average"|"total"|"latest"|"count","display":"line"|"bar"}\n` +
   `  CARD = {"title":"…","source": one of ["profiles","trackers","expenses","bills","events","journal","notes","tasks","goals","habits"], "match":"optional word to filter by", ` +
   `"types":["vehicle"|"pet"|"property"|"person"|"account"|"investment"|… only for profiles], "days": optional number, "limit": 1–8}\n` +
@@ -1087,6 +1087,41 @@ export function parseModeInsights(raw: string, sent: readonly ModeSource[]): Mod
 /** The memory row's app name for a mode (shared/ai-memory). */
 export const modeMemoryApp = (id: string) => `mode-${id}` as const;
 
+// ── A built Log tab is never a second ledger ─────────────────────────────────
+
+const MONEY_LOG_RE = /\b(payments?|paid|income|earnings?|invoices?|expenses?|spend(?:ing)?|purchases?|bills?|debts?|loans?|deposits?|transactions?)\b/i;
+const MONEY_FIELD_RE = /^(amount|cost|price|total|paid|payment|spent|income|balance)$/i;
+
+/**
+ * Money has one set of books (Rule 1, A4): an expense, an income or a payment
+ * typed into a tracker would never reach Finance, a balance or a budget. A
+ * builder that proposes "Log Payment" / "Log Income" gets no such form — the
+ * mode still has its lists and analyses over the real records, and money is
+ * recorded where it always is (Finance, or by telling Portol's chat). Applied
+ * to what a builder or a revision PROPOSES; a tab the person adds by hand in
+ * Settings is theirs.
+ */
+export function isMoneyLogTab(tab: Pick<ModeTab, "kind" | "title" | "tracker">): boolean {
+  if (tab.kind !== "log" || !tab.tracker) return false;
+  return MONEY_LOG_RE.test(tab.title) || MONEY_LOG_RE.test(tab.tracker.name);
+}
+const isMoneyField = (f: { key: string; label: string; unit?: string }) =>
+  MONEY_FIELD_RE.test(f.key) || MONEY_FIELD_RE.test(f.label) || /^(usd|\$|dollars?)$/i.test(String(f.unit ?? ""));
+/** A log about money is dropped; a log about something else ("Log Service") keeps its form without the dollar field. */
+export function withoutMoneyLogs(mode: AiMode): AiMode {
+  let changed = false;
+  const tabs: ModeTab[] = [];
+  for (const t of mode.tabs) {
+    if (t.kind !== "log" || !t.tracker) { tabs.push(t); continue; }
+    if (isMoneyLogTab(t)) { changed = true; continue; }
+    const fields = t.tracker.fields.filter((f) => !isMoneyField(f));
+    if (fields.length === t.tracker.fields.length) { tabs.push(t); continue; }
+    changed = true;
+    if (fields.length > 0) tabs.push({ ...t, tracker: { ...t.tracker, fields } });
+  }
+  return changed ? { ...mode, tabs } : mode;
+}
+
 // ── Graphs are grounded in what the person tracks ────────────────────────────
 
 /**
@@ -1096,7 +1131,8 @@ export const modeMemoryApp = (id: string) => `mode-${id}` as const;
  * A Log tab's own tracker counts as existing: the graph fills in once
  * entries are saved.
  */
-export function groundModeGraphs(mode: AiMode, trackers: readonly any[]): AiMode {
+export function groundModeGraphs(built: AiMode, trackers: readonly any[]): AiMode {
+  const mode = withoutMoneyLogs(built);
   const declared = mode.tabs.filter((t) => t.kind === "log" && t.tracker).map((t) => ({ name: t.tracker!.name, fields: t.tracker!.fields.map((f) => ({ name: f.key, type: f.type })), entries: [] }));
   const known = [...trackers, ...declared];
   const tabs = mode.tabs.map((t) => {

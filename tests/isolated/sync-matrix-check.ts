@@ -52,6 +52,8 @@ interface Kind {
   shown?: (label: string) => string;
   /** B's screen when it is the record's own page. */
   routeFor?: (id: string) => string;
+  /** Anything the kind set up beside its record, taken away at the end. */
+  after?: () => Promise<unknown>;
 }
 
 const made = async (r: any, what: string) => { if (!r.ok || !r.data?.id) throw new Error(`${what}: ${r.status} ${JSON.stringify(r.data).slice(0, 200)}`); return { id: String(r.data.id) }; };
@@ -87,7 +89,48 @@ function trackerKind(): Kind {
   };
 }
 
+/** A budget shows as its limit: the amount is what this device watches. */
+function budgetKind(): Kind {
+  const amounts = new Map<string, number>();
+  const amountFor = (label: string) => { if (!amounts.has(label)) amounts.set(label, 1400 + amounts.size * 113 + Math.floor(Math.random() * 90)); return amounts.get(label)!; };
+  return {
+    name: "budget", route: "/dashboard/finance",
+    create: async (label) => made(await api("POST", "/budgets", { month: today.slice(0, 7), category: "entertainment", amount: amountFor(label) }), "create budget"),
+    rename: async (id, label) => done(await api("PATCH", `/budgets/${id}`, { amount: amountFor(label) }), "change budget"),
+    remove: async (id) => done(await api("DELETE", `/budgets/${id}`), "delete budget"),
+    shown: (label) => `$${amountFor(label).toLocaleString("en-US")}`,
+  };
+}
+
+/** One READING of a tracker that is already there: made, corrected and deleted elsewhere. */
+function trackerEntryKind(): Kind {
+  const values = new Map<string, number>();
+  const valueFor = (label: string) => { if (!values.has(label)) values.set(label, 400 + values.size * 71 + Math.floor(Math.random() * 60) + 0.5); return values.get(label)!; };
+  let trackerId = "";
+  const fields = [{ name: "duration", type: "number", unit: "min", isPrimary: true }];
+  return {
+    name: "tracker entry", route: "/trackers",
+    create: async (label) => {
+      const tr = await made(await api("POST", "/trackers", { name: `${label} log`, category: "fitness", unit: "min", fields }), "tracker for the entry");
+      trackerId = tr.id;
+      const e = await api("POST", `/trackers/${trackerId}/entries`, { values: { duration: valueFor(label) }, allowDuplicate: true });
+      const id = e.data?.id ?? e.data?.entry?.id;
+      if (!e.ok || !id) throw new Error(`create tracker entry: ${e.status} ${JSON.stringify(e.data).slice(0, 200)}`);
+      return { id: String(id) };
+    },
+    rename: async (id, label) => done(await api("PATCH", `/trackers/${trackerId}/entries/${id}`, { values: { duration: valueFor(label) } }), "change tracker entry"),
+    remove: async (id) => done(await api("DELETE", `/trackers/${trackerId}/entries/${id}`), "delete tracker entry"),
+    shown: (label) => String(valueFor(label)),
+    after: async () => { if (trackerId) await api("DELETE", `/trackers/${trackerId}`); trackerId = ""; },
+  };
+}
+
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
 const KINDS: Kind[] = [
+  budgetKind(),
+  trackerEntryKind(),
+  simple("document", "/artifacts", "/documents", (l) => ({ name: l, type: "other", mimeType: "image/png", fileData: PNG, extractedData: {} }), "name"),
   simple("task", "/tasks", "/tasks", (l) => ({ title: l, dueDate: today, priority: "medium" }), "title"),
   simple("event", "/calendar", "/events", (l) => ({ title: l, date: today, time: "18:00" }), "title"),
   simple("expense", "/dashboard/finance", "/expenses", (l) => ({ amount: 12.34, category: "groceries", description: l, date: today }), "description"),
@@ -152,6 +195,7 @@ async function exercise(b: SignedInPage, kinds: Kind[]) {
       check(false, L(`${k.name}: ${String((err as Error)?.message || err).slice(0, 200)}`));
     } finally {
       if (id) await k.remove(id).catch(() => undefined);
+      if (k.after) await k.after().catch(() => undefined);
     }
   }
   check(reloads === 0, L(`none of it reloaded the page (${reloads} reloads)`));
@@ -169,7 +213,8 @@ async function main() {
   try {
     for (const surface of ["desktop", "phone"] as const) {
       const b = await openSignedIn(browser, surface);
-      try { await exercise(b, KINDS); } finally { await b.close(); }
+      const want = (process.env.SYNC_KINDS || "").split(",").map((x) => x.trim()).filter(Boolean);
+      try { await exercise(b, want.length ? KINDS.filter((k) => want.includes(k.name)) : KINDS); } finally { await b.close(); }
     }
   } finally { await browser.close(); }
   console.log(failed ? `\n${failed} FAILED` : "\nALL PASS");

@@ -1554,6 +1554,11 @@ a tracker the person lacks is dropped unless the mode's own Log tab creates
 it (`groundModeGraphs`; the builder sees tracker names and number fields,
 never a reading — H8). A Log tab's tracker is created only on the person's
 tap, through `POST /api/trackers` (Rule 11 reuses one with the name). A
+builder's Log tab is never a second ledger for money: a proposed "Log
+Payment" / "Log Income" form is dropped and a dollar field is taken off any
+other log (`withoutMoneyLogs`, inside `groundModeGraphs`) — money typed into a
+tracker would never reach Finance, a balance or a budget (Rule 1; the real
+model proposed both, 2026-11-30). A
 reminder turned on IS a recurring task tagged `reminderTaskTag(mode, reminder)`;
 whether it is on is read from the task list (Rule 5); off takes two taps. A
 check-in is one of the mode's Analysis tabs run by the daily cron

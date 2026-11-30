@@ -228,6 +228,26 @@ describe("graphs and log forms are approved parts too", () => {
     expect(graphs.map((g) => g.title)).toEqual(["Runs", "Study"]);
     expect(graphs[0].source).toMatchObject({ kind: "tracker", key: "Running" }); // the real name, written back
   });
+
+  // Real-model run, 2026-11-30: a debt planner came back with a "Log Payment"
+  // form and a bookkeeper with "Log Income" — entries that would sit in a
+  // tracker and never reach Finance, a balance or a budget (Rule 1).
+  it("a builder's Log tab is never a second ledger for money; a log about something else loses only its dollar field", () => {
+    const m = sanitizeAiMode(base({ tabs: [
+      { title: "Log Payment", kind: "log", tracker: { name: "Debt payments", fields: [{ key: "amount", label: "Amount", type: "number" }] } },
+      { title: "Log Income", kind: "log", tracker: { name: "Freelance income", fields: [{ key: "client", label: "Client", type: "text" }] } },
+      { title: "Log Service", kind: "log", tracker: { name: "Car service", fields: [{ key: "work", label: "Work done", type: "text" }, { key: "cost", label: "Cost", type: "number", unit: "USD" }, { key: "miles", label: "Odometer", type: "number" }] } },
+      { title: "Tip Jar", kind: "log", tracker: { name: "Tips", fields: [{ key: "total", label: "Total", type: "number", unit: "$" }] } },
+      { title: "Practice Log", kind: "log", tracker: { name: "Guitar practice", fields: [{ key: "minutes", label: "Minutes", type: "number" }] } },
+    ] }), { now: NOW })!;
+    expect(m.tabs.filter((t) => t.kind === "log")).toHaveLength(5); // what a person keeps by hand is theirs
+    const built = groundModeGraphs(m, []);
+    const logs = built.tabs.filter((t) => t.kind === "log");
+    expect(logs.map((t) => t.title)).toEqual(["Log Service", "Practice Log"]);
+    expect(logs[0].tracker!.fields.map((f) => f.key)).toEqual(["work", "miles"]);
+    expect(built.tabs.at(-1)!.kind).toBe("chat");
+    expect(groundModeGraphs(built, [])).toEqual(built); // nothing left to take out
+  });
 });
 
 describe("reminders and check-ins", () => {

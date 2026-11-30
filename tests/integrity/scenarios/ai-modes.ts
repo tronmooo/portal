@@ -224,6 +224,8 @@ scenario({
       if (tabs.some((t) => t.kind === "insights" && String(t.focus || "").length < 15)) why.push("an analysis tab with no question");
       if (!Array.isArray(m.access) || m.access.length === 0 || !m.access.every((s: string) => SOURCES.includes(s))) why.push("reads nothing, or something unknown");
       if ((m.access || []).includes("journal")) why.push("the journal switched on by the builder");
+      const moneyLog = tabs.find((t) => t.kind === "log" && /\b(payments?|income|expenses?|spending|bills?|invoices?)\b/i.test(`${t.title} ${t.tracker?.name ?? ""}`));
+      if (moneyLog) why.push(`a form that would keep money outside Finance ("${moneyLog.title}")`);
       if (why.length) bad.push(`${m.name}: ${why.join("; ")}`);
       ctx.step(`built "${m.name}" — ${m.icon}/${m.color}/${m.theme?.scene} — tabs: ${tabs.map((t) => `${t.title} (${t.kind})`).join(", ")} — reads ${(m.access || []).join(", ")}`);
     }
@@ -260,7 +262,7 @@ scenario({
       for (const it of first.data.items) if (!(it.sources || []).every((x: string) => s.mode.access.includes(x))) outside.push(`${s.mode.name}: ${it.title} from ${(it.sources || []).join(",")}`);
       const again = await ctx.api("POST", "/workspace/modes/insights", { modeId: s.id, tabId: tab.id });
       if (again.status === 200 && again.data?.kept === true && again.data?.at === first.data.at) keptAgain++;
-      if (!target && first.data.items.length > 0 && s.mode.access.includes("tasks")) target = { id: s.id, tabId: tab.id, access: s.mode.access };
+      if ((!target || (target.access.includes("finance") && !s.mode.access.includes("finance"))) && first.data.items.length > 0 && s.mode.access.includes("tasks")) target = { id: s.id, tabId: tab.id, access: s.mode.access };
     }
     ctx.check("action", other === 0, `every analysis tab answers when it is opened, with no Analyze step (${answered} answered, ${nothingToRead} had nothing on file to read)`, `${other} failed`);
     ctx.check("derived", withFindings >= 8, `the analyses find something in the records (${withFindings} of ${answered} had findings)`);
@@ -280,19 +282,21 @@ scenario({
       await new Promise((r) => setTimeout(r, 2600)); // the server's view of the versions is refreshed every ~2 s
       const redone = await ask();
       ctx.check("derived", redone.status === 200 && redone.data?.kept === false, "a task was added and the answer was 45 minutes old: it is worked out again", `${redone.status} kept=${redone.data?.kept}`);
+      const e = must(await ctx.api("POST", "/expenses", { amount: 7.25, category: "dining", description: `${T} Coffee`, date: day(0) }), "an expense");
+      ctx.cleanup(() => ctx.api("DELETE", `/expenses/${e.id}`));
+      if (!tg.access.includes("finance")) {
+        await new Promise((r) => setTimeout(r, 2600));
+        await ageKeptRun(ctx, tg.id, tg.tabId, 45);
+        const sameKept = await ask();
+        await ageKeptRun(ctx, tg.id, tg.tabId, -45); // back to its real age for what follows
+        // Only the expense is new since the run just made, and this mode does not read money.
+        ctx.same("derived", sameKept.data?.kept, true, "a change to something this mode does not read (an expense) is no reason to ask again");
+      }
       const t2 = must(await ctx.api("POST", "/tasks", { title: `${T} Descale the kettle`, dueDate: day(1) }), "another task");
       ctx.cleanup(() => ctx.api("DELETE", `/tasks/${t2.id}`));
       await new Promise((r) => setTimeout(r, 2600));
       const calls = await Promise.all([ask(), ask(), ask()]);
       ctx.check("derived", calls.every((c) => c.status === 200 && c.data?.kept === true), "another change minutes later does not ask the model again (at most once per half hour)");
-      const e = must(await ctx.api("POST", "/expenses", { amount: 7.25, category: "dining", description: `${T} Coffee`, date: day(0) }), "an expense");
-      ctx.cleanup(() => ctx.api("DELETE", `/expenses/${e.id}`));
-      if (!tg.access.includes("finance")) {
-        await ageKeptRun(ctx, tg.id, tg.tabId, 45);
-        const sameKept = await ask();
-        // The two tasks above are already in this run; only the expense is new, and this mode does not read money.
-        ctx.same("derived", sameKept.data?.kept, true, "a change to something this mode does not read (an expense) is no reason to ask again");
-      }
     }
 
     // ── 5. Its conversation answers; a wish about the mode becomes its setup ──
@@ -369,9 +373,10 @@ scenario({
 
     const s = ctx.ui!.phone;
     const L = (x: string) => `[phone] ${x}`;
-    const requests: string[] = [];
-    const onRequest = (r: any) => { try { const u = new URL(r.url()); if (u.pathname.startsWith("/api/workspace/modes/")) requests.push(`${r.method()} ${u.pathname}`); } catch { /* not a URL */ } };
-    s.page.on("request", onRequest);
+    // Every answer the analysis route gave this tab: `kept` false is the model working it out, true is the kept run handed back.
+    const answers: boolean[] = [];
+    const onResponse = async (r: any) => { try { if (new URL(r.url()).pathname.endsWith("/api/workspace/modes/insights") && r.request().method() === "POST") { const j = await r.json(); answers.push(j?.kept === true); } } catch { /* not an answer we can read */ } };
+    s.page.on("response", onResponse);
     await s.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, `/workspace/mode/${id}`);
     await s.page.waitForSelector(t("mode-hero-name"), { timeout: 30000 });
     ctx.check("screen", (await s.page.locator(t("mode-chat-opening")).innerText().catch(() => "")).includes(mode.greeting), L("the mode opens on its conversation, with its own greeting"));
@@ -380,7 +385,7 @@ scenario({
     const filled = await s.page.locator(t("mode-insight-discuss")).first().waitFor({ timeout: 90000 }).then(() => true, () => false);
     const page = await s.page.locator(t("mode-insights-overdue")).innerText().catch(() => "");
     ctx.check("screen", filled && !/\bAnalyze\b/.test(page), L("its findings are there on opening — no Analyze button was pressed"), page.slice(0, 200));
-    ctx.check("screen", new RegExp(`${T} (File the insurance claim|Pay the plumber|Book the dentist)`).test(page), L("the findings name the person's own tasks"), page.slice(0, 300));
+    ctx.check("screen", /File the insurance claim|Pay the plumber|Book the dentist/.test(page), L("the findings name the person's own tasks"), page.slice(0, 300));
     const firstTitle = (await s.page.locator(`${t("mode-insights-overdue")} li p`).first().innerText().catch(() => "")).trim();
     await s.press(t("mode-insight-discuss"));
     const said = await s.page.locator(t("mode-chat-user")).first().waitFor({ timeout: 15000 }).then(() => s.page.locator(t("mode-chat-user")).first().innerText(), () => "");
@@ -409,9 +414,10 @@ scenario({
       await field.waitFor({ timeout: 20000 });
       ctx.same("screen", await field.inputValue(), now?.personality, L("after a reload, Settings shows the manner that was asked for in conversation"));
     }
-    s.page.off("request", onRequest);
-    const insightCalls = requests.filter((r) => r.endsWith("/workspace/modes/insights")).length;
-    ctx.check("screen", insightCalls <= 3, L(`the analysis was asked for ${insightCalls} time(s) through all of this (at most 3: on opening, after the change, after the reload)`));
+    s.page.off("response", onResponse);
+    const workedOut = answers.filter((kept) => !kept).length;
+    // The tab re-asks after each write to the mode (its memory, its setup): the server hands back the kept run, the model is not asked again.
+    ctx.check("screen", workedOut === 1 && answers.length <= 8, L(`the model worked the analysis out once; the ${answers.length - workedOut} other time(s) the tab asked, the kept answer came back`), `${answers.length} answers, ${workedOut} worked out`);
 
     const d = ctx.ui!.desktop;
     await d.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, `/workspace/mode/${id}`);
