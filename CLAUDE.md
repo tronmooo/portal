@@ -639,7 +639,10 @@ generated reflection alongside the journal entry"). The button sits in the
 entry's options line (`JournalReflectionButton`,
 `client/src/components/workspace/JournalReflection.tsx`) and is the only way
 in: opening an entry READS its saved reflection (to mark the button) and
-shows nothing. A tap on an entry with no reflection saves the entry first and
+shows nothing. The button is never greyed out for a short entry: a tap on one
+under `REFLECTION_MIN_WORDS` (6) says in the panel how many more words it needs
+and asks nothing (2026-11-30: an 11-word entry showed a dead grey button). A
+tap on an entry with no reflection saves the entry first and
 reflects on the SAVED text (`POST /api/workspace/journal/entries/:id/reflection`,
 `server/journal-reflection.ts`). The panel is a sheet over the page that
 expands to the whole writing area and closes at any time (X, Escape). The
@@ -723,7 +726,9 @@ a bottom. It should be endless"). A press on a button in the Ask AI bar keeps
 the box's focus, and losing focus is acted on a moment later — hiding the
 suggestions (or the bar) in that instant moved the button from under the
 finger and the tap asked nothing (same day: "Ask AI doesn't work"; no request
-had reached the server). An open workspace adds `maximum-scale=1` to the viewport
+had reached the server). A finger's tap on Ask AI asks on its RELEASE
+(`pointerup` stays with the pressed button) and the click after it is ignored:
+the keyboard closing moves the layout before the click lands (2026-11-30). An open workspace adds `maximum-scale=1` to the viewport
 meta so iOS does not zoom into a small field (that zoom was the sideways
 scroll); option fields carry `ws-field` / `ws-title` to keep their size.
 No body text has a length cap: journal and note bodies are cleaned with

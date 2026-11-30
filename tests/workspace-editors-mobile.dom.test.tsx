@@ -243,6 +243,22 @@ describe("Journal on a phone whose browser resizes the window for the keyboard",
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/workspace/journal/reflect" && c.body.instruction === "Summarize today")).toBe(true));
   });
 
+  it("a finger's tap asks on its release, once — even if the layout moves before the click (2026-11-30, iPhone)", async () => {
+    coarse(true);
+    mount(<JournalWorkspacePage />);
+    const input = await screen.findByTestId("journal-ai-input");
+    fireEvent.change(input, { target: { value: "What went well today" } });
+    const send = screen.getByTestId("journal-ai-send");
+    const asked = () => calls.filter((c) => c.method === "POST" && c.url === "/api/workspace/journal/reflect" && c.body.instruction === "What went well today");
+    // The release alone asks: the click may land elsewhere once the keyboard closes.
+    fireEvent.pointerUp(send, { pointerType: "touch" });
+    await waitFor(() => expect(asked().length).toBe(1));
+    // The click that follows the same tap must not ask a second time.
+    fireEvent.click(send);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked().length).toBe(1);
+  });
+
   it("the page has no end: nothing comes after the writing, and there is blank paper under the last line", async () => {
     mount(<JournalWorkspacePage />);
     const page = await screen.findByTestId("input-journal-free-text");

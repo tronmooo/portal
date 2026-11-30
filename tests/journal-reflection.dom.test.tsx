@@ -88,7 +88,12 @@ describe("AI Reflection in a journal entry", () => {
     expect(screen.queryByTestId("button-journal-reflection")).toBeNull();
     write("Short day.");
     const button = await screen.findByTestId("button-journal-reflection");
-    expect((button as HTMLButtonElement).disabled).toBe(true);
+    // Never a greyed-out button with a hidden reason: a tap says what it needs, and asks nothing.
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(button);
+    expect((await screen.findByTestId("journal-reflection-too-short")).textContent).toMatch(/more words/);
+    expect(posts(/reflection$/)).toEqual([]);
+    fireEvent.click(screen.getByTestId("button-journal-reflection-close"));
     write(TEXT);
     await new Promise((r) => setTimeout(r, 1900)); // the autosave lands
     expect((screen.getByTestId("button-journal-reflection") as HTMLButtonElement).disabled).toBe(false);

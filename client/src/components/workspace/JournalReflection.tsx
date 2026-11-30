@@ -41,6 +41,8 @@ export interface ReflectionController {
   busy: boolean;
   error: string | null;
   canReflect: boolean;
+  /** Words still needed before a reflection can be made (0 when there are enough). */
+  wordsShort: number;
   /** The button: opens the saved one, or makes one. */
   press: () => void;
   regenerate: () => void;
@@ -78,7 +80,8 @@ export function useJournalReflection(opts: { entryId: string | null; text: strin
   }, [entryId]);
 
   const saved = !entryId ? null : query.data ? (query.data.reflection ?? null) : undefined;
-  const canReflect = wordCount(text) >= REFLECTION_MIN_WORDS;
+  const words = wordCount(text);
+  const canReflect = words >= REFLECTION_MIN_WORDS;
 
   const generate = async () => {
     setOpen(true);
@@ -102,12 +105,16 @@ export function useJournalReflection(opts: { entryId: string | null; text: strin
     saved, loadFailed: query.isError && !query.data,
     unavailable: query.isError && !query.data && isUnavailable(query.error),
     retryLoad: () => void query.refetch(),
-    open, busy, error, canReflect,
+    open, busy, error, canReflect, wordsShort: Math.max(0, REFLECTION_MIN_WORDS - words),
     press: () => {
       if (open) { setOpen(false); return; }
       // A saved one, or one still loading (or failed to load): the panel shows
       // it, its loading or its error — a tap never makes a second one blind.
       if (saved || (entryId && saved === undefined)) { setError(null); setOpen(true); return; }
+      // Too little written: the panel says how much more, instead of a greyed
+      // button that never says why (owner, 2026-11-30: an 11-word entry, a
+      // dim button, "still not working").
+      if (!canReflect) { setError(null); setOpen(true); return; }
       void generate();
     },
     regenerate: () => void generate(),
@@ -130,10 +137,10 @@ export function useJournalReflection(opts: { entryId: string | null; text: strin
 /** The button in the entry's options line. */
 export function JournalReflectionButton({ ctl }: { ctl: ReflectionController }) {
   const has = !!ctl.saved;
-  const disabled = !has && !ctl.canReflect;
+  // Never greyed out for being short: a tap explains (in the panel) what it needs.
   return (
-    <button type="button" onClick={ctl.press} disabled={disabled || (ctl.busy && !ctl.open)} aria-expanded={ctl.open}
-      title={disabled ? `Write a little more first — at least ${REFLECTION_MIN_WORDS} words` : has ? "Open the reflection saved with this entry" : "A personal reflection on what you wrote. Optional — nothing is made until you tap."}
+    <button type="button" onClick={ctl.press} disabled={ctl.busy && !ctl.open} aria-expanded={ctl.open}
+      title={has ? "Open the reflection saved with this entry" : "A personal reflection on what you wrote. Optional — nothing is made until you tap."}
       className="h-7 pl-2 pr-2.5 rounded-full text-xs font-semibold flex items-center gap-1 shrink-0 border transition-colors disabled:opacity-50 border-[hsl(var(--accent-hsl)/0.45)] text-[hsl(var(--accent-hsl))] hover:bg-[hsl(var(--accent-hsl)/0.1)] aria-expanded:bg-[hsl(var(--accent-hsl))] aria-expanded:text-white aria-expanded:border-transparent"
       data-testid="button-journal-reflection">
       {ctl.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
@@ -222,6 +229,10 @@ export function JournalReflectionPanel({ ctl, onOpenDay }: { ctl: ReflectionCont
             <div className="py-4 text-sm" data-testid="journal-reflection-load-error">
               <p className="text-destructive">Couldn't load the reflection saved with this entry.</p>
               <button type="button" className="mt-2 h-8 px-3 rounded-full border border-border text-xs" onClick={ctl.retryLoad}>Retry</button>
+            </div>
+          ) : !s && !ctl.canReflect ? (
+            <div className="py-4 text-sm" data-testid="journal-reflection-too-short">
+              <p className="text-muted-foreground">Write a little more first — {ctl.wordsShort === 1 ? "one more word" : `about ${ctl.wordsShort} more words`}, so the reflection has something of yours to work with. Then tap AI Reflection again.</p>
             </div>
           ) : s === undefined ? (
             <p className="py-4 text-sm text-muted-foreground flex items-center gap-2" data-testid="journal-reflection-reading-saved"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Looking for a saved reflection…</p>

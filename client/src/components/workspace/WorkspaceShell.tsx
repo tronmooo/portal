@@ -531,6 +531,23 @@ export function WorkspaceAiBar({
   }, []);
   /** A press on a button in the bar keeps the box's focus (and the keyboard) where it is. */
   const keepFocus = (e: React.MouseEvent | React.PointerEvent) => e.preventDefault();
+  // A finger's tap is acted on when it LIFTS (pointerup), not on the click
+  // that follows. A touch keeps its pointer on the element it went down on,
+  // so the lift lands on the button even when the keyboard closing has moved
+  // it — the click then goes to whatever is under the finger now, and the
+  // tap asked nothing (owner, 2026-11-30, iPhone: "ask AI don't work").
+  // A mouse and the keyboard (Enter) still go through click / submit.
+  const tappedAt = useRef(0);
+  const onTapUp = (value: string) => (e: React.PointerEvent) => {
+    if (e.pointerType === "mouse") return;
+    tappedAt.current = Date.now();
+    send(value);
+  };
+  const onTapClick = (value: string) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (Date.now() - tappedAt.current < 800) return; // the tap already sent it
+    send(value);
+  };
   const away = keyboardOpen && !focused && !busy;
   return (
     <div
@@ -548,7 +565,8 @@ export function WorkspaceAiBar({
               type="button"
               disabled={busy}
               onMouseDown={keepFocus}
-              onClick={() => send(s)}
+              onPointerUp={onTapUp(s)}
+              onClick={onTapClick(s)}
               className="shrink-0 h-6 px-2 rounded-full border border-border text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted/60"
             >
               {s}
@@ -570,6 +588,8 @@ export function WorkspaceAiBar({
           type="submit"
           disabled={busy || !text.trim()}
           onMouseDown={keepFocus}
+          onPointerUp={onTapUp(text)}
+          onClick={onTapClick(text)}
           className="h-8 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-50 flex items-center gap-1 shrink-0"
           data-testid={`${testId}-send`}
         >

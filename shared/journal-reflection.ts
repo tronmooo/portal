@@ -85,7 +85,7 @@ export function entryFingerprint(text: string): string {
 }
 
 /** The fewest words an entry needs before a reflection means anything. */
-export const REFLECTION_MIN_WORDS = 12;
+export const REFLECTION_MIN_WORDS = 6;
 export const wordCount = (text: string) => String(text ?? "").trim().split(/\s+/).filter(Boolean).length;
 
 /**
