@@ -66,7 +66,31 @@ export function registerWorkspaceRoutes(app: Express, rateLimit: Limiter): void 
     openNote: { id: str(req.body?.openNote?.id, 80) || null, title: str(req.body?.openNote?.title, 200), content: str(req.body?.openNote?.content, 60_000) },
   })));
   app.post("/api/workspace/journal/coach", guard(async (req) => (await intel()).journalCoach({ messages: req.body?.messages, draft: str(req.body?.draft, 10_000) })));
-  app.post("/api/workspace/notes/insights", guard(async () => (await intel()).notesInsights()));
+  // ── AI Reflection on one entry (server/journal-reflection.ts) ─────────────
+  // Generated only by the person's tap (POST, rate limited like every AI
+  // call); kept beside the entry; the entry itself is never changed.
+  const reflection = () => import("./journal-reflection");
+  const reflectSafe = (fn: (req: Request, uid: string) => Promise<any>) => async (req: Request, res: Response) => {
+    try {
+      const out = await fn(req, String((req as any).userId || ""));
+      if (out && out.ok === false) return res.status(out.status).json({ error: out.error });
+      const { ok: _ok, ...body } = out;
+      res.json(body);
+    } catch (err: any) {
+      if (answeredAiUnavailable(err, res)) return;
+      console.error("[journal-reflection]", err?.message || err);
+      res.status(500).json({ error: "Couldn't reach AI Reflection. Nothing was changed." });
+    }
+  };
+  app.get("/api/workspace/journal/entries/:id/reflection", reflectSafe(async (req, uid) => (await reflection()).readReflection(uid, String(req.params.id))));
+  app.post("/api/workspace/journal/entries/:id/reflection", (req, res, next) => {
+    const uid = (req as any).userId || req.ip || "anonymous";
+    if (rateLimit(`workspace-ai:${uid}`, 12)) return res.status(429).json({ error: "Too many AI requests. Please wait a moment." });
+    next();
+  }, reflectSafe(async (req, uid) => (await reflection()).createReflection(uid, String(req.params.id))));
+  app.delete("/api/workspace/journal/entries/:id/reflection", reflectSafe(async (req, uid) => (await reflection()).deleteReflection(uid, String(req.params.id))));
+
+  app.post("/api/workspace/notes/insights",guard(async () => (await intel()).notesInsights()));
   app.post("/api/workspace/notes/categorize", guard(async () => (await intel()).notesCategorize()));
   app.post("/api/workspace/journal/insights", guard(async (req) => (await intel()).journalInsights({ focus: req.body?.focus })));
   app.post("/api/workspace/journal/prompts", guard(async () => (await intel()).journalPrompts()));

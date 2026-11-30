@@ -93,6 +93,8 @@ export default defineConfig({
       'tests/note-markdown.test.ts',
       'tests/doc-rich-content.test.ts',
       'tests/journal-workspace.dom.test.tsx',
+      'tests/journal-reflection.test.ts',
+      'tests/journal-reflection.dom.test.tsx',
       'tests/workspace-editors-mobile.dom.test.tsx',
       'tests/workspace-rules.test.ts',
       'tests/workspace-intel.test.ts',

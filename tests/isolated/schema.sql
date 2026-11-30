@@ -2002,3 +2002,25 @@ GRANT EXECUTE ON FUNCTION public.captures_set_updated_at() TO anon;
 GRANT EXECUTE ON FUNCTION public.captures_set_updated_at() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.captures_set_updated_at() TO service_role;
 GRANT EXECUTE ON FUNCTION public.enforce_linked_profiles_ownership() TO service_role;
+
+-- 20261130_journal_reflections.sql (added by hand until the next dump)
+CREATE TABLE public.journal_reflections (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    entry_id uuid NOT NULL,
+    reflection jsonb NOT NULL,
+    entry_fingerprint text NOT NULL,
+    model text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_pkey PRIMARY KEY (id);
+ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_entry_uq UNIQUE (user_id, entry_id);
+ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+ALTER TABLE public.journal_reflections ADD CONSTRAINT journal_reflections_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES public.journal_entries(id) ON DELETE CASCADE;
+CREATE INDEX journal_reflections_entry_idx ON public.journal_reflections USING btree (entry_id);
+ALTER TABLE public.journal_reflections ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Users can view own journal_reflections" ON public.journal_reflections AS PERMISSIVE FOR SELECT TO public USING ((( SELECT auth.uid() AS uid) = user_id));
+CREATE POLICY "Users can delete own journal_reflections" ON public.journal_reflections AS PERMISSIVE FOR DELETE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
+GRANT DELETE, REFERENCES, SELECT, TRIGGER, TRUNCATE ON public.journal_reflections TO authenticated;
+GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.journal_reflections TO service_role;

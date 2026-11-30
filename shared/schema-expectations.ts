@@ -56,6 +56,7 @@ export const EXPECTED_TABLES: ExpectedTable[] = [
   { table: "financial_transaction_overrides", migration: "20260805_stripe_financial_connections.sql" },
   { table: "financial_transactions", migration: "20260805_stripe_financial_connections.sql" },
   { table: "financial_transfer_links", migration: "20260805_stripe_financial_connections.sql" },
+  { table: "journal_reflections", migration: "20261130_journal_reflections.sql" },
   { table: "liability_asset_links", migration: "004_liabilities_module.sql" },
   { table: "liability_payments", migration: "004_liabilities_module.sql" },
   { table: "liability_profile_links", migration: "004_liabilities_module.sql" },
