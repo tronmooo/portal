@@ -5553,11 +5553,10 @@ export class SupabaseStorage implements IStorage {
     // Rule 6/34: owner = explicit → the single active profile → self (never
     // a guess); every owner must exist. See resolveOwnersAndValidate.
     const resolved = await ownersPromise;
-    if ("failed" in resolved) {
-      // The owner check refused: the bytes just uploaded must not be left behind.
-      if (storagePath) await this.supabase.storage.from(DOCUMENTS_BUCKET).remove([storagePath]).catch(() => undefined);
-      throw resolved.failed;
-    }
+    // (A refused owner leaves the uploaded object without a row, exactly as it
+    // did when the upload ran first; purgeDocument stays the ONE place that
+    // destroys document bytes — tests/delete-restore-honesty.test.ts.)
+    if ("failed" in resolved) throw resolved.failed;
     const linkedProfiles = resolved.owners;
     const { error } = await this.supabase.from("documents").insert({
       id, user_id: this.userId, name: data.name, type: data.type || "other",
