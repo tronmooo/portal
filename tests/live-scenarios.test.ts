@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 
 import { SMOKE_EMAIL, SMOKE_PASSWORD, API_BASE } from "./smoke/fixture/account";
-import { fetchWithRateLimitRetry } from "./smoke/fixture/api";
+import { fetchWithRateLimitRetry, createVersionTracker } from "./smoke/fixture/api";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { budgetCategoryKey } from "../shared/budget-ledger";
 
@@ -32,6 +32,11 @@ let TOKEN = "";
 let releaseGateLock: (() => Promise<void>) | undefined;
 const timings: Array<{ label: string; ms: number }> = [];
 const createdProfileIds: string[] = [];
+// Read-your-writes, as the app's client does: every read carries the newest
+// data version a response reported, so it is never answered from another
+// server instance's pre-write cache (the cause of intermittent red runs,
+// 2026-11-30, scenarios 5 and 13).
+const versions = createVersionTracker();
 
 async function api(method: string, path: string, body?: any, label?: string) {
   // Shared smoke account → shared write budget: wait out a 429 instead of
@@ -42,6 +47,7 @@ async function api(method: string, path: string, body?: any, label?: string) {
       "Content-Type": "application/json",
       "X-Timezone": "America/Los_Angeles",
       ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
+      ...(TOKEN && versions.header() ? { "X-Data-Version": versions.header() } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -49,6 +55,7 @@ async function api(method: string, path: string, body?: any, label?: string) {
   timings.push({ label: tag, ms });
   console.log(`[timing] ${tag}: ${ms}ms (${r.status})${retries ? ` after ${retries} rate-limit retr${retries === 1 ? "y" : "ies"}` : ""}`);
   const data = await r.json().catch(() => null);
+  if (TOKEN) versions.noteResponse(r.headers, data);
   return { status: r.status, ok: r.ok, data, ms };
 }
 

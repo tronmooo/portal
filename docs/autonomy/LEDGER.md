@@ -4,6 +4,7 @@ Completed work, newest first. A run checks this before picking an item and does
 not redo anything listed here unless a new failure re-opens it. One line per
 item: date (UTC) · item · commit · evidence.
 
+- 2026-11-30 · Live E2E red intermittently on main (ceeffd1 scenario 13, 8a73c2b scenario 5): the scenario suite's own api() never sent the X-Data-Version read-your-writes token, so reads after writes hit another instance's pre-write cache. Shared createVersionTracker() in tests/smoke/fixture/api.ts, used by tests/live-scenarios.test.ts; guard tests/live-gate-read-your-writes.test.ts. Test-only, no product change · (this commit) · live suite vs portol.me 17/17 passed 03:13-03:24 UTC; verifier APPROVE
 - 2026-11-30 · Development and verification stages, 15-minute production monitor, 6-hour audits, priority order · (this commit) · docs/autonomy/README.md, .github/workflows/monitor.yml
 - 2026-11-30 · Applied index `artifacts_share_token_uq` (migration 20260918) in production after re-checking 0 duplicate tokens · no code change · pg_indexes
 - 2026-11-30 · First light audit (read-only SQL counts, advisors, Vercel runtime errors 12h, tsc 0 errors, vitest 593 files / 8835 tests passed on d2ee666); findings in OPEN_ISSUES.md 1, 2, 5, 6 · (this commit) · dashboard requests audit-20261130-*

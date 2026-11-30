@@ -75,14 +75,34 @@ export async function fetchWithRateLimitRetry(
 // behind its own write — checks failed on rows they had just created
 // (2026-11-27: "the chat did not log the run" for a run it had logged).
 // Only for the smoke account's own token: another account has other versions.
-const seenVersions: Record<string, number> = {};
-function noteVersions(raw: unknown): void {
-  for (const part of String(raw ?? "").split(",")) {
-    const [k, v] = part.split(":");
-    const n = Number(v);
-    if (k && Number.isFinite(n) && n > (seenVersions[k] ?? 0)) seenVersions[k] = n;
-  }
+/**
+ * One client's read-your-writes token: the newest version per domain any
+ * response has reported. Every production gate that writes and then reads
+ * back needs one (Live E2E's scenario suite made its own requests without it
+ * and went red intermittently, 2026-11-30: "loan no longer under Bob" read a
+ * pre-write cache on another instance). Guard: tests/live-gate-read-your-writes.test.ts.
+ */
+export function createVersionTracker() {
+  const seen: Record<string, number> = {};
+  const note = (raw: unknown): void => {
+    for (const part of String(raw ?? "").split(",")) {
+      const [k, v] = part.split(":");
+      const n = Number(v);
+      if (k && Number.isFinite(n) && n > (seen[k] ?? 0)) seen[k] = n;
+    }
+  };
+  return {
+    /** The X-Data-Version header value, or "" before any response reported one. */
+    header: (): string => Object.entries(seen).map(([k, v]) => `${k}:${v}`).join(","),
+    /** Learn from a response: its two version headers and a body `dataVersion`. */
+    noteResponse: (headers: { get?: (name: string) => string | null } | undefined, body?: unknown): void => {
+      note(headers?.get?.("x-data-version"));
+      note(headers?.get?.("x-server-data-version"));
+      if (body && typeof body === "object" && typeof (body as any).dataVersion === "string") note((body as any).dataVersion);
+    },
+  };
 }
+const smokeVersions = createVersionTracker();
 
 export async function api<T = any>(
   method: string,
@@ -92,7 +112,7 @@ export async function api<T = any>(
 ): Promise<ApiResponse<T>> {
   const token = opts.token ?? (await getSmokeToken());
   const own = !opts.token;
-  const seen = Object.entries(seenVersions).map(([k, v]) => `${k}:${v}`).join(",");
+  const seen = smokeVersions.header();
   const { response: r, ms } = await fetchWithRateLimitRetry(`${API_BASE}${path}`, {
     method,
     headers: {
@@ -106,9 +126,7 @@ export async function api<T = any>(
   let parsed: any = text;
   try { parsed = JSON.parse(text); } catch { /* leave as string */ }
   if (own) {
-    noteVersions(r.headers?.get?.("x-data-version"));
-    noteVersions(r.headers?.get?.("x-server-data-version"));
-    if (parsed && typeof parsed === "object" && typeof parsed.dataVersion === "string") noteVersions(parsed.dataVersion);
+    smokeVersions.noteResponse(r.headers, parsed);
   }
   return { status: r.status, ok: r.ok, data: parsed, headers: r.headers, ms };
 }
