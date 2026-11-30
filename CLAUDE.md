@@ -1723,6 +1723,15 @@ personalized information, and interactive features").
   findings, and the mode's sources are read together, not one after another.
   Do not move the analysis back to the large model or make opening a page wait
   for a refresh.
+  An analysis page is the small request (a fast model, a short answer); when
+  that answer is unusable the ONE further call (WA4) goes to the larger model,
+  not back to the one that just failed, and the model is told to answer
+  `{"items":[]}` when the records say nothing — a bare list is read as the
+  same answer (`parseModeInsights`). (Real model, 2026-11-30: 2 pages in 20
+  answered 502 on first opening; both calls had gone to the fast model.)
+  A builder's proposal keeps at most `MAX_BUILT_ANALYSIS_TABS` analysis tabs
+  (`withBuilderLimits`): the prompt asked, and one description in twenty still
+  came back with three.
 - **Findings have a kind** (`INSIGHT_KINDS`: pattern / win / watch / next;
   `groupInsights`): the page is laid out in that order whatever order the
   model answered in, and a kind the model made up is a pattern. Each finding

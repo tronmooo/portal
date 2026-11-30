@@ -181,6 +181,15 @@ describe("insights are grounded in what was sent", () => {
     expect(items.map((i) => i.title)).toEqual(["Sleep is short"]);
     expect(parseModeInsights("no json here", ["health"])).toBeNull();
   });
+
+  it("a bare list is the same answer without its wrapper; a sentence with brackets in it is not an answer", () => {
+    expect(parseModeInsights("[]", ["health"])).toEqual([]);
+    expect(parseModeInsights("```json\n[]\n```", ["health"])).toEqual([]);
+    const list = JSON.stringify([{ kind: "win", title: "Sleep is steady", detail: "Seven hours most nights.", sources: ["health"] }]);
+    expect(parseModeInsights(list, ["health"])!.map((i) => i.title)).toEqual(["Sleep is steady"]);
+    expect(parseModeInsights("I looked at your records [health] and found nothing.", ["health"])).toBeNull();
+    expect(parseModeInsights('["a","b"]', ["health"])).toBeNull();
+  });
 });
 
 describe("describeModeChanges", () => {
@@ -192,7 +201,7 @@ describe("describeModeChanges", () => {
 });
 
 // ── Graphs, log forms, reminders and check-ins (owner, 2026-11-27, second round) ──
-import { checkinDue, groundModeGraphs, parseModeDigest, reminderTask, reminderTaskTag } from "../shared/ai-modes";
+import { checkinDue, groundModeGraphs, parseModeDigest, reminderTask, reminderTaskTag, withBuilderLimits } from "../shared/ai-modes";
 import { notificationRoute } from "../client/src/lib/notification-route";
 
 describe("graphs and log forms are approved parts too", () => {
@@ -247,6 +256,21 @@ describe("graphs and log forms are approved parts too", () => {
     expect(logs[0].tracker!.fields.map((f) => f.key)).toEqual(["work", "miles"]);
     expect(built.tabs.at(-1)!.kind).toBe("chat");
     expect(groundModeGraphs(built, [])).toEqual(built); // nothing left to take out
+  });
+
+  // Real-model run, 2026-11-30: one description in twenty came back with three analysis tabs.
+  it("a builder's proposal keeps at most two analysis tabs — the first two, with everything else where it was", () => {
+    const m = sanitizeAiMode(base({ tabs: [
+      { title: "Overview", kind: "overview" },
+      { title: "Market Analysis", kind: "insights", focus: "What does my spending say about the market I am in?" },
+      { title: "Open Tasks", kind: "widgets", widgets: [{ title: "Tasks", source: "tasks" }] },
+      { title: "Risks", kind: "insights", focus: "Which of my plans carries the most risk right now?" },
+      { title: "Opportunities", kind: "insights", focus: "Where is the best opportunity in what I have on file?" },
+    ] }), { now: NOW })!;
+    expect(m.tabs.filter((t) => t.kind === "insights")).toHaveLength(3); // a person may keep three
+    const built = withBuilderLimits(m);
+    expect(built.tabs.map((t) => t.title)).toEqual(["Overview", "Market Analysis", "Open Tasks", "Risks", "Chat"]);
+    expect(withBuilderLimits(built)).toBe(built);
   });
 });
 

@@ -1051,6 +1051,13 @@ export function extractJson(raw: string): unknown {
   try { return JSON.parse(s.slice(start, end + 1)); } catch { return null; }
 }
 
+/** A reply that is ONLY a JSON list ("[]", or a list of objects), fenced or not. Prose with brackets in it is not one. */
+function bareList(raw: string): unknown[] | null {
+  const s = String(raw || "").replace(/```(?:json)?/gi, "").trim();
+  if (!s.startsWith("[") || !s.endsWith("]")) return null;
+  try { const v = JSON.parse(s); return Array.isArray(v) && v.every((x) => x && typeof x === "object") ? v : null; } catch { return null; }
+}
+
 // ── Insights: grounded in the sources that were sent ────────────────────────
 
 /**
@@ -1068,10 +1075,12 @@ export interface ModeInsight { title: string; detail: string; sources: ModeSourc
  * An item naming no source, or only sources that were not read, is dropped.
  */
 export function parseModeInsights(raw: string, sent: readonly ModeSource[]): ModeInsight[] | null {
+  // {"items":[…]} is what was asked for; a bare list of findings is the same answer without its wrapper.
   const v = extractJson(raw) as any;
-  if (!v || !Array.isArray(v.items)) return null;
+  const items: unknown = Array.isArray(v?.items) ? v.items : bareList(raw);
+  if (!Array.isArray(items)) return null;
   const out: ModeInsight[] = [];
-  for (const it of v.items) {
+  for (const it of items as any[]) {
     const title = clip(it?.title, 90);
     const detail = clipText(it?.detail, 900);
     const sources = Array.from(new Set((Array.isArray(it?.sources) ? it.sources : []).filter((s: unknown) => isModeSource(s) && sent.includes(s as ModeSource)))) as ModeSource[];
@@ -1086,6 +1095,21 @@ export function parseModeInsights(raw: string, sent: readonly ModeSource[]): Mod
 
 /** The memory row's app name for a mode (shared/ai-memory). */
 export const modeMemoryApp = (id: string) => `mode-${id}` as const;
+
+// ── A built mode is a workspace, not a list of questions ─────────────────────
+
+/** How many analysis tabs a BUILDER may propose (AM15). The person may add more by asking. */
+export const MAX_BUILT_ANALYSIS_TABS = 2;
+/**
+ * The prompt asks for at most two analysis tabs; the real model still returned
+ * three for one description in twenty (2026-11-30). Asking is not enforcing:
+ * the first two are kept, in the order the builder put them.
+ */
+export function withBuilderLimits(mode: AiMode): AiMode {
+  let seen = 0;
+  const tabs = mode.tabs.filter((t) => t.kind !== "insights" || ++seen <= MAX_BUILT_ANALYSIS_TABS);
+  return tabs.length === mode.tabs.length ? mode : { ...mode, tabs };
+}
 
 // ── A built Log tab is never a second ledger ─────────────────────────────────
 

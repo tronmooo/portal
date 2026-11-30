@@ -49,9 +49,11 @@ let versionsNow: Record<string, number> = {};
 let versionsFail = false;
 let modelReply = "";
 let modelCalls: Row[] = [];
+/** When set, the reply depends on the request (which model was asked). */
+let modelReplyBy: ((req: Row) => string) | null = null;
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
-    messages = { create: async (req: Row) => { modelCalls.push(req); return { content: [{ type: "text", text: modelReply }], stop_reason: "end_turn" }; } };
+    messages = { create: async (req: Row) => { modelCalls.push(req); return { content: [{ type: "text", text: modelReplyBy ? modelReplyBy(req) : modelReply }], stop_reason: "end_turn" }; } };
   },
 }));
 
@@ -67,7 +69,7 @@ beforeEach(async () => {
   db.journal = [{ id: "j1", date: daysAgo(1), mood: "low", title: "", content: "SECRETJOURNALWORD about work.", tags: [], linkedProfiles: [], createdAt: `${daysAgo(1)}T08:00:00Z` }];
   db.tasks = [{ id: "t1", title: "Book the dentist", status: "todo", dueDate: daysAgo(-3) }];
   db.expenses = [{ id: "e1", amount: 42.5, category: "groceries", description: "MARKETRECEIPT", date: daysAgo(2) }];
-  modelReply = "An answer."; modelCalls = [];
+  modelReply = "An answer."; modelCalls = []; modelReplyBy = null;
   versionsNow = { tasks: 10, expenses: 4, journal: 2 }; versionsFail = false;
   modes = await import("../server/ai-modes");
 });
@@ -450,5 +452,47 @@ describe("an analysis follows the records it stands on (owner, 2026-11-29)", () 
     expect(shown.at).toBe(t0.toISOString());
     const refreshed = await modes.modeInsights({ modeId: "life-coach", tabId: "patterns", force: true, now: at(41) });
     expect(refreshed).toMatchObject({ ok: false, status: 502 });
+  });
+});
+
+// Real model, preview, 2026-11-30: two analysis pages in twenty answered 502 on
+// their first opening. The fast model's answer was unusable, and the one retry
+// went back to the same model, which answered the same way.
+describe("an unusable answer is asked for once more — of the larger model, and never a third time", () => {
+  const open = () => modes.modeInsights({ modeId: "life-coach", tabId: "patterns" });
+  const good = JSON.stringify({ items: [{ kind: "watch", title: "Dentist is overdue", detail: "It was due last week.", sources: ["tasks"] }] });
+
+  it("the fast model answers in a sentence: the second call goes to another model, and its findings are shown", async () => {
+    store([coach(["tasks"])]);
+    modelReplyBy = (req) => (modelCalls.length === 1 ? "I could not find anything about that in your records." : good);
+    const r = ok(await open());
+    expect(r.items.map((i) => i.title)).toEqual(["Dentist is overdue"]);
+    expect(modelCalls).toHaveLength(2);
+    expect(modelCalls[0].model).not.toBe(modelCalls[1].model);
+    expect(modelCalls[1].max_tokens).toBeGreaterThan(modelCalls[0].max_tokens);
+  });
+
+  it("a usable first answer costs one call", async () => {
+    store([coach(["tasks"])]);
+    modelReply = good;
+    ok(await open());
+    expect(modelCalls).toHaveLength(1);
+  });
+
+  it("both unusable: an error with a retry, after exactly two calls — and nothing is kept", async () => {
+    store([coach(["tasks"])]);
+    modelReply = "Sorry, I am not sure.";
+    expect(await open()).toMatchObject({ ok: false, status: 502 });
+    expect(modelCalls).toHaveLength(2);
+    expect(Object.keys(db.prefs).filter((k) => k.startsWith("ai_mode_digest:"))).toEqual([]);
+  });
+
+  it("the model is told what to answer when the records say nothing, and an empty answer is a page with no findings, not an error", async () => {
+    store([coach(["tasks"])]);
+    modelReply = '{"items":[]}';
+    const r = ok(await open());
+    expect(r.items).toEqual([]);
+    expect(modelCalls).toHaveLength(1);
+    expect(sentTo(modelCalls[0])).toContain('answer exactly {"items":[]}');
   });
 });

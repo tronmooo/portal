@@ -27,7 +27,7 @@ import { resolveAssetValue } from "@shared/asset-value";
 import { ASSET_SUMMARY_FAST_MODEL } from "@shared/asset-summary-prompt";
 import { nextBillDate, rollBillsForward } from "@shared/bills-timeline";
 import {
-  AI_MODES_PREF, INSIGHT_CHANGED_GAP_MS, INSIGHT_MAX_AGE_MS, INSIGHT_MIN_GAP_MS, dataMovedSince, insightStands, versionsForSources, MAX_MODES, MAX_PINNED_MODES, describeModeChanges, isModeChangeRequest, MODE_SCHEMA_PROMPT, checkinDue, groundModeGraphs, modeDigestKey, parseModeDigest, MODE_SOURCE_LABELS, applyModePatch, duplicateMode, extractJson, inferModeFromText,
+  AI_MODES_PREF, INSIGHT_CHANGED_GAP_MS, INSIGHT_MAX_AGE_MS, INSIGHT_MIN_GAP_MS, dataMovedSince, insightStands, versionsForSources, MAX_MODES, MAX_PINNED_MODES, describeModeChanges, isModeChangeRequest, MODE_SCHEMA_PROMPT, checkinDue, groundModeGraphs, withBuilderLimits, modeDigestKey, parseModeDigest, MODE_SOURCE_LABELS, applyModePatch, duplicateMode, extractJson, inferModeFromText,
   isModeId, modeMemoryApp, newModeId, parseAiModes, parseModeInsights, reorderModes, reviseModeByRules, sanitizeAiMode, serializeAiModes,
   type AiMode, type ModeInsight, type ModeProposal, type ModeSource,
 } from "@shared/ai-modes";
@@ -143,12 +143,12 @@ export async function generateMode(description: string): Promise<ProposalAnswer 
   const existing = await readModes();
   const now = new Date();
   const ctx = await trackerContext();
-  const rules = () => { const p = inferModeFromText(said, existing, now); return { ok: true as const, ...p, mode: groundModeGraphs(p.mode, ctx.trackers) }; };
+  const rules = () => { const p = inferModeFromText(said, existing, now); return { ok: true as const, ...p, mode: withBuilderLimits(groundModeGraphs(p.mode, ctx.trackers)) }; };
   if (!hasModel()) return rules();
   const out = await askParsed("mode builder", BUILDER, `${ctx.outline}\n\nWHAT THE USER WANTS:\n${said.slice(0, 1500)}`, 3000, (raw) => {
     const v = extractJson(raw) as any;
     const mode = v ? sanitizeAiMode({ ...v, remember: true, pinned: false }, { id: newModeId(existing, String(v.name || "")), now, keepJournal: false }) : null;
-    return mode ? { mode: groundModeGraphs(mode, ctx.trackers), suggestJournal: v.suggestJournal === true || /\bjournal\b/i.test(JSON.stringify(v.access ?? "")) } : null;
+    return mode ? { mode: withBuilderLimits(groundModeGraphs(mode, ctx.trackers)), suggestJournal: v.suggestJournal === true || /\bjournal\b/i.test(JSON.stringify(v.access ?? "")) } : null;
   });
   // A failed or unusable answer: the fixed rules still build one (the builder always answers).
   if ("failed" in out) return rules();
@@ -394,8 +394,16 @@ export async function modeInsights(input: { modeId: unknown; tabId: unknown; for
   const system = `${modeSystem(mode, "")}\n\nYou are answering one question from the user's records and returning ONLY JSON: ` +
     `{"items":[{"kind":"pattern"|"win"|"watch"|"next","title":"short","detail":"one to four plain sentences","sources":[the section keys you used, from ${JSON.stringify(data.read)}]}]}. ` +
     `kind: "pattern" = something the records show; "win" = something going well; "watch" = something to keep an eye on; "next" = one concrete step to take. Name the real figures, dates and names from the records in the detail. ` +
-    `At most 5 items, each detail one to three sentences. Every item names the sections it stands on. Say only what the records support; an empty list is a fine answer when they say nothing.`;
-  const out = await askParsed("mode insights", system, `QUESTION: ${tab.focus}\n\nRECORDS:\n${data.block}`, 1400, (raw) => parseModeInsights(raw, data.read), MODE_INSIGHT_MODEL());
+    `At most 5 items, each detail one to three sentences. Every item names the sections it stands on. Say only what the records support. When the records say nothing about the question, answer exactly {"items":[]} — never a sentence, an apology or a question in place of the JSON.`;
+  // Two calls at most (WA4). The fast model answers first; when its answer is
+  // unusable the second — and last — call goes to the larger model, not to the
+  // model that just failed. (Preview, 2026-11-30: the fast model's answer was
+  // unusable twice running for 2 pages in 20, each time for a question the
+  // records said little about; the larger model had answered 40 of 40.)
+  const question = `QUESTION: ${tab.focus}\n\nRECORDS:\n${data.block}`;
+  const parse = (raw: string) => parseModeInsights(raw, data.read);
+  let out = await askParsed("mode insights", system, question, 1400, parse, MODE_INSIGHT_MODEL(), 1);
+  if ("failed" in out) out = await askParsed("mode insights (second model)", system, question, 2200, parse, undefined, 1);
   if ("failed" in out) return fail(502, out.failed === "model" ? MODEL_FAILED : "The AI did not return a usable answer. Please try again.");
   const at = now.toISOString();
   // Kept for the next time the tab is opened. A failed save never fails the answer.

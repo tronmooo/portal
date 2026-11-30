@@ -211,9 +211,9 @@ const RETRY_WITHIN_MS = 45_000;
  * Never more than twice, and never an invented result: two bad answers are
  * an error with a retry (WA4).
  */
-export async function askParsed<T>(label: string, system: string, user: string, maxTokens: number, parse: (raw: string) => T | null, model?: string): Promise<{ value: T } | { failed: "model" | "unusable" }> {
+export async function askParsed<T>(label: string, system: string, user: string, maxTokens: number, parse: (raw: string) => T | null, model?: string, attempts = 2): Promise<{ value: T } | { failed: "model" | "unusable" }> {
   let failed: "model" | "unusable" = "model";
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     const started = Date.now();
     try {
       const value = parse(await askModel(system, user, maxTokens, model));
