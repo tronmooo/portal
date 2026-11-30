@@ -165,3 +165,17 @@ describe("every production gate takes the lock", () => {
     expect(src).toMatch(/await releaseGateLock\?\.\(\)/);
   });
 });
+
+// The smoke fixture's assets hold still: a tracked (auto-valued) house or car
+// is re-estimated mid-run and moves the totals every gate compares
+// (2026-11-30: ui-profiles.asset-delete saw net worth fall 81,500 for a
+// 2,525 delete). Gates that test valuation create their own tracked asset.
+import { FIXTURE } from "./smoke/fixture/seed";
+import { isAutoValuationEnabled } from "../shared/valuation/context";
+
+describe("smoke fixture assets are not auto-valued", () => {
+  it("the seeded house and car are manual, so no estimate moves the account's totals mid-gate", () => {
+    expect(isAutoValuationEnabled(FIXTURE.asset.fields)).toBe(false);
+    expect(isAutoValuationEnabled(FIXTURE.vehicle.fields)).toBe(false);
+  });
+});

@@ -46,3 +46,10 @@ ships the fix. Each entry says how it was observed.
    memo (the delete is made by the browser, so the runner's read-your-writes
    token does not carry it), or another asset's value moves during the run
    (valuation sweep on opening Assets). Find which before changing code.
+   **Root cause 2026-11-30 (run-20261130T1424Z):** the second. The smoke
+   account's seeded house and car had no `valuationMode`, so they were
+   auto-valued: a read at 14:27 UTC started live valuations that later
+   mirrored new estimates into them (house 500,000 -> 886,500, car
+   25,000 -> 22,300; total assets 525,000 -> 1,310,880 between two reads).
+   An estimate landing between the scenario's before/after reads moves the
+   delta. Fix: the fixture seeds both as manual (see LEDGER.md).

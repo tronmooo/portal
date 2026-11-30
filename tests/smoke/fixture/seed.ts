@@ -21,18 +21,25 @@ import { api, expectOk } from "./api";
 // If you change a value here, you MUST update the matching assertion in
 // tests/smoke/contracts/*. The test suite reads these constants directly.
 
+// The house and the car are MANUAL (valuationMode "manual"). A tracked asset is
+// re-valued by live web research whenever a stale read or the Assets tab asks
+// (P2), and the estimate lands ~40 s later at an arbitrary moment, moving the
+// account's totals under every gate that compares them: 2026-11-30, audit,
+// `ui-profiles.asset-delete` saw total assets fall 81,500 for a 2,525 delete
+// while the seeded house was re-estimated (500,000 -> 886,500 the same day).
+// Gates that test valuation make their own tracked asset.
 export const FIXTURE = {
   selfName: "Smoke Self",
   people: ["Smoke Spouse", "Smoke Child"],
   asset: {
     name: "Smoke House",
     type: "property",
-    fields: { currentValue: 500000, address: "123 Test Lane" },
+    fields: { currentValue: 500000, address: "123 Test Lane", valuationMode: "manual" },
   },
   vehicle: {
     name: "Smoke Car",
     type: "vehicle",
-    fields: { currentValue: 25000, year: 2024, make: "Test", model: "Sedan" },
+    fields: { currentValue: 25000, year: 2024, make: "Test", model: "Sedan", valuationMode: "manual" },
   },
   liability: {
     name: "Smoke Mortgage",
