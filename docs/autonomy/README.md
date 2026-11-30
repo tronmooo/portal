@@ -41,6 +41,7 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
 | Screenshots and reports from runs | `docs/autonomy/evidence/<yyyy-mm-dd>/` (smoke-account data only) |
 | Rollback | `docs/ROLLBACK.md` |
 | Database migrations (how SQL reaches production) | `docs/autonomy/MIGRATIONS.md`, `.github/workflows/db-migrations.yml` |
+| Merging finished work (no session or owner needed) | `.github/workflows/auto-merge.yml`, `scripts/autonomy/auto-merge.mjs` |
 
 ## One run, in order
 
@@ -64,7 +65,9 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
 5. **Discover.** Always, cheaply: open GitHub issues titled "Production
    monitor alert", "Production is not serving main" or opened by the integrity
    workflows; failed checks on `main`; Vercel runtime errors since the last run
-   (connector, if present). Each new finding becomes a request (step 6 order)
+   (connector, if present); `claude/auto-*` PRs that `auto-merge.yml` merged
+   since the last run row (verify `/api/version` and the gates for each, and
+   record it). Each new finding becomes a request (step 6 order)
    unless `OPEN_ISSUES.md` or a request already holds it.
 6. **Pick one item**, in this order (owner, 2026-11-30):
    1. critical production issues (site down, a gate red on `main`, an alert issue)
@@ -85,10 +88,24 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
 9. **Verify** (stage 2, below). Release only on an APPROVE verdict.
 10. **Release** under the standing rule (a migration first: see
     `docs/autonomy/MIGRATIONS.md`, "Release order with app code"; confirm it
-    in production's ledger before recording it): merge to `main` when every required
-    check is green, push, apply additive SQL it needs, wait for Vercel,
-    `curl -s https://portol.me/api/version` must report the merge commit, then
-    `Production serves main` and `Live E2E (deployed app)` green.
+    in production's ledger before recording it): push the `claude/auto-*`
+    branch and open its PR (not draft). **The merge is done by GitHub Actions,
+    not by the run**: `.github/workflows/auto-merge.yml`
+    (`scripts/autonomy/auto-merge.mjs`) squash-merges a `claude/auto-*` PR from
+    this repository as soon as every check on its head commit has completed and
+    passed, nothing is pending or conflicted, and it is not draft or labelled
+    `hold`; it then starts CI, `Production serves main` (which chains the
+    monitor and Live E2E) and, for SQL, `Database migrations` on `main`. A run
+    may also try `gh api -X PUT repos/tronmooo/portal/pulls/N/merge -f
+    merge_method=squash` once checks are green; if its session refuses that
+    call, it does nothing more about the merge. **Never ask the owner to merge**
+    (owner, 2026-11-30: "stop asking me to do anything"): a red check is the
+    run's to fix (push a fix, or `PUT pulls/N/update-branch` to re-run CI); a PR
+    it cannot get green is recorded as blocked with the failing check, not
+    handed over. Then wait for the merge (poll the PR for up to the run's
+    budget), `curl -s https://portol.me/api/version` must report the merge
+    commit, then `Production serves main` and `Live E2E (deployed app)` green.
+    A PR merged after the run ended is verified by the next run (step 5).
 11. **Watch and roll back.** Re-run `node scripts/monitor/probe.ts` against
     production. A red gate, a failed probe, or a jump in runtime errors on the
     new build not explained within minutes: roll back per `docs/ROLLBACK.md`

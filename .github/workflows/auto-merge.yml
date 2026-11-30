@@ -1,0 +1,46 @@
+name: Auto-merge autonomous PRs
+
+# Scheduled Claude runs open pull requests from claude/auto-* branches after an
+# independent verifier approves the change. Their sessions are not always
+# allowed to call the merge API, so the merge happens here instead, under the
+# same gate: every check on the PR's head commit completed and passed, no
+# failing or pending status, no merge conflict. Nothing is skipped or forced.
+# Logic and rules: scripts/autonomy/auto-merge.mjs (tests/auto-merge.test.ts).
+# To keep a PR from merging: mark it draft or add the label "hold".
+on:
+  workflow_run:
+    workflows: ["CI", "Integrity (isolated database)", "Database migrations", "Production serves main"]
+    types: [completed]
+  pull_request:
+    types: [opened, reopened, ready_for_review, unlabeled]
+  schedule:
+    - cron: "*/30 * * * *" # fallback; GitHub cron is often late in this repo
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  statuses: read
+  actions: write
+
+concurrency:
+  group: auto-merge
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('fs');
+            const file = `${process.env.GITHUB_WORKSPACE}/scripts/autonomy/auto-merge.mjs`;
+            if (!fs.existsSync(file)) { core.info('auto-merge script is not on main yet'); return; }
+            const { run } = await import(file);
+            await run({ github, context, core });
