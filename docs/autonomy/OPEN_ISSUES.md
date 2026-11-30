@@ -36,3 +36,13 @@ ships the fix. Each entry says how it was observed.
    create turns ran update tools. Telemetry only (calls were allowed); look
    for a reproducible prompt before changing routing. PR 59 (chat intent)
    touches this area, so coordinate with it.
+7. **Net worth delta wrong after deleting an asset on the phone (intermittent).**
+   Audit 2026-11-30 13:4x UTC on production 0bd1bd8, `ui-profiles.asset-delete`
+   seed 20787: the desktop pass was right; on the phone pass the account's
+   `financeSnapshot.totalAssetValue` fell by 81,500 for a 2,525 asset and the
+   Net worth tile read $92,200 where 96,025 was expected. An immediate re-run
+   passed. Issue 87 (2026-11-28) shows the same check failing the other way
+   ("got 0", desktop). Either the before/after snapshot is served from a stale
+   memo (the delete is made by the browser, so the runner's read-your-writes
+   token does not carry it), or another asset's value moves during the run
+   (valuation sweep on opening Assets). Find which before changing code.
