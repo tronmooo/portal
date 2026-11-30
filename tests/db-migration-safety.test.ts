@@ -117,10 +117,15 @@ describe("approval: waits for the owner", () => {
   it("a file that asks to allow a security finding", () => {
     expect(lane(`-- pipeline-allow: public_bucket:x\ncreate index if not exists i on public.tasks (id);`)).toBe("approval");
   });
-  it("the tracker trigger (SECURITY DEFINER), the orphan cleanup (changes rows) and Tutorial Studio (storage, definer)", () => {
+  it("the tracker trigger (SECURITY DEFINER) and the orphan cleanup (changes rows)", () => {
     expect(rules(migration("20261130_tracker_soft_delete_cascade.sql"))).toEqual(["security-definer"]);
     expect(rules(migration("20261130_tracker_orphans_retire.sql"))).toEqual(["data-change"]);
-    const studio = classifyMigration(migration("20261130_tutorial_studio.sql"));
+  });
+  it("a file shaped like Tutorial Studio's (storage bucket, storage policies, definer, an allowed public bucket)", () => {
+    const studio = classifyMigration(`-- pipeline-allow: public_bucket:tutorial-studio
+      insert into storage.buckets (id, name, public) values ('tutorial-studio', 'tutorial-studio', true) on conflict (id) do nothing;
+      create policy studio_read on storage.objects for select to authenticated using (bucket_id = 'tutorial-studio');
+      create or replace function public.studio_enqueue() returns uuid language plpgsql security definer set search_path = public as $$ begin return null; end $$;`);
     expect(studio.lane).toBe("approval");
     expect(studio.allow).toEqual(["public_bucket:tutorial-studio"]);
     expect(studio.reasons.map((r) => r.rule)).toEqual(expect.arrayContaining(["security-definer", "managed-schema"]));
