@@ -19,6 +19,7 @@ the durable development memory.
 | Completed work (never redo) | `docs/autonomy/LEDGER.md` in this repo |
 | Known open problems | `docs/autonomy/OPEN_ISSUES.md` |
 | Rollback | `docs/ROLLBACK.md` |
+| Database migrations (how SQL reaches production) | `docs/autonomy/MIGRATIONS.md`, `.github/workflows/db-migrations.yml` |
 
 ## One run, in order
 
@@ -52,7 +53,9 @@ the durable development memory.
    desktop and mobile width for UI, and a chat check for AI-mode changes. Data
    checks run only as the isolated test accounts or the smoke account, never
    against real customer rows.
-9. **Release** under the standing rule: merge to `main` only when every
+9. **Release** under the standing rule (a migration first: see
+   `docs/autonomy/MIGRATIONS.md`, "Release order with app code"; confirm it
+   in production's ledger before recording it): merge to `main` only when every
    required check is green; push; wait for Vercel; `curl -s
    https://portol.me/api/version` must report the merge commit; then watch
    `Production serves main` and `Live E2E (deployed app)`.
@@ -76,11 +79,18 @@ How a run applies them:
 - A result is reported only from a command that ran in this run, with its
   output. A check that could not run is reported as not run.
 - No `--no-verify`, no skipped or quarantined tests, no force-push to `main`.
-- Destructive SQL (DROP, TRUNCATE, DELETE/UPDATE without a test-account
-  filter, a migration that removes data) is never applied. The run writes the
-  request's status `blocked`, puts the exact SQL in `result`, and leaves it for
-  the owner. Additive, reversible migrations (new index, new trigger, new
-  column with a default) may be applied after they pass locally.
+- **SQL goes through the migration pipeline, never a connector**
+  (`docs/autonomy/MIGRATIONS.md`). A run writes the change as a re-runnable
+  file in `migrations/` (dated 2026-11-30 or later) and merges it; the
+  **Database migrations** workflow tests it on the isolated database, applies
+  routine (additive) files itself, and holds destructive, data-changing and
+  security-sensitive files for the owner's approval in GitHub. A run never
+  calls Supabase `apply_migration` and never writes through `execute_sql`
+  (read-only queries are fine). A file waiting for approval: mark the request
+  `blocked` with "waiting for the owner's approval in GitHub" and the run link,
+  and move on. Destructive SQL is never written to get past a problem; if the
+  owner asked for a data change, it is its own guarded file (count first,
+  refuse more rows than were approved).
 - No customer data, emails, keys or tokens in commits, logs, run rows or the
   dashboard. Counts and ids only.
 - Budgets: at most `budget_work_runs_per_day` work runs a day, one run at a
