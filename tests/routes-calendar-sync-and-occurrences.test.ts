@@ -146,6 +146,18 @@ describe("POST /api/calendar/export/:id", () => {
     expect(lateAction.end_date_time).toBe("2026-12-06T08:00:00.000Z");
   });
 
+  it("an answer that is unreadable or reports a failure is a failed export: 502, and the event is not marked", async () => {
+    h = await startMemHarness();
+    const ev = await h.mem.createEvent(event());
+    for (const answer of ["", "<html>Bad gateway</html>", "[]", JSON.stringify({ error: "insufficient permissions" }), JSON.stringify({ ok: false }), JSON.stringify({ errors: [{ message: "quota" }] })]) {
+      tool.run = async () => answer;
+      const r = await h.api("POST", `/api/calendar/export/${ev.id}`, {});
+      expect(r.status, answer).toBe(502);
+      expect(r.data.exported, answer).toBeUndefined();
+      expect((await h.mem.getEvent(ev.id)).source, answer).toBe("manual");
+    }
+  });
+
   it("when Google Calendar cannot be reached the export fails and the event is not marked exported", async () => {
     h = await startMemHarness();
     const ev = await h.mem.createEvent(event());

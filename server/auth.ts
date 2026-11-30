@@ -244,7 +244,25 @@ export async function verifyTokenLocally(token: string): Promise<ResolvedUser | 
 /** Accounts deleted through this instance: refused at once (see deleteAuthUser). */
 const deletedUserIds = new Set<string>();
 
+/** Access tokens signed out through this instance (token → when to forget it). */
+const revokedTokens = new Map<string, number>();
+const REVOKED_TOKEN_TTL_MS = 60 * 60 * 1000; // an access token lives at most an hour
+export function revokeAccessToken(token: string): void {
+  const now = Date.now();
+  if (revokedTokens.size > 5000) for (const [t, until] of revokedTokens) if (until < now) revokedTokens.delete(t);
+  revokedTokens.set(token, now + REVOKED_TOKEN_TTL_MS);
+  tokenUserCache.delete(token);
+  inFlightLookups.delete(token);
+}
+function isRevokedToken(token: string): boolean {
+  const until = revokedTokens.get(token);
+  if (until === undefined) return false;
+  if (until < Date.now()) { revokedTokens.delete(token); return false; }
+  return true;
+}
+
 async function resolveTokenToUser(token: string): Promise<ResolvedUser | null> {
+  if (isRevokedToken(token)) return null;
   const r = await resolveTokenToUserInner(token);
   return r && deletedUserIds.has(r.userId) ? null : r;
 }
@@ -723,8 +741,28 @@ export function registerAuthRoutes(app: Express) {
   });
 
   // Sign out (client-side handles clearing tokens, but server can help)
-  app.post("/api/auth/signout", async (_req: Request, res: Response) => {
-    res.json({ success: true });
+  // Sign-out ends the session on the SERVER too: the session's refresh token
+  // is revoked at the auth service (this device's session only; other devices
+  // stay signed in), and the access token is refused by this instance at
+  // once. It used to answer success and do nothing, so a copied token and its
+  // refresh token outlived "Sign out". Known limit (as for account deletion):
+  // another instance that verifies tokens locally accepts the access token
+  // until it expires (≤1 h); it can no longer be refreshed anywhere.
+  app.post("/api/auth/signout", async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization;
+    const token = authHeader?.startsWith("Bearer ") ? authHeader.split(" ")[1] : "";
+    if (!token) return res.json({ success: true, revoked: false });
+    // Only a token that IS a session is revoked: never act on a made-up one.
+    const who = await resolveTokenToUser(token).catch(() => null);
+    if (!who) return res.json({ success: true, revoked: false });
+    revokeAccessToken(token);
+    let revoked = false;
+    try {
+      const supabase = getSupabaseAuth();
+      const out = await (supabase?.auth.admin as any)?.signOut?.(token, "local");
+      revoked = !!out && !out.error;
+    } catch { revoked = false; }
+    res.json({ success: true, revoked });
   });
 
   // Change password (authenticated)

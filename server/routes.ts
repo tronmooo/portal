@@ -85,6 +85,7 @@ function idempotencyKeyOf(req: { headers: Record<string, any>; body?: any }): st
 }
 import { appendDetailSearchHits } from "./record-details";
 import { HIDDEN_TRACKER_CATEGORIES } from "@shared/hidden-tracker-categories";
+import { calendarExportFailure } from "@shared/calendar-export-result";
 import { normalizeDateString } from "@shared/extraction-normalize";
 import {
   mergeStructuredRecords, allergyKey, medicationKey, conditionKey, surgeryKey,
@@ -2673,7 +2674,16 @@ export async function registerRoutes(
         log.error(`[Cron Daily Maintenance] ${label}`, (r.reason as any)?.message || r.reason);
         return { error: "failed" };
       };
-      res.json({
+      // The status says what happened: 200 only when every part ran; 207 when
+      // some failed (the others' work stands); 500 when all of them did. It
+      // used to answer 200 with {error:"failed"} inside, so the scheduler and
+      // any monitor saw green on a night nothing ran.
+      const parts = [snapshot, dueScan, taskRollover];
+      const failedParts = ["snapshot", "dueScan", "taskRollover"].filter((_, i) => parts[i].status === "rejected");
+      const status = failedParts.length === 0 ? 200 : failedParts.length === parts.length ? 500 : 207;
+      res.status(status).json({
+        ok: failedParts.length === 0,
+        failed: failedParts,
         swept,
         snapshot: settle("snapshot", snapshot),
         dueScan: settle("due-scan", dueScan),
@@ -4746,7 +4756,9 @@ ${JSON.stringify(ctx, null, 2)}`;
       return res.status(501).json({ error: "not implemented" });
     }
     const missing = await (storage as any).probeSchema();
-    res.json({ ok: missing.length === 0, missing });
+    // A boolean only (never the addresses): lets a release confirm the admin
+    // list is configured in the environment before the built-in default goes.
+    res.json({ ok: missing.length === 0, missing, adminEmailsConfigured: !!String(process.env.ADMIN_EMAILS || "").trim() });
   }));
 
   app.get("/api/diagnostics/ownership-consistency", asyncHandler(async (req, res) => {
@@ -12494,12 +12506,14 @@ No emojis. No prose outside the JSON.`,
         }
         throw err;
       }
-      let result: any;
-      try {
-        result = JSON.parse(stdout);
-      } catch {
-        result = {};
+      // The event is marked exported only when the calendar says it was made:
+      // an unreadable answer or one that reports a failure is a failed export.
+      const failure = calendarExportFailure(stdout);
+      if (failure) {
+        log.warn(`[calendar-export] not exported: ${failure.reason}`);
+        return res.status(502).json({ error: "Google Calendar did not confirm the event was added, so it was not marked as exported. Please try again." });
       }
+      const result: any = JSON.parse(stdout);
 
       // Mark the event as synced
       await storage.updateEvent(event.id, { source: "external" } as Partial<CalendarEvent>);

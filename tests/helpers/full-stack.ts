@@ -116,6 +116,11 @@ export function fakeCreateClient(_url?: string, _key?: string, options?: any) {
         return { data: { user: s.user, session: { access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at } }, error: null };
       },
       admin: {
+        // What sign-out calls: the session behind this access token ends.
+        signOut: async (token: string, scope: string) => {
+          (backend as any).signedOut = [...((backend as any).signedOut ?? []), { token, scope }];
+          return { data: null, error: null };
+        },
         listUsers: async () => {
           backend.listUsersCalls++;
           return backend.listUsersError

@@ -299,7 +299,9 @@ describe("the daily maintenance job (the one vercel.json schedules)", () => {
     backend.expiredCacheRows = 7;
     const r = await app.api("GET", "/api/cron/daily-maintenance", undefined, BEARER);
     expect(r.status).toBe(200);
-    expect(Object.keys(r.data).sort()).toEqual(["dueScan", "snapshot", "swept", "taskRollover"]);
+    expect(Object.keys(r.data).sort()).toEqual(["dueScan", "failed", "ok", "snapshot", "swept", "taskRollover"]);
+    expect(r.data.ok).toBe(true);
+    expect(r.data.failed).toEqual([]);
     expect(r.data.swept).toBe(7);
     expect(backend.sweeps).toBe(1);
     expect(r.data.snapshot).toEqual({ snapped: 1 });
@@ -313,13 +315,15 @@ describe("the daily maintenance job (the one vercel.json schedules)", () => {
   it("the legacy path the schedule still names runs the same job", async () => {
     const r = await app.api("GET", "/api/cron/fire-due-reminders", undefined, BEARER);
     expect(r.status).toBe(200);
-    expect(Object.keys(r.data).sort()).toEqual(["dueScan", "snapshot", "swept", "taskRollover"]);
+    expect(Object.keys(r.data).sort()).toEqual(["dueScan", "failed", "ok", "snapshot", "swept", "taskRollover"]);
   });
 
-  it("a part that failed is reported as failed — never as a count", async () => {
+  it("when every part failed the job answers 500 and names them — never a green 200", async () => {
     backend.listUsersError = { message: "service role key rejected" };
     const r = await app.api("GET", "/api/cron/daily-maintenance", undefined, BEARER);
-    expect(r.status).toBe(200);
+    expect(r.status).toBe(500);
+    expect(r.data.ok).toBe(false);
+    expect(r.data.failed).toEqual(["snapshot", "dueScan", "taskRollover"]);
     expect(r.data.snapshot).toEqual({ error: "failed" });
     expect(r.data.dueScan).toEqual({ error: "failed" });
     expect(r.data.taskRollover).toEqual({ error: "failed" });

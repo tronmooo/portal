@@ -206,25 +206,31 @@ describe("POST /api/auth/refresh", () => {
 // ── POST /api/auth/signout ──────────────────────────────────────────────────
 
 describe("POST /api/auth/signout", () => {
-  it("answers success with or without a session (the client drops its tokens), and touches no account", async () => {
-    const me = await addAccount();
-    const signedOut = await app.api("POST", "/api/auth/signout");
-    expect(signedOut.status).toBe(200);
-    expect(signedOut.data).toEqual({ success: true });
-    const signedIn = await app.api("POST", "/api/auth/signout", {}, me.auth);
-    expect(signedIn.status).toBe(200);
-    expect(signedIn.data).toEqual({ success: true });
-    // No storage was opened for anyone: the route reads and writes nothing.
+  it("without a session, or with a made-up token, it answers success and revokes nothing", async () => {
+    (backend as any).signedOut = [];
+    const none = await app.api("POST", "/api/auth/signout");
+    expect(none.status).toBe(200);
+    expect(none.data).toEqual({ success: true, revoked: false });
+    const forged = await app.api("POST", "/api/auth/signout", {}, { Authorization: "Bearer not-a-session" });
+    expect(forged.data).toEqual({ success: true, revoked: false });
+    expect((backend as any).signedOut).toEqual([]);
+    // No storage was opened for anyone: the route reads and writes no records.
     expect(backend.scopedFor).toEqual([]);
   });
 
-  it("does not end the session on the server: the same token still works afterwards", async () => {
-    // Pins what the route IS today (a no-op for the server). If sign-out ever
-    // revokes the session upstream, this is the test to change.
+  it("ends the session on the server: the refresh token is revoked and the access token is refused at once", async () => {
+    (backend as any).signedOut = [];
     const me = await addAccount();
-    await app.api("POST", "/api/auth/signout", {}, me.auth);
-    const r = await app.api("GET", "/api/tasks", undefined, me.auth);
-    expect(r.status).toBe(200);
+    const other = await addAccount();
+    expect((await app.api("GET", "/api/tasks", undefined, me.auth)).status).toBe(200);
+    const out = await app.api("POST", "/api/auth/signout", {}, me.auth);
+    expect(out.status).toBe(200);
+    expect(out.data).toEqual({ success: true, revoked: true });
+    // this device's session only ("local"), named by its own token
+    expect((backend as any).signedOut).toEqual([{ token: me.token, scope: "local" }]);
+    expect((await app.api("GET", "/api/tasks", undefined, me.auth)).status).toBe(401);
+    // someone else's session is untouched
+    expect((await app.api("GET", "/api/tasks", undefined, other.auth)).status).toBe(200);
   });
 });
 
