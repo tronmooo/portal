@@ -1,24 +1,25 @@
-// AI Reflection on a journal entry (owner request 2026-11-30): "an optional
-// button called AI Reflection inside each journal entry … Do not automatically
-// generate or display reflections … Save the generated reflection alongside
-// the journal entry so users can revisit it later."
+// AI Reflection on a journal entry (owner requests 2026-11-30): OPTIONAL — "A
+// journal entry should remain a personal entry unless the user chooses to
+// attach an AI reflection" — and SHORT: one summary paragraph of about 40–70
+// words, from a fast model with little context, saved beside the entry.
 //
 // What is pinned (shared/journal-reflection.ts, server/journal-reflection.ts):
-//  - The answer is GROUNDED: a pattern must cite days of the writer's OTHER
-//    entries that were sent; a quote must be the writer's own words.
+//  - One paragraph: the first, cut back at a sentence past the word limit;
+//    an answer too thin to mean anything is asked for once more, never padded.
 //  - The voice: a diagnosis the writer never used and stock motivational
-//    lines are dropped; a reflection without its reading or "What You Might
-//    Need to Hear" is unusable and asked for once more, never padded.
-//  - It reads only what it may: the entry, plus the writer's own other entries
-//    when "past entries" is on — never another person's journal (WA5).
+//    lines are dropped, sentence by sentence.
+//  - It reads only what it may: the entry, plus a few of the writer's own
+//    recent entries cut short when "past entries" is on — never another
+//    person's journal (WA5). The fast model.
 //  - It never changes the entry: the one write is its own row, scoped to the
-//    account. Asking again replaces it; delete removes it.
+//    account. Asking again replaces it; delete removes it. A reflection saved
+//    in the older, sectioned form reads back as its summary.
 //  - A missing table is "not available yet" BEFORE the model runs (Rule 7).
 //  - Words about self-harm put a fixed crisis line at the top, whatever the
 //    model said.
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
-  REFLECTION_SAFETY, entryFingerprint, isUnsupportedLine, parseJournalReflection, readStoredReflection, reflectionAsText,
+  REFLECTION_SAFETY, REFLECTION_WORDS, entryFingerprint, isUnsupportedLine, parseJournalReflection, readStoredReflection, wordCount,
 } from "../shared/journal-reflection";
 import { WORKSPACE_AI_ACCESS_PREF, DEFAULT_WORKSPACE_AI_ACCESS, serializeWorkspaceAiAccess, withAccess } from "../shared/workspace-access";
 
@@ -93,15 +94,8 @@ function fakeClient() {
   return { from };
 }
 
-const good = (over: Row = {}) => JSON.stringify({
-  reading: "You took on more than you had room for, and the cost landed on Sam tonight.",
-  emotions: [{ name: "Guilt", note: "You keep coming back to how you spoke to Sam.", quote: "snapped at Sam over nothing" }],
-  perspectives: ["Saying yes to the deadline and snapping later may be the same thing: no room left."],
-  patterns: [{ text: "Late deadlines and short evenings show up together.", days: ["2026-11-20"] }],
-  suggestions: ["Tell Sam what the day was like, not just that you're sorry."],
-  needToHear: "Snapping at someone you love doesn't cancel out that you love them.\n\nIt might be telling you the yes at work cost more than it looked.",
-  ...over,
-});
+const SUMMARY = "Saying yes to the deadline and snapping at Sam tonight may be the same thing: no room left. Snapping at someone you love doesn't cancel out that you love them, and telling Sam what the day held might matter more than the apology. The yes at work cost more than it looked.";
+const good = (summary = SUMMARY) => JSON.stringify({ summary });
 
 async function mod() {
   const m = await import("../server/journal-reflection");
@@ -125,41 +119,38 @@ beforeEach(() => {
   modelCalls = [];
 });
 
-describe("the reflection is grounded and keeps an honest voice", () => {
-  it("keeps a pattern only on days of other entries that were sent, and a quote only when it is theirs", () => {
-    const r = parseJournalReflection(good({
-      patterns: [{ text: "Real one.", days: ["2026-11-20", "2031-01-01"] }, { text: "Invented.", days: ["2025-01-01"] }],
-      emotions: [{ name: "Guilt", note: "About Sam.", quote: "snapped at Sam over nothing" }, { name: "Tired", note: "Stretched thin.", quote: "I hate my job" }],
-    }), ENTRY_TEXT, ["2026-11-20", "2026-11-12"])!;
-    expect(r.patterns).toEqual([{ text: "Real one.", days: ["2026-11-20"] }]);
-    expect(r.emotions.map((e) => [e.name, e.quote])).toEqual([["Guilt", "snapped at Sam over nothing"], ["Tired", ""]]);
+describe("the reflection is one short paragraph in an honest voice", () => {
+  it("keeps the first paragraph only, cut back at a sentence when it runs long", () => {
+    expect(parseJournalReflection(good(`${SUMMARY}\n\nA second paragraph that is not attached.`), ENTRY_TEXT)!.summary).toBe(SUMMARY);
+    const long = Array.from({ length: 12 }, (_, i) => `Sentence number ${i + 1} says one more specific thing about Sam and the deadline.`).join(" ");
+    const cut = parseJournalReflection(good(long), ENTRY_TEXT)!.summary;
+    expect(wordCount(cut)).toBeLessThanOrEqual(REFLECTION_WORDS.max);
+    expect(cut).toMatch(/\.$/); // ends on a whole sentence
+    // Plain text works too; the older JSON keys are read.
+    expect(parseJournalReflection(SUMMARY, ENTRY_TEXT)!.summary).toBe(SUMMARY);
+    expect(parseJournalReflection(JSON.stringify({ reading: SUMMARY }), ENTRY_TEXT)!.summary).toBe(SUMMARY);
   });
 
   it("drops diagnoses and stock motivational lines, sentence by sentence", () => {
-    const r = parseJournalReflection(good({
-      reading: "You took on more than you had room for. This looks like an anxiety disorder.",
-      needToHear: "You've got this! Snapping at Sam doesn't make you a bad partner. Everything happens for a reason.",
-      perspectives: ["Stay positive.", "The yes at work and the snap at home may be one story."],
-    }), ENTRY_TEXT, [])!;
-    expect(r.reading).toBe("You took on more than you had room for.");
-    expect(r.needToHear).toBe("Snapping at Sam doesn't make you a bad partner.");
-    expect(r.perspectives).toEqual(["The yes at work and the snap at home may be one story."]);
+    const r = parseJournalReflection(good(`You've got this! ${SUMMARY} This looks like an anxiety disorder. Everything happens for a reason.`), ENTRY_TEXT)!;
+    expect(r.summary).toBe(SUMMARY);
     expect(isUnsupportedLine("You might be depressed.", "")).toBe(false); // a feeling word, not a label
     expect(isUnsupportedLine("This sounds like depression.", ENTRY_TEXT)).toBe(true);
     expect(isUnsupportedLine("You wrote that your ADHD diagnosis makes mornings hard.", "my ADHD diagnosis makes mornings hard")).toBe(false);
   });
 
-  it("is unusable without its reading or What You Might Need to Hear", () => {
-    expect(parseJournalReflection(good({ needToHear: "" }), ENTRY_TEXT, [])).toBeNull();
-    expect(parseJournalReflection(good({ reading: "You've got this!" }), ENTRY_TEXT, [])).toBeNull();
-    expect(parseJournalReflection("I'm sorry you're going through this.", ENTRY_TEXT, [])).toBeNull();
+  it("is unusable when too little is left to mean anything", () => {
+    expect(parseJournalReflection(good("You've got this!"), ENTRY_TEXT)).toBeNull();
+    expect(parseJournalReflection("I'm sorry you're going through this.", ENTRY_TEXT)).toBeNull();
+    expect(parseJournalReflection('{"summary": ""}', ENTRY_TEXT)).toBeNull();
   });
 
-  it("fingerprints the text as reflected on, ignoring the ends", () => {
+  it("fingerprints the text as reflected on, and reads an older sectioned reflection as its summary", () => {
     expect(entryFingerprint(`  ${ENTRY_TEXT}\n`)).toBe(entryFingerprint(ENTRY_TEXT));
     expect(entryFingerprint(`${ENTRY_TEXT} And then I slept.`)).not.toBe(entryFingerprint(ENTRY_TEXT));
-    const stored = readStoredReflection(JSON.parse(good()))!;
-    expect(reflectionAsText(stored)).toContain("What You Might Need to Hear");
+    expect(readStoredReflection({ reading: "What I heard.", needToHear: "Old section.", emotions: [] })).toEqual({ summary: "What I heard." });
+    expect(readStoredReflection({ summary: SUMMARY })).toEqual({ summary: SUMMARY });
+    expect(readStoredReflection({})).toBeNull();
   });
 });
 
@@ -170,7 +161,9 @@ describe("POST/GET/DELETE a reflection (server/journal-reflection.ts)", () => {
     const out = await m.createReflection("user-1", E1);
     expect(out.ok).toBe(true);
     if (!out.ok) return;
-    expect(out.reflection.reflection.patterns[0].days).toEqual(["2026-11-20"]);
+    expect(out.reflection.reflection.summary).toBe(SUMMARY);
+    expect(modelCalls[0].model).toMatch(/haiku/); // the fast model
+    expect(modelCalls[0].max_tokens).toBeLessThanOrEqual(400);
     expect(out.reflection.fingerprint).toBe(entryFingerprint(ENTRY_TEXT));
     expect(out.reflection.entriesRead).toBe(2);
     expect(out.reflection.boundary).toMatch(/not a therapist/);
@@ -186,17 +179,17 @@ describe("POST/GET/DELETE a reflection (server/journal-reflection.ts)", () => {
 
     // Revisited later: read back without asking the model.
     const read = await m.readReflection("user-1", E1);
-    expect(read.ok && read.reflection?.reflection.reading).toMatch(/Sam tonight/);
+    expect(read.ok && read.reflection?.reflection.summary).toMatch(/Sam tonight/);
     expect(modelCalls).toHaveLength(1);
     // Another account sees nothing of it.
     const other = await m.readReflection("user-2", E1);
     expect(other.ok && other.reflection).toBeNull();
 
     // Asking again replaces the one row.
-    modelQueue = [good({ reading: "A second, different reading of the same evening with Sam." })];
+    modelQueue = [good(`A second look. ${SUMMARY}`)];
     await m.createReflection("user-1", E1);
     expect(table).toHaveLength(1);
-    expect(table[0].reflection.reading).toMatch(/second/);
+    expect(table[0].reflection.summary).toMatch(/^A second look/);
 
     const del = await m.deleteReflection("user-1", E1);
     expect(del).toEqual({ ok: true, deleted: true });
@@ -204,7 +197,7 @@ describe("POST/GET/DELETE a reflection (server/journal-reflection.ts)", () => {
     expect(gone.ok && gone.reflection).toBeNull();
   });
 
-  it("with past entries switched off reads only the entry, and a pattern has nothing to stand on", async () => {
+  it("with past entries switched off reads only the entry", async () => {
     db.prefs[WORKSPACE_AI_ACCESS_PREF] = serializeWorkspaceAiAccess(withAccess(DEFAULT_WORKSPACE_AI_ACCESS, "journal", "pastEntries", false));
     const m = await mod();
     modelQueue = [good()];
@@ -212,7 +205,6 @@ describe("POST/GET/DELETE a reflection (server/journal-reflection.ts)", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(String(modelCalls[0].messages[0].content)).not.toContain("Another late night");
-    expect(out.reflection.reflection.patterns).toEqual([]);
     expect(out.reflection.entriesRead).toBe(0);
   });
 
@@ -250,7 +242,7 @@ describe("POST/GET/DELETE a reflection (server/journal-reflection.ts)", () => {
   it("reads Bob's journal, not the writer's, for an entry written for Bob", async () => {
     db.journal[3].content = "BOB-PRIVATE: Bob had a hard week at school and did not want to talk about it at dinner tonight at all.";
     const m = await mod();
-    modelQueue = [good({ patterns: [] })];
+    modelQueue = [good()];
     const out = await m.createReflection("user-1", EBOB);
     expect(out.ok).toBe(true);
     const prompt = String(modelCalls[0].messages[0].content);

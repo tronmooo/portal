@@ -634,33 +634,46 @@ not mid-sentence.
 
 **J9. AI Reflection is asked for, never offered on its own** (owner,
 2026-11-30: "an optional button called AI Reflection inside each journal
-entry … Do not automatically generate or display reflections … Save the
-generated reflection alongside the journal entry"). The button sits in the
+entry … Save the generated reflection alongside the journal entry"; later the
+same day: "completely optional. A journal entry should remain a personal entry
+unless the user chooses to attach an AI reflection"). The button sits in the
 entry's options line (`JournalReflectionButton`,
 `client/src/components/workspace/JournalReflection.tsx`) and is the only way
-in: opening an entry READS its saved reflection (to mark the button) and
-shows nothing. The button is never greyed out for a short entry: a tap on one
-under `REFLECTION_MIN_WORDS` (6) says in the panel how many more words it needs
-and asks nothing (2026-11-30: an 11-word entry showed a dead grey button). A
-tap on an entry with no reflection saves the entry first and
-reflects on the SAVED text (`POST /api/workspace/journal/entries/:id/reflection`,
-`server/journal-reflection.ts`). The panel is a sheet over the page that
-expands to the whole writing area and closes at any time (X, Escape). The
+in: saving or opening an entry generates nothing; opening READS its saved
+reflection. The button is never greyed out for a short entry: a tap on one
+under `REFLECTION_MIN_WORDS` (6) says how many more words it needs and asks
+nothing. A tap saves the entry first and reflects on the SAVED text
+(`POST /api/workspace/journal/entries/:id/reflection`,
+`server/journal-reflection.ts`) IN THE BACKGROUND: writing, + New and leaving
+are not blocked, and the answer lands on the entry it was asked for (its own
+query key; busy and errors are per entry). What is attached is ONE paragraph
+of about 40–70 words (`parseJournalReflection`: the first paragraph, cut back
+at a sentence past `REFLECTION_WORDS.max`, too thin is unusable — asked once
+more, then an error, never padded), from the fast model
+(`ASSET_SUMMARY_FAST_MODEL`, `ANTHROPIC_REFLECTION_MODEL` overrides) given the
+entry and, only when "past entries" is on (WA2), a few recent entries cut
+short; for "Bob's journal" only Bob's (WA5). It is shown DIRECTLY UNDER the
+entry in a compact section with a purple AI mark that folds away
+(`JournalReflectionSection`); the blank paper continues below it. The
 reflection is ONE row per entry in `journal_reflections`
 (`migrations/20261130_journal_reflections.sql`), the AI's own record: the
-entry is never changed (W5); "Reflect again" replaces it; Delete takes two
-taps (Rule 8); deleting the entry deletes it. A changed entry is named
-(`entryFingerprint`) and never silently re-reflected. The answer is grounded
-and its voice held (`parseJournalReflection`, `shared/journal-reflection.ts`):
-a pattern cites days of the writer's OTHER entries that were sent, a quote
-must be in the entry, a diagnosis the writer never used and stock
-motivational lines ("You've got this") are dropped sentence by sentence, and
-without its reading or "What You Might Need to Hear" it is unusable (asked
-once more, then an error — never padded). It reads the writer's own other
-entries only when "past entries" is on (WA2), and for "Bob's journal" only
-Bob's (WA5). Words about self-harm put the fixed `REFLECTION_SAFETY` line
-first, whatever the model said. A missing table is "not available yet"
-before the model runs (Rule 7).
+entry is never changed (W5). A changed entry is named (`entryFingerprint`),
+never silently re-reflected, and Refresh REPLACES the row; Remove takes two
+taps (Rule 8); deleting the entry deletes it. A reflection stored in the
+older sectioned form reads back as its summary (`readStoredReflection`).
+Diagnoses the writer never used and stock motivational lines ("You've got
+this") are dropped sentence by sentence. Words about self-harm put the fixed
+`REFLECTION_SAFETY` line first, whatever the model said. A missing table is
+"not available yet" before the model runs (Rule 7).
+**J10. + New is immediate and never writes over the entry that was open**
+(owner, 2026-11-30: "pressing either button should immediately open a blank
+journal entry without overwriting the previous one"). The Journal workspace
+keeps one SITTING per page (`sit`, `pages/workspace-journal.tsx`): leaving it
+(+ New, the New Entry tab once something is written, another entry) freezes
+its last state and hands it to the save chain, and the next page opens at
+once. A save on its way writes only its own entry and its answer never moves
+the page that is open; an entry already left whose save fails is retried with
+backoff until it lands, and the X waits for it (`failing`).
 *Guards:* `tests/journal-reflection.test.ts`, `tests/journal-reflection.dom.test.tsx`.
 *Live check (deployed app, smoke account, API and a real browser):* `npx tsx tests/live-journal-reflection-check.ts`.
 
@@ -720,8 +733,9 @@ for the writing. "The keyboard is up" is `useKeyboardOpen`: the visual
 viewport says so, OR a finger is typing in a field (`useTouchTyping`) — some
 in-app browsers resize the window for the keyboard, so the viewport alone
 cannot tell and the page was a strip between the bars. The journal page has
-no end: tags sit with the options above it, nothing follows the writing, and
-there is always blank paper under the last line (owner, 2026-11-29: "there's
+no end: tags sit with the options above it, nothing follows the writing but
+an AI reflection the person attached (J9), and there is always blank paper
+under the last line (owner, 2026-11-29: "there's
 a bottom. It should be endless"). A press on a button in the Ask AI bar keeps
 the box's focus, and losing focus is acted on a moment later — hiding the
 suggestions (or the bar) in that instant moved the button from under the
@@ -837,7 +851,9 @@ modules each rule names.
 
 **WA1. A tab is a view; the editor stays mounted.** The Editor / New Entry tab
 is hidden, not unmounted, while another tab shows: what is being written is
-never dropped by looking elsewhere, and its autosave keeps running. Walking
+never dropped by looking elsewhere, and its autosave keeps running. Picking
+the Journal's New Entry tab itself starts a blank entry once something is
+written (J10; the one written is saved first, in the background). Walking
 through every tab writes nothing (Rule 3). A tab's list comes from the one
 query the page already has; a failed list is an error with a retry on EVERY
 tab that reads it (Rule 7) — written with `listGate(...) ?? content`, where

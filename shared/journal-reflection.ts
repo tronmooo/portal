@@ -1,58 +1,36 @@
-// AI Reflection on one journal entry (owner request 2026-11-30): an optional
-// button inside an entry that, once the person has written, gives back a
-// personal, emotionally intelligent reading of what they wrote — what seems to
-// be underneath it, other ways to see it, patterns across their own entries,
-// what they might try, and "What You Might Need to Hear".
+// AI Reflection on one journal entry (owner requests 2026-11-30). It is
+// OPTIONAL: an entry stays a personal entry unless the person taps AI
+// Reflection ("A journal entry should remain a personal entry unless the user
+// chooses to attach an AI reflection"). What is attached is ONE short
+// paragraph, about 40–70 words, specific to the entry, saved beside it (table
+// journal_reflections); the entry itself is never changed.
 //
-// Nothing is generated or shown on its own: only the person's tap asks for
-// one. The reflection is saved beside the entry (table journal_reflections)
-// and never changes it.
-//
-// This module is the pure half: the shape, the parser that GROUNDS what the
-// model says (WA4) and the clean-up that keeps the voice honest —
-//  - a pattern must name days that have OTHER entries (one entry is not a
-//    pattern), and those days must be ones that were sent;
-//  - a quote the model attributes to the entry must be in the entry;
+// This module is the pure half: the shape, and the clean-up that keeps the
+// voice honest —
+//  - only the FIRST paragraph is kept, cut back at a sentence past
+//    REFLECTION_WORDS.max;
 //  - a sentence that hands the person a diagnosis or a clinical label the
 //    entry never used is dropped (WA5: a companion, not a therapist);
 //  - stock motivational lines ("You've got this", "Everything happens for a
 //    reason") are dropped: the owner asked for no forced positivity.
-// A reflection without its reading or its "What You Might Need to Hear" is
-// unusable and is asked for again, never padded.
+// What is left under REFLECTION_WORDS.min is unusable and is asked for again,
+// never padded.
 //
 // Pure. Pinned by tests/journal-reflection.test.ts.
 import { parseModelJson } from "./workspace-intel";
 
 export const REFLECTION_NEED_TO_HEAR = "What You Might Need to Hear";
 
-export interface ReflectionEmotion { name: string; note: string; quote: string }
-export interface ReflectionPattern { text: string; days: string[] }
-export interface JournalReflection {
-  /** What I'm hearing: the entry read back, in plain words. */
-  reading: string;
-  /** What seems to sit underneath, each with why it reads that way. */
-  emotions: ReflectionEmotion[];
-  /** Other ways to look at it. */
-  perspectives: string[];
-  /** Across their own entries, each naming the days. */
-  patterns: ReflectionPattern[];
-  /** Small, concrete things they might try. */
-  suggestions: string[];
-  /** What You Might Need to Hear. */
-  needToHear: string;
-}
+/**
+ * The reflection attached to an entry: ONE short paragraph (owner,
+ * 2026-11-30: "Only the first summary paragraph should be attached … limit the
+ * reflection summary to approximately 40–70 words. Make it meaningful,
+ * specific, and insightful without unnecessary repetition").
+ */
+export interface JournalReflection { summary: string }
 
-/** The sections in the order the panel shows them. */
-export const REFLECTION_SECTIONS = [
-  { key: "reading", label: "What I'm hearing" },
-  { key: "emotions", label: "What might be underneath" },
-  { key: "perspectives", label: "Another way to look at it" },
-  { key: "patterns", label: "Patterns across your entries" },
-  { key: "suggestions", label: "Something you might try" },
-  { key: "needToHear", label: REFLECTION_NEED_TO_HEAR },
-] as const;
-
-export const REFLECTION_MAX = { emotions: 4, perspectives: 3, patterns: 3, suggestions: 3 } as const;
+/** The words a summary aims for; a longer answer is cut back at a sentence. */
+export const REFLECTION_WORDS = { min: 25, target: 70, max: 85 } as const;
 
 /** A saved reflection, as the server answers it. */
 export interface SavedJournalReflection {
@@ -129,92 +107,48 @@ export function cleanReflectionText(raw: unknown, entryText: string, max = 1400)
   return out.length > max ? `${out.slice(0, max).replace(/\s+\S*$/, "")}…` : out;
 }
 
-const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9']+/g, " ").replace(/\s+/g, " ").trim();
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
-const short = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+/**
+ * The model's answer as the one paragraph that is kept: the JSON's `summary`
+ * (or plain text), its FIRST paragraph, the sentences that cannot be shown
+ * dropped, cut back at a sentence when it runs past REFLECTION_WORDS.max.
+ * Null when what is left is too thin to mean anything (asked once more).
+ */
+export function parseJournalReflection(raw: string, entryText: string): JournalReflection | null {
+  const json = parseModelJson(raw);
+  const pick = (v: unknown) => (typeof v === "string" ? v : "");
+  const text = json ? pick(json.summary) || pick(json.reflection) || pick(json.reading) : String(raw ?? "").trim().startsWith("{") ? "" : String(raw ?? "");
+  const summary = firstParagraph(text, entryText);
+  return summary ? { summary } : null;
+}
+
+function firstParagraph(text: string, entryText: string): string {
+  const para = String(text).replace(/\r/g, "").split(/\n\s*\n/).map((p) => p.replace(/\s+/g, " ").trim()).find(Boolean) || "";
+  const kept = sentences(para).filter((x) => !isUnsupportedLine(x, entryText));
+  const out: string[] = [];
+  let words = 0;
+  for (const sentence of kept) {
+    const n = wordCount(sentence);
+    if (out.length > 0 && words + n > REFLECTION_WORDS.max) break;
+    out.push(sentence);
+    words += n;
+    if (words >= REFLECTION_WORDS.target) break;
+  }
+  if (words < REFLECTION_WORDS.min) return "";
+  return out.join(" ");
+}
 
 /**
- * Null when the reply is not usable: not the JSON asked for, or without its
- * reading or "What You Might Need to Hear" once cleaned.
- *
- * `otherEntryDays` are the days of the OTHER entries that were sent; a
- * pattern must cite at least one of them.
+ * A stored reflection read back. A reflection saved before 2026-11-30's short
+ * form kept several sections: its "What I'm hearing" is its summary.
  */
-export function parseJournalReflection(raw: string, entryText: string, otherEntryDays: Iterable<string>): JournalReflection | null {
-  const json = parseModelJson(raw);
-  if (!json) return null;
-  const known = new Set(otherEntryDays);
-  const entry = squash(entryText);
-  const reading = cleanReflectionText(json.reading, entryText, 1200);
-  const needToHear = cleanReflectionText(json.needToHear ?? json.need_to_hear, entryText, 1400);
-  if (!reading || !needToHear) return null;
-
-  const emotions: ReflectionEmotion[] = [];
-  for (const r of arr(json.emotions)) {
-    const row = rec(r);
-    const name = short(row.name, 40).replace(/[.!]+$/, "");
-    const note = cleanReflectionText(row.note ?? row.why, entryText, 320).replace(/\n+/g, " ");
-    if (!name || !note || isUnsupportedLine(name, entryText)) continue;
-    if (emotions.some((e) => e.name.toLowerCase() === name.toLowerCase())) continue;
-    // A quote is shown only when it is the writer's own words.
-    const quote = short(row.quote, 160).replace(/^["“']|["”']$/g, "");
-    emotions.push({ name, note, quote: quote && entry.includes(squash(quote)) ? quote : "" });
-    if (emotions.length >= REFLECTION_MAX.emotions) break;
-  }
-
-  const lines = (v: unknown, max: number): string[] => {
-    const out: string[] = [];
-    for (const x of arr(v)) {
-      const text = cleanReflectionText(x, entryText, 400).replace(/\n+/g, " ");
-      if (!text || out.some((o) => squash(o) === squash(text))) continue;
-      out.push(text);
-      if (out.length >= max) break;
-    }
-    return out;
-  };
-
-  const patterns: ReflectionPattern[] = [];
-  for (const r of arr(json.patterns)) {
-    const row = rec(r);
-    const text = cleanReflectionText(row.text ?? row.detail, entryText, 400).replace(/\n+/g, " ");
-    const days = [...new Set(arr(row.days).map((d) => String(d).slice(0, 10)).filter((d) => known.has(d)))].sort();
-    if (!text || days.length === 0) continue;
-    patterns.push({ text, days });
-    if (patterns.length >= REFLECTION_MAX.patterns) break;
-  }
-
-  return {
-    reading, emotions, needToHear, patterns,
-    perspectives: lines(json.perspectives, REFLECTION_MAX.perspectives),
-    suggestions: lines(json.suggestions, REFLECTION_MAX.suggestions),
-  };
-}
-
-/** A stored reflection read back: the same checks as a fresh one, minus grounding (it was grounded when made). */
 export function readStoredReflection(v: unknown): JournalReflection | null {
-  const row = rec(v);
-  const s = (x: unknown, max: number) => (typeof x === "string" ? x.trim().slice(0, max) : "");
-  const reading = s(row.reading, 2000);
-  const needToHear = s(row.needToHear, 2000);
-  if (!reading || !needToHear) return null;
-  return {
-    reading, needToHear,
-    emotions: arr(row.emotions).map(rec).map((e) => ({ name: s(e.name, 40), note: s(e.note, 400), quote: s(e.quote, 200) })).filter((e) => e.name && e.note).slice(0, REFLECTION_MAX.emotions),
-    perspectives: arr(row.perspectives).map((x) => s(x, 500)).filter(Boolean).slice(0, REFLECTION_MAX.perspectives),
-    patterns: arr(row.patterns).map(rec).map((p) => ({ text: s(p.text, 500), days: arr(p.days).map((d) => String(d).slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) }))
-      .filter((p) => p.text && p.days.length > 0).slice(0, REFLECTION_MAX.patterns),
-    suggestions: arr(row.suggestions).map((x) => s(x, 500)).filter(Boolean).slice(0, REFLECTION_MAX.suggestions),
-  };
+  const row = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  const s = (x: unknown) => (typeof x === "string" ? x.trim().slice(0, 1200) : "");
+  const summary = s(row.summary) || s(row.reading);
+  return summary ? { summary } : null;
 }
 
-/** The reflection as plain text (copy / save as an entry). */
+/** The reflection as plain text (copy). */
 export function reflectionAsText(r: JournalReflection): string {
-  const parts: string[] = [`What I'm hearing\n${r.reading}`];
-  if (r.emotions.length) parts.push(`What might be underneath\n${r.emotions.map((e) => `- ${e.name}: ${e.note}`).join("\n")}`);
-  if (r.perspectives.length) parts.push(`Another way to look at it\n${r.perspectives.map((p) => `- ${p}`).join("\n")}`);
-  if (r.patterns.length) parts.push(`Patterns across your entries\n${r.patterns.map((p) => `- ${p.text}`).join("\n")}`);
-  if (r.suggestions.length) parts.push(`Something you might try\n${r.suggestions.map((p) => `- ${p}`).join("\n")}`);
-  parts.push(`${REFLECTION_NEED_TO_HEAR}\n${r.needToHear}`);
-  return parts.join("\n\n");
+  return r.summary;
 }

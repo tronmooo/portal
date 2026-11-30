@@ -27,7 +27,7 @@ import {
   readLastOpened, rememberLastOpened, useDraftRecovery, type WorkspaceTab,
 } from "@/components/workspace/WorkspaceApp";
 import { GuidedJournaling, JournalInsightsTab, JournalTrends, PastEntries } from "@/components/workspace/JournalTabs";
-import { JournalReflectionButton, JournalReflectionPanel, useJournalReflection } from "@/components/workspace/JournalReflection";
+import { JournalReflectionButton, JournalReflectionSection, useJournalReflection } from "@/components/workspace/JournalReflection";
 import type { JournalEntry, MoodLevel } from "@shared/schema";
 import { detectMoodFromText } from "@shared/mood-detect";
 import { getUserToday } from "@shared/timezone";
@@ -173,28 +173,38 @@ export default function JournalWorkspacePage() {
 
   const latest = useRef({ entryId, entryDate, title, text, mood, labels, photos, files, forProfileId, energy, stress, emotions });
   latest.current = { entryId, entryDate, title, text, mood, labels, photos, files, forProfileId, energy, stress, emotions };
-  const dirty = useRef(false);
-  const titled = useRef(false); // the open entry already has a title on the server
-  const touched = useRef(false); // something was written to the open entry in this sitting
+  type Snapshot = typeof latest.current;
+  // One SITTING per entry on the page. Leaving it (New, another entry) hands
+  // its last state to the save chain as a frozen snapshot and opens the next
+  // page AT ONCE (owner, 2026-11-30: "pressing either button should
+  // immediately open a blank journal entry without overwriting the previous
+  // one"): a save still on its way can only ever write the entry it belongs
+  // to, and its answer never moves the page that is open now.
+  interface Sitting { id: string | null; dirty: boolean; titled: boolean; touched: boolean; frozen: Snapshot | null }
+  const sit = useRef<Sitting>({ id: null, dirty: false, titled: false, touched: false, frozen: null });
   const chain = useRef<Promise<void>>(Promise.resolve());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const failing = useRef(new Set<Sitting>());
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
-  /** Save what is on the page. `finish` also titles an untitled entry. */
-  const saveNow = useCallback((finish = false): Promise<void> => {
-    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+  /** Save a sitting (the open page by default). `finish` also titles an untitled entry. */
+  const saveNow = useCallback((finish = false, s: Sitting = sit.current, attempt = 0): Promise<void> => {
+    if (s === sit.current && timer.current) { clearTimeout(timer.current); timer.current = null; }
     chain.current = chain.current.then(async () => {
-      const v = latest.current;
+      const isOpen = () => s === sit.current;
+      const v = s.frozen ?? latest.current;
       if (!v.text.trim()) return; // an entry is its words
       // Only an entry written in this sitting is titled on the way out:
       // opening an old untitled entry and leaving writes nothing (Rule 3).
-      const owesTitle = finish && touched.current && !v.title.trim() && !titled.current;
-      if (!dirty.current && !owesTitle) return;
-      dirty.current = false;
-      setState("saving");
+      const owesTitle = finish && s.touched && !v.title.trim() && !s.titled;
+      if (!s.dirty && !owesTitle) return;
+      s.dirty = false;
+      if (isOpen()) setState("saving");
       const tags = journalTagsFor(v.labels.split(","), v.photos, v.files, feelingTags(v.stress, v.emotions));
       const titlePatch = v.title.trim() ? { title: v.title.trim() } : owesTitle ? { autoTitle: true } : {};
       try {
-        let id = v.entryId;
+        let id = s.id;
         if (!id) {
           const r = await apiRequest("POST", "/api/journal", {
             content: v.text, ...(v.mood ? { mood: v.mood } : {}), tags, entryDate: v.entryDate, draft: true,
@@ -205,39 +215,48 @@ export default function JournalWorkspacePage() {
           const row = await r.json();
           if (!row?.id) throw new Error("The entry was not saved.");
           id = String(row.id);
-          setEntryId(id);
-          latest.current = { ...latest.current, entryId: id };
+          s.id = id;
+          if (isOpen()) { setEntryId(id); latest.current = { ...latest.current, entryId: id }; }
           if (owesTitle) await apiRequest("PATCH", `/api/journal/${id}`, { autoTitle: true });
         } else {
           await apiRequest("PATCH", `/api/journal/${id}`, { content: v.text, tags, mood: v.mood || detectMoodFromText(v.text), energy: v.energy ?? null, ...titlePatch });
         }
-        if (v.title.trim() || owesTitle) titled.current = true;
+        if (v.title.trim() || owesTitle) s.titled = true;
         void invalidateDomain("journal");
-        setState(dirty.current ? "dirty" : "saved");
-        // On the server now: the copy kept on this device is no longer needed.
-        if (!dirty.current) clearDraft();
-        rememberLastOpened("journal", { id });
+        if (isOpen()) {
+          setState(s.dirty ? "dirty" : "saved");
+          // On the server now: the copy kept on this device is no longer needed.
+          if (!s.dirty) clearDraft();
+          rememberLastOpened("journal", { id });
+        }
       } catch {
-        dirty.current = true;
-        setState("error");
+        s.dirty = true;
+        if (isOpen()) { setState("error"); return; }
+        // An entry already left behind is retried until it lands (it can no
+        // longer be retried by typing), and leaving the journal waits for it.
+        failing.current.add(s);
+        if (attempt === 1) toastRef.current({ title: "Your previous entry isn't saved yet", description: "Portol keeps trying — stay on this page until it is.", variant: "destructive" });
+        setTimeout(() => { void saveNow(finish, s, attempt + 1); }, Math.min(30_000, 2000 * 2 ** attempt));
+        return;
       }
+      failing.current.delete(s);
     });
     return chain.current;
   }, [clearDraft]);
 
   /** Something written is still not on the server (a failed save, or not written yet). */
-  const pending = () => dirty.current && !!latest.current.text.trim();
+  const pending = () => (sit.current.dirty && !!latest.current.text.trim()) || failing.current.size > 0;
 
   // AI Reflection (owner, 2026-11-30): optional, made only on a tap, from the
   // entry as SAVED — so the tap saves first — and kept beside the entry.
   const reflectionCtl = useJournalReflection({
     entryId, text,
-    ensureSaved: async () => { await saveNow(true); return pending() ? null : latest.current.entryId; },
+    ensureSaved: async () => { const s = sit.current; await saveNow(true, s); return s.dirty ? null : s.id; },
   });
 
   const touch = useCallback(() => {
-    dirty.current = true;
-    touched.current = true;
+    sit.current.dirty = true;
+    sit.current.touched = true;
     setState("dirty");
     // Kept on this device until the save lands (draft recovery).
     setTimeout(() => { const v = latest.current; keepDraft({ id: v.entryId, title: v.title, text: v.text }); }, 0);
@@ -245,31 +264,47 @@ export default function JournalWorkspacePage() {
     timer.current = setTimeout(() => { void saveNow(); }, JOURNAL_AUTOSAVE_MS);
   }, [saveNow, keepDraft]);
 
-  useEffect(() => () => { if (dirty.current) void saveNow(true); }, [saveNow]);
+  useEffect(() => () => { if (sit.current.dirty) void saveNow(true); }, [saveNow]);
 
   const open = async (e: JournalEntry | null) => {
-    await saveNow(true);
-    setEntryId(e?.id ?? null);
-    setEntryDate(e ? String(e.date).slice(0, 10) : today);
-    setTitle(e?.title || "");
-    setText(e?.content || "");
-    setMood(e ? e.mood : null);
-    setLabels(journalLabels(e?.tags).join(", "));
-    setPhotos(journalPhotoIds(e?.tags));
-    setFiles(journalFileIds(e?.tags));
+    // The page that was open is saved in the background, from its own frozen
+    // copy; the next page opens now.
+    const prev = sit.current;
+    prev.frozen = { ...latest.current };
+    sit.current = { id: e?.id ?? null, dirty: false, titled: !!e?.title, touched: false, frozen: null };
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const done = saveNow(true, prev);
+    const next = {
+      entryId: e?.id ?? null, entryDate: e ? String(e.date).slice(0, 10) : today, title: e?.title || "", text: e?.content || "",
+      mood: e ? e.mood : null, labels: journalLabels(e?.tags).join(", "), photos: journalPhotoIds(e?.tags), files: journalFileIds(e?.tags),
+      forProfileId: "", energy: e?.energy && e.energy >= 1 && e.energy <= 5 ? Math.round(e.energy) : null,
+      stress: journalStress(e?.tags), emotions: journalEmotions(e?.tags),
+    } as Snapshot;
+    latest.current = next;
+    setEntryId(next.entryId);
+    setEntryDate(next.entryDate);
+    setTitle(next.title);
+    setText(next.text);
+    setMood(next.mood);
+    setLabels(next.labels);
+    setPhotos(next.photos);
+    setFiles(next.files);
     setForProfileId("");
-    setEnergy(e?.energy && e.energy >= 1 && e.energy <= 5 ? Math.round(e.energy) : null);
-    setStress(journalStress(e?.tags));
-    setEmotions(journalEmotions(e?.tags));
+    setEnergy(next.energy);
+    setStress(next.stress);
+    setEmotions(next.emotions);
     setHistoryOpen(false);
-    titled.current = !!e?.title;
-    touched.current = false;
-    dirty.current = false;
     setState(e ? "saved" : "empty");
     setReflection(null);
     setRailOpen(false);
     rememberLastOpened("journal", { id: e?.id ?? null });
     if (!e) textRef.current?.focus();
+    return done;
+  };
+  /** The New Entry tab: once something is written, it starts a blank entry (owner, 2026-11-30); the one written is saved, not lost. */
+  const pickTab = (next: JournalTab) => {
+    setTab(next);
+    if (next === "new" && latest.current.text.trim()) void open(null);
   };
   /** Open an entry on the writing tab (from a list, the calendar, an insight). */
   const openInEditor = (e: JournalEntry | null) => { setTab("new"); void open(e); };
@@ -293,7 +328,7 @@ export default function JournalWorkspacePage() {
   };
   /** The server restored an older version of the open entry: show it, already saved. */
   const showRestored = (row: any) => {
-    dirty.current = false;
+    sit.current.dirty = false;
     setText(String(row?.content ?? ""));
     setState("saved");
     setHistoryOpen(false);
@@ -315,12 +350,13 @@ export default function JournalWorkspacePage() {
   const remove = async () => {
     if (!entryId) return;
     try {
-      dirty.current = false;
+      sit.current.dirty = false;
       await apiRequest("DELETE", `/api/journal/${entryId}`);
       void invalidateDomain("journal");
       toast({ title: "Entry deleted" });
+      sit.current = { id: null, dirty: false, titled: false, touched: false, frozen: null };
       setEntryId(null); latest.current = { ...latest.current, entryId: null, text: "" };
-      setText(""); setTitle(""); setMood(null); setLabels(""); setPhotos([]); setFiles([]); setEntryDate(today); titled.current = false; setState("empty");
+      setText(""); setTitle(""); setMood(null); setLabels(""); setPhotos([]); setFiles([]); setEntryDate(today); setState("empty");
       setEnergy(null); setStress(null); setEmotions([]); setHistoryOpen(false);
       rememberLastOpened("journal", { id: null });
     } catch (err) {
@@ -534,7 +570,7 @@ export default function JournalWorkspacePage() {
           {railOpen ? "Write" : `Entries (${entries.length})`}
         </button>
       ) : undefined}
-      tabs={<WorkspaceTabs label="Journal sections" tabs={JOURNAL_TABS.map((t) => (t.id === "past" ? { ...t, badge: entries.length || null } : t))} active={tab} onPick={setTab} />}
+      tabs={<WorkspaceTabs label="Journal sections" tabs={JOURNAL_TABS.map((t) => (t.id === "past" ? { ...t, badge: entries.length || null } : t))} active={tab} onPick={pickTab} />}
       banner={draft.leftover ? <DraftRecoveryBar draft={draft.leftover} onRestore={() => void restoreDraft()} onDiscard={draft.dismiss} /> : undefined}
       save={{
         state: state === "empty" ? "empty" : state,
@@ -690,8 +726,11 @@ export default function JournalWorkspacePage() {
               )}
               <textarea ref={textRef} value={text} onChange={(e) => { setText(e.target.value); touch(); }}
                 placeholder="Whatever is on your mind…" aria-label="Journal entry" rows={8}
-                className="workspace-writing block w-full flex-[1_0_auto] min-h-[70vh] pb-[40vh] mt-2 bg-transparent text-base leading-7 outline-none resize-none overflow-hidden placeholder:text-muted-foreground/40"
+                className={`workspace-writing block w-full mt-2 bg-transparent text-base leading-7 outline-none resize-none overflow-hidden placeholder:text-muted-foreground/40 ${reflectionCtl.visible ? "min-h-[30vh] pb-2" : "flex-[1_0_auto] min-h-[70vh] pb-[40vh]"}`}
                 data-testid="input-journal-free-text" />
+              {/* The reflection the person chose to attach, directly under the
+                  entry; the blank paper continues below it. */}
+              <JournalReflectionSection ctl={reflectionCtl} />
 
               {/* Attachments: small thumbnails and file rows. */}
               {(photos.length > 0 || files.length > 0) && (
@@ -711,10 +750,9 @@ export default function JournalWorkspacePage() {
                   ))}
                 </div>
               )}
+              {reflectionCtl.visible && <div aria-hidden className="h-[40vh] shrink-0" data-testid="journal-blank-paper" />}
             </div>
           </div>
-          <JournalReflectionPanel ctl={reflectionCtl}
-            onOpenDay={(day) => { const e = sorted.find((x) => String(x.date).slice(0, 10) === day); if (e) void open(e); }} />
           {reflection && (
             <div className="border-t border-border bg-card px-3 py-2 shrink-0 max-h-[35%] overflow-y-auto overscroll-contain" data-testid="journal-ai-answer">
               <p className="text-[11px] font-semibold mb-1">From your journal · {reflection.entriesRead} {reflection.entriesRead === 1 ? "entry" : "entries"} read · your entries are not changed</p>
