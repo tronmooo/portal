@@ -78,7 +78,7 @@ const SEGMENT_DOMAIN: Record<string, Domain> = {
   events: "Calendar", calendar: "Calendar", "date-rules": "Calendar",
   habits: "Habits",
   goals: "Goals",
-  trackers: "Trackers & health", "tracker-entries": "Trackers & health",
+  trackers: "Trackers & health", nutrition: "Trackers & health", "tracker-entries": "Trackers & health",
   wellness: "Wellness dashboard", "wellness-widgets": "Wellness dashboard",
   dashboard: "Executive dashboard & alerts", "dashboard-enhanced": "Executive dashboard & alerts",
   "dashboard-bootstrap": "Executive dashboard & alerts", "exec-widgets": "Executive dashboard & alerts",

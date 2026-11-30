@@ -49,6 +49,7 @@ const SmartFillDialog = lazy(() =>
 const DocumentWorkspace = lazy(() => import("@/pages/document-detail").then((m) => ({ default: m.DocumentWorkspace })));
 import { prefetchDocument } from "@/lib/document-preview";
 const ChatChartBody = lazy(() => import("@/components/ChatChartRenderer"));
+const NutritionScanDialog = lazy(() => import("@/components/nutrition/NutritionScanDialog").then((m) => ({ default: m.NutritionScanDialog })));
 
 // SmartFillDialog preload (QA audit, same-file fix): the lazy chunk otherwise
 // pays its fetch + JS-parse cost on first OPEN. Warm it on pointerdown of the
@@ -2554,6 +2555,7 @@ export default function ChatPage() {
   const [discardImage, setDiscardImage] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const [activeArtifact, setActiveArtifact] = useState<any>(null);
   // "Open in Chat" from the Artifacts tab lands on #/chat?artifact=<id>: the
   // chat opens that artifact in its viewer (a READ — nothing is written), and
@@ -3833,6 +3835,7 @@ export default function ChatPage() {
       inline={showHome}
       modes={{ modes: aiModes.modes, failed: aiModes.failed, retry: () => void aiModes.retry() }}
       onDropFiles={(files) => { void handleFileSelect({ target: { files } } as any); }}
+      onScanLabel={() => setScanOpen(true)}
     />
   );
 
@@ -4120,6 +4123,17 @@ export default function ChatPage() {
         />
       )}
       </div>
+
+      {/* Nutrition label / barcode scanner: mounted only while open, so its code loads on first use. */}
+      {scanOpen && (
+        <Suspense fallback={null}>
+          <NutritionScanDialog
+            open
+            onClose={() => setScanOpen(false)}
+            onLogged={(summary) => setMessages((prev) => [...prev, { id: `scan-${Date.now()}`, role: "assistant", content: summary, timestamp: new Date().toISOString() }])}
+          />
+        </Suspense>
+      )}
 
       {/* Artifact viewer — full screen with an X, the whole artifact, its own
           controls and Share. The lazy boundary only mounts once a chat has an

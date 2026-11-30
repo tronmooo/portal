@@ -171,6 +171,8 @@ export async function __traceSharp() { return import("sharp"); }
       { source: "/api/workspace/:path*", destination: "/api/ai" },
       // AI Mode check-ins call the model: the AI function has the time.
       { source: "/api/cron/mode-checkins", destination: "/api/ai" },
+      // Label scans read a photo with the vision model and log through the chat's tool path.
+      { source: "/api/nutrition/:path*", destination: "/api/ai" },
       { source: "/api/:path*", destination: "/api" },
       // SPA fallback: any non-asset, non-api, non-file path → index.html
       // Lets users refresh /dashboard, /trackers, /profiles/abc directly without hitting Vercel 404.

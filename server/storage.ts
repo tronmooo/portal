@@ -1521,7 +1521,7 @@ export class MemStorage implements IStorage {
     const existing = tracker.entries[idx];
     // Parity with SupabaseStorage: a derived figure the user did not touch is
     // derived again from the edited entry (shared/entry-rederive).
-    const rederived = rederiveEditedEntry({
+    const rederived = (patch as any)?.computed?.nutrition ? null : rederiveEditedEntry({
       trackerName: tracker.name,
       storedValues: existing.values,
       enrichment: (existing.computed as any)?.enrichment,

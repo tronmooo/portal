@@ -9,14 +9,14 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 | | Total | No test at all | Not exercised on the deployed app |
 |---|---:|---:|---:|
-| API write routes | 212 | 0 | 55 |
-| API read routes | 118 | 0 | 41 |
+| API write routes | 213 | 0 | 54 |
+| API read routes | 120 | 0 | 42 |
 | Chat tools that write | 111 | 0 | 0 |
 | Chat tools that read | 42 | 0 | 0 |
 
 Screens: 32 pages (51 routes). 2 are opened by no live browser check, 2 by none in a touch (phone) context.
 Write routes no screen calls: 50 (chat-only, script-only or dead).
-Test files read: 797. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 807. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -34,10 +34,10 @@ Test files read: 797. Test files no config runs: 2 (`tests/critical-flows.test.t
 | Calendar | 8 | 0 | 2 | 7 | 7 | 0 |
 | Habits | 6 | 0 | 0 | 2 | 6 | 0 |
 | Goals | 4 | 0 | 0 | 2 | 4 | 0 |
-| Trackers & health | 12 | 0 | 4 | 2 | 11 | 0 |
+| Trackers & health | 13 | 0 | 4 | 4 | 11 | 0 |
 | Wellness dashboard | 1 | 0 | 1 | 1 | 0 | 0 |
 | Executive dashboard & alerts | 3 | 0 | 1 | 10 | 9 | 0 |
-| Documents & artifacts | 20 | 0 | 7 | 7 | 12 | 0 |
+| Documents & artifacts | 20 | 0 | 6 | 7 | 12 | 0 |
 | Workspaces | 32 | 0 | 13 | 7 | 0 | 0 |
 | Journal & notes | 9 | 0 | 3 | 4 | 9 | 0 |
 | Record details | 6 | 0 | 2 | 4 | 3 | 0 |
@@ -53,7 +53,7 @@ reached only by clicking through is not detected).
 |---|---|---:|---:|---:|
 | ArtifactsPage | `/artifacts` `/dashboard/documents` `/dashboard/artifacts` | 4 | 3 | 6 |
 | CalendarPage | `/calendar` | 6 | 1 | 1 |
-| ChatPage | `/chat` | 8 | 5 | **0** |
+| ChatPage | `/chat` | 8 | 6 | **0** |
 | DashboardPage | `/dashboard` `/dashboard/executive` `/dashboard/daily` | 4 | 1 | **0** |
 | DetailsPage | `/details` | 1 | 1 | **0** |
 | DocumentDetailPage | `/documents/:id` | 1 | 1 | 2 |
@@ -80,8 +80,8 @@ reached only by clicking through is not detected).
 | ShareViewPage | `/share/:token` | 1 | 1 | **0** |
 | TasksPage | `/dashboard/tasks` `/tasks` | 2 | 1 | 6 |
 | TermsPage | `/terms` | 1 | 1 | **0** |
-| TrackersPage | `/trackers` `/linked` `/liabilities` | 5 | 2 | 3 |
-| WellnessPage | `/wellness` `/dashboard/health` `/health` | 1 | 2 | 1 |
+| TrackersPage | `/trackers` `/linked` `/liabilities` | 5 | 3 | 3 |
+| WellnessPage | `/wellness` `/dashboard/health` `/health` | 1 | 3 | 1 |
 | WordWorkspacePage | `/workspace/word` | 1 | 1 | 1 |
 
 ## Every workflow door, by domain
@@ -132,7 +132,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `DELETE /api/profiles/:id` | yes | 4 | 54 |
 | `GET /api/profiles/:id` | yes | 6 | 9 |
 | `PATCH /api/profiles/:id` | yes | 13 | 13 |
-| `GET /api/profiles/:id/ai-summary` | yes | 1 | **0** |
+| `GET /api/profiles/:id/ai-summary` | yes | 2 | **0** |
 | `GET /api/profiles/:id/detail` | yes | **0** | 6 |
 | `GET /api/profiles/:id/documents` | yes | **0** | 1 |
 | `GET /api/profiles/:id/edit-history` | yes | 1 | **0** |
@@ -154,7 +154,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 |---|---|---:|---:|
 | `get_profile_data` | read | **0** | 1 |
 | `create_profile` | write | 10 | 7 |
-| `update_profile` | write | 14 | 3 |
+| `update_profile` | write | 15 | 3 |
 | `delete_profile` | write | 1 | 3 |
 | `get_relationships` | read | 1 | 1 |
 | `merge_profiles` | write | 2 | 2 |
@@ -187,7 +187,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 |---|---|---:|---:|
 | `link_asset_owner` | write | 3 | 2 |
 | `split_ownership` | write | 2 | 2 |
-| `revalue_asset` | write | **0** | 2 |
+| `revalue_asset` | write | 1 | 2 |
 | `get_asset_rollup` | read | **0** | 1 |
 | `convert_expense_to_asset` | write | **0** | 2 |
 
@@ -386,7 +386,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `create_task` | write | 21 | 8 |
+| `create_task` | write | 22 | 8 |
 | `restore_task` | write | 3 | 2 |
 | `complete_task` | write | 8 | 1 |
 | `delete_task` | write | 4 | 3 |
@@ -468,9 +468,12 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | API route | A screen calls it | Local tests | Deployed tests |
 |---|---|---:|---:|
+| `GET /api/nutrition/barcode/:code` | yes | 1 | **0** |
+| `POST /api/nutrition/log-scan` | yes | 1 | **0** |
+| `GET /api/nutrition/sources` | **no** | **0** | 1 |
 | `DELETE /api/tracker-entries/:entryId` | **no** | 1 | 1 |
 | `PATCH /api/tracker-entries/:entryId` | yes | 1 | 1 |
-| `POST /api/tracker-entries/:entryId/enrich` | **no** | 1 | **0** |
+| `POST /api/tracker-entries/:entryId/enrich` | **no** | 1 | 1 |
 | `POST /api/tracker-entries/:entryId/rescale` | yes | 1 | **0** |
 | `GET /api/trackers` | yes | 14 | 28 |
 | `POST /api/trackers` | yes | 3 | 23 |
@@ -478,7 +481,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/trackers/:id` | yes | 2 | 4 |
 | `PATCH /api/trackers/:id` | yes | 1 | 3 |
 | `POST /api/trackers/:id/entries` | yes | 3 | 15 |
-| `DELETE /api/trackers/:id/entries/:entryId` | yes | **0** | 7 |
+| `DELETE /api/trackers/:id/entries/:entryId` | yes | **0** | 10 |
 | `PATCH /api/trackers/:id/entries/:entryId` | yes | 2 | 2 |
 | `POST /api/trackers/migrate-to-self` | **no** | 2 | **0** |
 | `POST /api/trackers/smart-entry` | **no** | 1 | **0** |
@@ -489,12 +492,12 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `skip_medication_dose` | write | 1 | 3 |
 | `get_missed_doses` | read | **0** | 2 |
 | `get_dose_history` | read | **0** | 1 |
-| `log_tracker_entry` | write | 23 | 4 |
+| `log_tracker_entry` | write | 24 | 4 |
 | `create_tracker` | write | 2 | 3 |
 | `delete_tracker` | write | 2 | 1 |
 | `update_tracker` | write | **0** | 2 |
 | `delete_tracker_entry` | write | 3 | 1 |
-| `update_tracker_entry` | write | 2 | 1 |
+| `update_tracker_entry` | write | 3 | 1 |
 | `schedule_medication_refills` | write | 2 | 2 |
 
 ### Wellness dashboard
@@ -562,7 +565,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/documents/:id/send-email` | **no** | 1 | **0** |
 | `POST /api/documents/reextract-all` | **no** | 1 | **0** |
 | `POST /api/documents/repair-orphaned-events` | **no** | 1 | **0** |
-| `POST /api/upload` | yes | 2 | **0** |
+| `POST /api/upload` | yes | 2 | 1 |
 | `POST /api/upload/batch` | yes | 2 | **0** |
 | `POST /api/upload/save-only` | yes | **0** | 1 |
 
@@ -646,7 +649,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
 | `journal_entry` | write | 11 | 2 |
-| `create_note` | write | 5 | 1 |
+| `create_note` | write | 6 | 1 |
 | `update_note` | write | 2 | 1 |
 | `delete_note` | write | 3 | 1 |
 | `read_journal` | read | 1 | 1 |
@@ -682,7 +685,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 |---|---|---:|---:|
 | `POST /api/ai-transform` | yes | 1 | **0** |
 | `POST /api/ai/summary` | yes | 3 | 2 |
-| `POST /api/chat` | yes | 5 | 32 |
+| `POST /api/chat` | yes | 5 | 34 |
 | `POST /api/chat/confirm-extraction` | yes | 9 | 2 |
 | `GET /api/chat/runs/:requestId` | yes | 1 | **0** |
 | `GET /api/chat/warmup` | yes | 1 | **0** |
@@ -742,5 +745,5 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/diagnostics/ownership-consistency` | **no** | **0** | 1 |
 | `GET /api/diagnostics/schema` | **no** | 1 | 3 |
 | `POST /api/finance/webhook` | **no** | 1 | **0** |
-| `GET /api/version` | **no** | 1 | 25 |
+| `GET /api/version` | **no** | 1 | 28 |
 | `GET /api/warmup` | yes | 2 | **0** |

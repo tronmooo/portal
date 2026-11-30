@@ -425,7 +425,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /tracker-entries/:entryId/enrich`<br>`POST /trackers/:id/entries`<br>`POST /trackers/smart-entry` | `log_medication_dose`<br>`log_tracker_entry` | `components/modes/ModeParts.tsx`<br>`pages/profile-detail.tsx`<br>`pages/trackers.tsx` |
+| create | `POST /nutrition/log-scan`<br>`POST /tracker-entries/:entryId/enrich`<br>`POST /trackers/:id/entries`<br>`POST /trackers/smart-entry` | `log_medication_dose`<br>`log_tracker_entry` | `components/nutrition/NutritionScanDialog.tsx`<br>`components/modes/ModeParts.tsx`<br>`pages/profile-detail.tsx`<br>`pages/trackers.tsx` |
 | edit | `PATCH /tracker-entries/:entryId`<br>`POST /tracker-entries/:entryId/rescale`<br>`PATCH /trackers/:id/entries/:entryId` | `update_tracker_entry` | `pages/chat.tsx`<br>`lib/nutrition-enrichment.ts`<br>`pages/trackers.tsx` |
 | delete | `DELETE /tracker-entries/:entryId`<br>`DELETE /trackers/:id/entries/:entryId` | `delete_tracker_entry` | `pages/profile-detail.tsx`<br>`pages/trackers.tsx` |
 | reschedule | — | `schedule_medication_refills` |  |
