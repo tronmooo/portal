@@ -29,6 +29,7 @@ import { domainsForEntity, endpointForEntity, type Domain } from "@shared/entity
 import { deleteDocumentEverywhere } from "./document-deletion";
 import { unpayBillOccurrence } from "./liability-payments";
 import { logIntegrity } from "./integrity-log";
+import { changeReceipt } from "@shared/change-receipt";
 
 export interface ToolVerification {
   /** Post-write read-back: the record is visible in the database (creates/
@@ -49,6 +50,8 @@ export interface ToolVerification {
    * the model and the failure log, not a hard failure.
    */
   requested_name_matches?: boolean;
+  /** Keys of an update's `changes` that the record does not show after the write. */
+  changes_not_stored?: string[];
 }
 
 export interface TurnVerifyContext {
@@ -601,11 +604,14 @@ export async function finalizeToolResult(
   input: Record<string, any>,
   result: any,
   ctx: TurnVerifyContext,
+  /** The entity list read BEFORE the tool ran (captureBeforeRows), when there is one. */
+  beforeRows?: any[] | null,
 ): Promise<any> {
   try {
     const op = classifyOperation(toolName);
     const { type: entityType, id: entityId } = verifyTarget(toolName, result);
     const verification: ToolVerification = {};
+    let afterRow: any | undefined;
     let entityName: string | undefined =
       result?.title || result?.name || result?.entity?.name
       || input?.title || input?.name || input?.description || input?.trackerName || input?.key;
@@ -631,7 +637,7 @@ export async function finalizeToolResult(
         if (!readFailed) {
           byIdAnswered = true;
           verification.database_record_exists = op === "delete" ? !!row && !row.deletedAt : !!row;
-          if (row && op !== "delete") entityName = meta.name(row) || entityName;
+          if (row && op !== "delete") { entityName = meta.name(row) || entityName; afterRow = row; }
         }
       }
       if (!byIdAnswered) {
@@ -646,6 +652,7 @@ export async function finalizeToolResult(
         } else {
           verification.database_record_exists = !!row;
           if (row) {
+            afterRow = row;
             entityName = meta.name(row) || entityName;
             if (op === "create") {
               const norm = normalizeName(meta.name(row));
@@ -741,6 +748,57 @@ export async function finalizeToolResult(
           writtenNorm === requestedNorm ||
           writtenNorm.startsWith(requestedNorm) ||
           requestedNorm.startsWith(writtenNorm);
+      }
+    }
+
+    // ── An update is confirmed against the record, key by key ───────────────
+    // (shared/change-receipt.) A tool that answered "updated" for a change the
+    // record does not show is corrected HERE, for every update tool: nothing
+    // stored at all is a failed write; part of it is named as not changed.
+    // Tools that already answer from their own read-back are left to it.
+    const ownReceipt = result && (result.fieldReceipt || result.receiptText || result.paymentReceipt || result.saved || result.notApplied);
+    if (op === "update" && afterRow && !ownReceipt && entityType !== "profile" && input?.changes && typeof input.changes === "object") {
+      const beforeRow = Array.isArray(beforeRows) ? beforeRows.find((r: any) => r && r.id === entityId) : undefined;
+      const receipt = changeReceipt(input.changes, beforeRow, afterRow);
+      if (receipt && receipt.notStored.length > 0) {
+        const what = `${entityType || "record"}${entityName ? ` "${String(entityName).slice(0, 60)}"` : ""}`;
+        const held = receipt.notStored
+          .map((k) => (k in receipt.holds ? `${k} (it reads ${JSON.stringify(receipt.holds[k])})` : k))
+          .join(", ");
+        verification.changes_not_stored = receipt.notStored;
+        try { console.error(`[ai-envelope] ${toolName} reported an update the record does not show: ${receipt.notStored.join(", ")} (${entityType}/${entityId})`); } catch { /* noop */ }
+        logIntegrity({
+          kind: "update_not_stored",
+          message: `${toolName} answered updated, but ${receipt.notStored.join(", ")} is not on the ${entityType} after the write`,
+          entityType, entityId: String(entityId),
+          detail: { tool: toolName, notStored: receipt.notStored, stored: receipt.stored },
+        });
+        if (receipt.stored.length === 0 && receipt.recordUnchanged) {
+          const detail = `Nothing was changed on the ${what}: ${held} was not stored — the record reads the same as before. Tell the user this was NOT changed (or already read that way) and what it holds now; do NOT say it was updated.`;
+          return {
+            ...stripInternal(result),
+            success: false,
+            action: toolName,
+            action_type: actionType,
+            error: detail,
+            message: detail,
+            notApplied: receipt.notStored,
+            verification,
+            ...(entityType && entityId ? { entity: { type: entityType, id: entityId, ...(entityName ? { name: String(entityName).slice(0, 80) } : {}) } } : {}),
+          };
+        }
+        const note = `NOT changed on the ${what}: ${held}. Confirm only the other changes; say plainly that this part was not changed.`;
+        return {
+          success: true,
+          action: toolName,
+          action_type: actionType,
+          ...(entityType && entityId ? { entity: { type: entityType, id: entityId, ...(entityName ? { name: String(entityName).slice(0, 80) } : {}) } } : {}),
+          verification,
+          ...stripInternal(result),
+          message: `${VERBS[op]} ${what} — but ${receipt.notStored.join(", ")} was NOT changed.`,
+          notApplied: receipt.notStored,
+          note,
+        };
       }
     }
 

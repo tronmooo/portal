@@ -194,3 +194,64 @@ describe("Notes: Save and attachments", () => {
     await waitFor(() => expect(save().getAttribute("data-state")).toBe("saved"));
   });
 });
+
+// Owner, 2026-11-29 (phone, an in-app browser): the journal page "has a
+// bottom", and "Ask AI doesn't work" — production logs showed no Ask AI
+// request ever reached the server.
+describe("Journal on a phone whose browser resizes the window for the keyboard", () => {
+  const coarse = (on: boolean) => {
+    (window as any).matchMedia = (q: string) => ({ matches: on && q.includes("coarse"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  };
+  afterEach(() => { delete (window as any).matchMedia; });
+
+  it("typing in the page is the keyboard being up: the Ask AI bar steps aside, and comes back when typing stops", async () => {
+    coarse(true);
+    mount(<JournalWorkspacePage />);
+    const page = await screen.findByTestId("input-journal-free-text");
+    const bar = screen.getByTestId("journal-ai-bar");
+    expect(bar.className).not.toMatch(/\bhidden\b/);
+    page.focus();
+    await waitFor(() => expect(bar.className).toMatch(/\bhidden\b/));
+    expect(screen.getByTestId("workspace-journal").getAttribute("data-keyboard")).toBe("1");
+    page.blur();
+    await waitFor(() => expect(bar.className).not.toMatch(/\bhidden\b/));
+  });
+
+  it("with a mouse, a focused field is not a keyboard", async () => {
+    coarse(false);
+    mount(<JournalWorkspacePage />);
+    const page = await screen.findByTestId("input-journal-free-text");
+    page.focus();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(screen.getByTestId("journal-ai-bar").className).not.toMatch(/\bhidden\b/);
+  });
+
+  it("a tap on Ask AI asks: the press keeps the box's focus, and losing it does not pull the bar away under the finger", async () => {
+    coarse(true);
+    mount(<JournalWorkspacePage />);
+    const input = await screen.findByTestId("journal-ai-input");
+    const bar = screen.getByTestId("journal-ai-bar");
+    input.focus();
+    fireEvent.change(input, { target: { value: "Summarize today" } });
+    const send = screen.getByTestId("journal-ai-send");
+    // The press does not take the focus from the box…
+    expect(fireEvent.mouseDown(send)).toBe(false);
+    // …and on a phone that blurs it anyway, the bar is still there for the click.
+    fireEvent.blur(input);
+    expect(bar.className).not.toMatch(/\bhidden\b/);
+    fireEvent.click(send);
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/workspace/journal/reflect" && c.body.instruction === "Summarize today")).toBe(true));
+  });
+
+  it("the page has no end: nothing comes after the writing, and there is blank paper under the last line", async () => {
+    mount(<JournalWorkspacePage />);
+    const page = await screen.findByTestId("input-journal-free-text");
+    expect(page.className).toMatch(/pb-\[40vh\]/);
+    // Tags are with the options above the writing, not a line closing the page.
+    const tags = screen.getByTestId("input-journal-tags");
+    expect(tags.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // It grows with the text and never scrolls inside itself.
+    expect(page.className).toMatch(/overflow-hidden/);
+    expect(page.className).not.toMatch(/\bflex-1\b/);
+  });
+});

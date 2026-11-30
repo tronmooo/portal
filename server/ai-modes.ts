@@ -24,6 +24,7 @@ import { outlineTrackers } from "./wellness-widget-builder";
 import { cleanChatTurns } from "@shared/workspace-intel";
 import { splitReplyAndMemories } from "@shared/ai-memory";
 import { resolveAssetValue } from "@shared/asset-value";
+import { ASSET_SUMMARY_FAST_MODEL } from "@shared/asset-summary-prompt";
 import { nextBillDate, rollBillsForward } from "@shared/bills-timeline";
 import {
   AI_MODES_PREF, INSIGHT_CHANGED_GAP_MS, INSIGHT_MAX_AGE_MS, INSIGHT_MIN_GAP_MS, dataMovedSince, insightStands, versionsForSources, MAX_MODES, MAX_PINNED_MODES, describeModeChanges, isModeChangeRequest, MODE_SCHEMA_PROMPT, checkinDue, groundModeGraphs, modeDigestKey, parseModeDigest, MODE_SOURCE_LABELS, applyModePatch, duplicateMode, extractJson, inferModeFromText,
@@ -262,9 +263,12 @@ async function sourceBlock(source: ModeSource): Promise<string> {
 export async function modeDataBlock(mode: AiMode): Promise<{ block: string; read: ModeSource[] }> {
   const parts: string[] = [];
   const read: ModeSource[] = [];
-  for (const source of mode.access) {
-    let text = "";
-    try { text = (await sourceBlock(source)).trim(); } catch (err) { console.warn(`[ai-modes] ${source} could not be read:`, (err as Error)?.message); }
+  // Read together, listed in the mode's own order: the wait is the slowest source, not their sum.
+  const texts = await Promise.all(mode.access.map(async (source) => {
+    try { return (await sourceBlock(source)).trim(); } catch (err) { console.warn(`[ai-modes] ${source} could not be read:`, (err as Error)?.message); return ""; }
+  }));
+  for (const [i, source] of mode.access.entries()) {
+    const text = texts[i];
     if (!text) continue;
     parts.push(`### ${source} — ${MODE_SOURCE_LABELS[source].label}\n${cap(text)}`);
     read.push(source);
@@ -337,7 +341,14 @@ export async function modeChat(input: { modeId: unknown; messages: unknown }): P
   return { ok: true, answer, read: data.read, note: readLine(data.read), remembered, memoryOn: !!convo.memory, ...(proposal ? { proposal } : {}) };
 }
 
-export interface ModeInsightsAnswer { ok: true; items: ModeInsight[]; read: ModeSource[]; focus: string; /** When this answer was worked out. */ at: string; /** Answered from the kept run, with no new model call. */ kept: boolean }
+export interface ModeInsightsAnswer { ok: true; items: ModeInsight[]; read: ModeSource[]; focus: string; /** When this answer was worked out. */ at: string; /** Answered from the kept run, with no new model call. */ kept: boolean; /** The kept run is over a day old: it is shown at once, and the screen asks for a new one behind it. */ stale?: boolean }
+
+/**
+ * An analysis page is the small request (P2's rule for the asset summary): a
+ * fast model, a short answer. On production the larger model took 13–19 s a
+ * page (2026-11-29), which read as a page that never loaded.
+ */
+const MODE_INSIGHT_MODEL = () => process.env.ANTHROPIC_MODE_INSIGHTS_MODEL || ASSET_SUMMARY_FAST_MODEL;
 
 /**
  * One analysis tab's findings. The answer is KEPT on the account (the mode's
@@ -363,23 +374,31 @@ export async function modeInsights(input: { modeId: unknown; tabId: unknown; for
   let versionsNow: Record<string, number> | null = null;
   try { versionsNow = versionsForSources(mode.access, await (storage as any).getDataVersions?.()); } catch { versionsNow = null; }
   const answerKept = (): ModeInsightsAnswer => ({ ok: true, items: last!.items, read: last!.read, focus: focusNow, at: last!.at, kept: true });
+  let moved = false;
   if (insightStands(last, focusNow, now, forced ? INSIGHT_MIN_GAP_MS : INSIGHT_MAX_AGE_MS)) {
     // Under a day old — but the records it stands on may have moved since.
     // Then it is worked out again, at most once per INSIGHT_CHANGED_GAP_MS.
-    const moved = !forced && !!versionsNow && dataMovedSince(last!.versions, versionsNow)
+    moved = !forced && !!versionsNow && dataMovedSince(last!.versions, versionsNow)
       && now.getTime() - Date.parse(last!.at) >= INSIGHT_CHANGED_GAP_MS;
     if (!moved) return answerKept();
   }
   // The same question's last answer is better than no page (Rule 7): shown, dated, when a new one cannot be had.
   const lastForThisQuestion = !!last && (last.focus ?? focusNow) === focusNow;
+  // Opening the page never waits on the model when an answer to this question
+  // is on file but over a day old: it is shown, marked stale, and the screen
+  // asks for a new one (force) behind it. An answer whose records moved is
+  // worked out again now (above). No model: the kept answer still shows.
+  if (!forced && !moved && insightStands(last, focusNow, now, Number.POSITIVE_INFINITY)) {
+    return { ...answerKept(), stale: hasModel() };
+  }
   if (!hasModel()) return lastForThisQuestion ? answerKept() : fail(503, NO_MODEL);
   const data = await modeDataBlock(mode);
   if (data.read.length === 0) return fail(400, "There is nothing on file in what this mode may read yet. Add some records, or let it read more in Settings.");
   const system = `${modeSystem(mode, "")}\n\nYou are answering one question from the user's records and returning ONLY JSON: ` +
     `{"items":[{"kind":"pattern"|"win"|"watch"|"next","title":"short","detail":"one to four plain sentences","sources":[the section keys you used, from ${JSON.stringify(data.read)}]}]}. ` +
     `kind: "pattern" = something the records show; "win" = something going well; "watch" = something to keep an eye on; "next" = one concrete step to take. Name the real figures, dates and names from the records in the detail. ` +
-    `At most 6 items. Every item names the sections it stands on. Say only what the records support; an empty list is a fine answer when they say nothing.`;
-  const out = await askParsed("mode insights", system, `QUESTION: ${tab.focus}\n\nRECORDS:\n${data.block}`, 2200, (raw) => parseModeInsights(raw, data.read));
+    `At most 5 items, each detail one to three sentences. Every item names the sections it stands on. Say only what the records support; an empty list is a fine answer when they say nothing.`;
+  const out = await askParsed("mode insights", system, `QUESTION: ${tab.focus}\n\nRECORDS:\n${data.block}`, 1400, (raw) => parseModeInsights(raw, data.read), MODE_INSIGHT_MODEL());
   if ("failed" in out) {
     // Opening the tab never trades a page of findings for an error; Refresh says what went wrong.
     if (lastForThisQuestion && !forced) return answerKept();
