@@ -53,3 +53,12 @@ ships the fix. Each entry says how it was observed.
    25,000 -> 22,300; total assets 525,000 -> 1,310,880 between two reads).
    An estimate landing between the scenario's before/after reads moves the
    delta. Fix: the fixture seeds both as manual (see LEDGER.md).
+8. **Owner decision wanted: "next Tuesday" said on a Monday.** The app files it
+   under next week's Tuesday (the prompt's rule: "next Friday" = the Friday of
+   NEXT week); tomorrow is the other honest reading. The chat check accepts
+   either until the owner rules (2026-11-30, live-chat-variations-check).
+9. **Old pull requests cannot be merged as they are (2026-11-30).** 86
+   (nutrition engine, 218 commits behind), 84, 73, 59, 58, 57 and 6 (1,749
+   behind) all conflict with `main`. Each needs to be rebuilt on today's
+   `main` or closed; several are likely superseded by later work in the same
+   area (asset page P0, valuation P2, chat intent I15/I16/I19).
