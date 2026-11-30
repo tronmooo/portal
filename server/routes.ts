@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { answeredAiUnavailable } from "./ai-unavailable";
+import { answeredAiUnavailable, isAiUnavailableError } from "./ai-unavailable";
 import express, { type Express, type Request } from "express";
 import { fieldPatchBetween } from "../shared/field-patch";
 import { briefingFacts, briefingFingerprint, reconcileBriefing } from "../shared/dashboard-briefing";
@@ -8742,6 +8742,9 @@ Rules:
     const doc = await storage.getDocument(req.params.id);
     if (!doc) return res.status(404).json({ error: "Not found" });
     const result = await reextractDocument(req.params.id);
+    // "No AI here" is not "this document could not be read" (I20): the engine
+    // reports the missing provider as a failed re-read, message and all.
+    if (!result.ok && answeredAiUnavailable({ message: result.message }, res)) return;
     if (!result.ok) return res.status(422).json({ error: result.message });
     const uidR = cacheUserKey(req as AuthenticatedRequest);
     bustCache(`documents:${uidR}`); bustCache(`stats:${uidR}`); bustCache(`profile-detail:${uidR}:`);
@@ -8767,6 +8770,11 @@ Rules:
       } catch (e: any) {
         results.push({ id: (d as any).id, name: (d as any).name, ok: false, addedKeys: [], message: e?.message || "failed" });
       }
+    }
+    // With no AI provider every document fails the same way: that is one
+    // 503, not a 200 that reads as "ran, and recovered nothing" (I20).
+    if (results.length > 0 && results.every((r) => !r.ok && isAiUnavailableError({ message: r.message }))) {
+      if (answeredAiUnavailable({ message: results[0].message }, res)) return;
     }
     const uidR = cacheUserKey(req as AuthenticatedRequest);
     bustCache(`documents:${uidR}`); bustCache(`stats:${uidR}`); bustCache(`profile-detail:${uidR}:`);
