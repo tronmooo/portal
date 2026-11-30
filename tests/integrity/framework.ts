@@ -121,6 +121,13 @@ export function mulberry32(seed: number): () => number {
  * mis-set flag alone can never point them at a deployed app.
  */
 const LOCAL = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/;
+/** JSON with every object's keys sorted, so key order never decides equality. */
+export function stableJson(v: unknown): string {
+  const sort = (x: any): any => Array.isArray(x) ? x.map(sort)
+    : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sort(x[k])])) : x;
+  return JSON.stringify(sort(v));
+}
+
 export const IS_ISOLATED = process.env.INTEGRITY_ISOLATED === "1" && LOCAL.test(API_BASE) && LOCAL.test(SB_URL);
 
 /**
@@ -278,7 +285,11 @@ export async function runScenarios(opts: RunOptions): Promise<{ results: Scenari
         return ctx.check(kind, ok, `${what} = ${expected}`, `got ${JSON.stringify(actual)}`);
       },
       same: (kind, actual, expected, what) =>
-        ctx.check(kind, JSON.stringify(actual) === JSON.stringify(expected), `${what} = ${JSON.stringify(expected)}`, `got ${JSON.stringify(actual)}`),
+        // Compared with object keys in one order: the same owners at the same
+        // shares are the same answer whichever row the database returned first
+        // ("60/40 — got 40/60" failed ui-profiles.asset-ownership on production,
+        // 2026-11-30). Arrays keep their order: there, order is part of the claim.
+        ctx.check(kind, stableJson(actual) === stableJson(expected), `${what} = ${JSON.stringify(expected)}`, `got ${JSON.stringify(actual)}`),
       step: (text) => { res.steps.push(text); },
       finding: (f) => { findings.push({ ...f, scenario: def.id }); },
       cleanup: (undo) => { undos.push(undo); },
