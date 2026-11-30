@@ -14,7 +14,7 @@
 // Data comes from /api/profile-bootstrap/:id under the SAME cache key the
 // detail page uses (["/api/profiles", id, "detail"]), so it's instant when
 // you've already visited the profile and edits here reflect there too.
-import { stillOnDeletedRecord } from "@/lib/leave-deleted";
+import { leaveDeletedRecord } from "@/lib/leave-deleted";
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
 import { DetailValueCells } from "@/components/details/DetailValueCells";
 import { formatStoredDate } from "@/lib/dates";
@@ -449,7 +449,7 @@ function SingleProfileInfo({ id }: { id: string }) {
       // guessing which screens held one of this profile's rows.
       await invalidateDomain("everything");
       toast({ title: `Deleted ${profile?.name || "profile"}`, description: "The profile and everything it owned have been removed." });
-      if (stillOnDeletedRecord(id)) navigate("/profiles");
+      leaveDeletedRecord(id, "/profiles/list");
     },
     onError: (err: Error) => {
       setConfirmingDelete(false);

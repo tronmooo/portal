@@ -652,13 +652,19 @@ export default function JournalWorkspacePage() {
                   </div>
                 )}
               </div>
+              {/* Tags sit with the other options, above the writing: nothing comes after the page. */}
+              <input value={labels} onChange={(e) => { setLabels(e.target.value); touch(); }} placeholder="Tags, comma separated (optional)" aria-label="Tags"
+                className="ws-field mt-1.5 w-full bg-transparent text-[12px] py-0.5 outline-none placeholder:text-muted-foreground/40" data-testid="input-journal-tags" />
               {historyOpen && entryId && (
                 <div className="mt-2 bubble p-3" data-testid="journal-history">
                   <VersionHistory kind="journal" id={entryId} onRestored={showRestored} />
                 </div>
               )}
 
-              {/* The page: a title, then the writing — one continuous sheet. */}
+              {/* The page: a title, then the writing — one continuous sheet with
+                  no end: it grows with the text, and there is always blank paper
+                  under the last line (owner, 2026-11-29: "there's a bottom. It
+                  should be endless"). */}
               <input value={title} onChange={(e) => { setTitle(e.target.value); touch(); }} placeholder="Title (optional)"
                 aria-label="Entry title" maxLength={120}
                 className="mt-2 w-full bg-transparent text-lg font-semibold outline-none placeholder:text-muted-foreground/50 border-b border-border/50 pb-1" data-testid="input-journal-title" />
@@ -675,7 +681,7 @@ export default function JournalWorkspacePage() {
               )}
               <textarea ref={textRef} value={text} onChange={(e) => { setText(e.target.value); touch(); }}
                 placeholder="Whatever is on your mind…" aria-label="Journal entry" rows={8}
-                className="workspace-writing block w-full flex-[1_0_auto] min-h-[45vh] mt-2 bg-transparent text-base leading-7 outline-none resize-none overflow-hidden placeholder:text-muted-foreground/40"
+                className="workspace-writing block w-full flex-[1_0_auto] min-h-[70vh] pb-[40vh] mt-2 bg-transparent text-base leading-7 outline-none resize-none overflow-hidden placeholder:text-muted-foreground/40"
                 data-testid="input-journal-free-text" />
 
               {/* Attachments: small thumbnails and file rows. */}
@@ -696,8 +702,6 @@ export default function JournalWorkspacePage() {
                   ))}
                 </div>
               )}
-              <input value={labels} onChange={(e) => { setLabels(e.target.value); touch(); }} placeholder="Tags, comma separated (optional)" aria-label="Tags"
-                className="ws-field mt-2 w-full bg-transparent border-b border-border/50 text-sm py-1 outline-none placeholder:text-muted-foreground/40" data-testid="input-journal-tags" />
             </div>
           </div>
           {reflection && (

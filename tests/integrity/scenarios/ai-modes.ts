@@ -276,12 +276,16 @@ scenario({
       const tg = target!;
       const ask = () => ctx.api("POST", "/workspace/modes/insights", { modeId: tg.id, tabId: tg.tabId });
       await ageKeptRun(ctx, tg.id, tg.tabId, 45);
-      ctx.same("derived", (await ask()).data?.kept, true, "45 minutes on with nothing changed: still the kept answer");
+      // Opening a page never waits on the model: what is on file comes back at once, and `stale` tells the screen to ask for a new one behind it.
+      const fresh = (r: any) => r.status === 200 && r.data?.kept === true && r.data?.stale !== true;
+      ctx.check("derived", fresh(await ask()), "45 minutes on with nothing changed: still the kept answer, and nothing to renew");
       const t = must(await ctx.api("POST", "/tasks", { title: `${T} Replace the smoke alarm battery`, dueDate: day(-9), priority: "high" }), "a new overdue task");
       ctx.cleanup(() => ctx.api("DELETE", `/tasks/${t.id}`));
       await new Promise((r) => setTimeout(r, 2600)); // the server's view of the versions is refreshed every ~2 s
-      const redone = await ask();
-      ctx.check("derived", redone.status === 200 && redone.data?.kept === false, "a task was added and the answer was 45 minutes old: it is worked out again", `${redone.status} kept=${redone.data?.kept}`);
+      const shown = await ask();
+      ctx.check("derived", shown.status === 200 && shown.data?.kept === true && shown.data?.stale === true, "a task was added and the answer was 45 minutes old: the kept findings come back at once, marked to be renewed", `${shown.status} kept=${shown.data?.kept} stale=${shown.data?.stale}`);
+      const redone = await ctx.api("POST", "/workspace/modes/insights", { modeId: tg.id, tabId: tg.tabId, force: true });
+      ctx.check("derived", redone.status === 200 && redone.data?.kept === false && redone.data?.at !== shown.data?.at, "…and the screen's request behind it works them out again", `${redone.status} kept=${redone.data?.kept}`);
       const e = must(await ctx.api("POST", "/expenses", { amount: 7.25, category: "dining", description: `${T} Coffee`, date: day(0) }), "an expense");
       ctx.cleanup(() => ctx.api("DELETE", `/expenses/${e.id}`));
       if (!tg.access.includes("finance")) {
@@ -290,13 +294,13 @@ scenario({
         const sameKept = await ask();
         await ageKeptRun(ctx, tg.id, tg.tabId, -45); // back to its real age for what follows
         // Only the expense is new since the run just made, and this mode does not read money.
-        ctx.same("derived", sameKept.data?.kept, true, "a change to something this mode does not read (an expense) is no reason to ask again");
+        ctx.check("derived", fresh(sameKept), "a change to something this mode does not read (an expense) is no reason to ask again", `kept=${sameKept.data?.kept} stale=${sameKept.data?.stale}`);
       }
       const t2 = must(await ctx.api("POST", "/tasks", { title: `${T} Descale the kettle`, dueDate: day(1) }), "another task");
       ctx.cleanup(() => ctx.api("DELETE", `/tasks/${t2.id}`));
       await new Promise((r) => setTimeout(r, 2600));
       const calls = await Promise.all([ask(), ask(), ask()]);
-      ctx.check("derived", calls.every((c) => c.status === 200 && c.data?.kept === true), "another change minutes later does not ask the model again (at most once per half hour)");
+      ctx.check("derived", calls.every(fresh), "another change minutes later is not a reason to renew (at most once per half hour)");
     }
 
     // ── 5. Its conversation answers; a wish about the mode becomes its setup ──

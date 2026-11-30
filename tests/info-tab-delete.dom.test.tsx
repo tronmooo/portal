@@ -16,6 +16,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
+import { __resetRouteTrail } from "../client/src/lib/leave-deleted";
 
 type Call = { method: string; url: string; body: any };
 
@@ -119,15 +120,18 @@ describe("Info tab · delete profile", () => {
   });
 
   it("deletes the profile once confirmed, and leaves the page", async () => {
-    const { navigate } = renderPage();
+    renderPage();
+    // The person came here from the People list.
+    __resetRouteTrail(["/dashboard", "/profiles/list", "/profiles/bob-1/info"]);
     await ready();
     fireEvent.click(screen.getByTestId("info-delete-profile"));
     fireEvent.click(await screen.findByTestId("info-delete-confirm-button"));
 
     await waitFor(() => expect(wrote("DELETE", "/api/profiles/bob-1")).toBeTruthy());
     // Standing on the page of a profile that no longer exists renders
-    // "Profile not found"; go back to the people list instead.
-    await waitFor(() => expect(navigate.mock.calls.at(-1)?.[0]).toBe("/profiles"));
+    // "Profile not found"; go back to where the person was (owner,
+    // 2026-11-30) — never the Info page of the account holder.
+    await waitFor(() => expect(window.location.hash).toBe("#/profiles/list"));
   });
 
   it("keeps the profile when the confirmation is declined", async () => {

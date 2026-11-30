@@ -157,6 +157,43 @@ async function main() {
       await page.waitForFunction((len: number) => (document.querySelector('[data-testid="input-journal-free-text"]') as HTMLTextAreaElement)?.value.length === len, storedLen, { timeout: 15000 });
       check(await page.locator('[data-testid^="journal-photo-"]').count() === 1, `${w}px Journal: reopened, the entry and its photo are back`);
 
+      // Owner, 2026-11-29: "there's a bottom. It should be endless" and "Ask AI
+      // doesn't work". While a finger is typing in the page the Ask AI bar steps
+      // aside (also in a browser that resizes the window for the keyboard, where
+      // the visual viewport cannot tell); the sheet keeps blank paper under the
+      // last line; and a TAP on Ask AI reaches the server.
+      const barShown = () => page.locator(t("journal-ai-bar")).isVisible();
+      check(await barShown(), `${w}px Journal: the Ask AI bar shows while nothing is being typed`);
+      await page.evaluate(() => { const el = document.querySelector('[data-testid="input-journal-free-text"]') as HTMLTextAreaElement; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+      await page.waitForSelector(t("journal-ai-bar"), { state: "hidden", timeout: 5000 }).catch(() => undefined);
+      check(!(await barShown()), `${w}px Journal: typing in the page, the Ask AI bar steps aside for the writing`);
+      await page.keyboard.type("\n\nOne more line at the very end.");
+      await page.waitForTimeout(300);
+      const end = await page.evaluate(() => {
+        const el = document.querySelector('[data-testid="input-journal-free-text"]') as HTMLTextAreaElement;
+        const sc = el.closest("[data-workspace-scroll]") as HTMLElement;
+        const r = el.getBoundingClientRect(); const v = sc.getBoundingClientRect();
+        return { sheetEndInView: r.bottom <= v.bottom + 4, blank: parseFloat(getComputedStyle(el).paddingBottom), view: v.height, inner: el.scrollHeight - el.clientHeight, after: !!(el.nextElementSibling && (el.nextElementSibling as HTMLElement).offsetParent && el.nextElementSibling.matches("input")) };
+      });
+      check(end.sheetEndInView && end.blank >= end.view * 0.3, `${w}px Journal: the last line typed is in view with blank paper under it (${Math.round(end.blank)}px of ${Math.round(end.view)}px)`);
+      check(end.inner <= 1 && !end.after, `${w}px Journal: the page grows with the text and nothing closes it (inner scroll ${end.inner}px)`);
+      await shot("journal-typing");
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.waitForSelector(t("journal-ai-bar"), { state: "visible", timeout: 5000 }).catch(() => undefined);
+      check(await barShown(), `${w}px Journal: typing over, the Ask AI bar is back`);
+      if (w === 390) {
+        await page.tap(t("journal-ai-input"));
+        await page.keyboard.type("Summarize today");
+        const asked = page.waitForRequest((r: any) => r.url().includes("/api/workspace/journal/reflect") && r.method() === "POST", { timeout: 10000 }).then(() => true).catch(() => false);
+        await page.tap(t("journal-ai-send"));
+        check(await asked, `${w}px Journal: a tap on Ask AI sends the question`);
+        const answered = await page.waitForSelector(t("journal-ai-answer"), { timeout: 90000 }).then(() => true).catch(() => false);
+        check(answered, `${w}px Journal: the answer is shown under the page`);
+        await shot("journal-ai-answer");
+      }
+      await page.waitForTimeout(2500); // the autosave after the typed line
+      await page.waitForSelector(`${t("button-workspace-save")}[data-state="saved"]`, { timeout: 30000 });
+
       // ── Notes ──
       await page.goto(`${UI_BASE}/#/workspace/notes`);
       await page.waitForSelector(t("workspace-notes"), { timeout: 30000 });
