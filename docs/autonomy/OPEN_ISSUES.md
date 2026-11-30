@@ -53,12 +53,34 @@ ships the fix. Each entry says how it was observed.
    25,000 -> 22,300; total assets 525,000 -> 1,310,880 between two reads).
    An estimate landing between the scenario's before/after reads moves the
    delta. Fix: the fixture seeds both as manual (see LEDGER.md).
-8. **Owner decision wanted: "next Tuesday" said on a Monday.** The app files it
-   under next week's Tuesday (the prompt's rule: "next Friday" = the Friday of
-   NEXT week); tomorrow is the other honest reading. The chat check accepts
-   either until the owner rules (2026-11-30, live-chat-variations-check).
+8. **Resolved 2026-11-30: "next Tuesday" said on a Monday** is the Tuesday of
+   the following Monday–Sunday week (owner ruling; `nextNamedWeekday`).
 9. **Old pull requests cannot be merged as they are (2026-11-30).** 86
    (nutrition engine, 218 commits behind), 84, 73, 59, 58, 57 and 6 (1,749
    behind) all conflict with `main`. Each needs to be rebuilt on today's
    `main` or closed; several are likely superseded by later work in the same
    area (asset page P0, valuation P2, chat intent I15/I16/I19).
+10. **Investigated 2026-11-30, no repair made: same-named profiles (item 5).**
+   Read-only SQL on production: 15 groups, 3 accounts, none the smoke
+   account, every member with different field content. 11 groups sit under
+   DIFFERENT parents or carry different amounts / due days / source
+   obligation ids: they are separate records that share a name (one
+   subscription per person, two plans with one provider) — legitimate. Four
+   groups share a parent: two differ in amount and due day (legitimate); two
+   remain possible duplicates (a utility bill pair with the same amount and
+   due day, each with 2 recorded payments of its own; a vehicle pair created
+   14 minutes apart, one with an expense). Neither can be proven a duplicate
+   from the rows alone and both hold a person's own history, so nothing was
+   merged: merging on a guess would rewrite real financial records. Same-named
+   non-person profiles are allowed by product policy.
+11. **Investigated 2026-11-30, not an inconsistency: 168 check-ins on
+   soft-deleted habits.** A deleted habit is in Trash and can be restored, so
+   its check-ins are kept on purpose. Every read of `habit_checkins`
+   (`server/supabase-storage.ts`, 10 call sites) is scoped to the ids of live
+   habits or to one habit by id; no stat counts a deleted habit's check-ins.
+12. **Blocked on access, 2026-11-30:** (a) leaked-password protection is an
+   Auth setting with no management tool in this environment — the owner
+   switches it on in the Supabase dashboard (Authentication → Sign In /
+   Providers → Password). (b) Vercel environment variables cannot be listed
+   from a session (403), so `ADMIN_EMAILS` is checked through
+   `GET /api/diagnostics/schema` → `adminEmailsConfigured`.
