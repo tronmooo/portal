@@ -10465,7 +10465,16 @@ export class SupabaseStorage implements IStorage {
       updated_at: now,
     };
     if (!this._capturesTableMissing) {
-      const { data: inserted, error } = await this.supabase.from("captures").insert(row).select().single();
+      let { data: inserted, error } = await this.supabase.from("captures").insert(row).select().single();
+      // The owner is whatever the classifier named: an id it made up, or a
+      // profile the same turn deleted ("delete Bob" is filed under Bob). The
+      // user's words must not be lost to that — keep the capture, unowned.
+      // (Production, 2026-11-23..30: 14 captures dropped on
+      // captures_owner_profile_id_fkey.)
+      if (error && row.owner_profile_id && isCaptureOwnerFkError(error)) {
+        const unowned = { ...row, owner_profile_id: null, metadata: { ...row.metadata, ownerProfileIdNotFound: row.owner_profile_id } };
+        ({ data: inserted, error } = await this.supabase.from("captures").insert(unowned).select().single());
+      }
       if (error) {
         if (this._isMissingTable(error)) { this._capturesTableMissing = true; }
         else { throw error; }
@@ -10651,4 +10660,12 @@ export function hydrationDailyTotal(
   return entries
     .filter(e => localDayOf(e.timestamp, timezone) === todayISO)
     .reduce((s, e) => s + (Number(e.values?.[fieldName]) || 0), 0);
+}
+
+/** A capture insert refused because its owner profile does not exist. */
+export function isCaptureOwnerFkError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const msg = String(error.message || "");
+  return (error.code === "23503" || /violates foreign key constraint/i.test(msg))
+    && /captures_owner_profile_id_fkey/i.test(msg);
 }

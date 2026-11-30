@@ -12,6 +12,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/db-migration-safety.test.ts',
+      'tests/capture-owner-missing-keeps-capture.test.ts',
       'tests/liability-interest-expense-once.test.ts',
       'tests/finance-expense-date.dom.test.tsx',
       'tests/workflow-matrix.test.ts',
