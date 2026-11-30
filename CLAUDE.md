@@ -642,7 +642,17 @@ be wider than a phone scrolls sideways inside itself and carries
 `data-swipe-ignore` (T1). The frame follows the VISUAL viewport
 (`useVisualViewportBox`), so the header stays on screen and the bottom bars
 ride above the keyboard; the Ask AI bar steps aside while the keyboard is up
-for the writing. An open workspace adds `maximum-scale=1` to the viewport
+for the writing. "The keyboard is up" is `useKeyboardOpen`: the visual
+viewport says so, OR a finger is typing in a field (`useTouchTyping`) — some
+in-app browsers resize the window for the keyboard, so the viewport alone
+cannot tell and the page was a strip between the bars. The journal page has
+no end: tags sit with the options above it, nothing follows the writing, and
+there is always blank paper under the last line (owner, 2026-11-29: "there's
+a bottom. It should be endless"). A press on a button in the Ask AI bar keeps
+the box's focus, and losing focus is acted on a moment later — hiding the
+suggestions (or the bar) in that instant moved the button from under the
+finger and the tap asked nothing (same day: "Ask AI doesn't work"; no request
+had reached the server). An open workspace adds `maximum-scale=1` to the viewport
 meta so iOS does not zoom into a small field (that zoom was the sideways
 scroll); option fields carry `ws-field` / `ws-title` to keep their size.
 No body text has a length cap: journal and note bodies are cleaned with
@@ -1693,6 +1703,17 @@ personalized information, and interactive features").
   (2026-11-29's incident was a screen re-asking without a bound). A changed
   question is never answered with the old answer; with no model a kept answer
   still shows, and with none kept the page says why, with a retry (Rule 7).
+- **A page never waits on the model when it has an answer** (owner,
+  2026-11-29: "Reading your records…" — on production a page took 13–19 s and
+  started only when its tab was tapped). A kept answer over a day old is
+  returned at once marked `stale`, and the screen asks for a new one behind it
+  ONCE for that answer (`force`; the server's gap still bounds it). The
+  mode's pages are asked for as the mode opens (`usePrepareAnalyses`: the
+  tab's own query, once per page per opening). An analysis is the small
+  request (P2): a fast model (`MODE_INSIGHT_MODEL`), at most five short
+  findings, and the mode's sources are read together, not one after another.
+  Do not move the analysis back to the large model or make opening a page wait
+  for a refresh.
 - **Findings have a kind** (`INSIGHT_KINDS`: pattern / win / watch / next;
   `groupInsights`): the page is laid out in that order whatever order the
   model answered in, and a kind the model made up is a pattern. Each finding

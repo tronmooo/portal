@@ -10,7 +10,7 @@
 // one row, so the writing keeps the screen.
 import { useState, type ReactNode } from "react";
 import {
-  UnsavedLeaveBar, WorkspaceCloseButton, type WorkspaceCloseResult, WorkspaceKeyboardProvider, WorkspacePortal, leaveWorkspace, useFullScreenWorkspace, useVisualViewportBox, viewportBoxStyle,
+  UnsavedLeaveBar, WorkspaceCloseButton, type WorkspaceCloseResult, WorkspaceKeyboardProvider, WorkspacePortal, leaveWorkspace, useFullScreenWorkspace, useKeyboardOpen, useVisualViewportBox, viewportBoxStyle,
 } from "@/components/workspace/WorkspaceShell";
 
 import type { AiMode } from "@shared/ai-modes";
@@ -31,15 +31,16 @@ export function ModeFrame({ icon, title, sub, actions, tabs, children, testId, o
   useFullScreenWorkspace();
   const [warn, setWarn] = useState(false);
   const box = useVisualViewportBox();
+  const keyboardOpen = useKeyboardOpen(box);
   return (
     <WorkspacePortal>
-      <WorkspaceKeyboardProvider value={box.keyboardOpen}>
+      <WorkspaceKeyboardProvider value={keyboardOpen}>
         <section className={`workspace-surface fixed inset-0 z-40 flex flex-col bg-background overflow-hidden ${look ? "mode-themed" : ""}`} style={{ ...viewportBoxStyle(box), ...(look ? modeLookVars(look) : {}) }} data-testid={testId}
-          data-keyboard={box.keyboardOpen ? "1" : undefined}>
+          data-keyboard={keyboardOpen ? "1" : undefined}>
           {look ? (
             <header className="mode-hero shrink-0 min-w-0" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }} data-testid="workspace-header" data-scene={look.theme.scene}>
               <ModeScene color={look.color} theme={look.theme} />
-              {box.keyboardOpen ? (
+              {keyboardOpen ? (
                 <div className="flex items-center gap-2 px-2 min-w-0" style={{ minHeight: 48 }}>
                   <ModeGlyph icon={look.icon} color={look.color} theme={look.theme} size="sm" />
                   <div className="flex-1 min-w-0 text-sm font-bold truncate mode-hero-title">{title}</div>
