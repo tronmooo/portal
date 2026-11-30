@@ -4761,7 +4761,21 @@ ${JSON.stringify(ctx, null, 2)}`;
     const missing = await (storage as any).probeSchema();
     // A boolean only (never the addresses): lets a release confirm the admin
     // list is configured in the environment before the built-in default goes.
-    res.json({ ok: missing.length === 0, missing, adminEmailsConfigured: !!String(process.env.ADMIN_EMAILS || "").trim() });
+    // Whether each optional piece of configuration is PRESENT (booleans only,
+    // never a value): a missing one degrades quietly — sensitive fields stored
+    // unencrypted, a sign-up CAPTCHA that checks nothing, nutrition lookups on
+    // USDA's shared 10-an-hour key — and a session cannot list the deployment's
+    // variables to find out.
+    const present = (name: string) => !!String(process.env[name] || "").trim();
+    res.json({
+      ok: missing.length === 0, missing,
+      adminEmailsConfigured: present("ADMIN_EMAILS"),
+      config: {
+        adminEmails: present("ADMIN_EMAILS"), fieldEncryption: present("FIELD_ENCRYPTION_KEY"),
+        captcha: present("CAPTCHA_SECRET"), usdaFoodData: present("FDC_API_KEY"),
+        email: present("RESEND_API_KEY"), cronSecret: present("CRON_SECRET"), jwtSecret: present("SUPABASE_JWT_SECRET"),
+      },
+    });
   }));
 
   app.get("/api/diagnostics/ownership-consistency", asyncHandler(async (req, res) => {
