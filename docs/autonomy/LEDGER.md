@@ -4,6 +4,7 @@ Completed work, newest first. A run checks this before picking an item and does
 not redo anything listed here unless a new failure re-opens it. One line per
 item: date (UTC) · item · commit · evidence.
 
+- 2026-11-30 · Production monitor never ran: GitHub's */15 schedule had 0 runs in 5 h after reaching main (other schedules here start hours late). monitor.yml now also runs on workflow_run after every "Production serves main" check (each push to main); DASHBOARD.md section 2 has runs probe production themselves when the workflow is silent for an hour. Guard tests/monitor-workflow.test.ts · (this commit) · local probe vs portol.me 07:45 UTC all checks ok; verifier verdict in run-20261130T0742Z
 - 2026-11-30 · Live E2E red intermittently on main (ceeffd1 scenario 13, 8a73c2b scenario 5): the scenario suite's own api() never sent the X-Data-Version read-your-writes token, so reads after writes hit another instance's pre-write cache. Shared createVersionTracker() in tests/smoke/fixture/api.ts, used by tests/live-scenarios.test.ts; guard tests/live-gate-read-your-writes.test.ts. Test-only, no product change · (this commit) · live suite vs portol.me 17/17 passed 03:13-03:24 UTC; verifier APPROVE
 - 2026-11-30 · Development and verification stages, 15-minute production monitor, 6-hour audits, priority order · (this commit) · docs/autonomy/README.md, .github/workflows/monitor.yml
 - 2026-11-30 · Applied index `artifacts_share_token_uq` (migration 20260918) in production after re-checking 0 duplicate tokens · no code change · pg_indexes
