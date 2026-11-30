@@ -359,6 +359,21 @@ export const MODEL: EntityModel[] = [
     screens: ["/chat"],
   },
   {
+    // Owner, 2026-11-30 (MCP server rules M1–M5): outside AI apps reach the
+    // account through chat's own tools, with a connection key made in Settings.
+    key: "mcp", label: "MCP server & connection keys",
+    stores: ["preferences:mcp_keys", "ai_action_log (source mcp)"],
+    routes: [/^\/api\/mcp(-keys)?(\/|$)/],
+    tools: [],
+    derived: [D("the tools an outside app is shown", "server/mcp-server.ts listedTools · shared/mcp-keys.ts accessAllows", "Settings → Connect an AI app")],
+    dependents: [
+      "a tool call writes through the chat tool of the same name, so every dependent of that data type moves",
+      "a request that only reads moves no data version",
+      "a revoked key stops working within a minute",
+    ],
+    screens: ["/settings"],
+  },
+  {
     key: "access", label: "Account, sign-in, export / import",
     stores: ["auth.users", "auth_rate_limits", "every table (export / delete all)"],
     routes: [/^\/api\/auth/, /^\/api\/export/, /^\/api\/import/, /^\/api\/data/],

@@ -715,6 +715,31 @@ evidence there is that the door works — and it separates a test that *names* a
 
 **Shown on:** `/chat`
 
+### MCP server & connection keys `mcp`
+
+**Stored in:** `preferences:mcp_keys`, `ai_action_log (source mcp)`
+
+**Changed through:**
+
+| Operation | API | AI Chat | Screens that call it |
+|---|---|---|---|
+| create | `POST /mcp`<br>`POST /mcp-keys` | — | `components/settings/McpConnectCard.tsx` |
+| delete | `DELETE /mcp`<br>`DELETE /mcp-keys/:id` | — | `components/settings/McpConnectCard.tsx` |
+
+**Feeds (a write must move each of these):**
+
+| Figure | Computed by | Shown on |
+|---|---|---|
+| the tools an outside app is shown | `server/mcp-server.ts listedTools · shared/mcp-keys.ts accessAllows` | Settings → Connect an AI app |
+
+**Takes with it / must stay true:**
+
+- a tool call writes through the chat tool of the same name, so every dependent of that data type moves
+- a request that only reads moves no data version
+- a revoked key stops working within a minute
+
+**Shown on:** `/settings`
+
 ### Account, sign-in, export / import `access`
 
 **Stored in:** `auth.users`, `auth_rate_limits`, `every table (export / delete all)`

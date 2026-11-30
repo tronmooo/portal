@@ -453,6 +453,8 @@ export interface Harness {
    *  `opts.redirect: "manual"` lets a test observe a 302 instead of following it. */
   api: (method: string, path: string, body?: any, headers?: Record<string, string>, opts?: { redirect?: RequestRedirect }) =>
     Promise<{ status: number; ok: boolean; data: any; headers: Record<string, string> }>;
+  /** The loopback address the app listens on, for a client that speaks HTTP itself. */
+  base: string;
   close: () => Promise<void>;
 }
 
@@ -504,6 +506,7 @@ export async function startHarness(seed: Partial<FakeDb> = {}): Promise<Harness>
   return {
     db,
     api,
+    base,
     close: () => new Promise<void>((resolve) => httpServer.close(() => resolve())),
   };
 }

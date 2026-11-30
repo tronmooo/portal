@@ -2215,6 +2215,51 @@ and, while any write is pending or held, closing the tab warns
 `tests/task-create-failed-keeps-typing.dom.test.tsx`,
 `tests/offline-save-not-claimed.dom.test.tsx`; live: `resilience.*`.
 
+## MCP server rules (outside AI apps reach the account through chat's own tools)
+
+Owner request 2026-11-30: "create an MCP server for my app so it can connect to
+any LLM model". `POST /api/mcp` speaks the Model Context Protocol (Streamable
+HTTP, stateless, JSON). Read these before touching `shared/mcp-keys.ts`,
+`server/mcp-keys.ts`, `server/mcp-server.ts`, `server/mcp-routes.ts`,
+`mcpKeyAuth` (`server/auth.ts`) or `McpConnectCard`. How to connect an app:
+`docs/MCP_SERVER.md`.
+*Guards:* `tests/mcp-server-routes.test.ts` (the real route),
+`tests/mcp-keys-and-access.test.ts`, `tests/mcp-official-client.test.ts` (the
+official MCP client library over HTTP), `tests/mcp-connect-card.dom.test.tsx`.
+*Live check (deployed app, smoke account):* `npx tsx tests/live-mcp-check.ts`.
+
+**M1. No second implementation.** An MCP tool IS a chat tool
+(`buildMcpCatalog` over `TOOL_DEFINITIONS`), run by `runToolDirect`
+(`server/ai-engine.ts`): validated, split per food (11a), read before and
+after (L2), in the action ledger. Never read or write a record in the MCP
+files. A chat tool that only drives Portol's screens or its chat's memory is in
+`MCP_EXCLUDED_TOOLS`. Keys starting with `__` are chat's context and are never
+accepted from outside.
+**M2. A connection key, never an app session.** `/api/mcp` accepts only a key
+made in Settings (`portol_<account>.<secret>`; only its SHA-256 is stored, in
+the preference `mcp_keys`, which the generic preferences route refuses). The
+key is shown once and kept in no cache or browser storage. The key routes
+(`/api/mcp-keys`) take an app session only: a key cannot mint or revoke a key.
+A failed key lookup is a 503, never "no such key" (Rule 7). A key in the
+address (`/api/mcp/<key>`) is removed from the URL before anything routes or
+logs it.
+**M3. Access is checked before the tool runs** (`accessAllows`): `read` runs
+read tools only, `write` adds and changes, `full` also deletes, merges and
+undoes (`isDestructiveCall`; `portol_run_tool` is held to the same check). The
+default in Settings is Read only. There is no typed user message here, so the
+checks chat makes on the person's own words (delete intent, Rule 13) do not
+run: the access level is what stands in. Do not default a new key above read.
+**M4. A read moves nothing; a write is seen everywhere.** `/api/mcp` is a
+conditional write path (`isConditionalWritePath`): a request whose write
+journal is clean bumps no version and busts no cache; a dirty one gets the full
+barrier (Rule 2, I9).
+**M5. Bounded.** About sixty tools are listed (`MCP_CORE_TOOLS`); the rest are
+behind `portol_find_tools` / `portol_run_tool`, or `?tools=all`. A result is
+cut at `MCP_CHARACTER_LIMIT` and says so. An internal error's message is never
+sent outside.
+*Not built (2026-11-30):* OAuth for connectors; MCP resources and prompts;
+file upload; per-key "last used" finer than an hour.
+
 ## Data and credentials
 
 - This repository is **public**. Never commit a password, token or real

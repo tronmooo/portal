@@ -7807,6 +7807,59 @@ export async function executeTool(name: string, input: any, userId?: string): Pr
   }
 }
 
+/**
+ * One tool call from a door that is NOT a chat turn (the MCP server,
+ * server/mcp-server.ts), run the way a chat turn runs it: the input validated
+ * and normalized, a several-foods log split per food (Rule 11a), the record
+ * read before and after so the answer is what was STORED (L2), the write in
+ * the action ledger so "undo" can find it, and chat's context dropped.
+ *
+ * There is no typed user message here, so the checks that read the user's own
+ * words (`__userMessage`) do not run; the caller decides what the connection
+ * may do (shared/mcp-keys `accessAllows`) BEFORE calling. Keys starting with
+ * `__` are chat's own context and are never accepted from outside.
+ */
+export async function runToolDirect(
+  name: string,
+  rawInput: Record<string, any> | null | undefined,
+  userId: string | undefined,
+  source: string = "mcp",
+): Promise<any> {
+  if (!TOOL_DEFINITIONS.some((t) => t.name === name)) return { error: `Unknown tool: ${name}` };
+  const cleaned: Record<string, any> = {};
+  for (const [k, v] of Object.entries(rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? rawInput : {})) {
+    if (!k.startsWith("__")) cleaned[k] = v;
+  }
+  const readOnly = READ_ONLY_TOOLS.has(name);
+  const parts = name === "log_tracker_entry"
+    ? await splitCombinedFoodLog(cleaned, "").catch(() => null)
+    : null;
+  const inputs = parts && parts.length > 0 ? parts : [cleaned];
+  const verifyCtx = buildTurnVerifyContext(storage);
+  const outcomes: any[] = [];
+  for (const one of inputs) {
+    const validation = validateToolInput(name, one);
+    if (!validation.valid) {
+      outcomes.push({ error: `Validation failed: ${validation.errors.join(". ")}` });
+      continue;
+    }
+    const input = validation.normalized;
+    const beforeRows = readOnly ? null : await captureBeforeRows(name, verifyCtx);
+    const raw = await executeTool(name, input, userId);
+    if (readOnly) { outcomes.push(raw); continue; }
+    invalidateContextCache(userId);
+    const actionType = mapToolToActionType(name);
+    const result = raw && !raw.error
+      ? await finalizeToolResult(name, actionType, input, raw, verifyCtx, beforeRows)
+      : raw;
+    if (result && !result.error && result.success !== false) {
+      await recordActionLog(verifyCtx, name, actionType, input, result, beforeRows, source);
+    }
+    outcomes.push(result);
+  }
+  return outcomes.length === 1 ? outcomes[0] : { results: outcomes, ...(outcomes.every((o) => o?.error) ? { error: "None of the entries were saved." } : {}) };
+}
+
 async function executeToolInner(name: string, input: any, userId?: string): Promise<any> {
   // DESTRUCTIVE RULE (shared/destructive-intent, security audit 2026-11-15):
   // a delete/merge/undo runs only when the USER'S OWN words asked for it, or

@@ -54,6 +54,8 @@ import { encodeWriteManifest, WRITE_MANIFEST_HEADER } from "@shared/write-manife
 import { registerFinanceRoutes } from "./finance-routes";
 import { registerRecordDetailRoutes } from "./record-details-routes";
 import { registerWorkspaceRoutes, WORKSPACE_AI_PATHS } from "./workspace-routes";
+import { registerMcpRoutes } from "./mcp-routes";
+import { MCP_KEYS_PREF } from "@shared/mcp-keys";
 import { forgetVersions, keepVersionBeforeWrite, readRecordText } from "./content-versions";
 import { writeFromStoredRow } from "./stored-row-write";
 import { paymentExpensesOf, withDeletedSourceTag } from "@shared/deleted-source";
@@ -1045,6 +1047,8 @@ function isReadOnlyPost(req: any): boolean {
 // write journals its rows like any other request and gets the full barrier.
 const CONDITIONAL_WRITE_PATHS: RegExp[] = [
   /^\/api\/profiles\/[^/]+\/valuation\/refresh$/,
+  // The MCP endpoint (server/mcp-routes.ts): most requests list tools or read.
+  /^\/api\/mcp$/,
 ];
 export function isConditionalWritePath(method: string, path: string): boolean {
   return method === "POST" && CONDITIONAL_WRITE_PATHS.some((re) => re.test(path));
@@ -1598,6 +1602,9 @@ export async function registerRoutes(
 
   // CORS — allow requests from the app's own domain and Capacitor
   app.use((req, res, next) => {
+    // The MCP endpoint answers its own CORS (server/mcp-routes.ts): it is
+    // called from outside AI apps' origins with a key, never with credentials.
+    if (req.path === "/api/mcp") return next();
     const allowedOrigins = [
       "https://portol.me",
       "capacitor://localhost",
@@ -1823,7 +1830,10 @@ export async function registerRoutes(
     if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
       const uid = (req as AuthenticatedRequest).userId || req.ip || "anon";
       // Skip rate limit for chat and upload (they have their own stricter limits)
-      if (!req.path.startsWith("/chat") && !req.path.startsWith("/upload")) {
+      // /mcp too (MCP_CALLS_PER_MINUTE, server/mcp-routes.ts): most of an
+      // outside AI app's requests are reads, and they must not spend the
+      // budget the person's own writes in the app draw on.
+      if (!req.path.startsWith("/chat") && !req.path.startsWith("/upload") && req.path !== "/mcp") {
         if (rateLimit(`write:${uid}`, WRITE_LIMIT_PER_MINUTE)) {
           return res.status(429).json({ error: "Too many requests. Please slow down." });
         }
@@ -12098,7 +12108,7 @@ No emojis. No prose outside the JSON.`,
       // OAuth and system keys are written by the server only; there is no
       // reason for a client to read a refresh token back.
       const key = req.params.key;
-      if (["gcal_", "oauth_", "system_", "internal_"].some(p => key.startsWith(p))) {
+      if (["gcal_", "oauth_", "system_", "internal_", MCP_KEYS_PREF].some(p => key.startsWith(p))) {
         return res.status(404).json({ error: "Preference not found" });
       }
       const value = await storage.getPreference(key);
@@ -12119,7 +12129,7 @@ No emojis. No prose outside the JSON.`,
       const key = req.params.key;
       // `details:` rows and the detail catalog are written only through
       // /api/details/*, which validates each value against its definition.
-      const PREF_KEY_PREFIX_DENY = ["gcal_", "oauth_", "system_", "internal_", "details:", "detail_definitions", "versions:", "ai_memory:", "ai_modes", "ai_mode_digest:"];
+      const PREF_KEY_PREFIX_DENY = ["gcal_", "oauth_", "system_", "internal_", "details:", "detail_definitions", "versions:", "ai_memory:", "ai_modes", "ai_mode_digest:", MCP_KEYS_PREF];
       const PREF_KEY_DENYLIST = new Set([
         "gcal_refresh_token", "gcal_access_token",
         "onboarding_completed", "ai_digest", "admin_override",
@@ -13380,6 +13390,7 @@ No emojis. No prose outside the JSON.`,
   registerFinanceRoutes(app);
   registerRecordDetailRoutes(app);
   registerWorkspaceRoutes(app, rateLimit);
+  registerMcpRoutes(app, rateLimit, userTimezoneFor);
 
   // Unknown API paths are 404 JSON, never the SPA shell. Without this the
   // static fallback answered `POST /api/profiles/:id/restore` (no such
