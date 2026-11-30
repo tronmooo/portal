@@ -1709,6 +1709,24 @@ A new kind of tab is still a new approved kind with a renderer (AM1).
 *Live check for AM10–AM15 (smoke account, phone touch; the deployed app or the
 isolated stack — with no AI model it says which checks it skipped):*
 `npx tsx tests/live-ai-mode-workspace-check.ts`.
+**AM16. An analysis follows the records it reads, at most once per half
+hour** (owner, 2026-11-29: "analysis updates when relevant underlying data
+changes without generating excessive AI requests"). A kept run carries the
+server's data versions for the domains its mode's sources map to
+(`MODE_SOURCE_DOMAINS`, `versionsForSources`, `shared/ai-modes.ts`). On
+opening, the server compares them with the current ones (`dataMovedSince`):
+moved AND the run is at least `INSIGHT_CHANGED_GAP_MS` old → it is worked out
+again; otherwise the kept run answers. A change to something the mode may not
+read is no reason to ask. Versions that could not be read are "nothing known
+to have moved" (the kept run stands), and a non-forced redo that fails returns
+the kept run. The modes' own keys follow the `preferences` domain
+(`DERIVED_KEY_SHAPES`, `client/src/lib/cache-bus.ts`), so a mode made, changed
+or deleted on one device shows on another without a reload.
+*Guards:* `tests/ai-modes-intel.test.ts`, `tests/sync-rules-invalidation.test.ts`.
+*Real-model run (isolated stack with a model key — CI's `chat` shard):*
+`chat.ai-modes-variety` (twenty described AIs) and
+`chat.ai-mode-talk-and-customize` (touch, reload, second device),
+`tests/integrity/scenarios/ai-modes.ts`.
 *Not built (2026-11-29):* an analysis that re-runs itself after each
 conversation (it refreshes once a day when opened, on Refresh, or by its
 check-in); tabs with their own purpose-built screens beyond the six kinds (a
@@ -1785,6 +1803,19 @@ runs in a touch context (`hasTouch`, `isMobile`, `tap()`, real touch drags)
 at phone width, not only with a desktop mouse.
 *Guard:* `tests/swipe-guard.dom.test.tsx`.
 *Live check (phone, real touch events, smoke account):* `npx tsx tests/live-touch-gestures-check.ts`.
+
+**T4. A route's query belongs to that route.** The app routes on the hash;
+a `?tab=…` before the hash is a leftover of the page that set it. The router
+hook (`useAppHashLocation`, `client/src/lib/hash-location.ts`) clears the
+query on every navigation that names none, and a hash change made any other
+way (a link, `location.hash = …`) is cleaned by `installStaleRouteQueryGuard`.
+(2026-11-29: Liabilities' `?tab=liabilities` survived the move to Trackers,
+which then drew the Liabilities section — read in CI as "a tracker made on
+another device never arrives".)
+*Guard:* `tests/stale-route-query.dom.test.ts`.
+*Two-device matrix (isolated stack only; 13 kinds × create / change / delete ×
+desktop and phone, every request counted, no reload, an idle minute):*
+`npx tsx tests/isolated/sync-matrix-check.ts`.
 
 **T3. The first screen loads once.** With no scope saved for the user (a
 first sign-in, and every sign-in after a sign-out) the scope is settled
