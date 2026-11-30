@@ -407,52 +407,41 @@ describe("9. Found by the full real-model run (2026-11-25)", () => {
   });
 });
 
-// Owner, 2026-11-25: "Why does it need an API key and need to be connected to
-// USDA? … ChatGPT already knows the nutritional facts … make it fast."
-// The chat model states the reference facts it knows for ONE basis in the log
-// call it already makes; the server multiplies. No network, no key.
-describe("10. The model knows the facts; the server does the math (no network)", () => {
-  const noNetwork = { now: () => NOW, sourceLookup: async () => { throw new Error("no network in the turn"); }, modelEstimate: async () => { throw new Error("no second model call"); } };
-  async function withBasis(item: string, message: string, basis: any, base: Record<string, number> = WRONG) {
-    const entry = await storage.logEntry({ trackerId, values: { item, ...base } });
-    const out = await enrichNutritionEntry(storage, { entryId: entry!.id, trackerId, message, mode: "auto", sync: true, basis, deps: noNetwork as any });
-    const stored = (await storage.getTrackerEntry(entry!.id))! as any;
-    return { out, values: stored.values as Record<string, any>, e: stored.computed?.nutrition as NutritionEnrichment | undefined };
-  }
-
-  it("per 100 g × the stated weight replaces the model's own multiplication (150 g of quinoa was logged with the per-cup 222 kcal)", async () => {
-    const r = await withBasis("Quinoa, cooked (150g)", "I ate 150 grams of cooked quinoa.", { amount: 100, unit: "g", nutrients: { calories: 120, protein: 4.4, carbs: 21.3, fat: 1.92, fiber: 2.8 } }, { calories: 222, protein: 8, carbs: 39, fat: 3.5 });
-    expect(r.out.status).toBe("applied");
-    expect(r.values).toMatchObject({ calories: 180, protein: 6.6, carbs: 31.95, fat: 2.88, fiber: 4.2 });
-    expect(r.e!.components[0].source).toBe("AI reference values per 100 g · 150 g ÷ 100 g");
-    // It is the model's knowledge: labelled an estimate, never "verified".
-    expect(r.e!.verification).toBe("estimated");
+// Owner, 2026-11-30: "Remove the unnecessary model-generated reference facts
+// if they're causing both accuracy and performance problems." Measured on
+// production: the model's per-100 g facts were right 9 times in 22 and each
+// food log took 1.5-3 s longer. The model names the food and the amount; the
+// figures come from a label, a database record or a labelled estimate.
+describe("10. The chat model is not asked for reference facts", () => {
+  it("log_tracker_entry has no basis parameter and the prompt does not ask for one", async () => {
+    const src = (await import("node:fs")).readFileSync("server/ai-engine.ts", "utf8");
+    expect(src).not.toMatch(/\bbasis: \{\s*type: "object"/);
+    expect(src).not.toContain("YOU KNOW THE FACTS");
+    expect(src).not.toContain("basis: input?.basis");
   });
 
-  it("an amount written against its unit ('170g') is read", async () => {
-    const r = await withBasis("Baked Atlantic Cod (170g)", "I ate 170g of baked Atlantic cod", { amount: 100, unit: "g", nutrients: { calories: 105, protein: 22.8, carbs: 0, fat: 0.9 } });
-    expect(r.values).toMatchObject({ calories: 178.5, protein: 38.76, fat: 1.53 });
+  it("30 g of Nutella is 30 g of the label, whatever the model logged (owner: 'it should never log 100 grams')", async () => {
+    const entry = await storage.logEntry({ trackerId, values: { item: "Nutella (30 g)", calories: 539, protein: 6.3, carbs: 57.5, fat: 30.9 } });
+    const out = await enrichNutritionEntry(storage, { entryId: entry!.id, trackerId, message: "I ate 30 g of Nutella.", mode: "auto", sync: true, deps: { now: () => NOW } as any });
+    expect(out.status).toBe("applied");
+    const v = ((await storage.getTrackerEntry(entry!.id)) as any).values;
+    expect(v).toMatchObject({ calories: 162.2, protein: 1.62, carbs: 17.84, fat: 8.92 });
   });
 
-  it("a countable basis: 12 crackers of a 6-cracker serving, 1.5 bars, a drink per 100 ml", async () => {
-    expect((await withBasis("Triscuit Original Crackers (12)", "I ate 12 Triscuit Original crackers.", { amount: 6, unit: "crackers", nutrients: { calories: 120, protein: 3, carbs: 20, fat: 3.5 } })).values).toMatchObject({ calories: 240, protein: 6, carbs: 40, fat: 7 });
-    expect((await withBasis("Larabar Peanut Butter Chocolate Chip", "I ate one and a half Larabar Peanut Butter Chocolate Chip bars", { amount: 1, unit: "bar", nutrients: { calories: 210, protein: 6, carbs: 24, fat: 12 } })).values).toMatchObject({ calories: 315, protein: 9, carbs: 36, fat: 18 });
-    expect((await withBasis("Oat milk (350 ml)", "I drank 350 ml of oat milk", { amount: 100, unit: "ml", nutrients: { calories: 46, protein: 1, carbs: 6.6, fat: 1.5 } })).values).toMatchObject({ calories: 161, protein: 3.5, carbs: 23.1, fat: 5.25 });
-  });
-
-  it("a label-grade row in the table still wins over the model's facts", async () => {
-    const r = await withBasis("Chobani Zero Sugar Vanilla Greek Yogurt", "I ate 225 grams of Chobani Zero Sugar Vanilla Greek Yogurt.", { amount: 100, unit: "g", nutrients: { calories: 99, protein: 9, carbs: 9, fat: 9 } });
-    expect(r.values).toMatchObject({ calories: 90, protein: 18, carbs: 7.5 });
-    expect(r.e!.components[0].sourceType).toBe("manufacturer");
-  });
-
-  it("an amount the basis cannot be multiplied by leaves the logged figures alone; unknown stays unknown; a bad basis is ignored", async () => {
-    const bowl = await withBasis("Pho (1 bowl)", "I had a bowl of pho", { amount: 100, unit: "g", nutrients: { calories: 45, protein: 3, carbs: 5, fat: 1 } }, { calories: 420, protein: 28, carbs: 50, fat: 10 });
-    expect(bowl.values).toMatchObject({ calories: 420, protein: 28 });
-    const partial = await withBasis("Kimchi (150 g)", "I ate 150 g of kimchi", { amount: 100, unit: "g", nutrients: { calories: 15, protein: 1.1, carbs: 2.4 } }, { calories: 30, protein: 2, carbs: 4 });
-    expect(partial.values).toMatchObject({ calories: 22.5, protein: 1.65, carbs: 3.6 });
-    expect(partial.e!.totals.fat).toBeUndefined();
-    const bad = await withBasis("Kimchi (150 g)", "I ate 150 g of kimchi", { amount: 0, unit: "g", nutrients: { calories: 15 } }, { calories: 30, protein: 2, carbs: 4 });
-    expect(bad.values.calories).toBe(30);
+  it("a database record far from the figure on the entry is the wrong record: the estimate stands", async () => {
+    const wrong = (kcal: number) => async (asks: any[]) => asks.map((a) => ({
+      name: a.phrase, userQuantity: a.quantityText, normalizedQuantity: { original: a.quantityText, amount: 2, unit: "item", grams: 50, ml: null, count: 2, confidence: "estimated" as const },
+      servings: 0.5, matchedServing: { amount: 100, unit: "g", grams: 100, ml: null, label: "100 g" },
+      sourceType: "nutrition_database" as const, source: "USDA FoodData Central Foundation #1", sourceItem: "Beef, ground, raw", confidence: "medium" as const,
+      perServing: { calories: kcal * 2 }, nutrients: { calories: { value: kcal, source: "USDA", sourceType: "nutrition_database", confidence: "medium", enrichedAt: NOW } },
+      isBeverage: false, servingAssumed: true,
+    }));
+    const run = async (kcal: number) => {
+      const entry = await storage.logEntry({ trackerId, values: { item: "Hard shell beef tacos with cheese (2)", calories: 340, protein: 18, carbs: 26, fat: 18 } });
+      await enrichNutritionEntry(storage, { entryId: entry!.id, trackerId, message: "I ate 2 hard shell beef tacos with cheese", mode: "auto", deps: { now: () => NOW, sourceLookup: wrong(kcal) as any, modelEstimate: async () => null } as any });
+      return ((await storage.getTrackerEntry(entry!.id)) as any).values.calories;
+    };
+    expect(await run(99)).toBe(340);   // 29% of the estimate: rejected
+    expect(await run(310)).toBe(310);  // within the band: the database wins
   });
 });

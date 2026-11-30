@@ -599,6 +599,13 @@ export const NUTRITION_DB: readonly NutritionDbItem[] = [
     package: { grams: 405, servings: 12, label: "family size package (14.3 oz, ~36 cookies)" },
   },
   {
+    id: "nutella", name: "Nutella hazelnut spread", brand: "Ferrero", kind: "branded",
+    serving: { amount: 2, unit: "tbsp", grams: 37, label: "2 tbsp (37 g)" },
+    perServing: { calories: 200, protein: 2, carbs: 22, fat: 11, saturatedFat: 4, transFat: 0, fiber: 1, sugar: 21, addedSugar: 19, sodium: 15 },
+    sourceType: "manufacturer", source: "Nutella label (2 tbsp, 37 g)", confidence: "high",
+    match: [["nutella"]], exclude: ["b-ready", "biscuits", "biscuit", "go", "breadsticks", "pretzel", "wafer", "cookie", "cookies", "brownie", "croissant", "crepe", "muffin", "donut", "doughnut", "ice cream", "latte", "toast", "sandwich", "pancake", "pancakes", "waffle"], unitWords: ["tbsp", "tablespoon", "tablespoons"],
+  },
+  {
     id: "snickers", name: "Snickers bar", brand: "Mars", kind: "branded",
     serving: { amount: 1, unit: "bar", grams: 52.7, label: "1 bar (1.86 oz, 52.7 g)" },
     perServing: { calories: 250, protein: 4, carbs: 33, fat: 12, saturatedFat: 4.5, fiber: 1, sugar: 27, addedSugar: 26, sodium: 120 },

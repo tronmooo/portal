@@ -100,9 +100,11 @@ const cache = new Map<string, { at: number; value: any }>();
 const CACHE_MS = 60 * 60_000;
 const CACHE_MAX = 400;
 
-async function defaultFetchJson(url: string, init: { headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<any | null> {
+async function defaultFetchJson(url: string, init: { headers?: Record<string, string>; timeoutMs?: number; jsonBody?: unknown } = {}): Promise<any | null> {
   if (process.env.NUTRITION_LOOKUP_DISABLE === "1") return null;
-  const hit = cache.get(url);
+  const body = init.jsonBody === undefined ? undefined : JSON.stringify(init.jsonBody);
+  const key = body ? `${url} ${body}` : url;
+  const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   // The databases drop a request now and then (an empty body, a 5xx): one
   // retry or two, then give up quietly. A 4xx is an answer and is not retried.
@@ -111,17 +113,24 @@ async function defaultFetchJson(url: string, init: { headers?: Record<string, st
     const release = await gate();
     try {
       const resp = await fetch(url, {
-        headers: { "User-Agent": "Portol/1.0 (nutrition lookup; https://portol.me)", Accept: "application/json", ...(init.headers || {}) },
+        ...(body ? { method: "POST", body } : {}),
+        headers: { "User-Agent": "Portol/1.0 (nutrition lookup; https://portol.me)", Accept: "application/json", ...(body ? { "Content-Type": "application/json" } : {}), ...(init.headers || {}) },
         signal: AbortSignal.timeout(init.timeoutMs ?? 6000),
       });
       if (resp.status === 429) { logger.warn("nutrition-sources", `rate limited by ${new URL(url).host}`); return null; }
-      if (resp.status >= 400 && resp.status < 500) return null;
+      // A 4xx that is the API's own JSON is an answer. An HTML error page is
+      // the gateway refusing a request it accepts the next time (measured
+      // 2026-11-30: 5 in 12 identical searches): it is tried again.
+      if (resp.status >= 400 && resp.status < 500) {
+        if (/json/i.test(resp.headers.get("content-type") || "")) return null;
+        continue;
+      }
       if (!resp.ok) continue;
-      const body = await resp.text();
-      if (!body.trim()) continue;
-      const value = JSON.parse(body);
+      const text = await resp.text();
+      if (!text.trim()) continue;
+      const value = JSON.parse(text);
       if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
-      cache.set(url, { at: Date.now(), value });
+      cache.set(key, { at: Date.now(), value });
       return value;
     } catch { /* retry */ } finally { release(); }
   }
@@ -219,7 +228,14 @@ export async function fdcSearch(query: string, kind: "generic" | "branded", deps
   if (!q) return [];
   const types = kind === "branded" ? "Branded" : "Foundation,SR%20Legacy,Survey%20%28FNDDS%29";
   const url = `${FDC}/foods/search?query=${encodeURIComponent(q)}&dataType=${types}&pageSize=${kind === "branded" ? 12 : 20}`;
-  const data = await (deps.fetchJson || defaultFetchJson)(url, { headers: fdcHeaders(), timeoutMs: 6000 });
+  // The reference search is POSTed: "Survey (FNDDS)" in a query string is
+  // what the gateway intermittently refuses. (An injected fetch, in tests,
+  // keeps the GET address its recordings are keyed by.)
+  const data = deps.fetchJson
+    ? await deps.fetchJson(url, { headers: fdcHeaders(), timeoutMs: 6000 })
+    : kind === "branded"
+    ? await defaultFetchJson(url, { headers: fdcHeaders(), timeoutMs: 6000 })
+    : await defaultFetchJson(`${FDC}/foods/search`, { headers: fdcHeaders(), timeoutMs: 6000, jsonBody: { query: q, dataType: ["Foundation", "SR Legacy", "Survey (FNDDS)"], pageSize: 20 } });
   const foods: any[] = Array.isArray(data?.foods) ? data.foods : [];
   return foods.map(fdcCandidate).filter((c): c is SourceCandidate => !!c);
 }
@@ -400,13 +416,27 @@ export function foodTokens(s: string): string[] {
     .replace(/[^a-z0-9%&' ]/g, " ").split(/\s+/).filter((t) => t && !STOP.has(t) && !/^\d+(\.\d+)?$/.test(t)).map(stem);
 }
 
+/** "no skin", "without the bun", "skinless", "boneless": what the user left out. */
+const NEGATION_RE = /\b(?:no|without|minus|hold the)\s+(?:the\s+|any\s+)?([a-z]+)\b|\b(skin|bone|seed|crust|shell|fat)less\b/gi;
+function withoutWords(phrase: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of String(phrase || "").toLowerCase().matchAll(NEGATION_RE)) { const w = m[1] || m[2]; if (w && !/^(sugar|salt|added|fat)$/.test(w)) out.add(w.replace(/s$/, "")); }
+  return out;
+}
+
+const COOKING_WORDS = new Set(["baked", "grilled", "roasted", "broiled", "boiled", "steamed", "seared", "sauteed", "poached", "braised", "stewed"]);
+
 /** How well a candidate's name explains the phrase, 0–1. The fallback when no chooser is available. */
 export function scoreCandidate(phrase: string, c: SourceCandidate): number {
-  const q = Array.from(new Set(foodTokens(phrase)));
+  const without = withoutWords(phrase);
+  const q = Array.from(new Set(foodTokens(phrase.replace(NEGATION_RE, " ")))).filter((t) => !without.has(t));
   if (q.length === 0) return 0;
   const nameTok = foodTokens(c.name);
   const have = new Set([...nameTok, ...foodTokens(c.brand || "")]);
-  const hit = q.filter((t) => have.has(t)).length;
+  // "baked", "grilled", "roasted" in the user's words are what a reference
+  // record calls "cooked" ("Fish, cod, Atlantic, cooked, dry heat").
+  const cookedRecord = have.has("cooked");
+  const hit = q.filter((t) => have.has(t) || (cookedRecord && COOKING_WORDS.has(t))).length;
   const coverage = hit / q.length;
   const precision = hit / Math.max(1, new Set(nameTok).size);
   let score = coverage * 0.6 + precision * 0.4;
@@ -419,8 +449,20 @@ export function scoreCandidate(phrase: string, c: SourceCandidate): number {
   const p = phrase.toLowerCase();
   const n = c.name.toLowerCase();
   const wantsRaw = /\b(raw|uncooked|dry|before cooking)\b/.test(p);
-  const isRaw = /\braw\b|\bdry\b|\buncooked\b|\bunprepared\b/.test(n);
+  // "dry heat" and "dry roasted" are ways of cooking, not the dry product.
+  const isRaw = /\braw\b|\bdry\b(?! (heat|roasted))|\buncooked\b|\bunprepared\b/.test(n);
   const isCooked = /\b(cooked|roasted|grilled|baked|boiled|fried|braised|stewed|steamed|broiled|prepared)\b/.test(n);
+  // What the user said is NOT in it: "no skin" is the "meat only" record,
+  // never "meat and skin".
+  for (const w of without) {
+    const included = new RegExp(`\\b(and|with) ${w}\\b|\\b${w} (on|eaten)\\b`).test(n) || (foodTokens(n).includes(w) && !new RegExp(`\\b(without|no) ${w}\\b|\\b${w}less\\b|\\b${w} not eaten\\b|\\bmeat only\\b`).test(n));
+    if (included) score -= 0.35;
+    else if (new RegExp(`\\bmeat only\\b|\\b(without|no) ${w}\\b|\\b${w}less\\b|\\b${w} not eaten\\b`).test(n)) score += 0.1;
+  }
+  // A reference record that is one company's product ("Rice, brown, parboiled,
+  // cooked, UNCLE BENS") is not the plain food unless the user named it.
+  const shout = c.dataType !== "Branded" && c.provider === "fdc" ? (c.name.match(/\b[A-Z][A-Z']{2,}\b/g) || []).filter((w) => !/^(USDA|NFS|NS|UPC)$/.test(w)) : [];
+  if (shout.length > 0 && !shout.some((w) => p.includes(w.toLowerCase().replace(/'s?$/, "")))) score -= 0.2;
   if (wantsRaw && isCooked) score -= 0.3;
   if (!wantsRaw && /\b(cooked|roasted|grilled|baked|boiled|fried|steamed)\b/.test(p) && isRaw) score -= 0.3;
   return Math.max(0, Math.min(1, score));
@@ -438,6 +480,7 @@ export interface AmountResolution {
   labelServings?: number;
 }
 
+const LIQUID_NAME_RE = /\b(milk|juice|water|coffee|tea|soda|cola|beer|wine|broth|stock|drink|beverage|smoothie|shake|lemonade|kombucha|kefir|latte|cider|liquor|vodka|whiskey|rum|gin|tequila|creamer|oil|vinegar|syrup|sauce|soup)\b/i;
 const HOUSEHOLD_ML: Record<string, number> = { cup: 8 * ML_PER_FL_OZ, tbsp: 14.79, tsp: 4.93, "fl oz": ML_PER_FL_OZ };
 const unitStem = (u: string) => {
   const w = String(u || "").toLowerCase().replace(/\./g, "").trim();
@@ -460,6 +503,10 @@ function portionFor(c: SourceCandidate, unit: string | null, phrase: string): So
   // A bare count ("2 samosas", "an apple"): the measure that is one of the thing.
   const nameTok = new Set(foodTokens(phrase));
   const one = (p: SourcePortion) => /^\s*1(\.0)?\b/.test(p.label) || !/^\s*\d/.test(p.label);
+  // The size the user said, when the record measures it ("1 medium", "1 large").
+  const size = phrase.toLowerCase().match(/\b(extra large|large|medium|small)\b/)?.[1];
+  const sized = size ? real.find((p) => one(p) && new RegExp(`\\b${size}\\b`, "i").test(p.label) && (size !== "large" || !/extra large/i.test(p.label))) : null;
+  if (sized) return sized;
   return real.find((p) => one(p) && foodTokens(p.label).some((t) => nameTok.has(t)))
     || real.find((p) => one(p) && /\b(medium|each|whole|piece|item|unit|regular|sandwich|serving|bar|slice)\b/i.test(p.label))
     || null;
@@ -508,6 +555,13 @@ export function resolveAmount(c: SourceCandidate, q: QuantityNormalization, phra
     const p = portionFor(c, unit, phrase);
     if (p) return { amount: p.grams * q.amount / leadingCount(p.label), unit: "g", method: `${q.amount} ${unit} × ${round2(p.grams / leadingCount(p.label))} g per ${unitStem(unit)} (${p.label})`, assumed: false };
   }
+  // "6 oz of grilled chicken" is a weight. (The shared normalizer reads a bare
+  // "oz" as fluid ounces, which is right for a drink and nothing else.)
+  const liquid = !!c.isBeverage || LIQUID_NAME_RE.test(c.name.split(",")[0]) || /^beverages?\b/i.test(c.name);
+  if (/^(oz|ounces?)$/.test(unit) && q.amount != null && perUnit === "g" && !liquid) {
+    const grams = round2(q.amount * GRAMS_PER_OZ);
+    return { amount: grams, unit: "g", method: `${round2(q.amount)} oz = ${round2(grams)} g`, assumed: false, ...(servingAmount && c.perServing ? { labelServings: grams / servingAmount } : {}) };
+  }
   // A volume.
   if (q.ml != null && !q.assumption) {
     if (perUnit === "ml") return { amount: q.ml, unit: "ml", method: `${round2(q.ml)} ml`, assumed: false, ...(servingAmount && c.perServing ? { labelServings: q.ml / servingAmount } : {}) };
@@ -518,6 +572,9 @@ export function resolveAmount(c: SourceCandidate, q: QuantityNormalization, phra
       return { amount: q.ml * gPerMl, unit: "g", method: `${round2(q.ml)} ml × ${round2(gPerMl)} g/ml (${cup.label})`, assumed: false };
     }
     if (pick.assumedAmount && pick.assumedAmount > 0) return { amount: pick.assumedAmount, unit: "g", method: `${round2(q.ml)} ml read as about ${Math.round(pick.assumedAmount)} g`, assumed: true };
+    // A drink is about a gram a millilitre. A cup of rice or flour is not:
+    // with no measure on the record there is nothing to multiply by.
+    if (!liquid) return null;
     return { amount: q.ml, unit: "g", method: `${round2(q.ml)} ml taken as ${round2(q.ml)} g (density not on record)`, assumed: true };
   }
   // "2 servings" / a count of a labelled product.
@@ -600,10 +657,19 @@ export async function modelChoose(asks: Array<{ ask: SourceAsk; candidates: Sour
 }
 
 /** No chooser: take the best-scoring record, only when its name clearly explains the phrase. */
+function coversEveryWord(phrase: string, c: SourceCandidate): boolean {
+  const without = withoutWords(phrase);
+  const have = new Set(foodTokens(`${c.name} ${c.brand || ""}`));
+  const cooked = have.has("cooked");
+  return foodTokens(phrase.replace(NEGATION_RE, " ")).filter((t) => !without.has(t)).every((t) => have.has(t) || (cooked && COOKING_WORDS.has(t)));
+}
+
 export function scoreChoose(ask: SourceAsk, candidates: SourceCandidate[]): SourcePick {
   let best = -1;
   let bestScore = 0;
-  candidates.forEach((c, i) => { const s = scoreCandidate(ask.phrase, c); if (s > bestScore) { best = i; bestScore = s; } });
+  // With no chooser to read the names, a record must account for every food
+  // word the user said: "whole wheat spaghetti" is not "Spaghetti, spinach".
+  candidates.forEach((c, i) => { if (!ask.branded && !coversEveryWord(ask.phrase, c)) return; const s = scoreCandidate(ask.phrase, c); if (s > bestScore) { best = i; bestScore = s; } });
   return { pick: best >= 0 && bestScore >= (ask.branded ? 0.7 : 0.62) ? best : null };
 }
 
@@ -712,7 +778,7 @@ export async function resolveFromSources(asks: SourceAsk[], deps: SourceDeps = {
     // matched to a retail fillet with a different fat content).
     const all = lists.flat();
     const isReference = (c: SourceCandidate) => c.provider === "fdc" && c.dataType !== "Branded";
-    const pool = ask.maybeBranded && all.some((c) => isReference(c) && scoreCandidate(ask.phrase, c) >= 0.55) ? all.filter(isReference) : all;
+    const pool = ask.maybeBranded && all.some((c) => isReference(c) && scoreCandidate(ask.phrase, c) >= 0.45) ? all.filter(isReference) : all;
     const candidates = pool
       .map((c) => ({ c, s: scoreCandidate(ask.phrase, c) }))
       .sort((a, b) => b.s - a.s || rank(a.c) - rank(b.c))
@@ -749,6 +815,9 @@ export function restaurantIn(phrase: string): string | null {
 /** The words to search a database with: the food, without amounts, verbs and filler. */
 export function searchQuery(phrase: string): string {
   return String(phrase || "")
+    // What was left off is searched for by what remains: "no skin" is the
+    // reference set's "meat only" (searching "no skin" returns "meat and skin").
+    .replace(/,?\s*\b(?:no|without|minus)\s+(?:the\s+)?skin\b|\bskin\s+removed\b/gi, " meat only ")
     .replace(/\([^)]*\)/g, (m) => (/\d/.test(m) ? " " : ` ${m.slice(1, -1)} `))
     .replace(/\b\d+(?:[.,]\d+)?\s*(?:-\s*)?(fl\.?\s*oz|oz|ounces?|ml|l|g|grams?|kg|lbs?|pounds?|cups?|tbsp|tsp|tablespoons?|teaspoons?|servings?|slices?|pieces?)\b/gi, " ")
     .replace(/\bhalf\s+(?=(?:a|an|of|the)\b)/gi, " ")
