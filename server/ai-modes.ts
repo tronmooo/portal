@@ -26,7 +26,7 @@ import { splitReplyAndMemories } from "@shared/ai-memory";
 import { resolveAssetValue } from "@shared/asset-value";
 import { nextBillDate, rollBillsForward } from "@shared/bills-timeline";
 import {
-  AI_MODES_PREF, INSIGHT_MAX_AGE_MS, INSIGHT_MIN_GAP_MS, insightStands, MAX_MODES, MAX_PINNED_MODES, describeModeChanges, isModeChangeRequest, MODE_SCHEMA_PROMPT, checkinDue, groundModeGraphs, modeDigestKey, parseModeDigest, MODE_SOURCE_LABELS, applyModePatch, duplicateMode, extractJson, inferModeFromText,
+  AI_MODES_PREF, INSIGHT_CHANGED_GAP_MS, INSIGHT_MAX_AGE_MS, INSIGHT_MIN_GAP_MS, dataMovedSince, insightStands, versionsForSources, MAX_MODES, MAX_PINNED_MODES, describeModeChanges, isModeChangeRequest, MODE_SCHEMA_PROMPT, checkinDue, groundModeGraphs, modeDigestKey, parseModeDigest, MODE_SOURCE_LABELS, applyModePatch, duplicateMode, extractJson, inferModeFromText,
   isModeId, modeMemoryApp, newModeId, parseAiModes, parseModeInsights, reorderModes, reviseModeByRules, sanitizeAiMode, serializeAiModes,
   type AiMode, type ModeInsight, type ModeProposal, type ModeSource,
 } from "@shared/ai-modes";
@@ -357,10 +357,22 @@ export async function modeInsights(input: { modeId: unknown; tabId: unknown; for
   const now = input.now ?? new Date();
   const focusNow = tab.focus || "";
   const last = (await readDigest(mode.id).catch(() => null))?.runs[tab.id];
-  if (insightStands(last, focusNow, now, input.force === true ? INSIGHT_MIN_GAP_MS : INSIGHT_MAX_AGE_MS)) {
-    return { ok: true, items: last!.items, read: last!.read, focus: focusNow, at: last!.at, kept: true };
+  const forced = input.force === true;
+  // The account's data versions for what this mode reads: one small lookup.
+  // A lookup that fails says nothing moved (the answer's age still decides).
+  let versionsNow: Record<string, number> | null = null;
+  try { versionsNow = versionsForSources(mode.access, await (storage as any).getDataVersions?.()); } catch { versionsNow = null; }
+  const answerKept = (): ModeInsightsAnswer => ({ ok: true, items: last!.items, read: last!.read, focus: focusNow, at: last!.at, kept: true });
+  if (insightStands(last, focusNow, now, forced ? INSIGHT_MIN_GAP_MS : INSIGHT_MAX_AGE_MS)) {
+    // Under a day old — but the records it stands on may have moved since.
+    // Then it is worked out again, at most once per INSIGHT_CHANGED_GAP_MS.
+    const moved = !forced && !!versionsNow && dataMovedSince(last!.versions, versionsNow)
+      && now.getTime() - Date.parse(last!.at) >= INSIGHT_CHANGED_GAP_MS;
+    if (!moved) return answerKept();
   }
-  if (!hasModel()) return fail(503, NO_MODEL);
+  // The same question's last answer is better than no page (Rule 7): shown, dated, when a new one cannot be had.
+  const lastForThisQuestion = !!last && (last.focus ?? focusNow) === focusNow;
+  if (!hasModel()) return lastForThisQuestion ? answerKept() : fail(503, NO_MODEL);
   const data = await modeDataBlock(mode);
   if (data.read.length === 0) return fail(400, "There is nothing on file in what this mode may read yet. Add some records, or let it read more in Settings.");
   const system = `${modeSystem(mode, "")}\n\nYou are answering one question from the user's records and returning ONLY JSON: ` +
@@ -368,12 +380,17 @@ export async function modeInsights(input: { modeId: unknown; tabId: unknown; for
     `kind: "pattern" = something the records show; "win" = something going well; "watch" = something to keep an eye on; "next" = one concrete step to take. Name the real figures, dates and names from the records in the detail. ` +
     `At most 6 items. Every item names the sections it stands on. Say only what the records support; an empty list is a fine answer when they say nothing.`;
   const out = await askParsed("mode insights", system, `QUESTION: ${tab.focus}\n\nRECORDS:\n${data.block}`, 2200, (raw) => parseModeInsights(raw, data.read));
-  if ("failed" in out) return fail(502, out.failed === "model" ? MODEL_FAILED : "The AI did not return a usable answer. Please try again.");
+  if ("failed" in out) {
+    // Opening the tab never trades a page of findings for an error; Refresh says what went wrong.
+    if (lastForThisQuestion && !forced) return answerKept();
+    return fail(502, out.failed === "model" ? MODEL_FAILED : "The AI did not return a usable answer. Please try again.");
+  }
   const at = now.toISOString();
   // Kept for the next time the tab is opened. A failed save never fails the answer.
   try {
     const digest = await readDigest(mode.id);
-    digest.runs[tab.id] = { at, items: out.value, read: data.read, focus: focusNow };
+    // The versions read BEFORE the records were: a write that lands during the run still counts as a change next time.
+    digest.runs[tab.id] = { at, items: out.value, read: data.read, focus: focusNow, ...(versionsNow ? { versions: versionsNow } : {}) };
     await storage.setPreference(modeDigestKey(mode.id), JSON.stringify(digest));
   } catch (err) { console.warn("[ai-modes] could not keep an analysis:", (err as Error)?.message); }
   return { ok: true, items: out.value, read: data.read, focus: focusNow, at, kept: false };

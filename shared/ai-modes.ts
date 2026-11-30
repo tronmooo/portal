@@ -1112,7 +1112,66 @@ export function groundModeGraphs(mode: AiMode, trackers: readonly any[]): AiMode
 
 // ── Check-ins ────────────────────────────────────────────────────────────────
 
-export interface ModeDigestRun { at: string; items: ModeInsight[]; read: ModeSource[]; /** The question that was answered: a changed question makes the answer old. */ focus?: string }
+export interface ModeDigestRun {
+  at: string; items: ModeInsight[]; read: ModeSource[];
+  /** The question that was answered: a changed question makes the answer old. */
+  focus?: string;
+  /** The account's data versions (per domain) the answer was worked out under, for the domains this mode reads. */
+  versions?: Record<string, number>;
+}
+
+/**
+ * The data domains behind each source a mode may read (shared/entity-domains:
+ * the server bumps a counter per domain on every write). They are how an
+ * analysis learns that the records it stands on have moved WITHOUT reading
+ * those records: one small lookup, no table scans, no model call.
+ */
+export const MODE_SOURCE_DOMAINS: Record<ModeSource, readonly string[]> = {
+  profile: ["profiles", "people"],
+  tasks: ["tasks"],
+  calendar: ["events"],
+  finance: ["expenses", "incomes", "obligations", "budgets", "liabilities"],
+  health: ["trackers"],
+  goals: ["goals", "habits"],
+  assets: ["assets", "profiles"],
+  documents: ["documents"],
+  notes: ["artifacts"],
+  journal: ["journal"],
+};
+
+/** The part of the account's version map that belongs to what a mode reads. */
+export function versionsForSources(sources: readonly ModeSource[], map: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!map || typeof map !== "object" || Array.isArray(map)) return out;
+  for (const s of sources) for (const d of MODE_SOURCE_DOMAINS[s] ?? []) {
+    const v = (map as Record<string, unknown>)[d];
+    if (typeof v === "number" && Number.isFinite(v)) out[d] = v;
+  }
+  return out;
+}
+
+/**
+ * Have the records an answer stands on moved since it was worked out? True
+ * when a domain's counter rose, or the mode now reads a domain the answer
+ * never saw. An answer kept without versions (older) is never called moved
+ * by this: its age alone decides.
+ */
+export function dataMovedSince(kept: Record<string, number> | undefined, current: Record<string, number>): boolean {
+  if (!kept) return false;
+  for (const [d, v] of Object.entries(current)) {
+    if (!(d in kept)) { if (v > 0) return true; continue; }
+    if (v > kept[d]) return true;
+  }
+  return false;
+}
+
+/**
+ * When the records moved, the least age an answer must have before it is
+ * worked out again (owner, 2026-11-29: "Ensure analysis updates when relevant
+ * underlying data changes without generating excessive AI requests"). Half an
+ * hour: someone logging ten things in a row costs one new analysis, not ten.
+ */
+export const INSIGHT_CHANGED_GAP_MS = 30 * 60_000;
 
 /**
  * How long an analysis stands before the tab asks again when it is opened
@@ -1145,7 +1204,11 @@ export function parseModeDigest(raw: unknown): ModeDigest {
     if (!r || !isIso(r.at) || !Array.isArray(r.items)) continue;
     const read = (Array.isArray(r.read) ? r.read : []).filter(isModeSource) as ModeSource[];
     const items = parseModeInsights(JSON.stringify({ items: r.items }), read) ?? [];
-    runs[tabId] = { at: r.at, items, read, ...(typeof r.focus === "string" ? { focus: r.focus } : {}) };
+    const versions: Record<string, number> = {};
+    if (r.versions && typeof r.versions === "object" && !Array.isArray(r.versions)) {
+      for (const [d, v] of Object.entries(r.versions as Record<string, unknown>)) if (typeof v === "number" && Number.isFinite(v)) versions[d] = v;
+    }
+    runs[tabId] = { at: r.at, items, read, ...(typeof r.focus === "string" ? { focus: r.focus } : {}), ...(r.versions ? { versions } : {}) };
   }
   return { runs };
 }

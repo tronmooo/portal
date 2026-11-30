@@ -345,6 +345,17 @@ export const DERIVED_KEY_SHAPES: ReadonlyArray<{ name: string; matches: (key: re
     matches: (k) => k[0] === "/api/profiles" && typeof k[1] === "string" && (k[2] === "detail" || k[2] === "overview"),
     deps: DATA_DOMAINS,
   },
+  {
+    // The person's AI modes, each mode's kept analyses and check-in digest, and
+    // each assistant's memory are PREFERENCES rows read through their own
+    // routes (`ai_modes`, `ai_mode_digest:<id>`, `ai_memory:<app>`), under keys
+    // that carry an id in their first segment. No domain named them, so a mode
+    // made, renamed or deleted on another device stayed off this one until a
+    // reload (sync matrix, isolated stack, 2026-11-30).
+    name: "AI modes, their analyses and memories",
+    matches: (k) => typeof k[0] === "string" && (k[0] === "/api/workspace/modes" || k[0].startsWith("/api/workspace/modes/") || k[0].startsWith("/api/workspace/memory/")),
+    deps: ["preferences"],
+  },
 ];
 
 /** Every top-level key a domain must invalidate: its own list + derived endpoints that read it. */
