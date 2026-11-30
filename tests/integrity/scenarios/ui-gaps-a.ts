@@ -441,6 +441,10 @@ scenario({
   id: "ui-gaps-a.document-purge",
   title: "An uploaded file purged from the Artifacts tab (mouse and touch): two steps, a dropped request keeps everything, a double press purges once — the documents row and the stored bytes are gone for good and the Artifacts counts follow without a reload",
   area: "Documents",
+  // Its proof that the BYTES are gone reads the storage bucket with the service
+  // key, which only the isolated stack has: on a deployed app it is skipped
+  // (it used to error there: "needs ISOLATED_SERVICE_KEY", 2026-11-30).
+  isolatedOnly: true,
   browser: true,
   covers: ["document.archive.ui"],
   requires: ["action", "db", "derived", "screen"],
