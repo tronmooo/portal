@@ -2372,6 +2372,134 @@ and, while any write is pending or held, closing the tab warns
 `tests/task-create-failed-keeps-typing.dom.test.tsx`,
 `tests/offline-save-not-claimed.dom.test.tsx`; live: `resilience.*`.
 
+## MCP server rules (outside AI apps reach the account through chat's own tools)
+
+Owner, 2026-11-30: "create an MCP server for my app so it can connect to any
+LLM model", then "a production-ready integration platform": OAuth with a
+Connect to Portol screen, no keys in URLs, permissions by category, profile
+and action, Connected apps, an activity log, idempotent retries.
+`POST /api/mcp` speaks the Model Context Protocol (Streamable HTTP, stateless,
+JSON). Read these before touching `shared/mcp-permissions.ts`,
+`shared/mcp-connections.ts`, `shared/mcp-activity.ts`, `server/mcp-*.ts`,
+`mcpCredentialAuth` (`server/auth.ts`), `runToolDirect` (`server/ai-engine.ts`),
+`client/src/pages/oauth-authorize.tsx`, `integrations.tsx` or
+`components/settings/ConnectedAppsCard.tsx` / `GrantEditor.tsx`. For whoever
+works on it, and the client compatibility table: `docs/MCP_SERVER.md`.
+*Guards:* `tests/mcp-permissions.test.ts` (the pure rules),
+`tests/mcp-connections-and-oauth.test.ts` (the real routes: OAuth, tokens,
+grants, retries, the log), `tests/mcp-access-scope.test.ts` (the storage guard),
+`tests/mcp-server-routes.test.ts` (protocol, hostile input),
+`tests/mcp-official-client.test.ts` (the official MCP client over HTTP),
+`tests/mcp-connected-apps.dom.test.tsx` (Connected apps, the Connect screen).
+*Live checks (deployed app or the isolated stack, smoke account):*
+`npx tsx tests/live-mcp-check.ts` (API: OAuth, permissions, retries, isolation,
+the log), `npx tsx tests/live-mcp-profiles-check.ts` (profile limit, cascade),
+`npx tsx tests/live-mcp-oauth-ui-check.ts` (real browser, desktop and phone).
+
+**M1. No second implementation.** An MCP tool IS a chat tool
+(`buildMcpCatalog` over `TOOL_DEFINITIONS`), run by `runToolDirect`:
+validated, split per food (11a), read before and after (L2), in the action
+ledger. Never read or write a record in the MCP files. A chat tool that only
+drives Portol's screens or its chat's memory is in `MCP_EXCLUDED_TOOLS`. Keys
+starting with `__` are chat's context and are never accepted from outside. A
+create answered with the record that already existed (`deduped`) leaves no
+ledger row and is logged as nothing new.
+**M2. A credential lives in the Authorization header and nowhere else.**
+`/api/mcp` is opened only by a personal API key (`portol_key_…`) or an OAuth
+access token (`portol_at_…`) — never an app session, a refresh token or a code.
+There is no `/api/mcp/<anything>` route and a credential in a query string is
+refused (2026-11-30: the first version took a key in the address; it was
+removed before release). Only SHA-256 hashes are stored, in the preference
+`mcp_connections` (the generic preferences route refuses it), read with
+`getPreferenceStrict`: a failed read is a 503 and never an empty row written
+back (Rules 6, 7). A credential is shown once and kept in no cache or browser
+storage; text that could carry one is passed through `redactMcpTokens` before
+it is logged. The management routes (`/api/connected-apps`,
+`/api/oauth/approve`) take an app session only: a connection cannot mint,
+widen or revoke a connection.
+**M3. OAuth is the standard flow, and the person is the check.** Discovery
+(RFC 9728, RFC 8414), open stateless registration (`encodeOAuthClient`: the
+client id carries the name and redirect URIs; public clients only), PKCE S256
+required, one-use codes (a replayed code closes what it made), rotating
+refresh tokens (reuse after the grace closes the connection). A redirect URI
+is https, http on this device, or a native app's scheme in reverse-domain
+form or on the short known list (`validRedirectUri`; never a denylist) and
+must be one the client registered (`redirectUriMatches`); an invalid request
+never sends the person anywhere. The Connect screen (`/oauth/authorize`, a
+PATH: `main.tsx` does not promote it to a hash route) shows the app's name and
+WHERE access goes, defaults to read only, and writes nothing until Allow
+(Rule 3). The public token endpoints are in `READONLY_POST_PATHS`: with no
+user on the request a "write" would clear every account's caches.
+**M4. The grant is checked before the tool runs AND held at the storage
+layer, by what is actually read and written.** A grant
+(`shared/mcp-permissions.ts`) is a level per category (none / read / write /
+full; EIGHT categories — "Health & trackers" is one: trackers, medications,
+habits and goals share a table, tools and de-duplication, and three
+verification rounds each crossed a line drawn between Health and Trackers; do
+not split them again without separating the storage) and "all" or a list of profiles; anything not understood grants
+nothing (`sanitizeGrant`). Before the tool runs, `grantAllowsTool` needs the
+level on EVERY category the call names; a tool nobody placed is cross-category
+(`categoriesForCall`; the guard test fails until a new chat tool is placed);
+`portol_run_tool` is held to the same check. **A tool's name is not what it
+touches**: inside `runWithMcpAccess` the storage proxy (`guardStorageMethod`,
+`server/mcp-access.ts`) places every write by its noun
+(`categoryForWriteNoun`: a profile by its STORED type, a tracker by its kind;
+a noun nobody placed needs every category) and refuses one the grant does not
+allow, filters out rows of categories it may not read
+(`categoryForReadMethod`; the kind is the METHOD's, never guessed from a row's
+shape), and refuses every write of a read-only call. A profile-limited
+connection gets `MCP_PROFILE_SCOPED_TOOLS` only, with reads filtered and
+writes checked the same way; it fails closed. (2026-11-30, the independent
+verifier, before release: a People-only connection changed a loan's balance by
+calling it "the <name>"; `create_profile` with type "family" stored an asset;
+a Tasks-only connection checked in a habit through `complete_task`; an
+Assets-only one read a loan's balance; a Trackers-only one logged a dose.)
+A write that RETURNS a row already there (a create that reuses a same-named
+tracker or profile) returns it only if the grant could read it; a record is
+filed only under profiles the grant can read; a debt's figures on any profile
+are a Finance write; an update to a removing status, a full refund and
+un-completing a habit need full access (`isDestructiveCall`).
+A write is held to what the row IS and what the write would LEAVE
+(`assertCategoryWrite`): a second verification round re-typed a person it had
+created into a loan, and gave a workout tracker a medication's fields. Any new
+field that decides a row's category must be read from the patch there too.
+There is no typed user message here, so chat's checks on the person's own
+words (delete intent, Rule 13) do not run: the grant stands in. Never default
+a new connection above read. A new storage write noun is placed in
+`WRITE_NOUN_RULES` or it needs everything.
+**M5. Everything a connection does is in the activity log**
+(`recordMcpActivity` → `audit_log`, source `mcp`): read / create / modify /
+delete, with ok / replayed / denied / error, shortened arguments
+(`summarizeArgs`: long text is only its length) and no credential. Connection
+events (connected, key created, permissions changed, revoked), a tool search
+and a call to a tool that does not exist are entries too.
+`POST /api/audit-log` cannot write that source. A failed log read is an error
+with a retry, never "nothing yet" (Rule 7).
+**M6. A retried write writes nothing twice (Rule 2, I14).** A write is named by
+`idempotency_key`, else by session id + JSON-RPC id; the name, tool and
+arguments make an operation id whose ledger row answers the retry, under a
+per-account lock so two copies arriving together take turns
+(`server/mcp-routes.ts`). A different key is always another write. Without a
+session or a key nothing is assumed, a failed write is not remembered, and a
+key that cannot be used is an error (`INVALID_IDEMPOTENCY_KEY`), never dropped.
+**M7. A read moves nothing; a write is seen everywhere.** `/api/mcp` is a
+conditional write path (`isConditionalWritePath`): a clean write journal bumps
+no version; a dirty one gets the full barrier, so open screens follow
+(Rule 2, I9). A checked credential is cached for `MCP_AUTH_TTL_MS` (10 s) per
+instance: revocation and permission changes take effect within seconds.
+**M8. Bounded.** About sixty tools are listed (`MCP_CORE_TOOLS`); the rest are
+behind `portol_find_tools` / `portol_run_tool`, or `?tools=all`. A result is
+cut at `MCP_CHARACTER_LIMIT` and says so. 120 requests a minute per
+connection; 20 connections an account. An internal error's message is never
+sent outside.
+**M9. Say only what was verified.** `docs/MCP_SERVER.md` lists each client as
+verified (it was run) or not verified. Do not move a client to verified from
+its documentation.
+*Not built (2026-11-30):* Client ID Metadata Documents and confidential
+clients; MCP resources and prompts; server-sent notifications; file upload;
+profile limits for account-wide data; Claude, ChatGPT, Cursor and VS Code were
+not run against it (they need signed-in accounts or a desktop).
+
 ## Data and credentials
 
 - This repository is **public**. Never commit a password, token or real

@@ -9029,6 +9029,14 @@ export class SupabaseStorage implements IStorage {
     return data ? data.value : null;
   }
 
+  /** getPreference that THROWS when the read fails: for a row that is then
+   *  written back whole, a failed read must never look like an empty row. */
+  async getPreferenceStrict(key: string): Promise<string | null> {
+    const { data, error } = await this.supabase.from("preferences").select("value").eq("user_id", this.userId).eq("key", key).maybeSingle();
+    if (error) throw error;
+    return data ? data.value : null;
+  }
+
   /**
    * The lock is a preferences row `lock:<name>` whose value is the claim time.
    * (user_id, key) is unique, so of two concurrent claims exactly one insert
@@ -9046,6 +9054,27 @@ export class SupabaseStorage implements IStorage {
       .eq("user_id", this.userId).eq("key", key).lt("value", cutoff).select("key");
     if (takeErr) throw takeErr;
     return Array.isArray(data) && data.length > 0;
+  }
+  /** Append one row to audit_log (the MCP activity log). Throws on failure: the caller decides. */
+  async insertAuditLog(row: import("@shared/mcp-activity").AuditLogInsert): Promise<void> {
+    const { error } = await this.supabase.from("audit_log").insert({
+      user_id: this.userId, action: row.action, entity_type: row.entityType,
+      entity_id: row.entityId ?? null, entity_name: row.entityName ?? null,
+      details: row.details ?? {}, source: row.source,
+    });
+    if (error) throw error;
+  }
+  async listAuditLog(opts: { source: string; limit: number; before?: string | null; detailsEq?: Record<string, string> }): Promise<import("@shared/mcp-activity").AuditLogRow[]> {
+    let q = this.supabase.from("audit_log").select("id, action, entity_type, entity_id, entity_name, details, source, created_at")
+      .eq("user_id", this.userId).eq("source", opts.source);
+    for (const [k, v] of Object.entries(opts.detailsEq || {})) q = q.eq(`details->>${k}`, v);
+    if (opts.before) q = q.lt("created_at", opts.before);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(Math.min(Math.max(opts.limit, 1), 200));
+    if (error) throw error;
+    return (data || []).map((r: any) => ({
+      id: r.id, action: r.action, entityType: r.entity_type, entityId: r.entity_id, entityName: r.entity_name,
+      details: r.details || {}, source: r.source, createdAt: r.created_at,
+    }));
   }
   /** Run `fn` holding a short per-account lock, waiting (up to ~20 s) for it. */
   private async withOwnerSetLock<T>(name: string, fn: () => Promise<T>): Promise<T> {

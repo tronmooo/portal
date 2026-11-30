@@ -88,7 +88,10 @@ describe("the chat is told the same rule, and both doors apply the split", () =>
     expect(engine).not.toContain("ONE MEAL = ONE ENTRY");
     expect(readFileSync("server/ai-bulk-log.ts", "utf8")).toContain("ONE operation PER food");
   });
-  it("the tool loop and the bulk lane both split before executing", () => {
-    expect(engine.match(/await splitCombinedFoodLog\(/g)?.length).toBe(2);
+  it("the tool loop, the bulk lane and the MCP door (runToolDirect) all split before executing", () => {
+    expect(engine.match(/await splitCombinedFoodLog\(/g)?.length).toBe(3);
+    const direct = engine.slice(engine.indexOf("export async function runToolDirect"), engine.indexOf("async function executeToolInner"));
+    expect(direct).toContain("await splitCombinedFoodLog(");
+    expect(direct.indexOf("await splitCombinedFoodLog(")).toBeLessThan(direct.indexOf("await executeTool("));
   });
 });

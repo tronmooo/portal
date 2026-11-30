@@ -36,7 +36,12 @@ export function csrfOriginCheck(req: Request, res: Response, next: NextFunction)
   if (
     p.startsWith("/auth/") ||
     p.startsWith("/public/") ||
-    p.startsWith("/cron/")
+    p.startsWith("/cron/") ||
+    // The MCP endpoint is authenticated by a credential sent explicitly on
+    // each request (no cookie, nothing a browser attaches on its own), and
+    // browser-based MCP clients call it — and OAuth's public endpoints — from
+    // their own origins.
+    p === "/mcp" || p === "/oauth/token" || p === "/oauth/register" || p === "/oauth/revoke"
   ) return next();
   const origin = req.headers.origin || "";
   const referer = req.headers.referer || "";

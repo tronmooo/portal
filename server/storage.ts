@@ -53,6 +53,7 @@ import { findPossibleDuplicates, takeDuplicateControls, DEFAULT_RECENT_WINDOW_MS
 import { idempotentId } from "./idempotent-id";
 import { assertWriteCandidate } from "@shared/write-validation";
 import { getActiveProfileIds } from "./active-scope-context";
+import { guardStorageMethod } from "./mcp-access";
 import { assertMutationAllowed } from "./mutation-scope";
 import {
   valuationKey, valuationHistoryKey, readValuationRecord, readValuationHistory,
@@ -332,6 +333,16 @@ export interface IStorage {
    */
   acquireUserLock(name: string, ttlMs: number): Promise<boolean>;
   releaseUserLock(name: string): Promise<void>;
+  /** getPreference that throws when the read fails (never "no row" for a failed read). */
+  getPreferenceStrict(key: string): Promise<string | null>;
+
+  /**
+   * The append-only activity table (`audit_log`). The MCP activity log
+   * (server/mcp-activity.ts) writes one row per call an outside app makes.
+   * Not a write to the person's records: never journaled.
+   */
+  insertAuditLog(row: import("@shared/mcp-activity").AuditLogInsert): Promise<void>;
+  listAuditLog(opts: { source: string; limit: number; before?: string | null; detailsEq?: Record<string, string> }): Promise<import("@shared/mcp-activity").AuditLogRow[]>;
 
   // Record details (shared/record-details): the user's catalog of
   // characteristics and each record's values. Preferences-backed, like
@@ -2950,6 +2961,17 @@ export class MemStorage implements IStorage {
     return true;
   }
   async releaseUserLock(name: string): Promise<void> { this.userLocks.delete(name); }
+  async getPreferenceStrict(key: string): Promise<string | null> { return this.getPreference(key); }
+  private auditRows: import("@shared/mcp-activity").AuditLogRow[] = [];
+  async insertAuditLog(row: import("@shared/mcp-activity").AuditLogInsert): Promise<void> {
+    this.auditRows.push({ ...row, id: randomUUID(), createdAt: new Date().toISOString() });
+  }
+  async listAuditLog(opts: { source: string; limit: number; before?: string | null; detailsEq?: Record<string, string> }): Promise<import("@shared/mcp-activity").AuditLogRow[]> {
+    return this.auditRows
+      .filter((r) => r.source === opts.source && (!opts.before || r.createdAt < opts.before)
+        && Object.entries(opts.detailsEq || {}).every(([k, v]) => String((r.details as any)?.[k] ?? "") === v))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit);
+  }
   async setPreference(key: string, value: string): Promise<void> {
     this.preferences.set(key, value);
   }
@@ -3382,7 +3404,10 @@ export const storage: IStorage = new Proxy({} as IStorage, {
     const instance = requestScoped || getStorage();
     const value = (instance as any)[prop];
     if (typeof value === 'function') {
-      const bound = value.bind(instance);
+      // An MCP call's permissions hold here too (server/mcp-access.ts): a
+      // read-only call cannot write, a profile-limited connection sees and
+      // changes only its profiles' rows. A no-op outside an MCP call.
+      const bound = typeof prop === "string" ? guardStorageMethod(prop, value.bind(instance), instance) : value.bind(instance);
       if (typeof prop !== "string" || !shouldJournal(prop)) return bound;
       const method = prop;
       return (...args: any[]) => {
