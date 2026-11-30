@@ -293,6 +293,16 @@ describe("credentials are accepted only in the Authorization header", () => {
     expect(inPath.status).toBe(404);
   });
 
+  it("wrong keys for one account do not lock out another account's valid key from the same address", async () => {
+    const c = await connect(grantOf("read"));
+    const strangers = "portol_key_c3RyYW5nZXI." + "x".repeat(43);
+    let last = 0;
+    for (let i = 0; i < 25; i++) last = (await mcp(strangers, "tools/list")).status;
+    expect(last).toBe(429);
+    clearMcpAuthCache();
+    expect((await mcp(c.access, "tools/list")).status).toBe(200);
+  });
+
   it("an error never repeats the credential it was sent", async () => {
     const fake = "portol_at_bm9wZQ." + "S".repeat(43);
     const r = await mcp(fake, "tools/list");

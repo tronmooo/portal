@@ -22,7 +22,7 @@ import {
 import { listMcpActivity, recordMcpActivity } from "./mcp-activity";
 import { bodyInitializes, buildMcpCatalog, handleMcpBody, type McpTool } from "./mcp-server";
 import { registerOAuthRoutes, mcpResourceUrl, protectedResourceMetadataUrl } from "./mcp-oauth";
-import { MAX_MCP_CONNECTIONS, redactMcpTokens } from "@shared/mcp-connections";
+import { MAX_MCP_CONNECTIONS, parseMcpToken, redactMcpTokens } from "@shared/mcp-connections";
 import { describeGrant, grantHasWrites, uniformGrant, type McpGrant } from "@shared/mcp-permissions";
 import { operationIdFor } from "@shared/ai-operation-ids";
 
@@ -103,7 +103,10 @@ export async function authenticateMcpRequest(
   }
   const token = mcpTokenFromHeaders(req.headers);
   if (!token) { mcpUnauthorized(req, res, NO_CREDENTIAL, false); return null; }
-  const ip = req.ip || "unknown";
+  // Counted per address AND per account the credential names: outside AI
+  // apps share addresses, so one person's revoked key must not lock out
+  // everyone else connecting from the same service (fourth round).
+  const ip = `${req.ip || "unknown"}|${parseMcpToken(token)?.userId ?? "malformed"}`;
   try {
     const { recentlyCheckedMcpToken } = await import("./mcp-connections");
     // An address that keeps sending wrong credentials gets no more database

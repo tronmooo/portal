@@ -234,6 +234,13 @@ function returnedRowAllowed(method: string, row: Record<string, any>, grant: Mcp
   return true;
 }
 
+/** Fields that point at records of another kind, and the category those records are in. */
+const REFERENCE_FIELDS: Array<[string, McpCategory]> = [
+  ["linkedDocuments", "documents"], ["documentIds", "documents"], ["linkedArtifacts", "documents"],
+  ["linkedTasks", "tasks"], ["linkedEvents", "calendar"], ["linkedExpenses", "finance"],
+  ["linkedTrackers", "trackers"], ["linkedTrackerId", "trackers"], ["linkedHabitId", "trackers"],
+];
+
 /** Field names that make a profile count as money owed (shared/profile-field-canon.ts and its aliases). */
 const DEBT_FIELD = /^(balance|currentBalance|remainingBalance|originalBalance|interestRate|annualInterestRate|apr|monthlyPayment|minimumPayment|creditLimit|loanAmount|principal)$/i;
 
@@ -252,6 +259,19 @@ async function assertCategoryWrite(method: string, args: unknown[], scope: McpAc
   if (kind === "ok") return;
   if (kind === "all") return need([...MCP_CATEGORIES]);
   const first = args[0];
+  // A reference to another kind of record needs that kind to be readable:
+  // an event may carry documents only for a connection that can read Documents
+  // (fourth round: a Calendar-only connection attached document ids to an event).
+  for (const body of [first, args[1]]) {
+    if (!isRow(body)) continue;
+    for (const [field, cat] of REFERENCE_FIELDS) {
+      const v = body[field];
+      if ((Array.isArray(v) ? v.length > 0 : typeof v === "string" && v !== "") && !canRead(grant, [cat])) {
+        scope.refused.push(method);
+        throw new McpAccessError("MCP_CATEGORY_NOT_ALLOWED", method, `This connection may not reach ${names([cat])}, so that link was not made.`);
+      }
+    }
+  }
   // A record may be filed only under profiles the grant can read: a raw id of
   // a loan or a person from another category is refused, wherever it is sent.
   for (const body of [first, args[1]]) {

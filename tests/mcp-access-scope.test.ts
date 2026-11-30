@@ -299,6 +299,19 @@ describe("categories are held by the kind of each row (the verifier's findings, 
     });
   });
 
+  it("a link to another kind of record needs that kind to be readable (fourth round: documents attached to an event)", async () => {
+    const w = world();
+    Object.assign(w.impl, { updateEvent: async (_id: string, patch: any) => patch, createEvent: async (data: any) => data });
+    await as(w.impl, { calendar: "full" }, async () => {
+      expect(await code(() => (storage as any).updateEvent("ev1", { linkedDocuments: ["d1"] }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      expect(await code(() => (storage as any).createEvent({ title: "x", linkedDocuments: ["d1"] }))).toBe("MCP_CATEGORY_NOT_ALLOWED");
+      await (storage as any).updateEvent("ev1", { title: "fine", linkedDocuments: [] });
+    });
+    await as(w.impl, { calendar: "full", documents: "read" }, async () => {
+      expect((await (storage as any).updateEvent("ev1", { linkedDocuments: ["d1"] })).linkedDocuments).toEqual(["d1"]);
+    });
+  });
+
   it("a debt's figures on a thing are a Finance write: an Assets-only connection cannot move the account's debt total (third round)", async () => {
     const w = world();
     await as(w.impl, { assets: "full" }, async () => {
