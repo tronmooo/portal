@@ -384,6 +384,14 @@ scenario({
       const after = await snapshot(ctx);
       ctx.near("derived", O.cents(after.totalAssetValue - before.totalAssetValue), value, L("total assets rose by the asset's value"));
       ctx.near("derived", O.cents(after.netWorth - before.netWorth), value, L("net worth rose by the same"));
+      // From here the scenario opens the Assets tab and the asset's page, and on
+      // the deployed app either one asks for a live estimate of a TRACKED asset
+      // (P2, by design). The estimate lands mid-scenario and moves the totals
+      // being measured ("adding the child raised total assets by 250 — got
+      // -3123", production, 2026-11-30; the same cause as the seeded house and
+      // car). What the form stored is already checked above, so the asset is
+      // set to the person's own number before those screens are opened.
+      must(await ctx.api("PATCH", `/profiles/${row.id}`, { fields: { ...(row.fields || {}), valuationMode: "manual" } }), "hold the asset's value still");
       // screens, without a reload: the sheet's list, the KPI tile, the Assets tab, the asset's own page
       ctx.check("screen", (await showsAmount(s, t(`entity-row-${row.id}`), value, 1)).ok, L("the Net worth sheet lists it at its value"));
       await closeSheet();
