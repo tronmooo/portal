@@ -254,6 +254,7 @@ import { stampSalvageProvenance } from "@shared/asset-salvage";
 import { goalRequestDiffers, goalConflictQuestion } from "@shared/goal-duplicate";
 import { explicitNewTrackerName, isTheNamedTracker } from "@shared/tracker-intent";
 import { retractsOwnClaim, RETRACTION_REPLY } from "@shared/chat-retraction";
+import { journalOwnerNamedInMessage } from "@shared/capture-target";
 import { correctBareWeekday, correctDayOfNextMonth, correctNextWeekday, asksForAChange, changesWhen } from "@shared/chat-date-intent";
 import { isHabitDoneOn } from "@shared/habit-schedule";
 import { withOwnerShare } from "@shared/owner-share";
@@ -13175,7 +13176,16 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         : todayDate;
 
       const profiles = await storage.getProfiles();
-      const targetProfile: any = input.forProfile ? matchProfileByName(profiles, input.forProfile) : null;
+      let targetProfile: any = input.forProfile ? matchProfileByName(profiles, input.forProfile) : null;
+      // "Journal entry for John: …" belongs to John whether or not the model
+      // passed forProfile (J7). The message's own lead names the person; only a
+      // person or pet who HAS a profile can own one (Rule 13 creates none), so a
+      // name with no profile leaves the entry under the writer, as before.
+      if (!input.forProfile) {
+        const named = journalOwnerNamedInMessage((input as any).__userMessage);
+        const hit = named ? matchProfileByName(profiles, named) : null;
+        if (hit && ["person", "pet"].includes(String((hit as any).type))) targetProfile = hit;
+      }
       return saveJournalEntryForChat({
         content: input.content || "", mood: input.mood, title: input.title,
         entryDate, todayDate, targetProfile, profiles,
