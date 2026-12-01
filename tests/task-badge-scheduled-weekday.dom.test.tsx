@@ -7,7 +7,7 @@
 // moved row's due date instead of its scheduled date (`rfrom:`).
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 
@@ -48,8 +48,10 @@ describe("a repeating task with one date moved", () => {
         <Router hook={(() => ["/tasks", () => {}]) as any}><TasksPage /></Router>
       </QueryClientProvider>,
     );
+    // On the board the repeat mark carries the rule in words (its title).
+    fireEvent.click(await screen.findByTestId("tasks-tab-recurring"));
     const badge = await screen.findByTestId("badge-task-recurrence-ferns");
-    expect(badge.textContent).toMatch(/Monday/);
-    expect(badge.textContent).not.toMatch(/Wednesday/);
+    expect(badge.getAttribute("title")).toMatch(/Monday/);
+    expect(badge.getAttribute("title")).not.toMatch(/Wednesday/);
   });
 });

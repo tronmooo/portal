@@ -101,6 +101,12 @@ const numberIn = async (s: any, sel: string): Promise<number> => {
   const m = /-?\d+/.exec(txt.replace(/,/g, ""));
   return m ? Number(m[0]) : NaN;
 };
+/** The Today ring's total ("done / total"): what is due today, late included. */
+const ringTotal = async (s: any): Promise<number> => {
+  const txt = await s.page.locator('[data-testid="tasks-ring-value"]').first().innerText().catch(() => "");
+  const m = /\/\s*(\d+)/.exec(txt);
+  return m ? Number(m[1]) : NaN;
+};
 const wordsOf = async (s: any, sel: string): Promise<string> => (await s.page.locator(sel).first().innerText().catch(() => "")).replace(/\s+/g, " ").trim();
 
 // ── dates, written a second time (nothing here comes from the app) ──────────
@@ -676,7 +682,7 @@ scenario({
       await goto(s, "/tasks", "page-tasks");
       const reloads = countReloads(s);
       ctx.check("screen", await visible(s, card, 15000), L("a task made elsewhere and due today is on the Tasks list (in-app navigation)"));
-      const today0 = await numberIn(s, t("tasks-summary-today"));
+      const today0 = await ringTotal(s);
 
       // ── Edit: Cancel writes nothing ──
       ctx.step(L(`on #/tasks press the task, change the title in the editor, press Cancel`));
@@ -691,9 +697,8 @@ scenario({
       ctx.check("db", afterCancel?.title === title && afterCancel?.updated_at === before?.updated_at, L("Cancel in the task editor writes nothing"), JSON.stringify([afterCancel?.title, afterCancel?.updated_at, before?.updated_at]));
 
       // ── Edit: Save writes the title, and only the title ──
-      ctx.step(L(`⋯ → Edit, change the title to "${renamed}", press Save`));
-      await s.press(t(`button-task-menu-${id}`));
-      await s.press(t(`menu-edit-task-${id}`));
+      ctx.step(L(`the row's chevron → the editor, change the title to "${renamed}", press Save`));
+      await s.press(t(`task-open-${id}`));
       await s.page.waitForSelector(t("dialog-edit-task"), { timeout: 10000 });
       await typeInto(s, t("input-task-title"), renamed);
       await s.press(t("button-submit-task"));
@@ -714,16 +719,17 @@ scenario({
       await s.page.keyboard.press("Escape");
       await hidden(s, t("panel-notifications"), 4000);
 
-      // ── Reschedule on the row ──
-      ctx.step(L(`on #/tasks press the row's date, choose ${d2}`));
+      // ── Reschedule (the board's row opens the editor; the date is changed there) ──
+      ctx.step(L(`on #/tasks open the task, choose ${d2}, Save`));
       await goto(s, "/tasks", "page-tasks");
-      await s.press(t(`btn-task-due-${id}`));
-      await typeInto(s, t(`input-task-due-inline-${id}`), d2);
-      await s.page.locator(t(`input-task-due-inline-${id}`)).first().blur().catch(() => undefined);
+      await s.press(t(`task-edit-trigger-${id}`));
+      await s.page.waitForSelector(t("dialog-edit-task"), { timeout: 10000 });
+      await typeInto(s, t("input-task-due-date"), d2);
+      await s.press(t("button-submit-task"));
       const moved = await waitRow(ctx, "tasks", id, (r) => r?.due_date === d2);
       ctx.check("db", moved?.due_date === d2 && moved?.title === renamed && moved?.status === "todo", L(`the row is due ${d2}`), JSON.stringify([moved?.due_date, moved?.title]));
-      const todayFell = await until(async () => (await numberIn(s, t("tasks-summary-today"))) === today0 - 1, 8000);
-      ctx.check("derived", todayFell, L(`the "Today" tile fell by one (${today0} → ${today0 - 1}): the task is no longer due today`), `tile reads ${await numberIn(s, t("tasks-summary-today"))}`);
+      const todayFell = await until(async () => (await ringTotal(s)) === today0 - 1, 8000);
+      ctx.check("derived", todayFell, L(`the Today ring's total fell by one (${today0} → ${today0 - 1}): the task is no longer due today`), `ring total reads ${await ringTotal(s)}`);
       await goto(s, "/calendar", "calendar-view");
       ctx.check("screen", await onDay(s, d2, id, true), L(`the Calendar lists it on ${d2} without a reload`));
       ctx.check("screen", !(await onDay(s, ctx.today, id, false)), L("and no longer on today"));
@@ -747,9 +753,10 @@ scenario({
       ctx.check("screen", notDrawnToday, L("nor drawn on today"));
 
       // ── Delete (asks first), then Undo ──
-      ctx.step(L(`on #/tasks ⋯ → Delete: Cancel; ⋯ → Delete → Delete; then "Undo" on the toast`));
+      ctx.step(L(`on #/tasks open the task → Delete: Cancel; Delete → Delete; then "Undo" on the toast`));
       await goto(s, "/tasks", "page-tasks");
-      await s.press(t(`button-task-menu-${id}`));
+      await s.press(t(`task-open-${id}`));
+      await s.page.waitForSelector(t("dialog-edit-task"), { timeout: 10000 });
       await s.press(t(`button-delete-task-${id}`));
       await s.page.waitForSelector(t(`alert-delete-task-${id}`), { timeout: 8000 });
       await sleep(600);
@@ -761,7 +768,7 @@ scenario({
       await sleep(800);
       ctx.check("db", (await row())?.deleted_at == null, L("Cancel keeps the task"));
       ctx.check("screen", await visible(s, card, 4000), L("and it is still listed"));
-      await s.press(t(`button-task-menu-${id}`));
+      // The editor is still open under the closed question: Delete again.
       await s.press(t(`button-delete-task-${id}`));
       await s.press(t("button-confirm-delete-task"));
       const deleted = await waitRow(ctx, "tasks", id, (r) => !r || r.deleted_at != null);
@@ -821,7 +828,8 @@ scenario({
       await goto(s, "/tasks", "page-tasks");
       const badge = t(`badge-task-recurrence-${rid}`);
       await visible(s, badge, 10000);
-      const says = await wordsOf(s, badge);
+      // The board's repeat mark carries the rule in its title ("Repeats weekly on …").
+      const says = String(await s.page.locator(badge).first().getAttribute("title").catch(() => "") ?? "");
       const wantDay = DAY[O.weekday(a)];
       const rightDay = ctx.check("screen", new RegExp(wantDay, "i").test(says) && !new RegExp(DAY[O.weekday(movedTo)], "i").test(says),
         L(`the Tasks row says the series repeats weekly on ${wantDay} — the day it is scheduled on, not the day one date was moved to`), `the row says "${says}"`);
@@ -841,7 +849,9 @@ scenario({
         L(`exactly one next occurrence, open, due ${want}: counted from the scheduled ${a} (not from ${movedTo}) and stepping over the skipped ${second}`), JSON.stringify(settled.map((r: any) => [r.due_date, r.status, r.tags])));
       if (!next && settled[0] && settled[0].due_date !== want) tell(s, { severity: "bug", title: "A repeating task's next occurrence is counted from a moved date", detail: `scheduled ${a}, moved to ${movedTo}, ${second} skipped, completed: next row is due ${settled[0].due_date}, wanted ${want}` });
       if (settled[0]) {
-        ctx.check("screen", await visible(s, t(`card-task-${settled[0].id}`), 10000), L("the next occurrence is on the Tasks list without a reload"));
+        // The next date can be past the week Today shows: Recurring lists every routine.
+        await s.press(t("tasks-tab-recurring"));
+        ctx.check("screen", await visible(s, t(`card-task-${settled[0].id}`), 10000), L("the next occurrence is on the Tasks list (Recurring) without a reload"));
         await goto(s, "/calendar", "calendar-view");
         ctx.check("screen", await onDay(s, want, settled[0].id, true), L(`and on the Calendar on ${want}`));
       }
