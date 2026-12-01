@@ -123,6 +123,28 @@ function gh(pathAndQuery: string): any {
   return JSON.parse(execFileSync("gh", ["api", pathAndQuery], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }));
 }
 
+/** Rows for the workflow runs of the commit production serves: the latest run
+ *  per WORKFLOW name, labelled "main" (what the page's release gates read),
+ *  minus any (sha, workflow) main's rows already hold. Pure, for the test. */
+export function productionRunRows(mainRows: ReadonlyArray<Row>, prodRuns: ReadonlyArray<any>): Row[] {
+  const latest = new Map<string, any>();
+  for (const r of prodRuns) if (r?.name && !latest.has(r.name)) latest.set(r.name, r);
+  const have = new Set(mainRows.map((r) => `${r.sha}|${r.check}`));
+  const out: Row[] = [];
+  for (const r of latest.values()) {
+    const row: Row = {
+      branch: "main",
+      sha: String(r.head_sha).slice(0, 7),
+      check: r.name,
+      result: r.status === "completed" ? r.conclusion ?? "unknown" : r.status,
+      at: r.updated_at,
+      link: r.html_url,
+    };
+    if (!have.has(`${row.sha}|${row.check}`)) out.push(row);
+  }
+  return out;
+}
+
 /** The commit production serves (portol.me/api/version), or null when it cannot be read. */
 export function readProductionSha(): string | null {
   try {
@@ -151,27 +173,19 @@ export function readGithub(now: string, prodSha: string | null = null): Pick<Sna
       at: r.updated_at,
       link: r.html_url,
     }));
-  // The commit PRODUCTION serves: its own check runs (Production serves main,
-  // Live E2E, probe, build…), so the release gates read real results instead of
-  // "unknown" whenever production and main differ (plan phase 1, 2026-12-01).
-  if (prodSha) {
+  // The commit PRODUCTION serves: its own workflow runs, by WORKFLOW name and
+  // labelled "main" at production's sha — exactly what the page's release
+  // gates look up (branch "main", sha = production's, res('CI'), res('Live E2E
+  // (deployed app)')…). Rows main already holds (same sha and workflow) are not
+  // repeated: the table's key is branch + sha + check. (Plan phase 1,
+  // 2026-12-01; review of PR 132: check-run JOB names and a "production" label
+  // never reached the gates.)
+  if (prodSha && !prodSha.startsWith(sha.slice(0, 7)) && !sha.startsWith(prodSha.slice(0, 7))) {
     try {
-      const cr = gh(`repos/${REPO}/commits/${prodSha}/check-runs?per_page=100`).check_runs as any[];
-      const seen = new Set<string>();
-      for (const c of cr) {
-        if (seen.has(c.name)) continue;
-        seen.add(c.name);
-        ci.unshift({
-          branch: "production",
-          sha: prodSha.slice(0, 7),
-          check: c.name,
-          result: c.status === "completed" ? c.conclusion ?? "unknown" : c.status,
-          at: c.completed_at ?? c.started_at ?? now,
-          link: c.html_url,
-        });
-      }
+      const prodRuns = gh(`repos/${REPO}/actions/runs?head_sha=${prodSha}&per_page=100`).workflow_runs as any[];
+      ci.unshift(...productionRunRows(ci, prodRuns));
     } catch {
-      /* production's checks not readable: main's rows stand */
+      /* production's runs not readable: main's rows stand */
     }
   }
   const pulls = gh(`repos/${REPO}/pulls?state=open&per_page=100`) as any[];
@@ -252,15 +266,33 @@ export function applyVerifications(snapshot: Record<string, unknown>, ledger: Ve
     r.status = status;
     r.evidence = note(v);
   }
+  // A sync area takes the WORST of its features' newest verifications that are
+  // newer than the row: one feature's later pass never hides another's failure
+  // (review of PR 132).
+  const RANK: Record<string, number> = { broken: 0, partial: 1, verified: 2 };
+  const perAreaFeature = new Map<string, Map<string, Verification>>();
+  for (const v of ledger) {
+    if (!LEDGER_STATUS[String(v.status)] || !v.verified_at) continue;
+    const a = key(v.area); if (!a) continue;
+    const f = key(v.feature) || "(area)";
+    const m = perAreaFeature.get(a) ?? new Map<string, Verification>();
+    const prev = m.get(f);
+    if (!prev || String(prev.verified_at) < String(v.verified_at)) m.set(f, v);
+    perAreaFeature.set(a, m);
+  }
   const sync = snapshot.sync as Table | undefined;
   for (const r of sync?.rows ?? []) {
-    const v = newest.get(`area:${key(String(r.domain))}`);
-    if (!v || String(r.last_verified) >= String(v.verified_at).slice(0, 10)) continue;
-    const status = LEDGER_STATUS[String(v.status)];
+    const m = perAreaFeature.get(key(String(r.domain)));
+    if (!m) continue;
+    const fresh = [...m.values()].filter((v) => String(v.verified_at).slice(0, 10) > String(r.last_verified));
+    if (!fresh.length) continue;
+    const worst = fresh.reduce((w, v) => (RANK[LEDGER_STATUS[String(v.status)]] < RANK[LEDGER_STATUS[String(w.status)]] ? v : w));
+    const newestDay = fresh.map((v) => String(v.verified_at).slice(0, 10)).sort().pop() as string;
+    const status = LEDGER_STATUS[String(worst.status)];
     if (r.status !== status) changed.push(`sync "${r.domain}": ${r.status} -> ${status}`);
     r.status = status;
-    r.evidence = note(v);
-    r.last_verified = String(v.verified_at).slice(0, 10);
+    r.evidence = fresh.length > 1 ? `${fresh.length} checks; worst: ${note(worst)}` : note(worst);
+    r.last_verified = newestDay;
   }
   return changed;
 }
@@ -308,7 +340,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (vIdx >= 0) {
     const src = args[vIdx + 1];
     const read = (f: string) => { const j = JSON.parse(readFileSync(f, "utf8")); return Array.isArray(j) ? j : [j]; };
-    const files = statSync(src).isDirectory() ? readdirSync(src).filter((f) => f.endsWith(".json")).map((f) => path.join(src, f)) : [src];
+    if (!src) throw new Error("--verifications needs a file or directory");
+    let isDir = false;
+    try { isDir = statSync(src).isDirectory(); } catch { throw new Error(`--verifications: cannot read ${src}`); }
+    const files = isDir ? readdirSync(src).filter((f) => f.endsWith(".json")).map((f) => path.join(src, f)) : [src];
     verifications = files.flatMap(read).map((d: any) => (d && typeof d === "object" && "data" in d ? d.data : d));
   }
   const { snapshot, notes } = build({ root, github: !args.includes("--no-github"), verifications });

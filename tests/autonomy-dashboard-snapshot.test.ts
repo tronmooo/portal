@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyVerifications, build, parseWorkflowMatrix, TABLE_COLUMNS, validate } from "../scripts/autonomy/dashboard-snapshot";
+import { applyVerifications, build, productionRunRows, parseWorkflowMatrix, TABLE_COLUMNS, validate } from "../scripts/autonomy/dashboard-snapshot";
 
 const root = path.resolve(__dirname, "..");
 const matrix = readFileSync(path.join(root, "docs/WORKFLOW_MATRIX.md"), "utf8");
@@ -85,7 +85,7 @@ describe("the verifications ledger (plan phase 1, 2026-12-01)", () => {
     ]);
     expect(s.features.rows[0].status).toBe("verified");
     expect(s.features.rows[0].evidence).toContain("a6a0da5");
-    expect(s.sync.rows[0].status).toBe("broken");
+    expect(s.sync.rows[0].status).toBe("broken"); // the area's only fresh check failed
     expect(s.sync.rows[0].last_verified).toBe("2026-12-01");
     expect(changed.length).toBe(2);
   });
@@ -110,5 +110,34 @@ describe("the verifications ledger (plan phase 1, 2026-12-01)", () => {
     const ap = (t: any) => t.features.rows.find((r: any) => r.feature === "Auto Pay")?.status;
     if (ap(a) !== undefined) expect(ap(a)).toBe("broken");
     expect(ap(b)).not.toBe("broken");
+  });
+});
+
+describe("production's runs reach the release gates (review of PR 132)", () => {
+  // The page's own gate lookup (Project Status, release_gates calc).
+  const gate = (ci: any[], prodSha7: string, name: string) =>
+    ci.filter((c) => c.branch === "main" && c.sha === prodSha7).find((c) => c.check === name)?.result ?? "unknown";
+  const run = (name: string, sha: string, conclusion: string) => ({ name, head_sha: sha, status: "completed", conclusion, updated_at: "2026-12-01T10:00:00Z", html_url: "https://example.test/run" });
+
+  it("workflow runs of the production commit are labelled main by workflow name", () => {
+    const main = [{ branch: "main", sha: "bbbbbbb", check: "CI", result: "success", at: "", link: "" }];
+    const rows = productionRunRows(main, [run("CI", "aaaaaaa111", "success"), run("Live E2E (deployed app)", "aaaaaaa111", "failure"), run("CI", "aaaaaaa111", "failure")]);
+    const ci = [...rows, ...main];
+    expect(gate(ci, "aaaaaaa", "CI")).toBe("success"); // latest run per workflow (first in the API's order)
+    expect(gate(ci, "aaaaaaa", "Live E2E (deployed app)")).toBe("failure");
+  });
+
+  it("a (sha, workflow) main already holds is not repeated", () => {
+    const main = [{ branch: "main", sha: "aaaaaaa", check: "CI", result: "success", at: "", link: "" }];
+    expect(productionRunRows(main, [run("CI", "aaaaaaa111", "success")])).toEqual([]);
+  });
+
+  it("one feature's later pass does not hide another feature's failure in the same sync area", () => {
+    const s: any = { features: { rows: [], meta: [] }, sync: { rows: [{ domain: "Habits", status: "verified", evidence: "", last_verified: "2026-11-27", issue: "" }], meta: [] } };
+    applyVerifications(s, [
+      { feature: "Habit check-ins", area: "Habits", status: "failed", verified_at: "2026-12-01T09:00:00Z" },
+      { feature: "Habit streaks", area: "Habits", status: "verified", verified_at: "2026-12-01T10:00:00Z" },
+    ]);
+    expect(s.sync.rows[0].status).toBe("broken");
   });
 });
