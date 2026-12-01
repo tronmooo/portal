@@ -4,7 +4,6 @@ import { answeredAiUnavailable, isAiUnavailableError } from "./ai-unavailable";
 import express, { type Express, type Request } from "express";
 import { fieldPatchBetween } from "../shared/field-patch";
 import { briefingFacts, briefingFingerprint, reconcileBriefing } from "../shared/dashboard-briefing";
-import { isTestDataRow } from "../shared/test-data";
 import { stampSalvageProvenance } from "@shared/asset-salvage";
 import { resolveProfileTypeForCreate, findDuplicate, dedupRecordFromExpense, dedupRecordFromEvent, dedupRecordFromTask, isObligationFieldKey } from "../shared/domain";
 import { shouldAppendClarifyingQuestion, appendClarifyingQuestion } from "@shared/chat-clarify";
@@ -237,7 +236,7 @@ import { resolveAssetValue, resolveLiabilityValue, resolveMonthlyPayment, canoni
 import { withAssetSummaryShape, ASSET_SUMMARY_TYPES, ASSET_SUMMARY_FAST_MODEL, ASSET_SUMMARY_MAX_TOKENS, ASSET_SUMMARY_OUTPUT_RULE, slimAssetSummaryData } from "@shared/asset-summary-prompt";
 import { computeAiSensitiveStripKeys, deepStripKeys } from "./ai-summary-sanitizer";
 import { shownOccurrenceToPay, rollBillsForward, upcomingBillDate } from "@shared/bills-timeline";
-import { buildWidgetFromPrompt } from "./exec-widget-builder";
+import { buildWidgetsFromPrompt } from "./exec-widget-builder";
 import { buildWellnessWidgetsFromPrompt, outlineTrackers } from "./wellness-widget-builder";
 import { buildNotifications, mergeDismissedNotifications, restoreDismissedNotifications, listDismissedAlerts } from "./notification-service";
 import {
@@ -3354,7 +3353,7 @@ export async function registerRoutes(
       let scopedTasks: any[] = await storage.getTasks();
       if (useFilter) scopedTasks = await filterByProfileScope(scopedTasks, ids, cacheUserKey(req as AuthenticatedRequest, "tasks:"));
       const facts = briefingFacts({
-        tasks: scopedTasks.filter((t: any) => !isTestDataRow(t?.title) && !isTestDataRow(t?.description)),
+        tasks: scopedTasks,
         todaysEvents: enhanced?.todaysEvents,
         upcomingBills: fin?.upcomingBills,
         todayISO,
@@ -4837,11 +4836,9 @@ ${JSON.stringify(ctx, null, 2)}`;
     const profileId = req.query.profileId as string | undefined;
     const filterIds = profileIdsParam ? profileIdsParam.split(",").filter(Boolean) : (profileId ? [profileId] : undefined);
     const userId = cacheUserKey(req as AuthenticatedRequest, "stats:");
-    // Rule 27: synthetic QA rows stay out of every total unless the hidden
-    // "show test data" toggle opted in — the same switch /api/dashboard-enhanced
-    // takes, so the lists it reveals add up to the totals it reveals.
-    const includeTestData = String(req.query.includeTestData || "") === "1";
-    const cacheKey = `stats:${userId}:${filterIds?.join(",") || "all"}${includeTestData ? ":test" : ""}`;
+    // Rule 27: test rows never reach a total — storage reads exclude
+    // `is_test` rows (shared/test-data.ts), so there is no switch here.
+    const cacheKey = `stats:${userId}:${filterIds?.join(",") || "all"}`;
     const cached = await getCachedShared(cacheKey);
     if (cached) return res.json(cached);
     // PERF 2026-05-30: enable per-request memo so getStats's internal ~10
@@ -4850,7 +4847,7 @@ ${JSON.stringify(ctx, null, 2)}`;
     // memo it should match the bootstrap path's ~1.5s.
     try { (storage as any).enableRequestMemo?.(); } catch {}
     // dedupe: concurrent identical requests share one DB query
-    const stats = await dedupe(cacheKey, () => storage.getStats(undefined, filterIds, includeTestData ? { includeTestData } : undefined));
+    const stats = await dedupe(cacheKey, () => storage.getStats(undefined, filterIds));
     try { (storage as any).disableRequestMemo?.(); } catch {}
     // 60-second cache. cacheBustMiddleware drops it synchronously on any mutation
     // (including AI-driven /api/chat and /api/upload paths), so this cannot serve
@@ -4865,17 +4862,14 @@ ${JSON.stringify(ctx, null, 2)}`;
     const profileId = req.query.profileId as string | undefined;
     const filterIds = profileIdsParam ? profileIdsParam.split(",").filter(Boolean) : (profileId ? [profileId] : undefined);
     const userId = cacheUserKey(req as AuthenticatedRequest, "enhanced:");
-    // The hidden "show test data" toggle: the lists it reveals must add up to
-    // the totals it reveals, so the snapshot takes the same switch.
-    const includeTestData = String(req.query.includeTestData || "") === "1";
-    const cacheKey = `enhanced:${userId}:${filterIds?.join(",") || "all"}${includeTestData ? ":test" : ""}`;
+    const cacheKey = `enhanced:${userId}:${filterIds?.join(",") || "all"}`;
     const cached = await getCachedShared(cacheKey);
     if (cached) return res.json(cached);
     // PERF 2026-05-30: same memo treatment as /api/stats so getDashboardEnhanced's
     // internal fanouts share fetched tables.
     try { (storage as any).enableRequestMemo?.(); } catch {}
     // dedupe: concurrent identical requests share one DB query
-    const data = await dedupe(cacheKey, () => storage.getDashboardEnhanced(undefined, filterIds, includeTestData ? { includeTestData } : undefined));
+    const data = await dedupe(cacheKey, () => storage.getDashboardEnhanced(undefined, filterIds));
     try { (storage as any).disableRequestMemo?.(); } catch {}
     // 60-second cache (same rationale as /api/stats above).
     setCache(cacheKey, data, 60 * 1000);
@@ -12250,12 +12244,13 @@ No emojis. No prose outside the JSON.`,
       storage.getProfiles().catch(() => [] as any[]),
     ]);
     const uniq = (xs: unknown[]) => Array.from(new Set(xs.map((x) => String(x ?? "").trim()).filter(Boolean)));
-    const built = await buildWidgetFromPrompt(prompt, {
-      trackerNames: uniq((trackers as any[]).map((t) => t?.name)),
+    const built = await buildWidgetsFromPrompt(prompt, {
+      trackers: (trackers as any[]).filter((t) => t?.name).slice(0, 60).map((t) => ({ name: String(t.name), ...(t.category ? { category: String(t.category) } : {}) })),
       expenseCategories: uniq((expenses as any[]).map((e) => e?.category)),
       profileTypes: uniq((profiles as any[]).map((p) => p?.type)).filter((t) => t !== "self"),
     });
-    res.json(built);
+    // `widget` (the first card) stays for clients that read one.
+    res.json({ ...built, widget: built.cards[0]?.widget ?? null });
   }));
 
   // ---- Wellness tab: build custom widgets from a description ----

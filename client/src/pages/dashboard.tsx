@@ -31,12 +31,13 @@ import { ChatGPTImportDialog } from "@/components/ChatGPTImportDialog";
 import { getProfileFilter, setFilterSelected, initDefaultProfileFilter, reconcileProfileFilter, refreshFilterNames, subscribeProfileFilter, type FilterMode } from "@/lib/profileFilter";
 import { useDocSnoozeMap } from "@/lib/docSnooze";
 import { ExecCustomizeDialog } from "@/components/dashboard/ExecCustomize";
+import { startExecArrange } from "@/lib/exec-arrange";
 import { useDismissedAlerts } from "@/hooks/useDismissedAlerts";
 import { alertIdsOfDateRow, isDateRowDismissed } from "@shared/alert-ids";
 import { useAlertSnoozes } from "@/hooks/useAlertSnoozes";
 import { useConfirmArm } from "@/hooks/useConfirmArm";
 import { groupDocumentDates, ruleIdsOf, summarizeDocumentUrgency } from "@shared/document-dates";
-import { computeNetWorth, type OwnershipTables } from "@shared/net-worth";
+import { computeNetWorth, netWorthFromTotals, type OwnershipTables } from "@shared/net-worth";
 import { useLiveTotal } from "@/lib/derived-aggregates";
 import { netWorthView, isNetWorthLoaded } from "@/lib/net-worth-view";
 import { computeNowItems, dayLabel, type NowItem } from "@shared/now-rank";
@@ -96,7 +97,7 @@ import {
   ExternalLink, Eye,
   HeartPulse, ArrowUp, ArrowDown, ArrowRight, ArrowUpRight, ArrowDownRight, Minus, FileWarning, CalendarClock,
   Download, UploadCloud, MoreVertical,
-  EyeOff, GripVertical, Settings, RotateCcw, Target,
+  EyeOff, GripVertical, Settings, RotateCcw, Target, Move,
   Trash2, Pencil, FileText, CheckCircle2, X,
   ChevronLeft, ChevronRight, Plus, ShieldCheck,
   Wallet, PieChart as PieChartIcon, Settings2, AlertCircle, Bell, BellOff,
@@ -104,11 +105,9 @@ import {
   Users, TrendingDown,
   CalendarDays, Pin, PinOff, Filter as FilterIcon, Sparkle,
   Lightbulb, Repeat, Flag, User,
-  Pause, Play, SkipForward, Tag as TagIcon, AlarmClock, ListChecks, Timer, ChevronsUpDown, FlaskConical,
+  Pause, Play, SkipForward, Tag as TagIcon, AlarmClock, ListChecks, Timer, ChevronsUpDown,
 } from "lucide-react";
-import { useShowTestData, toggleShowTestData } from "@/lib/showTestData";
 import { devToolsEnabled } from "@/lib/dev-affordances";
-import { isTestEntity } from "@shared/test-data";
 import { formatMoney, formatMoneyCents, formatListDate } from "@/lib/format";
 import { Pill, ProgressRing, TrendArrow, tonePalette, type PillTone } from "@/components/dashboard/visuals";
 import { CATEGORY_PALETTE } from "@/components/finance/finance-visuals";
@@ -635,8 +634,7 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
   // go through `netWorthView`, the one client derivation, whose totals are by
   // construction the sum of the rows the popup lists.
   const financeSnap = enhanced?.financeSnapshot;
-  const showTestDataKpi = useShowTestData();
-  const sheet = useMemo(() => netWorthView(financeSnap, showTestDataKpi), [financeSnap, showTestDataKpi]);
+  const sheet = useMemo(() => netWorthView(financeSnap), [financeSnap]);
   const netWorthLoaded = isNetWorthLoaded(financeSnap);
   const heroDerivedAssets = useMemo(
     () => (allProfiles ? heroAssetProfiles.reduce((s, p) => s + resolveAssetValue(p), 0) : 0),
@@ -659,7 +657,7 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
   const liveLiabilities = useLiveTotal(netWorthLoaded ? sheet.totalLiabilities : undefined, heroDerivedLiabilities, heroEnhancedKey);
   const totalAssetValue = netWorthLoaded ? liveAssets : filterActive ? 0 : heroDerivedAssets;
   const totalLiabilities = netWorthLoaded ? liveLiabilities : filterActive ? 0 : heroDerivedLiabilities;
-  const netWorth = totalAssetValue - totalLiabilities;
+  const netWorth = netWorthFromTotals(totalAssetValue, totalLiabilities);
   // P6.1: the stats fallback is safe — /api/stats monthlySpend and
   // /api/dashboard-enhanced totalMonthlySpend are computed from the same
   // passesProfileFilter-scoped expense set with the same user-TZ month
@@ -3726,14 +3724,11 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
   // Same definition as the hero tile + Cash Flow popup: Out includes the bills
   // still owed this month, not the monthly-equivalent of ones already paid.
   const cashFlow = monthlyIncome - monthlySpend - Number(data?.unpaidBillsThisMonth ?? data?.monthlyObligationTotal ?? 0);
-  // Hide synthetic test rows unless the dashboard toggle is on (point 11).
-  const showTestData = useShowTestData();
-  const hideTest = (e: any) => showTestData || !isTestEntity(e);
-  const recentExpenses: any[] = (data?.recentExpenses || []).filter(hideTest);
+  const recentExpenses: any[] = data?.recentExpenses || [];
 
   // Build drill-down data — use profile-filtered monthlyExpenseRecords from enhanced API
   const now = new Date();
-  const monthExpenses: any[] = (data?.monthlyExpenseRecords || []).filter(hideTest);
+  const monthExpenses: any[] = data?.monthlyExpenseRecords || [];
   const byCategory = useMemo(() => {
     const cats: Record<string, number> = {};
     monthExpenses.forEach((e: any) => { cats[e.category || "general"] = (cats[e.category || "general"] || 0) + e.amount; });
@@ -3789,7 +3784,7 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
   );
   const totalAssetValue = useLiveTotal(data?.totalAssetValue, derivedAssetValue, enhancedTotalsKey);
   const totalLiabilities = useLiveTotal(data?.totalLiabilities, derivedLiabilities, enhancedTotalsKey);
-  const netWorth = totalAssetValue - totalLiabilities;
+  const netWorth = netWorthFromTotals(totalAssetValue, totalLiabilities);
 
   if (!data && !stats) {
     return (
@@ -5361,8 +5356,6 @@ export default function DashboardPage() {
   const [chatgptImportOpen, setChatgptImportOpen] = useState(false);
   const [filterIds, setFilterIds] = useState<string[]>(() => getProfileFilter().selectedIds);
   const [filterMode, setFilterMode] = useState(() => getProfileFilter().mode);
-  // Whether synthetic test/QA rows are shown (point 11). Default off.
-  const showTestData = useShowTestData();
   // Whether this build may render developer/QA-only menu items at all.
   const devTools = useMemo(() => devToolsEnabled(), []);
   // Keep dashboard filter state in lockstep with the global filter store — prevents
@@ -5832,6 +5825,12 @@ export default function DashboardPage() {
           <DropdownMenuItem onClick={() => setCustomizeOpen(true)} data-testid="btn-customize">
             <Settings className="h-4 w-4 mr-2" /> Customize
           </DropdownMenuItem>
+          {briefingShown && (
+            // Move and resize the cards where they stand (Arrange mode on the tab).
+            <DropdownMenuItem onClick={() => startExecArrange()} data-testid="btn-arrange-cards">
+              <Move className="h-4 w-4 mr-2" /> Arrange cards
+            </DropdownMenuItem>
+          )}
           {/* Export / Import stay: data portability is a user feature. */}
           <DropdownMenuItem onClick={handleExport} data-testid="btn-export">
             <Download className="h-4 w-4 mr-2" /> Export Data
@@ -5848,9 +5847,6 @@ export default function DashboardPage() {
             <>
               <DropdownMenuItem onClick={() => setChatgptImportOpen(true)} data-testid="btn-refresh-from-chatgpt">
                 <Sparkles className="h-4 w-4 mr-2" /> Refresh from ChatGPT
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => toggleShowTestData()} data-testid="btn-toggle-test-data">
-                <FlaskConical className="h-4 w-4 mr-2" /> {showTestData ? "Hide test data" : "Show test data"}
               </DropdownMenuItem>
             </>
           )}

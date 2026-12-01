@@ -24,6 +24,7 @@
 //
 // Pure: no I/O, no clock beyond `todayISO`. Pinned by tests/chat-home.test.ts.
 
+import { netWorthFromTotals } from "./net-worth";
 import { countTasksByDay, type CountableTask } from "./task-counts";
 import { overviewTiles, periodInsights, moodSummary, type OverviewTile, type WellnessCardsInput } from "./wellness-cards";
 import { summarize, metricDailyPoints, pctChange } from "./wellness-period";
@@ -326,7 +327,7 @@ export function buildChatHome(i: ChatHomeInput): ChatHome {
         href: "/dashboard/finance",
       });
     }
-    if (assets !== 0 || debt !== 0) money.push({ key: "networth", icon: "networth", label: "Net Worth", state: "ready", value: homeMoneyCompact(assets - debt), href: "/dashboard/finance" });
+    if (assets !== 0 || debt !== 0) money.push({ key: "networth", icon: "networth", label: "Net Worth", state: "ready", value: homeMoneyCompact(netWorthFromTotals(assets, debt)), href: "/dashboard/finance" });
 
     if (spend > 0) {
       lines.push(trend != null && trend !== 0

@@ -27,7 +27,7 @@ import { isDoneToday } from "@shared/task-counts";
 import { relativeTimeShort, elapsedDays } from "@shared/relative-time";
 import { isInsufficient, changeFailed, CHANGE_FAILED_LABEL } from "@/lib/net-worth-history";
 import { INSUFFICIENT_HISTORY_LABEL } from "@shared/net-worth-history";
-import { useState, useEffect, useMemo, useRef, type ReactNode, type Dispatch, type SetStateAction } from "react";
+import { createContext, useContext, useState, useEffect, useMemo, useRef, type ReactNode, type Dispatch, type SetStateAction } from "react";
 import { useLocation } from "wouter";
 import { routeForEntity } from "@shared/entity-routes";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -40,7 +40,9 @@ import { useDismissedAlerts } from "@/hooks/useDismissedAlerts";
 import { DismissedAlertsList } from "@/components/dashboard/DismissedAlertsList";
 import { isDateRowDismissed } from "@shared/alert-ids";
 import { pickNextImportant } from "@shared/next-important";
-import { setActiveDashboard } from "@shared/exec-dashboards";
+import { setActiveDashboard, withActiveExecPrefs } from "@shared/exec-dashboards";
+import { moveExecCardAmong, setExecCardSize, setExecCardVisible, EXEC_CARD_SIZES, type ExecCardPrefs } from "@shared/exec-card-prefs";
+import { stopExecArrange, useExecArrangeActive } from "@/lib/exec-arrange";
 import { useExecCardPrefs, WIDGET_ICON } from "@/components/dashboard/ExecCustomize";
 import { ExecWidgetBody } from "@/components/dashboard/ExecWidgetBody";
 import { execCardPosition, execCardSize, execCardTitle, hiddenExecCards, isExecCardVisible, lonelyMediumCards, orderedExecCards, widgetCardId, type ExecCardId, type ExecCardSize } from "@shared/exec-card-prefs";
@@ -52,7 +54,7 @@ import {
   Receipt, FileText, Target, ListTodo, PartyPopper, CheckCircle2,
   Footprints, Moon, Activity as ActivityIcon, Droplets, Dumbbell, BookOpen,
   Brain, Apple, Pill as PillIcon, HeartPulse, Scale, Thermometer, Smile, Wallet,
-  ArrowDownLeft, ArrowUpRight, type LucideIcon,
+  ArrowDownLeft, ArrowUpRight, ChevronLeft, EyeOff, type LucideIcon,
 } from "lucide-react";
 import { BubbleSkeleton } from "@/components/ui/skeleton";
 // DRILL IN PLACE, WITH THE CANONICAL POPUP (user rule 2026-08-13).
@@ -99,8 +101,6 @@ import { useAssetLifecycles } from "@/components/asset/AssetLifecycle";
 import { buildExecutiveSections, normalizeAiSuggestions, type AiSuggestion, type ExecSectionId } from "@shared/executive-sections";
 import { isHabitDueOn, isHabitDoneOn } from "@shared/habit-schedule";
 import { habitDayProgress, habitsDayRollup } from "@shared/habit-progress";
-import { isTestDataRow } from "@shared/test-data";
-import { useShowTestData } from "@/lib/showTestData";
 import { extractVitals, countWellnessTrackers } from "@/lib/wellness-metrics";
 import { canonicalTimelineWindow, timelineQueryKey, timelineUrl } from "@shared/calendar-window";
 
@@ -208,6 +208,49 @@ function ViewLink({ label, onClick, accent, testId }: {
   );
 }
 
+/** Arrange mode (⋮ → Arrange cards): every card carries move / size / hide
+ *  controls over a draft layout; its own body is inert until Done. */
+interface ArrangeApi {
+  shown: ExecCardId[];
+  size: (id: ExecCardId) => ExecCardSize;
+  move: (id: ExecCardId, dir: -1 | 1) => void;
+  resize: (id: ExecCardId, size: ExecCardSize) => void;
+  hide: (id: ExecCardId) => void;
+}
+const ArrangeContext = createContext<ArrangeApi | null>(null);
+/** ExecCard's DOM id ("w-abc") → the layout's card id ("w:abc"). */
+const layoutIdOf = (domId: string): ExecCardId => (domId.startsWith("w-") ? `w:${domId.slice(2)}` : domId) as ExecCardId;
+
+function ArrangeBar({ id, title }: { id: ExecCardId; title: string }) {
+  const a = useContext(ArrangeContext);
+  if (!a) return null;
+  const at = a.shown.indexOf(id);
+  const cur = a.size(id);
+  const btn = "touch-hit inline-flex items-center justify-center rounded-lg border border-border bg-background/70 h-8 min-w-8 px-1.5 text-[12px] font-bold disabled:opacity-40";
+  return (
+    <div className="flex flex-wrap items-center gap-1 mb-2 rounded-xl p-1.5 bg-background/60 ring-1 ring-primary/40" data-testid={`exec-arrange-${id}`} data-swipe-ignore>
+      <button type="button" className={btn} disabled={at <= 0} onClick={() => a.move(id, -1)} aria-label={`Move ${title} earlier`} data-testid={`exec-arrange-up-${id}`}>
+        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+      </button>
+      <button type="button" className={btn} disabled={at < 0 || at >= a.shown.length - 1} onClick={() => a.move(id, 1)} aria-label={`Move ${title} later`} data-testid={`exec-arrange-down-${id}`}>
+        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+      </button>
+      <span className="mx-0.5 h-5 w-px bg-border" aria-hidden="true" />
+      {EXEC_CARD_SIZES.map((sz) => (
+        <button key={sz} type="button" aria-pressed={cur === sz} onClick={() => a.resize(id, sz)}
+          aria-label={`Make ${title} ${sz}`} data-testid={`exec-arrange-size-${id}-${sz}`}
+          className={`${btn} ${cur === sz ? "border-primary bg-primary/15 text-primary" : "text-muted-foreground"}`}>
+          {sz === "large" ? "L" : sz === "medium" ? "M" : "S"}
+        </button>
+      ))}
+      <span className="flex-1" />
+      <button type="button" className={`${btn} text-muted-foreground`} onClick={() => a.hide(id)} aria-label={`Hide ${title}`} data-testid={`exec-arrange-hide-${id}`}>
+        <EyeOff className="h-4 w-4" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
 function ExecCard({ id, icon: Icon, title, accent, headerRight, children, className = "", index = 0, wide = false, order, shortTitle, subtitle, count, pos, size, fill = false }: {
   /** A medium card with no partner beside it on a phone takes the whole row
    *  there (lonelyMediumCards), instead of leaving half of it empty. */
@@ -235,9 +278,10 @@ function ExecCard({ id, icon: Icon, title, accent, headerRight, children, classN
   /** The title a phone's half card shows when the full one will not fit. */
   shortTitle?: string;
 }) {
+  const arranging = useContext(ArrangeContext) != null;
   const span = size === "large" ? "col-span-2"
     : fill ? "col-span-2 md:col-span-1"
-    : size === "medium" ? "exec-half" : wide ? "col-span-2 md:col-span-1" : "exec-half";
+    : size === "medium" || size === "small" ? "exec-half" : wide ? "col-span-2 md:col-span-1" : "exec-half";
   const phone = `${PHONE_ORDER[order] ?? ""} md:order-none ${span}`;
   // h-full + flex column is what makes a card FILL its grid row instead of
   // hugging its content and leaving the rest of the cell black (user report
@@ -252,11 +296,12 @@ function ExecCard({ id, icon: Icon, title, accent, headerRight, children, classN
     // own colour (`.exec-card`, index.css) with a title-case heading, its icon
     // in a tinted square, and an optional grey subtitle under it.
     <section
-      className={`bubble exec-card bubble-enter p-2.5 sm:p-3.5 h-full flex flex-col min-w-0 ${phone} ${className}`}
+      className={`bubble exec-card bubble-enter p-2.5 sm:p-3.5 h-full flex flex-col min-w-0 ${phone} ${size === "small" ? "exec-small" : ""} ${arranging ? "exec-arranging ring-2 ring-primary/30" : ""} ${className}`}
       style={{ ["--accent-hsl" as any]: accent, ["--i" as any]: index, ...(pos != null ? { order: pos } : {}) }}
       data-testid={`exec-card-${id}`}
       aria-label={title}
     >
+      <ArrangeBar id={layoutIdOf(id)} title={title} />
       <div className="flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           {/* Needs Attention carries two header buttons: on a phone's half
@@ -278,6 +323,8 @@ function ExecCard({ id, icon: Icon, title, accent, headerRight, children, classN
         <p className="text-[11px] sm:text-[12px] text-muted-foreground mt-0.5 line-clamp-2 shrink-0" data-testid={`exec-card-subtitle-${id}`}>{subtitle}</p>
       )}
       <div className="mb-2 shrink-0" aria-hidden="true" />
+      {/* While arranging (`.exec-arranging`, index.css), a tap on the body
+          does nothing: it would navigate away from an unsaved layout. */}
       <div className="exec-card-body flex-1 min-h-0 flex flex-col">{children}</div>
     </section>
   );
@@ -912,28 +959,17 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
 
   const { prefs, setPrefs } = useAttentionPrefs(ready);
 
-  // "Hide test data" (default) — same shared detector the finance surfaces use.
-  const showTestData = useShowTestData();
-  const testText = (s: any): boolean => {
-    if (isTestDataRow(s)) return true;
-    const str = String(s || "");
-    return str.includes(":") && str.split(":").slice(1).some((part: string) => isTestDataRow(part.trim()));
-  };
-  const isTestRow = (r: any) =>
-    testText(r?.name) || testText(r?.title) || isTestDataRow(r?.description) ||
-    testText(r?.message) || isTestDataRow(r?.documentName);
-  const hideTest = <T,>(rows: T[]): T[] => (showTestData ? rows : (rows || []).filter(r => !isTestRow(r)));
-  const tasks = hideTest(tasksRaw || []);
-  const habits = hideTest(habitsRaw || []);
+  const tasks = (tasksRaw || []);
+  const habits = (habitsRaw || []);
   // Canonical window includes pre-today rows for the calendar grid; this tab
   // is today-onward only.
-  const timeline = hideTest((timelineRaw || []).filter((it: any) => String(it?.date || "").slice(0, 10) >= todayStr));
-  const notifications = hideTest(Array.isArray(notificationsRaw) ? notificationsRaw : []);
-  const goals = hideTest(goalsRaw || []);
-  const obligations = hideTest(Array.isArray(obligationsRaw) ? obligationsRaw : []);
-  const trackers = hideTest(Array.isArray(trackersRaw) ? trackersRaw : []);
-  const allBills = dedupeBills(hideTest(enhanced?.financeSnapshot?.upcomingBills || []));
-  const allExpiringDocs = hideTest<any>(enhanced?.expiringDocuments || []);
+  const timeline = ((timelineRaw || []).filter((it: any) => String(it?.date || "").slice(0, 10) >= todayStr));
+  const notifications = (Array.isArray(notificationsRaw) ? notificationsRaw : []);
+  const goals = (goalsRaw || []);
+  const obligations = (Array.isArray(obligationsRaw) ? obligationsRaw : []);
+  const trackers = (Array.isArray(trackersRaw) ? trackersRaw : []);
+  const allBills = dedupeBills((enhanced?.financeSnapshot?.upcomingBills || []));
+  const allExpiringDocs = (enhanced?.expiringDocuments || []);
 
   // STUCK-LOADING DEADLINE (2026-07-16): if any feeding query is still
   // unresolved after 12s, show the Retry banner instead of loading forever.
@@ -1259,7 +1295,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // the timeline (shared/debt-payments-timeline); an elapsed bill date is
   // assumed paid there, so nothing listed is overdue.
   // Test rows hidden and a name-nested duplicate pair collapsed, as before.
-  const billsDueSoon = dedupeBills(hideTest(billsTimeline.upcoming
+  const billsDueSoon = dedupeBills((billsTimeline.upcoming
     .map((r) => ({ id: r.billId, key: r.key, name: r.name, amount: r.amount, daysUntil: r.daysUntil, dueDate: r.date }))));
 
   // Documents
@@ -1582,7 +1618,22 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
       empty: activityItems.length === 0 },
   ];
   // The user's own choice of cards and order (Customize; shared/exec-card-prefs).
-  const { prefs: cardPrefs, boards: execBoards, setBoards: setExecBoards, loaded: cardPrefsLoaded } = useExecCardPrefs(ready);
+  const { prefs: savedCardPrefs, boards: execBoards, setBoards: setExecBoards, loaded: cardPrefsLoaded } = useExecCardPrefs(ready);
+  // Arrange mode: the tab draws a DRAFT of the layout while the controls move
+  // and resize cards; Save writes it as one preference row, Cancel drops it.
+  const arranging = useExecArrangeActive();
+  const [arrangeDraft, setArrangeDraft] = useState<ExecCardPrefs | null>(null);
+  const [arrangeSaving, setArrangeSaving] = useState(false);
+  useEffect(() => {
+    // The draft spells out the order the tab is drawing, so the first move
+    // moves from what is on screen.
+    if (arranging) setArrangeDraft((d) => d ?? { ...savedCardPrefs, order: orderedExecCards(savedCardPrefs) });
+    else setArrangeDraft(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arranging]);
+  // Leaving the tab ends arrange mode without writing.
+  useEffect(() => () => stopExecArrange(), []);
+  const cardPrefs = arranging && arrangeDraft ? arrangeDraft : savedCardPrefs;
   const cardSize = (id: string): ExecCardSize | null => cardPrefs.sizes[id] ?? null;
   const cardOn = (id: string) => isExecCardVisible(cardPrefs, id as ExecCardId) || openedCards.has(id);
   const cardPos = (id: string) => execCardPosition(cardPrefs, id as ExecCardId);
@@ -1596,6 +1647,26 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   const lonelyCards = lonelyMediumCards(
     orderedExecCards(cardPrefs).filter((id) => showCard(id)).map((id) => ({ id, size: execCardSize(cardPrefs, id) })));
   const cardFill = (id: string) => lonelyCards.has(id);
+  const shownCards = orderedExecCards(cardPrefs).filter((id) => showCard(id));
+  const arrangeApi: ArrangeApi | null = arranging && arrangeDraft ? {
+    shown: shownCards,
+    size: (id) => execCardSize(arrangeDraft, id),
+    move: (id, dir) => setArrangeDraft((d) => (d ? moveExecCardAmong(d, id, dir, shownCards) : d)),
+    resize: (id, sz) => setArrangeDraft((d) => (d ? setExecCardSize(d, id, sz) : d)),
+    hide: (id) => setArrangeDraft((d) => (d ? setExecCardVisible(d, id, false) : d)),
+  } : null;
+  const saveArrange = async () => {
+    if (!arrangeDraft) { stopExecArrange(); return; }
+    setArrangeSaving(true);
+    try {
+      await setExecBoards(withActiveExecPrefs(execBoards, arrangeDraft));
+      stopExecArrange();
+    } catch {
+      toast({ title: "Couldn't save the layout", description: "Your arrangement is still here — try Save again.", variant: "destructive" });
+    } finally {
+      setArrangeSaving(false);
+    }
+  };
 
   // Hold the skeleton grid until the enhanced snapshot has landed too: with
   // tasks in and the snapshot still in flight the grid rendered a run of
@@ -1720,7 +1791,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
       {/* Which dashboard is showing (shared/exec-dashboards). Only a switch:
           building and arranging dashboards is the ⋮ menu's Customize. The
           choice is the user's own action and is saved to the account. */}
-      {!feedLoading && execBoards.dashboards.length > 1 && (
+      {!feedLoading && !arranging && execBoards.dashboards.length > 1 && (
         <div className="flex items-center gap-1.5 overflow-x-auto px-0.5 -mt-0.5" role="tablist" aria-label="Dashboards" data-testid="exec-dashboards">
           {execBoards.dashboards.map((d) => {
             const on = d.id === execBoards.active;
@@ -1750,6 +1821,21 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
           {/* exec-grid: rows stretch so both cards in a row are the same
               height, and a trailing odd card spans the full width — no blank
               cell, no black gap under a short card (index.css). */}
+          {arranging && (
+            <div className="sticky top-2 z-20 mb-2 bubble px-3 py-2 flex flex-wrap items-center gap-2 ring-2 ring-primary/40" data-testid="exec-arrange-bar" data-swipe-ignore>
+              <div className="flex-1 min-w-[180px]">
+                <p className="text-[13px] font-bold leading-tight">Arranging your cards</p>
+                <p className="text-[11px] text-muted-foreground leading-tight">‹ › move a card · L M S sets its size · the eye hides it. Nothing is saved until Save.</p>
+              </div>
+              <button type="button" onClick={() => stopExecArrange()} disabled={arrangeSaving}
+                className="rounded-xl border border-border px-3 py-1.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted"
+                data-testid="exec-arrange-cancel">Cancel</button>
+              <button type="button" onClick={saveArrange} disabled={arrangeSaving}
+                className="rounded-xl bg-primary px-3.5 py-1.5 text-[13px] font-bold text-primary-foreground disabled:opacity-60"
+                data-testid="exec-arrange-save">{arrangeSaving ? "Saving…" : "Save"}</button>
+            </div>
+          )}
+          <ArrangeContext.Provider value={arrangeApi}>
           <div className="exec-grid grid grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4 gap-2">
 
             {/* ── Needs Attention ──────────────────────────────────────────── */}
@@ -2376,12 +2462,13 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                 id={`w-${w.id}`} pos={cardPos(cid)} size={cardSize(cid) ?? "medium"} fill={cardFill(cid)}
                 icon={WIDGET_ICON[w.icon]} title={w.title}
                 accent={CARD_ACCENTS.custom} index={9 + i} order={9}>
-                <ExecWidgetBody widget={w} mode={mode} ids={ids} todayISO={todayStr} accent={CARD_ACCENTS.custom} />
+                <ExecWidgetBody widget={w} mode={mode} ids={ids} todayISO={todayStr} accent={CARD_ACCENTS.custom} size={execCardSize(cardPrefs, cid)} />
               </ExecCard>
             );
           })}
 
           </div>
+          </ArrangeContext.Provider>
         </>
       )}
 
@@ -2395,7 +2482,9 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
               </span>
               {hiddenCards.map((id) => (
                 <button key={id} type="button"
-                  onClick={() => setOpenedCards((prev) => new Set(prev).add(id))}
+                  onClick={() => (arranging
+                    ? setArrangeDraft((d) => (d ? setExecCardVisible(d, id, true) : d))
+                    : setOpenedCards((prev) => new Set(prev).add(id)))}
                   className="inline-flex items-center rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                   title={`Show ${execCardTitle(cardPrefs, id)} for now`}
                   data-testid={`exec-hidden-${id}`}>

@@ -21,7 +21,8 @@ export type BuiltInCardId = (typeof EXEC_CARD_IDS)[number];
 /** Any card on the tab: a built-in one, or a custom widget as `w:<widget id>`. */
 export type ExecCardId = BuiltInCardId | `w:${string}`;
 
-export type ExecCardSize = "large" | "medium";
+export type ExecCardSize = engine.CardSize;
+export const EXEC_CARD_SIZES = engine.CARD_SIZES;
 /** The built-in layout: which cards take the full row on a phone. */
 export const DEFAULT_CARD_SIZE: Record<BuiltInCardId, ExecCardSize> = {
   attention: "medium", tasks: "medium", schedule: "large", money: "large",
@@ -102,7 +103,7 @@ export function parseExecCardPrefs(raw: string | null | undefined): ExecCardPref
       ? Array.from(new Set(xs.filter((x): x is ExecCardId => typeof x === "string" && known.has(x)))) : []);
     const sizes: Partial<Record<string, ExecCardSize>> = {};
     if (saved.sizes && typeof saved.sizes === "object") {
-      for (const [id, v] of Object.entries(saved.sizes)) if (known.has(id) && (v === "large" || v === "medium")) sizes[id] = v;
+      for (const [id, v] of Object.entries(saved.sizes)) if (known.has(id) && engine.isCardSize(v)) sizes[id] = v;
     }
     return {
       quiet: typeof saved.quiet === "boolean" ? saved.quiet : DEFAULT_EXEC_CARD_PREFS.quiet,
@@ -201,6 +202,19 @@ export function setExecCardVisible(prefs: ExecCardPrefs, id: ExecCardId, visible
     : prefs.hidden;
   const hidden = visible ? hiddenNow.filter((c) => c !== id) : Array.from(new Set<ExecCardId>([...hiddenNow, id]));
   return { ...prefs, quiet: false, hidden };
+}
+
+/**
+ * Move a card one place among the cards that are ON SCREEN (`shown`, in
+ * order): past any hidden card in between, so every tap visibly moves it.
+ * "top" / "bottom" put it first / last of them.
+ */
+export function moveExecCardAmong(prefs: ExecCardPrefs, id: ExecCardId, to: -1 | 1 | "top" | "bottom", shown: readonly ExecCardId[]): ExecCardPrefs {
+  const at = shown.indexOf(id);
+  if (at < 0) return prefs;
+  const j = to === "top" ? 0 : to === "bottom" ? shown.length - 1 : at + to;
+  if (j < 0 || j >= shown.length || j === at) return prefs;
+  return placeExecCard(prefs, id, orderedExecCards(prefs).indexOf(shown[j]));
 }
 
 /** Medium cards with no partner on a phone's two-column grid (shared/dashboard-engine). */

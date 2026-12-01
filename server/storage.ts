@@ -5,7 +5,6 @@ import { dedupeActivityRows } from "@shared/activity-description";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getUserToday, addDays as tzAddDays, toLocalDateStr, parseLocalDate, localDayOf, DEFAULT_TIMEZONE } from "@shared/timezone";
 import { toMonthlyAmount, sumBillsDueThroughMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "@shared/obligation-windows";
-import { isTestEntity } from "@shared/test-data";
 import { searchCorpus } from "@shared/search-match";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
@@ -25,7 +24,6 @@ import { stripTrackerOwnerSuffix, stripOwnerPossessivePrefix } from "@shared/ent
 import { parseRecurringMeta } from "@shared/recurring-dates";
 import { rulesFromAll, seriesFromDateRules, daysBetweenISO, normalizeEntityDateFields, EXPIRY_RULE_TYPES, isDocumentAttentionRule } from "@shared/date-rules";
 import { prepareProfileFields } from "../shared/registry-fields";
-import { forEnvironment } from "../shared/domain";
 import { mergeFieldWrite } from "../shared/profile-field-identity";
 import { deleteProfileFields } from "@shared/profile-field-identity";
 import { seriesFromEvents, seriesFromIncomes } from "@shared/calendar-adapters";
@@ -293,8 +291,8 @@ export interface IStorage {
   // bootstrap's seed reads + buildNotifications all read unfiltered). The
   // JS passesProfileFilter pass — always the correctness authority — still
   // runs, so results are identical; only the number of round trips changes.
-  getStats(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean; includeTestData?: boolean }): Promise<DashboardStats>;
-  getDashboardEnhanced(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean; includeTestData?: boolean }): Promise<Record<string, unknown>>;
+  getStats(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean }): Promise<DashboardStats>;
+  getDashboardEnhanced(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean }): Promise<Record<string, unknown>>;
 
   // Net-worth snapshots (W4-5)
   takeNetWorthSnapshot(profileIds?: string[]): Promise<Array<{ profileId: string | null; assetsTotal: number; liabilitiesTotal: number; netWorth: number; snapshotDate: string }>>;
@@ -2472,7 +2470,7 @@ export class MemStorage implements IStorage {
   }
 
   // ---- Dashboard ----
-  async getStats(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean; includeTestData?: boolean }): Promise<DashboardStats> {
+  async getStats(filterProfileId?: string, filterProfileIds?: string[], _opts?: { sharedFetches?: boolean }): Promise<DashboardStats> {
     // Build the active filter ID list. Single id collapses to [id]; empty/none = no filter.
     const ids: string[] = filterProfileIds && filterProfileIds.length > 0
       ? filterProfileIds
@@ -2494,15 +2492,13 @@ export class MemStorage implements IStorage {
     const allHabits = Array.from(this.habits.values());
     const allObligations = Array.from(this.obligations.values());
     const allJournal = Array.from(this.journal.values());
-    // Rule 27 + shared/domain/data-environment: test-patterned rows never
-    // enter a total unless opted in; the environment gate applies on top.
-    const includeTestRows = !!opts?.includeTestData;
-    const keep = (row: any) => includeTestRows || !isTestEntity(row);
-    const tasks = forEnvironment(allTasks.filter(t => matchesFilter((t as any).linkedProfiles) && keep(t)), { includeTest: includeTestRows });
-    const expenses = forEnvironment(allExpenses.filter(e => matchesFilter((e as any).linkedProfiles) && keep(e)), { includeTest: includeTestRows });
-    const trackers = forEnvironment(allTrackers.filter(t => matchesFilter((t as any).linkedProfiles)), { includeTest: includeTestRows });
+    // Rule 27: test rows are excluded by the list reads (`is_test`,
+    // shared/test-data.ts), never re-filtered by a total.
+    const tasks = allTasks.filter(t => matchesFilter((t as any).linkedProfiles));
+    const expenses = allExpenses.filter(e => matchesFilter((e as any).linkedProfiles));
+    const trackers = allTrackers.filter(t => matchesFilter((t as any).linkedProfiles));
     const habits = allHabits.filter(h => matchesFilter((h as any).linkedProfiles));
-    const obligations = allObligations.filter(o => matchesFilter((o as any).linkedProfiles) && keep(o));
+    const obligations = allObligations.filter(o => matchesFilter((o as any).linkedProfiles));
     const journalEntries = allJournal.filter(j => matchesFilter((j as any).linkedProfiles));
     const now = new Date();
     const thisMonth = now.getMonth();
@@ -2635,7 +2631,7 @@ export class MemStorage implements IStorage {
   }
 
   // ---- Enhanced Dashboard Data ----
-  async getDashboardEnhanced(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean; includeTestData?: boolean }): Promise<any> {
+  async getDashboardEnhanced(filterProfileId?: string, filterProfileIds?: string[], _opts?: { sharedFetches?: boolean }): Promise<any> {
     const now = new Date();
     const today = getUserToday();
     const thisMonth = now.getMonth();
@@ -2738,7 +2734,7 @@ export class MemStorage implements IStorage {
     }
 
     // Finance snapshot — spending by category this month + upcoming bills
-    const expenses = Array.from(this.expenses.values()).filter(e => matchesFilter((e as any).linkedProfiles) && (opts?.includeTestData || !isTestEntity(e as any)));
+    const expenses = Array.from(this.expenses.values()).filter(e => matchesFilter((e as any).linkedProfiles));
     const monthlyExpenses = expenses.filter(e => {
       const d = new Date(e.date);
       return d.getMonth() === thisMonth && d.getFullYear() === thisYear;

@@ -367,6 +367,10 @@ export default defineConfig({
       'tests/next-important.test.ts',
       'tests/exec-card-prefs.test.ts',
       'tests/exec-widgets.test.ts',
+      'tests/exec-widget-calories-burned.test.ts',
+      'tests/exec-layout-commands.test.ts',
+      'tests/exec-widget-builder-grounding.test.ts',
+      'tests/exec-arrange-and-builder.dom.test.tsx',
       'tests/exec-dashboards.test.ts',
       'tests/exec-customize-dialog.dom.test.tsx',
       // Wellness tab redesign (2026-11-23): the shared dashboard engine, period
@@ -579,6 +583,8 @@ export default defineConfig({
       // Net worth over time, rebuilt from the records (shared/net-worth-history).
       'tests/net-worth-history.test.ts',
       'tests/net-worth-history-route.test.ts',
+      'tests/net-worth-agreement.test.ts',
+      'tests/architecture-guards.test.ts',
       'tests/net-worth-history.dom.test.tsx',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent

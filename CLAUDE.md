@@ -72,6 +72,28 @@ green. After a push to `main`:
   with) → every workflow (`node-version-file`). Change all of them together;
   `tests/ops-guards.test.ts` enforces it.
 
+## Architectural integrity (owner mandate, 2026-12-01)
+
+"Stop treating recurring defects as isolated bugs." A defect is a CATEGORY:
+find its mechanism, every other place it lives (`docs/INTEGRITY_MAP.md` is the
+dependency map: every consumer of every record), move the behaviour into ONE
+module, and add a guard that fails on the pattern anywhere — then add the
+category to `docs/INTEGRITY_REGISTER.md` (root cause, safeguard, guard).
+`tests/architecture-guards.test.ts` fails CI on: name-based test-data
+detection anywhere in the app (AG1), a storage read of a record table that
+skips `deleted_at` but not `is_test` (AG1), a record table read outside the
+storage layer (AG1), an inline `assets - liabilities` outside
+`shared/net-worth.ts` (AG2), and a register entry whose guard or module does
+not exist or does not run (AG3). Quantities shown on several surfaces get an
+AGREEMENT test that drives each surface's own code over a matrix of scopes and
+a lifecycle (`tests/net-worth-agreement.test.ts`).
+**Test data is structural (Rule 27).** Never decide test data from a name.
+A test account is a boundary (`test_accounts`); a test row in a real account
+has `is_test = true` and every storage list read excludes it
+(`.is("deleted_at", null).eq("is_test", false)`). A new storage read of a
+record table carries both filters; a lookup that mirrors a unique index sees
+test rows too (`findTrackerIdByOwnerAndName`).
+
 ## Synchronization rules (user-facing state must never disagree with the data)
 
 1. **One source per value.** An asset's value is `resolveAssetValue`
@@ -267,6 +289,29 @@ green. After a push to `main`:
    or is refused, it writes nothing, and with no model it answers by fixed
    rules (`inferWidgetFromText`). Add a new kind of widget by adding a source
    there, never by letting the model emit markup or queries.
+   **The builder is held to the words** (owner, 2026-12-01: "it's not doing a
+   good enough job"; production had filed "Calories burned" under the Smoke
+   Weight tracker, and "spending and net worth" under trackers). One request
+   can propose up to `MAX_BUILD_CARDS` cards, each with a size, plus the
+   built-in cards that already answer it (`builtins`: net worth is ONLY the
+   Money card, `builtinCardsMentioned`). Every card is GROUNDED
+   (`groundWidget`): a filter that names nothing the person said is dropped,
+   "calories burned" is the workouts-only `caloriesBurned` card (food is
+   never burned), "everything due" is the `agenda` source. Sentences about the
+   cards already there — "make Money large", "move Tasks to the top", "hide
+   Habits" — are read by FIXED rules (`parseLayoutCommands`,
+   `shared/exec-layout-commands.ts`) into actions on the dialog's draft; a
+   phrase naming no existing card is never guessed, it goes to the builder.
+   Sizes are **large / medium / small** (`CARD_SIZES`, the shared engine): a
+   small card is the compact layout at every width (`exec-small`; a custom
+   card draws its headline and first two rows). A custom card leads with its
+   figure as a headline and draws shares as bars (`WidgetRow.bar`).
+   **Arrange mode** (⋮ → Arrange cards, `client/src/lib/exec-arrange.ts`):
+   every card on the tab carries move (‹ ›, stepping over cards not on
+   screen — `moveExecCardAmong`), L / M / S and hide, over a DRAFT the tab
+   draws; card bodies are inert meanwhile; Save writes the one row, Cancel and
+   leaving the tab write nothing (Rule 3). The dashboard chip row is hidden
+   while arranging.
    **Several dashboards, one set of cards** (`shared/exec-dashboards.ts`;
    owner, 2026-11-22: "different customizations for different types of
    executive dashboards"). A dashboard is a named LAYOUT — what shows, order,
@@ -284,7 +329,9 @@ green. After a push to `main`:
    row (`lonelyMediumCards`); do not hand-code per-card "wide" exceptions.
    *Guards:* `tests/executive-sections.test.tsx`, `tests/exec-card-prefs.test.ts`,
    `tests/exec-widgets.test.ts`, `tests/exec-dashboards.test.ts`,
-   `tests/exec-customize-dialog.dom.test.tsx`.
+   `tests/exec-customize-dialog.dom.test.tsx`, `tests/exec-layout-commands.test.ts`,
+   `tests/exec-widget-builder-grounding.test.ts`, `tests/exec-widget-calories-burned.test.ts`,
+   `tests/exec-arrange-and-builder.dom.test.tsx`.
 9. **Ownership has one writer** (`server/ownership-writer.ts`). Profile
    scoping goes through `shared/profile-filter.ts`. Deleting a profile is
    fail-safe: if any cascade step fails, the profile is kept, so no record

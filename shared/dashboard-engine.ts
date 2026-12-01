@@ -17,7 +17,11 @@
 //
 // Pure and deterministic. Pinned by tests/dashboard-engine.test.ts.
 
-export type CardSize = "large" | "medium";
+/** "large" takes the full row; "medium" one column; "small" one column with
+ *  the card's compact layout (its headline and its first rows) at every width. */
+export const CARD_SIZES = ["large", "medium", "small"] as const;
+export type CardSize = (typeof CARD_SIZES)[number];
+export const isCardSize = (v: unknown): v is CardSize => (CARD_SIZES as readonly unknown[]).includes(v);
 
 export const widgetCardId = (widgetId: string): `w:${string}` => `w:${widgetId}`;
 export const isWidgetCardId = (id: string): id is `w:${string}` => id.startsWith("w:");
@@ -90,7 +94,7 @@ export function cleanLayout<Id extends string>(raw: any, known: ReadonlySet<stri
     ? Array.from(new Set(xs.filter((x): x is Id => typeof x === "string" && known.has(x)))) : []);
   const sizes: Partial<Record<string, CardSize>> = {};
   if (raw?.sizes && typeof raw.sizes === "object") {
-    for (const [id, v] of Object.entries(raw.sizes)) if (known.has(id) && (v === "large" || v === "medium")) sizes[id] = v;
+    for (const [id, v] of Object.entries(raw.sizes)) if (known.has(id) && isCardSize(v)) sizes[id] = v;
   }
   return { hidden: ids(raw?.hidden), order: ids(raw?.order), sizes };
 }
