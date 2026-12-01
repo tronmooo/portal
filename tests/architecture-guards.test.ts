@@ -1,0 +1,141 @@
+// Architectural guards (owner mandate, 2026-12-01, §7: "Architectural
+// violations must fail CI"). Each guard turns one CATEGORY of defect into a
+// check over the whole repository, so the category cannot come back in a
+// file nobody thought to test. The categories, their root causes and every
+// other guard that holds one are listed in docs/INTEGRITY_REGISTER.md — and
+// the last guard here keeps that register honest.
+import { describe, it, expect } from "vitest";
+import fs from "fs";
+import path from "path";
+
+const ROOT = path.resolve(__dirname, "..");
+const APP_DIRS = ["server", "client/src", "shared", "api"];
+const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+function walk(dir: string, out: string[] = []): string[] {
+  const abs = path.join(ROOT, dir);
+  if (!fs.existsSync(abs)) return out;
+  for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+    const rel = path.join(dir, e.name);
+    if (e.isDirectory()) { if (e.name !== "node_modules" && e.name !== "dist") walk(rel, out); }
+    else if (/\.(ts|tsx)$/.test(e.name) && !/\.d\.ts$/.test(e.name)) out.push(rel);
+  }
+  return out;
+}
+const APP_FILES = APP_DIRS.flatMap((d) => walk(d));
+/** Source with comments removed, so a guard reads code, not prose about it. */
+function code(rel: string): string {
+  return read(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+}
+
+// The record tables every total reads; they carry `is_test`
+// (migrations/20261201_test_data_structural_flag.sql).
+const RECORD_TABLES = ["profiles", "expenses", "incomes", "tasks", "habits", "trackers", "events", "goals", "documents"];
+const FROM_RE = new RegExp(`\\.from\\(["'\`](${RECORD_TABLES.join("|")})["'\`]\\)`, "g");
+
+describe("AG1 — test data is structural, never a name (Rule 27)", () => {
+  it("no app code decides test data from a name, a fixture prefix or a client toggle", () => {
+    const banned: Array<[RegExp, string]> = [
+      [/\bisTestDataRow\b/, "isTestDataRow (name matching)"],
+      [/\buseShowTestData\b|\bshowTestData\b/, "a per-screen show-test-data toggle"],
+      [/includeTestData=1/, "a query switch that re-admits test rows"],
+      [/__qa|QA_TEST|QAMULTI|EMPTYPROBE|AUDIT\[0-9|__aichat_audit/, "a fixture-name pattern"],
+    ];
+    const hits: string[] = [];
+    for (const f of APP_FILES) {
+      const src = code(f);
+      for (const [re, what] of banned) if (re.test(src)) hits.push(`${f}: ${what}`);
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it("every storage read of a record table that skips deleted rows also skips test rows", () => {
+    const src = read("server/supabase-storage.ts");
+    const misses: string[] = [];
+    let reads = 0;
+    for (const m of src.matchAll(FROM_RE)) {
+      const start = m.index! + m[0].length;
+      const ends = [src.indexOf(";", start), src.indexOf(".then(", start), src.indexOf(".from(", start)].filter((i) => i !== -1);
+      const chunk = src.slice(start, Math.min(...ends));
+      if (!/^\s*\.select\(/.test(chunk)) continue;
+      if (!/\.(is|not)\("deleted_at"/.test(chunk)) continue;
+      reads++;
+      // A lookup that mirrors a unique index must see every row the index
+      // sees, test rows included, or it cannot find the row that collided.
+      const fn = src.slice(Math.max(0, m.index! - 600), m.index!);
+      if (/findTrackerIdByOwnerAndName/.test(fn.slice(fn.lastIndexOf("async ")))) continue;
+      if (!/\.eq\("is_test", false\)/.test(chunk)) misses.push(`line ${src.slice(0, m.index).split("\n").length}: ${m[1]}`);
+    }
+    expect(reads).toBeGreaterThan(30);
+    expect(misses).toEqual([]);
+  });
+
+  it("record tables are read only through the storage layer (no side door around the gate)", () => {
+    const allowed = new Set(["server/supabase-storage.ts", "server/merge-profiles.ts"]);
+    const hits: string[] = [];
+    for (const f of APP_FILES) {
+      if (allowed.has(f)) continue;
+      if (FROM_RE.test(code(f))) hits.push(f);
+      FROM_RE.lastIndex = 0;
+    }
+    expect(hits).toEqual([]);
+    // merge-profiles only WRITES profiles (it re-points links); it never lists them.
+    const merge = code("server/merge-profiles.ts");
+    for (const m of merge.matchAll(FROM_RE)) {
+      const after = merge.slice(m.index! + m[0].length, m.index! + m[0].length + 40);
+      expect(after, `merge-profiles reads ${m[1]}`).not.toMatch(/^\s*\.select\(/);
+    }
+  });
+});
+
+describe("AG2 — one net worth (Rule 1)", () => {
+  it("the assets − liabilities subtraction is written once, in shared/net-worth.ts", () => {
+    const re = /\b\w*(?:assets?|Assets?|AssetValue)\b\s*-\s*\w*(?:[lL]iabilit\w*|[dD]ebt)\b/;
+    const owners = new Set(["shared/net-worth.ts"]);
+    // Arithmetic only: string literals and JSX text ("assets - liabilities"
+    // as a caption) are not a calculation.
+    const arithmetic = (f: string) => code(f)
+      .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""')
+      .replace(/>[^<>{}]*</g, "><");
+    const hits = APP_FILES.filter((f) => !owners.has(f) && re.test(arithmetic(f)));
+    expect(hits).toEqual([]);
+  });
+
+  it("screens draw net worth from the shared functions, not their own walk", () => {
+    for (const f of ["client/src/lib/net-worth-view.ts", "client/src/lib/sheet-functions.ts", "shared/chat-home.ts", "client/src/pages/dashboard.tsx"]) {
+      expect(code(f), f).toMatch(/netWorthFromTotals|balanceSheetFromSnapshot|computeNetWorth/);
+    }
+    expect(code("server/ai-financial-snapshot.ts")).toMatch(/computeNetWorth\(/);
+  });
+});
+
+describe("AG3 — the integrity register is current", () => {
+  const register = read("docs/INTEGRITY_REGISTER.md");
+  const vitestConfig = read("vitest.config.ts");
+
+  it("every guard it names exists and runs in CI", () => {
+    const named = Array.from(new Set(Array.from(register.matchAll(/`(tests\/[\w./-]+\.(?:test|dom\.test)\.tsx?)`/g)).map((m) => m[1])));
+    expect(named.length).toBeGreaterThan(10);
+    const missing = named.filter((t) => !fs.existsSync(path.join(ROOT, t)));
+    expect(missing).toEqual([]);
+    const notRun = named.filter((t) => !vitestConfig.includes(`'${t}'`) && !vitestConfig.includes(`"${t}"`));
+    expect(notRun).toEqual([]);
+  });
+
+  it("every module it names exists", () => {
+    const mods = Array.from(new Set(Array.from(register.matchAll(/`((?:shared|server|client\/src|scripts|migrations)\/[\w./-]+\.(?:ts|tsx|sql))`/g)).map((m) => m[1])));
+    expect(mods.length).toBeGreaterThan(10);
+    expect(mods.filter((m) => !fs.existsSync(path.join(ROOT, m)))).toEqual([]);
+  });
+
+  it("each category has a root cause, a safeguard and a guard", () => {
+    const entries = register.split(/\n### /).slice(1);
+    expect(entries.length).toBeGreaterThanOrEqual(8);
+    for (const e of entries) {
+      const title = e.split("\n")[0];
+      expect(e, title).toMatch(/\*\*Root cause\.\*\*/);
+      expect(e, title).toMatch(/\*\*Safeguard\.\*\*/);
+      expect(e, title).toMatch(/\*\*Guard\.\*\*[^\n]*`tests\//);
+    }
+  });
+});

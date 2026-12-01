@@ -65,11 +65,10 @@ describe("wiring: one rule, one place", () => {
   });
   it("stats and the dashboard snapshot exclude test rows and future-dated spend", () => {
     const storage = read("server/supabase-storage.ts");
-    expect(storage).toMatch(/forEnvironment\(expenseSource\.filter/);
+    // Rule 27: test rows are excluded by the list reads themselves.
+    expect(storage).toMatch(/\.from\("expenses"\)\.select\("\*"\)\.eq\("user_id", this\.userId\)\.is\("deleted_at", null\)\.eq\("is_test", false\)/);
     expect(storage).toMatch(/slice\(0, 10\) <= userTodayStats/);
     expect(storage).toMatch(/slice\(0, 10\) <= userTodayEnh/);
-    const mem = read("server/storage.ts");
-    expect(mem).toMatch(/forEnvironment\(allExpenses\.filter/);
   });
   it("a person's Info fields cannot receive a ticket's due date by the manual door", () => {
     const routes = read("server/routes.ts");

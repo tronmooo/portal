@@ -4,7 +4,6 @@ import { answeredAiUnavailable, isAiUnavailableError } from "./ai-unavailable";
 import express, { type Express, type Request } from "express";
 import { fieldPatchBetween } from "../shared/field-patch";
 import { briefingFacts, briefingFingerprint, reconcileBriefing } from "../shared/dashboard-briefing";
-import { isTestDataRow } from "../shared/test-data";
 import { stampSalvageProvenance } from "@shared/asset-salvage";
 import { resolveProfileTypeForCreate, findDuplicate, dedupRecordFromExpense, dedupRecordFromEvent, dedupRecordFromTask, isObligationFieldKey } from "../shared/domain";
 import { shouldAppendClarifyingQuestion, appendClarifyingQuestion } from "@shared/chat-clarify";
@@ -3354,7 +3353,7 @@ export async function registerRoutes(
       let scopedTasks: any[] = await storage.getTasks();
       if (useFilter) scopedTasks = await filterByProfileScope(scopedTasks, ids, cacheUserKey(req as AuthenticatedRequest, "tasks:"));
       const facts = briefingFacts({
-        tasks: scopedTasks.filter((t: any) => !isTestDataRow(t?.title) && !isTestDataRow(t?.description)),
+        tasks: scopedTasks,
         todaysEvents: enhanced?.todaysEvents,
         upcomingBills: fin?.upcomingBills,
         todayISO,
@@ -4837,11 +4836,9 @@ ${JSON.stringify(ctx, null, 2)}`;
     const profileId = req.query.profileId as string | undefined;
     const filterIds = profileIdsParam ? profileIdsParam.split(",").filter(Boolean) : (profileId ? [profileId] : undefined);
     const userId = cacheUserKey(req as AuthenticatedRequest, "stats:");
-    // Rule 27: synthetic QA rows stay out of every total unless the hidden
-    // "show test data" toggle opted in — the same switch /api/dashboard-enhanced
-    // takes, so the lists it reveals add up to the totals it reveals.
-    const includeTestData = String(req.query.includeTestData || "") === "1";
-    const cacheKey = `stats:${userId}:${filterIds?.join(",") || "all"}${includeTestData ? ":test" : ""}`;
+    // Rule 27: test rows never reach a total — storage reads exclude
+    // `is_test` rows (shared/test-data.ts), so there is no switch here.
+    const cacheKey = `stats:${userId}:${filterIds?.join(",") || "all"}`;
     const cached = await getCachedShared(cacheKey);
     if (cached) return res.json(cached);
     // PERF 2026-05-30: enable per-request memo so getStats's internal ~10
@@ -4850,7 +4847,7 @@ ${JSON.stringify(ctx, null, 2)}`;
     // memo it should match the bootstrap path's ~1.5s.
     try { (storage as any).enableRequestMemo?.(); } catch {}
     // dedupe: concurrent identical requests share one DB query
-    const stats = await dedupe(cacheKey, () => storage.getStats(undefined, filterIds, includeTestData ? { includeTestData } : undefined));
+    const stats = await dedupe(cacheKey, () => storage.getStats(undefined, filterIds));
     try { (storage as any).disableRequestMemo?.(); } catch {}
     // 60-second cache. cacheBustMiddleware drops it synchronously on any mutation
     // (including AI-driven /api/chat and /api/upload paths), so this cannot serve
@@ -4865,17 +4862,14 @@ ${JSON.stringify(ctx, null, 2)}`;
     const profileId = req.query.profileId as string | undefined;
     const filterIds = profileIdsParam ? profileIdsParam.split(",").filter(Boolean) : (profileId ? [profileId] : undefined);
     const userId = cacheUserKey(req as AuthenticatedRequest, "enhanced:");
-    // The hidden "show test data" toggle: the lists it reveals must add up to
-    // the totals it reveals, so the snapshot takes the same switch.
-    const includeTestData = String(req.query.includeTestData || "") === "1";
-    const cacheKey = `enhanced:${userId}:${filterIds?.join(",") || "all"}${includeTestData ? ":test" : ""}`;
+    const cacheKey = `enhanced:${userId}:${filterIds?.join(",") || "all"}`;
     const cached = await getCachedShared(cacheKey);
     if (cached) return res.json(cached);
     // PERF 2026-05-30: same memo treatment as /api/stats so getDashboardEnhanced's
     // internal fanouts share fetched tables.
     try { (storage as any).enableRequestMemo?.(); } catch {}
     // dedupe: concurrent identical requests share one DB query
-    const data = await dedupe(cacheKey, () => storage.getDashboardEnhanced(undefined, filterIds, includeTestData ? { includeTestData } : undefined));
+    const data = await dedupe(cacheKey, () => storage.getDashboardEnhanced(undefined, filterIds));
     try { (storage as any).disableRequestMemo?.(); } catch {}
     // 60-second cache (same rationale as /api/stats above).
     setCache(cacheKey, data, 60 * 1000);

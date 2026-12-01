@@ -33,6 +33,8 @@
 //     change is shown in full however large: a purchase dated inside the
 //     period, a valuation that doubled, a new loan.
 
+import { netWorthFromTotals } from "./net-worth";
+
 export type NetWorthItemKind = "asset" | "liability" | "account";
 export type NetWorthEvidence = "known" | "assumed" | "not-owned";
 export type NetWorthChangeStatus = "ok" | "insufficient-history";
@@ -297,7 +299,7 @@ export function netWorthAt(items: ReadonlyArray<NetWorthItem>, d: string): NetWo
     else hasEvidence = true;
   }
   return {
-    netWorth: assets - liabilities,
+    netWorth: netWorthFromTotals(assets, liabilities),
     assetsTotal: assets,
     liabilitiesTotal: liabilities,
     assumedShare: gross > 0 ? assumed / gross : 0,

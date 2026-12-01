@@ -15,7 +15,6 @@
 // counted them. Neither was "wrong" in isolation; having two derivations at
 // all was the bug.
 
-import { isTestEntity } from "@shared/test-data";
 import { balanceSheetFromSnapshot, type BalanceSheet } from "@shared/net-worth";
 
 export type { BalanceSheet };
@@ -24,10 +23,13 @@ export type { BalanceSheet };
  * Derive the balance sheet from a server `financeSnapshot`.
  *
  * @param snapshot      `enhanced.financeSnapshot`, or undefined while loading.
- * @param showTestData  the user's synthetic-test-data preference.
  * @param fallback      optional pre-resolve rows so a popup isn't blank on the
  *                      first tick. Only consulted when `snapshot` is absent —
  *                      never mixed with server rows.
+ *
+ * No screen filters rows here: test rows never reach the snapshot (Rule 27,
+ * the storage reads exclude `is_test`), so the headline is the server's total
+ * and equals the household view, Finance and the AI chat.
  *
  * Returns all-zero totals when nothing has loaded. Callers MUST distinguish
  * that from a real $0 (see `isNetWorthLoaded`) and show a loading state, so a
@@ -35,18 +37,11 @@ export type { BalanceSheet };
  */
 export function netWorthView(
   snapshot: any,
-  showTestData: boolean,
   fallback?: { assets: any[]; liabilities: any[] },
 ): BalanceSheet {
-  const isHidden = showTestData ? undefined : (row: any) => isTestEntity(row);
-  if (snapshot) return balanceSheetFromSnapshot(snapshot, isHidden);
-  if (!fallback) return balanceSheetFromSnapshot(null, isHidden);
-  // Pre-resolve tick: run the fallback rows through the identical filter +
-  // re-sum path so the shape and the invariant hold either way.
-  return balanceSheetFromSnapshot(
-    { assetBreakdown: fallback.assets, liabilityBreakdown: fallback.liabilities },
-    isHidden,
-  );
+  if (snapshot) return balanceSheetFromSnapshot(snapshot);
+  if (!fallback) return balanceSheetFromSnapshot(null);
+  return balanceSheetFromSnapshot({ assetBreakdown: fallback.assets, liabilityBreakdown: fallback.liabilities });
 }
 
 /** True once the server snapshot has actually landed. */

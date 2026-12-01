@@ -582,6 +582,8 @@ export default defineConfig({
       // Net worth over time, rebuilt from the records (shared/net-worth-history).
       'tests/net-worth-history.test.ts',
       'tests/net-worth-history-route.test.ts',
+      'tests/net-worth-agreement.test.ts',
+      'tests/architecture-guards.test.ts',
       'tests/net-worth-history.dom.test.tsx',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent
