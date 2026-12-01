@@ -13,6 +13,7 @@ import "./ui-records";
 import "./ui-profiles";
 import "./chat-tools";
 import "./api-rest";
+import "./bank-ledger";
 import "./ai-modes";
 import "./chat-doors";
 import "./journey";

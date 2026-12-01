@@ -121,6 +121,7 @@ export default defineConfig({
       'tests/mcp-document-picture.test.ts',
       'tests/mcp-permissions.test.ts',
       'tests/mcp-connections-and-oauth.test.ts',
+      'tests/oauth-token-revoke-mcp-delete-routes.test.ts',
       'tests/mcp-access-scope.test.ts',
       'tests/mcp-connected-apps.dom.test.tsx',
       'tests/mcp-official-client.test.ts',
