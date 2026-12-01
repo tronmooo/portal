@@ -93,6 +93,7 @@ rebuilds it (section 4) whenever a table below changed in the run.
 | 10 | Persistent memory | `s_memory` | Snapshot | One row per notable event of the run, newest first: `{date, kind, title, detail, ref}` with `kind` one of Deployment, Bug found, Decision, Fix, Failed attempt, Incident, Regression test, Test run, Open question. Mirrors what goes in `LEDGER.md`. Keep the newest 40. |
 | 11 | Testing evidence | `s_evidence` | Snapshot | One row per defect found or fixed: expected versus actual, `result` ("fixed <date>, pass on production", "open", "fail"), `source` (scenario · module). |
 | 12 | Coverage gaps | `s_cov_domains`, `s_cov_screens`, `s_untested` | Snapshot | Derived from `docs/WORKFLOW_MATRIX.md` on every rebuild. A run that adds tests regenerates the matrix first (`npx tsx scripts/gen-workflow-matrix.ts`). |
+| 2 | Application integrity → Architectural integrity | `s_arch` | Snapshot | Derived on every rebuild: per concept, the violation count and guard come from the CI ratchet's baseline (`tests/fixtures/single-implementation-baseline.json`, status `enforced` at 0, `ratcheting` above 0); a concept the baseline does not cover yet is `unguarded` with the audit's count. `curated.json` `architecture` rows carry only the work in flight and the next step; a run that fixes violations lowers the baseline in the same change, so the page follows. |
 
 ## 4. Rebuilding the snapshot (the 12 `s_*` datasets)
 
@@ -114,9 +115,9 @@ the run:
 3. Uploads it to the dashboard: Artifact tool, `action: publish`,
    `url` = the dashboard, `file_path` = the file, `asset: true`. The result
    gives a `/_blob/<id>` url.
-4. One `ArtifactData batch` of 12 `update`s, one per dataset `s_features`,
+4. One `ArtifactData batch` of 13 `update`s, one per dataset `s_features`,
    `s_sync`, `s_queue`, `s_memory`, `s_ci`, `s_prs`, `s_evidence`,
-   `s_scenarios`, `s_deps`, `s_cov_domains`, `s_cov_screens`, `s_untested`:
+   `s_scenarios`, `s_deps`, `s_cov_domains`, `s_cov_screens`, `s_untested`, `s_arch`:
    `{source: {url: "<new /_blob url>"}, updated: {at: <now>, by: "hourly run <id>"}}`,
    each pinned with the version it was read at. Use `update`, never `set`: a
    set drops fields the page owns.

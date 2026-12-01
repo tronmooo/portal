@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyVerifications, build, productionRunRows, parseWorkflowMatrix, TABLE_COLUMNS, validate } from "../scripts/autonomy/dashboard-snapshot";
+import { applyVerifications, build, buildArchitecture, productionRunRows, parseWorkflowMatrix, TABLE_COLUMNS, validate } from "../scripts/autonomy/dashboard-snapshot";
 
 const root = path.resolve(__dirname, "..");
 const matrix = readFileSync(path.join(root, "docs/WORKFLOW_MATRIX.md"), "utf8");
@@ -139,5 +139,32 @@ describe("production's runs reach the release gates (review of PR 132)", () => {
       { feature: "Habit streaks", area: "Habits", status: "verified", verified_at: "2026-12-01T10:00:00Z" },
     ]);
     expect(s.sync.rows[0].status).toBe("broken");
+  });
+});
+
+describe("architecture table (owner's integrity mandate, 2026-12-01)", () => {
+  const curated = [
+    { concept: "net-worth", canonical: "a#b", guard: "", violations: 19, status: "unguarded", source: "audit", work: "queued", next_step: "delete client walks" },
+    { concept: "navigation", canonical: "routes", guard: "", violations: 0, status: "unguarded", source: "audit", work: "audit running", next_step: "guard" },
+  ];
+  it("without the CI baseline every concept is unguarded with the audit's count", () => {
+    const t = buildArchitecture(curated, null);
+    expect(t.rows.map((r) => [r.concept, r.status, r.source, r.violations])).toEqual([
+      ["net-worth", "unguarded", "audit", 19],
+      ["navigation", "unguarded", "audit", 0],
+    ]);
+    expect(t.meta.find((m) => m.label === "Concepts enforced by CI")?.value).toBe("0 of 2");
+  });
+  it("the baseline's violation list decides count, guard and status; curated keeps the work in flight", () => {
+    const t = buildArchitecture(curated, {
+      "net-worth": { canonical: "server#balanceSheetLines", guard: "single-implementation-register", violations: [{ file: "x.tsx", match: "computeNetWorth(" }, { file: "y.ts", match: "reduce" }] },
+      "cache-keys": { guard: "g", violations: [] },
+    });
+    const nw = t.rows.find((r) => r.concept === "net-worth")!;
+    expect(nw).toMatchObject({ violations: 2, status: "ratcheting", source: "ci baseline", guard: "single-implementation-register", canonical: "server#balanceSheetLines", work: "queued" });
+    expect(t.rows.find((r) => r.concept === "cache-keys")).toMatchObject({ violations: 0, status: "enforced" });
+    expect(t.rows.find((r) => r.concept === "navigation")).toMatchObject({ status: "unguarded" });
+    expect(t.meta.find((m) => m.label === "Open violations")?.value).toBe("2");
+    validate({ ...build({ root: path.resolve(__dirname, ".."), github: false }).snapshot, architecture: t } as any);
   });
 });

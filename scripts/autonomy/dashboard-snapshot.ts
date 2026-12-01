@@ -39,6 +39,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
   coverage_domains: ["domain", "write_routes", "write_untested", "write_not_on_deployed", "read_routes", "chat_tools", "chat_write_not_on_deployed"],
   coverage_screens: ["page", "routes", "desktop_checks", "touch_checks", "jsdom_tests"],
   untested_routes: ["domain", "route", "screen_calls_it"],
+  architecture: ["concept", "canonical", "guard", "violations", "status", "source", "work", "next_step"],
 };
 
 /** Allowed values where the page colors, counts or filters by value (its <select> lists). */
@@ -49,6 +50,7 @@ export const ALLOWED: Record<string, Record<string, string[]>> = {
   queue: { priority: ["P0", "P1", "P2", "P3"], kind: ["SQL", "Regression", "Bug", "Reliability", "Incomplete", "Security", "Performance", "Coverage", "Cleanup"] },
   memory_log: { kind: ["Deployment", "Bug found", "Decision", "Fix", "Failed attempt", "Incident", "Regression test", "Test run", "Open question"] },
   scenarios: { result: ["pass", "fail", "incomplete", "skipped"] },
+  architecture: { status: ["enforced", "ratcheting", "unguarded"], source: ["ci baseline", "audit"] },
 };
 
 const cell = (s: string) => s.trim().replace(/^\*\*(.*)\*\*$/, "$1").replace(/`/g, "").trim();
@@ -297,6 +299,66 @@ export function applyVerifications(snapshot: Record<string, unknown>, ledger: Ve
   return changed;
 }
 
+type BaselineEntry = { canonical?: string; guard?: string; violations?: { file: string; match?: string }[] };
+
+/**
+ * The architecture table: one row per concept that must have ONE
+ * implementation (docs/INTEGRITY_REGISTER.md). Where the CI ratchet's baseline
+ * (tests/fixtures/single-implementation-baseline.json) knows a concept, its
+ * violation count and guard come from that file and the status is derived:
+ * no violations left = "enforced", some = "ratcheting" (CI fails on any new
+ * one). Concepts only the audit knows are "unguarded" with the audit's count.
+ * Curated rows contribute only what no file can: the work in flight and the
+ * next step.
+ */
+export function buildArchitecture(curatedRows: Row[], baseline: Record<string, BaselineEntry> | null): Table {
+  const byConcept = new Map<string, Row>();
+  for (const r of curatedRows) byConcept.set(String(r.concept), { ...r });
+  if (baseline) {
+    for (const [concept, b] of Object.entries(baseline)) {
+      const prev = byConcept.get(concept) ?? { concept, work: "", next_step: "" };
+      const n = Array.isArray(b?.violations) ? b.violations.length : 0;
+      byConcept.set(concept, {
+        ...prev,
+        concept,
+        canonical: b?.canonical ?? prev.canonical ?? "",
+        guard: b?.guard ?? prev.guard ?? "",
+        violations: n,
+        status: n === 0 ? "enforced" : "ratcheting",
+        source: "ci baseline",
+      });
+    }
+  }
+  const rows = [...byConcept.values()].map((r) => ({
+    concept: r.concept ?? "",
+    canonical: r.canonical ?? "",
+    guard: r.guard ?? "",
+    violations: Number(r.violations ?? 0),
+    status: r.source === "ci baseline" ? r.status : "unguarded",
+    source: r.source === "ci baseline" ? "ci baseline" : "audit",
+    work: r.work ?? "",
+    next_step: r.next_step ?? "",
+  }));
+  rows.sort((a, b) => (b.violations as number) - (a.violations as number));
+  const total = rows.reduce((n, r) => n + (r.violations as number), 0);
+  return {
+    rows,
+    meta: [
+      { label: "Open violations", value: String(total) },
+      { label: "Concepts enforced by CI", value: `${rows.filter((r) => r.status !== "unguarded").length} of ${rows.length}` },
+      { label: "Baseline file", value: baseline ? "tests/fixtures/single-implementation-baseline.json" : "not merged yet (audit counts)" },
+    ],
+  };
+}
+
+function readBaseline(root: string): Record<string, BaselineEntry> | null {
+  try {
+    return JSON.parse(readFileSync(path.join(root, "tests/fixtures/single-implementation-baseline.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 export function build(opts: { root: string; github: boolean; now?: string; verifications?: Verification[] }): { snapshot: Record<string, unknown>; notes: string[] } {
   const now = opts.now ?? new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const curated = JSON.parse(readFileSync(path.join(opts.root, "docs/autonomy/dashboard/curated.json"), "utf8"));
@@ -318,8 +380,10 @@ export function build(opts: { root: string; github: boolean; now?: string; verif
   }
   const snapshot: Record<string, unknown> = { _snapshot_at: now };
   for (const t of Object.keys(TABLE_COLUMNS)) {
+    if (t === "architecture") continue;
     snapshot[t] = (matrix as any)[t] ?? (github as any)[t] ?? structuredClone(curated[t]);
   }
+  snapshot.architecture = buildArchitecture(curated.architecture?.rows ?? [], readBaseline(opts.root));
   if (opts.verifications?.length) {
     for (const c of applyVerifications(snapshot, opts.verifications)) notes.push(`ledger: ${c}`);
   }
