@@ -72,6 +72,28 @@ green. After a push to `main`:
   with) → every workflow (`node-version-file`). Change all of them together;
   `tests/ops-guards.test.ts` enforces it.
 
+## Architectural integrity (owner mandate, 2026-12-01)
+
+"Stop treating recurring defects as isolated bugs." A defect is a CATEGORY:
+find its mechanism, every other place it lives (`docs/INTEGRITY_MAP.md` is the
+dependency map: every consumer of every record), move the behaviour into ONE
+module, and add a guard that fails on the pattern anywhere — then add the
+category to `docs/INTEGRITY_REGISTER.md` (root cause, safeguard, guard).
+`tests/architecture-guards.test.ts` fails CI on: name-based test-data
+detection anywhere in the app (AG1), a storage read of a record table that
+skips `deleted_at` but not `is_test` (AG1), a record table read outside the
+storage layer (AG1), an inline `assets - liabilities` outside
+`shared/net-worth.ts` (AG2), and a register entry whose guard or module does
+not exist or does not run (AG3). Quantities shown on several surfaces get an
+AGREEMENT test that drives each surface's own code over a matrix of scopes and
+a lifecycle (`tests/net-worth-agreement.test.ts`).
+**Test data is structural (Rule 27).** Never decide test data from a name.
+A test account is a boundary (`test_accounts`); a test row in a real account
+has `is_test = true` and every storage list read excludes it
+(`.is("deleted_at", null).eq("is_test", false)`). A new storage read of a
+record table carries both filters; a lookup that mirrors a unique index sees
+test rows too (`findTrackerIdByOwnerAndName`).
+
 ## Synchronization rules (user-facing state must never disagree with the data)
 
 1. **One source per value.** An asset's value is `resolveAssetValue`

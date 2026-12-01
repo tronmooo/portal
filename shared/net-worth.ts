@@ -166,6 +166,17 @@ export function isProfileInNetWorthScope(
 // still included it. Both now call this, so the headline is BY CONSTRUCTION
 // the sum of the visible rows.
 
+/**
+ * Net worth from an asset total and a liability total (both positive
+ * magnitudes). The ONE place the subtraction is written: every screen that
+ * shows a net worth from totals calls this, so a sign convention or rounding
+ * rule changes everywhere at once. tests/architecture-guards.test.ts fails on
+ * an inline `assets - liabilities` anywhere else.
+ */
+export function netWorthFromTotals(assets: number, liabilities: number): number {
+  return (Number(assets) || 0) - (Number(liabilities) || 0);
+}
+
 export interface BalanceSheet {
   assets: any[];
   liabilities: any[];
@@ -199,7 +210,7 @@ export function balanceSheetFromSnapshot(
   const liabilities = isHidden ? rawLiabilities.filter((r: any) => !isHidden(r)) : rawLiabilities;
   const totalAssets = assets.reduce((s: number, r: any) => s + (Number(r?.value) || 0), 0);
   const totalLiabilities = liabilities.reduce((s: number, r: any) => s + (Number(r?.value) || 0), 0);
-  return { assets, liabilities, totalAssets, totalLiabilities, netWorth: totalAssets - totalLiabilities };
+  return { assets, liabilities, totalAssets, totalLiabilities, netWorth: netWorthFromTotals(totalAssets, totalLiabilities) };
 }
 
 // ----- Ownership shares -----

@@ -32,8 +32,6 @@ import type { DashboardStats, Tracker } from "@shared/schema";
 import { MetricCard } from "@/components/ui/metric-card";
 import { formatMoneyRound } from "@/lib/format";
 import { countTasksByDay } from "@shared/task-counts";
-import { isTestDataRow } from "@shared/test-data";
-import { useShowTestData } from "@/lib/showTestData";
 import { HUB_TABS } from "./hub-routes";
 import { Wallet, ArrowLeftRight, HeartPulse, Flame, CheckCircle2, FileText, ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -158,7 +156,6 @@ export function HubKpiStrip() {
     staleTime: 30_000,
     placeholderData: undefined,
   });
-  const showTestData = useShowTestData();
   const { data: trackers, isPending: trackersPending } = useQuery<Tracker[]>({
     queryKey: ["/api/trackers", mode, ...ids],
     queryFn: () => apiRequest("GET", `/api/trackers${param}`).then(r => r.json()),
@@ -240,11 +237,10 @@ export function HubKpiStrip() {
 
   const taskCounts = useMemo(() => {
     if (!Array.isArray(tasksRaw)) return null;
-    // "Hide test data" (default) — the card hides the same rows.
-    const rows = showTestData ? tasksRaw : tasksRaw.filter((t: any) => !isTestDataRow(t?.title) && !isTestDataRow(t?.description));
+    const rows = tasksRaw;
     const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE });
     return countTasksByDay(rows, todayStr, BROWSER_TIMEZONE);
-  }, [tasksRaw, showTestData]);
+  }, [tasksRaw]);
   // Remaining = every open task (dated or not), exactly the card's "Remaining".
   const tasksDue = taskCounts
     ? taskCounts.overdue + taskCounts.dueToday + taskCounts.upcoming + taskCounts.undated
