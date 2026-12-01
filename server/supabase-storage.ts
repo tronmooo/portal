@@ -97,7 +97,7 @@ import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/leg
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
 import { trackerIdentityKey } from "../shared/tracker-identity";
 import { seriesFromEvents, seriesFromIncomes } from "../shared/calendar-adapters";
-import { reconstructNetWorthBaseline, acquisitionDateOf, previousMonthEnd, type BaselineItem } from "../shared/net-worth-change";
+import { monthlyNetWorthBaseline, netWorthBaselineItems } from "../shared/net-worth-change";
 import { rulesFromAll, seriesFromDateRules, daysBetweenISO, normalizeEntityDateFields, EXPIRY_RULE_TYPES, isDocumentAttentionRule, documentExpirationDate } from "../shared/date-rules";
 import { deleteProfileFields, mergeFieldWrite } from "../shared/profile-field-identity";
 import { generateSeriesOccurrences } from "../shared/calendar-occurrences";
@@ -8662,39 +8662,18 @@ export class SupabaseStorage implements IStorage {
     // against (shared/net-worth-change): the last snapshot row before the 1st
     // of this month — never a rolling 30-days-ago row, which made whatever one
     // day's valuation said the baseline. The row is corrected for items
-    // entered after it was written (net of what it counted that has since been
-    // deleted, so a re-entered house is not counted twice); with no row that
-    // old the items' own values at the month end are used. QA 2026-09-18
+    // entered after it was written; with no row that old the items' own values
+    // at the month end are used (monthlyNetWorthBaseline). QA 2026-09-18
     // F-10: the snapshot table was two days old and half-populated, so a
-    // $1.6M household read "↑ $1,488,253 this month". 2026-11-30: re-created
-    // records on top of a row that held them read "▼75.0% this month".
+    // $1.6M household read "↑ $1,488,253 this month".
     const netWorthBaseline = await (async () => {
       try {
-        const cutoff = previousMonthEnd(today);
         const [storedRows, histories] = await Promise.all([
-          this.getNetWorthHistory(noFilterBreak ? undefined : fpIds, 75).catch(() => [] as Array<{ snapshotDate: string; netWorth: number; assetsTotal?: number; liabilitiesTotal?: number }>),
+          this.getNetWorthHistory(noFilterBreak ? undefined : fpIds, 75).catch(() => [] as Array<{ snapshotDate: string; netWorth: number }>),
           this.listAssetValuationHistories().catch(() => ({} as Record<string, Array<{ valuedAt: string; value: number | null }>>)),
         ]);
-        const onOrBefore = storedRows.filter(r => String(r.snapshotDate).slice(0, 10) <= cutoff)
-          .sort((a, b) => String(a.snapshotDate).localeCompare(String(b.snapshotDate)));
-        const storedRow = onOrBefore.length > 0 ? onOrBefore[onOrBefore.length - 1] : null;
-        const byId = new Map(allProfiles.map(p => [p.id, p] as const));
-        const items: BaselineItem[] = [
-          ...assetBreakdown.map(row => {
-            const p: any = byId.get(row.id);
-            return {
-              value: row.value, sign: 1 as const,
-              createdAt: p?.createdAt ?? null,
-              acquiredOn: acquisitionDateOf(p?.fields),
-              history: (histories[row.id] || []).map(h => ({ date: h.valuedAt, value: h.value == null ? null : h.value * row.share / 100 })),
-            };
-          }),
-          ...liabilityBreakdown.map(row => {
-            const p: any = byId.get(row.id);
-            return { value: row.value, sign: -1 as const, createdAt: p?.createdAt ?? null, acquiredOn: acquisitionDateOf(p?.fields) };
-          }),
-        ];
-        return reconstructNetWorthBaseline(items, cutoff, storedRow);
+        const items = netWorthBaselineItems(assetBreakdown, liabilityBreakdown, allProfiles, histories);
+        return monthlyNetWorthBaseline(items, storedRows, today);
       } catch { return null; }
     })();
 

@@ -27,13 +27,15 @@
 //     month-end baseline from the items themselves: an item with no value
 //     recorded before the cutoff counts at its first known value (not 0), and
 //     only an item whose acquisition date falls inside the window is genuinely
-//     new money. A row that counted MORE than the items it knew about counted
-//     things since deleted; items entered afterwards first fill that gap (they
-//     are usually the same things entered again), so a deleted-and-re-added
-//     house is never counted twice. (2026-11-30, smoke account: the house, car
-//     and mortgage were re-created after the Oct 31 row, which already held
-//     them; the baseline read $700,000 against $175,000 — "▼75.0% this
-//     month".) The server ships that figure as
+//     new money.
+//     KNOWN LIMIT: a record deleted and entered again after the row is
+//     counted twice (the row held the old copy, the new copy is "entered
+//     after"), until the next month-end row. Profiles are hard-deleted, so
+//     nothing can tell the copy from a new item, and the row's totals cannot
+//     tell "deleted" from "its value changed" (a debt paid down, a balance
+//     moved). (2026-11-30, smoke account: the house, car and mortgage were
+//     re-created after the Oct 31 row; the baseline read $700,000 against
+//     $175,000 — "▼75.0% this month".) The server ships that figure as
 //     financeSnapshot.netWorthBaseline and every surface passes it here.
 //     (QA 2026-09-18 F-10: a $1.6M household of long-held assets read
 //     "↑ $1,488,253 this month"; a $75 profile read "↑ $75 this month".)
@@ -143,46 +145,77 @@ export function itemValueAt(item: BaselineItem, cutoff: string): number {
 export function reconstructNetWorthBaseline(
   items: ReadonlyArray<BaselineItem>,
   cutoff: string,
-  storedRow?: { snapshotDate: string; netWorth: number; assetsTotal?: number | null; liabilitiesTotal?: number | null } | null,
+  storedRow?: { snapshotDate: string; netWorth: number } | null,
 ): NetWorthBaseline | null {
   if (!DAY_RE.test(cutoff)) return null;
   const storedDay = storedRow ? dayOf(storedRow.snapshotDate) : null;
   const stored = storedRow && storedDay && Number.isFinite(Number(storedRow.netWorth))
     ? { snapshotDate: storedDay, netWorth: Number(storedRow.netWorth) }
     : null;
-  if (!stored) {
-    let total = 0;
-    for (const item of items) total += (item.sign === -1 ? -1 : 1) * itemValueAt(item, cutoff);
-    return { date: cutoff, netWorth: total, reconstructed: true };
-  }
-  // Per side (assets +1, debts −1): what the items the row already knew were
-  // worth that day, and what was entered after it.
-  const known: Record<string, number> = { "1": 0, "-1": 0 };
-  const added: Record<string, number> = { "1": 0, "-1": 0 };
+  let total = stored ? stored.netWorth : 0;
+  let added = 0;
   for (const item of items) {
     const sign = item.sign === -1 ? -1 : 1;
-    const entered = dayOf(item.createdAt);
-    const v = itemValueAt(item, stored.snapshotDate);
-    // Entered on or before the row's day (or entry day unknown) → the row
-    // already counted it.
-    if (!entered || entered <= stored.snapshotDate) known[sign] += v;
-    else added[sign] += v;
+    if (stored) {
+      const entered = dayOf(item.createdAt);
+      // Entered on or before the row's day (or entry day unknown) → the row
+      // already counted it.
+      if (!entered || entered <= stored.snapshotDate) continue;
+    }
+    const v = itemValueAt(item, stored ? stored.snapshotDate : cutoff);
+    if (v === 0) continue;
+    total += sign * v;
+    added++;
   }
-  // What the row counted beyond the items it knew is things since deleted; an
-  // item entered later fills that gap first. A row without per-side totals
-  // (an older caller) offsets nothing, as before.
-  const addFor = (sign: 1 | -1, storedTotal: number | null | undefined): number => {
-    const t = storedTotal == null ? NaN : Number(storedTotal);
-    const unexplained = Number.isFinite(t) ? Math.max(0, t - known[sign]) : 0;
-    return Math.max(0, added[sign] - unexplained);
-  };
-  const addAssets = addFor(1, storedRow?.assetsTotal);
-  const addDebts = addFor(-1, storedRow?.liabilitiesTotal);
-  return {
-    date: stored.snapshotDate,
-    netWorth: stored.netWorth + addAssets - addDebts,
-    reconstructed: addAssets !== 0 || addDebts !== 0,
-  };
+  return { date: stored ? stored.snapshotDate : cutoff, netWorth: total, reconstructed: !stored || added > 0 };
+}
+
+/**
+ * The finance snapshot's balance-sheet rows as baseline items: share-applied
+ * values, entry and acquisition days from the profile, an asset's valuation
+ * history scaled by the same share.
+ */
+export function netWorthBaselineItems(
+  assetRows: ReadonlyArray<{ id: string; value: number; share: number }>,
+  liabilityRows: ReadonlyArray<{ id: string; value: number }>,
+  profiles: ReadonlyArray<{ id: string; createdAt?: any; fields?: any }>,
+  histories: Record<string, ReadonlyArray<{ valuedAt: string; value: number | null }>>,
+): BaselineItem[] {
+  const byId = new Map(profiles.map((p) => [p.id, p] as const));
+  return [
+    ...assetRows.map((row) => {
+      const p: any = byId.get(row.id);
+      return {
+        value: row.value, sign: 1 as const,
+        createdAt: p?.createdAt ?? null,
+        acquiredOn: acquisitionDateOf(p?.fields),
+        history: (histories[row.id] || []).map((h) => ({ date: h.valuedAt, value: h.value == null ? null : h.value * row.share / 100 })),
+      };
+    }),
+    ...liabilityRows.map((row) => {
+      const p: any = byId.get(row.id);
+      return { value: row.value, sign: -1 as const, createdAt: p?.createdAt ?? null, acquiredOn: acquisitionDateOf(p?.fields) };
+    }),
+  ];
+}
+
+/**
+ * The monthly baseline the server ships as financeSnapshot.netWorthBaseline:
+ * the last stored row on or before the end of the previous month, corrected
+ * for items entered after it; with no such row, the items at the month end.
+ * `rows` may be in any order.
+ */
+export function monthlyNetWorthBaseline(
+  items: ReadonlyArray<BaselineItem>,
+  rows: ReadonlyArray<{ snapshotDate: string; netWorth: number }>,
+  todayISO: string,
+): NetWorthBaseline | null {
+  if (!DAY_RE.test(todayISO)) return null;
+  const cutoff = previousMonthEnd(todayISO);
+  const onOrBefore = rows
+    .filter((r) => { const d = dayOf(r.snapshotDate); return !!d && d <= cutoff; })
+    .sort((a, b) => String(a.snapshotDate).localeCompare(String(b.snapshotDate)));
+  return reconstructNetWorthBaseline(items, cutoff, onOrBefore.length > 0 ? onOrBefore[onOrBefore.length - 1] : null);
 }
 
 /** "Sep 3" for a YYYY-MM-DD — a calendar day, never an instant. */
