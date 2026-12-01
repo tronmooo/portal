@@ -60,7 +60,8 @@ import { registerMcpRoutes } from "./mcp-routes";
 import { MCP_CONNECTIONS_PREF } from "@shared/mcp-connections";
 import { forgetVersions, keepVersionBeforeWrite, readRecordText } from "./content-versions";
 import { writeFromStoredRow } from "./stored-row-write";
-import { setIncomeStatus, setIncomeTerms, recordIncomeReceived, setIncomePayment, setIncomeLinks, matchIncomeDeposit } from "./income-sources";
+import { setIncomeStatus, setIncomeTerms, recordIncomeReceived, setIncomePayment, setIncomeLinks, matchIncomeDeposit, termsPatch } from "./income-sources";
+import { withIncomeLinks } from "@shared/income-status";
 import { paymentExpensesOf, withDeletedSourceTag } from "@shared/deleted-source";
 
 // 60 writes a minute per user. A test stack that is NOT production may raise
@@ -11992,6 +11993,35 @@ No emojis. No prose outside the JSON.`,
       req.body.frequency = normalizeIncomeFrequency(req.body.frequency);
     }
     applyActiveProfileScope(req, req.body);
+    // Pay terms and links in the same request as the source (the Add Income
+    // form): a yearly salary or an hourly rate cuts each payment from the
+    // schedule, "it varies" marks an estimate, and the account / linked
+    // records must be the person's own — the same rules as the source page
+    // (server/income-sources termsPatch / setIncomeLinks).
+    {
+      const terms = req.body.terms && typeof req.body.terms === "object" ? req.body.terms : null;
+      const links = req.body.links && typeof req.body.links === "object" ? req.body.links : null;
+      delete req.body.terms; delete req.body.links;
+      let tags: string[] = Array.isArray(req.body.tags) ? req.body.tags.map(String) : [];
+      if (terms) {
+        const t = termsPatch({ tags, frequency: req.body.frequency ?? "monthly" } as any, {
+          annual: terms.annual, hourlyRate: terms.hourlyRate, hoursPerWeek: terms.hoursPerWeek,
+          variable: terms.variable, kind: terms.kind,
+        });
+        if (!t.ok) return res.status(400).json({ error: t.error });
+        if (t.patch.amount !== undefined) req.body.amount = t.patch.amount;
+        if (t.patch.tags) tags = t.patch.tags as string[];
+      }
+      if (links) {
+        const profiles = await storage.getProfiles();
+        const accountId = links.accountId ? String(links.accountId) : null;
+        if (accountId && !profiles.some((p: any) => p.id === accountId && p.type === "account")) return res.status(400).json({ error: "accountId must be one of your accounts" });
+        const linkIds = Array.isArray(links.linkIds) ? links.linkIds.map(String).filter(Boolean) : [];
+        if (linkIds.some((l: string) => !profiles.some((p: any) => p.id === l))) return res.status(400).json({ error: "linkIds must name your own records" });
+        tags = withIncomeLinks(tags, { accountId, linkIds });
+      }
+      if (terms || links) req.body.tags = tags;
+    }
     const allowDuplicateIncome = req.body.allowDuplicate === true;
     delete req.body.allowDuplicate;
     // The same gate expenses / tasks / events run. Without it a string `tags`,

@@ -134,6 +134,27 @@ describe("routes and bank deposits", () => {
     expect((await h.api("POST", "/api/incomes/inc-acme/payments/2026-11-20", { action: "explode" })).status).toBe(400);
   });
 
+  it("adding income by hand: a yearly salary, an hourly rate, 'varies', the account and the source it comes from, in one request", async () => {
+    const r = await h.api("POST", "/api/incomes", {
+      description: "Northwind Logistics", amount: 105000, frequency: "biweekly", category: "salary", date: "2026-12-04",
+      terms: { annual: 105000 }, links: { accountId: "acct-1", linkIds: ["car-1"] },
+    });
+    expect(r.status).toBe(201);
+    const row = h.db.incomes.find((i) => i.description === "Northwind Logistics");
+    expect(row.amount).toBe(4038.46);
+    expect(row.tags).toEqual(expect.arrayContaining(["income-annual:105000", "income-account:acct-1", "income-link:car-1"]));
+    const hourly = await h.api("POST", "/api/incomes", {
+      description: "Weekend shifts", amount: 25, frequency: "weekly", date: "2026-12-05", terms: { hourlyRate: 25, hoursPerWeek: 16, variable: true },
+    });
+    expect(hourly.status).toBe(201);
+    const hrow = h.db.incomes.find((i) => i.description === "Weekend shifts");
+    expect(hrow.amount).toBe(400);
+    expect(hrow.tags).toEqual(expect.arrayContaining(["income-hourly:25x16", "income-variable"]));
+    // A yearly salary paid "once" has no schedule to cut it by; an account that is not one is refused.
+    expect((await h.api("POST", "/api/incomes", { description: "Bad", amount: 5000, frequency: "once", terms: { annual: 5000 } })).status).toBe(400);
+    expect((await h.api("POST", "/api/incomes", { description: "Bad", amount: 50, frequency: "monthly", links: { accountId: "car-1" } })).status).toBe(400);
+  });
+
   it("links: an account must be an account, a link must be a record on file", async () => {
     expect((await h.api("POST", "/api/incomes/inc-acme/links", { accountId: "car-1" })).status).toBe(400);
     expect((await h.api("POST", "/api/incomes/inc-acme/links", { linkIds: ["nope"] })).status).toBe(400);
