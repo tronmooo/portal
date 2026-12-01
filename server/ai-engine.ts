@@ -314,6 +314,7 @@ import {
 } from "@shared/estimation-engine";
 import { stripOwnerPossessivePrefix, stripLeadingDeterminer, extractOwnerPossessive, detectPossessiveOwner, looksLikeObjectPhrase, suggestObjectProfileType } from "@shared/entity-naming";
 import { resolveTrackerUnit } from "@shared/tracker-units";
+import { entryCardValues } from "@shared/entry-card-values";
 import { classifyFitnessActivity, isCalorieBearingActivity, calorieContextForOwner } from "@shared/fitness-metrics";
 import { isInScope, ownerCandidatesForProfile, selfIdsFrom } from "@shared/scope";
 import { toMonthlyAmount, sumMonthlyIncomeNow, findDuplicatePaycheck } from "@shared/obligation-windows";
@@ -7951,7 +7952,14 @@ async function detailCandidates(kind: DetailEntityType): Promise<Array<{ id: str
 
 export async function executeTool(name: string, input: any, userId?: string): Promise<any> {
   try {
-    return await executeToolInner(name, input, userId);
+    const out = await executeToolInner(name, input, userId);
+    // The chat card shows (and its Edit form edits) the entry as STORED, not
+    // the model's input: shared/entry-card-values.
+    if (name === "log_tracker_entry" && out && typeof out === "object" && !(out as any)._displayData?.values) {
+      const stored = entryCardValues(out);
+      if (stored) (out as any)._displayData = { ...((out as any)._displayData || {}), values: stored };
+    }
+    return out;
   } catch (e: any) {
     if (e instanceof AmbiguousProfileError) return { error: e.message, candidates: e.matches.slice(0, 5).map((m: any) => ({ id: m.id, name: m.name, type: m.type })) };
     throw e;
@@ -10350,7 +10358,9 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const autoTrackerPayload = validateAiPayload(insertTrackerSchema, {
         name: trackerDisplayName,
         category: autoCategory,
-        fields: Object.keys(input.values || {}).filter(k => k !== '_notes').map(k => ({
+        // Reserved keys (`_notes`, `_enrichment`) are metadata, never a field:
+        // a new "Walk the Dog" tracker was born with an "_enrichment" field.
+        fields: Object.keys(input.values || {}).filter(k => !k.startsWith('_')).map(k => ({
           name: k,
           type: typeof input.values[k] === "number" ? "number" as const : "text" as const,
         })),

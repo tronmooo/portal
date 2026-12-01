@@ -3,6 +3,8 @@ import { stableStreamText } from "@/lib/stream-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { getUserToday } from "@shared/timezone";
+import { humanizeFieldName } from "@shared/field-label";
+import { entryCardValues, editableEntryKeys, entryEditHasValue } from "@shared/entry-card-values";
 import { EXPENSE_CATEGORIES, categoryLabel } from "@shared/category-canon";
 import { useProfileScope } from "@/hooks/useProfileScope";
 import { setFilterSelected, setFilterEveryone, getProfileFilter } from "@/lib/profileFilter";
@@ -2178,7 +2180,8 @@ const MessageRow = memo(function MessageRow({
                         onClick={stopProp(() => {
                           if (editingEntryId === entityId) { setEditingEntryId(null); return; }
                           const v: Record<string, any> = {};
-                          for (const [k, val] of Object.entries(action.data?.values || {})) { if (k !== "_notes") v[k] = val; }
+                          // Reserved keys (_notes, _enrichment) are not values to edit.
+                          for (const k of editableEntryKeys(action.data?.values)) v[k] = (action.data.values as any)[k];
                           setEntryEditVals(v);
                           setEntryNewField({ name: "", value: "" });
                           setEditingEntryId(entityId);
@@ -2289,9 +2292,9 @@ const MessageRow = memo(function MessageRow({
                   {/* Inline entry editor — appears under the card when Edit is tapped */}
                   {isTrackerEntry && editingEntryId === entityId && (
                     <div className="mt-1 rounded-xl border border-primary/30 bg-primary/5 p-2.5 space-y-1.5" data-testid={`entry-editor-${i}`}>
-                      {Object.keys(entryEditVals).filter((k) => k !== "_notes").map((k) => (
+                      {editableEntryKeys(entryEditVals).map((k) => (
                         <div key={k} className="flex items-center gap-1.5">
-                          <label className="text-[11px] text-muted-foreground w-24 shrink-0 truncate" title={k}>{k}</label>
+                          <label className="text-[11px] text-muted-foreground w-24 shrink-0 truncate" title={k}>{humanizeFieldName(k)}</label>
                           <input
                             className="flex-1 h-7 px-2 text-xs rounded bg-background border border-border focus:outline-none focus:ring-1 focus:ring-primary"
                             value={entryEditVals[k] ?? ""}
@@ -2332,10 +2335,25 @@ const MessageRow = memo(function MessageRow({
                           + Add
                         </button>
                       </div>
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button type="button" className="h-7 px-2.5 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-muted" onClick={() => setEditingEntryId(null)}>Cancel</button>
-                        <button type="button" className="h-7 px-3 rounded-lg text-xs font-bold border border-primary/50 text-primary bg-primary/10 hover:bg-primary/20" onClick={() => saveEntryEdit(action, entityId)} data-testid={`entry-editor-save-${i}`}>Save</button>
-                      </div>
+                      {/* An entry with no value is refused by the server; say
+                          so here instead of sending it and showing a 400. */}
+                      {(() => {
+                        const pendingName = entryNewField.name.trim();
+                        const canSave = entryEditHasValue(pendingName ? { ...entryEditVals, [pendingName]: entryNewField.value } : entryEditVals);
+                        return (
+                          <>
+                            {!canSave && (
+                              <p className="text-[11px] text-amber-600 dark:text-amber-400" data-testid={`entry-editor-empty-${i}`}>
+                                An entry needs at least one value. To remove this entry, use Delete.
+                              </p>
+                            )}
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button type="button" className="h-7 px-2.5 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-muted" onClick={() => setEditingEntryId(null)}>Cancel</button>
+                              <button type="button" disabled={!canSave} className="h-7 px-3 rounded-lg text-xs font-bold border border-primary/50 text-primary bg-primary/10 hover:bg-primary/20 disabled:opacity-40 disabled:pointer-events-none" onClick={() => saveEntryEdit(action, entityId)} data-testid={`entry-editor-save-${i}`}>Save</button>
+                            </div>
+                          </>
+                        );
+                      })()}
                     </div>
                   )}
                   {/* Inline artifact preview */}
@@ -2694,14 +2712,29 @@ export default function ChatPage() {
   // MessageRows while the user types inside an entry editor.
   const entryEditValsRef = useRef(entryEditVals);
   entryEditValsRef.current = entryEditVals;
+  const entryNewFieldRef = useRef(entryNewField);
+  entryNewFieldRef.current = entryNewField;
   const saveEntryEdit = useCallback(async (action: any, entryId: string) => {
-    const vals = entryEditValsRef.current;
-    const orig = Object.keys(action?.data?.values || {}).filter((k) => k !== "_notes");
+    // A field typed into the add row but not yet added is part of the edit:
+    // Save is one step, not "+ Add" then Save.
+    const pending = entryNewFieldRef.current;
+    const pendingName = pending.name.trim();
+    const vals: Record<string, any> = { ...entryEditValsRef.current };
+    if (pendingName) vals[pendingName] = coerceVal(pending.value);
+    for (const k of Object.keys(vals)) if (k.startsWith("_")) delete vals[k];
+    if (!entryEditHasValue(vals)) {
+      toast({ title: "Nothing to save", description: "An entry needs at least one value. To remove it, use Delete.", variant: "destructive" });
+      return;
+    }
+    const orig = editableEntryKeys(action?.data?.values);
     const valuesToDelete = orig.filter((k) => !(k in vals));
     try {
-      await apiRequest("PATCH", `/api/tracker-entries/${entryId}`, { values: vals, valuesToDelete });
-      // Reflect on the card immediately…
-      action.data = { ...action.data, values: { ...vals } };
+      const res = await apiRequest("PATCH", `/api/tracker-entries/${entryId}`, { values: vals, valuesToDelete });
+      const saved = await res.json().catch(() => null);
+      // Reflect on the card immediately — the row the server stored (it
+      // re-derives what the edit left alone, Rule 11b), else what was sent.
+      action.data = { ...action.data, values: entryCardValues(saved) ?? { ...vals } };
+      setEntryNewField({ name: "", value: "" });
       setMessages((prev) => prev.map((m) => ({ ...m, actions: m.actions ? [...m.actions] : m.actions })));
       // …and across the app (trackers list, dashboard, stats).
       // The trackers domain expands to stats and the dashboard aggregates.
