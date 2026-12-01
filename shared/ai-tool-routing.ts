@@ -411,9 +411,70 @@ export function isStaleReplayCall(
   currentMessage: string,
   priorUserMessages: string[],
 ): boolean {
+  if (toolName === "log_tracker_entry") return isStaleTrackerLogReplay(toolInput, currentMessage, priorUserMessages);
   if (isEntryAppendTool(toolName)) return false;
   if (toolOperation(toolName) === "update") return false;
   return isStaleTurnReplay(toolInput, currentMessage, priorUserMessages);
+}
+
+// Past tenses a tracker's name does not share four letters with.
+const IRREGULAR_ROOTS: Record<string, string> = {
+  ran: "run", swam: "swim", slept: "sleep", ate: "eat", drank: "drink",
+  rode: "ride", went: "go", took: "take", had: "have", smoked: "smok",
+  peed: "pee", lifted: "lift", biked: "bike", hiked: "hike", meditated: "medi",
+};
+
+/** A word's root for matching: its first four letters, singular. */
+function root(word: string): string {
+  const w = IRREGULAR_ROOTS[word] ?? word;
+  return w.replace(/s$/, "").slice(0, 4);
+}
+
+function numbersIn(text: string): Set<number> {
+  const out = new Set<number>();
+  for (const m of String(text ?? "").matchAll(/\d+(?:\.\d+)?/g)) out.add(Number(m[0]));
+  return out;
+}
+
+/**
+ * Is this tracker LOG a replay of an earlier message?
+ *
+ * Regression (2026-12-01, production): "Log bathroom visit", then four
+ * minutes later "Spent $50 on Apple repair" — the second turn logged the
+ * expense AND a second bathroom visit (the model re-ran the earlier request).
+ *
+ * A log is a new data point every time, so this is much narrower than the
+ * create rule (see the 2026-11-09 regression above: "slept 7.5 hours, ran
+ * 3.2 miles" must log Sleep and Running). It refuses only when ALL hold:
+ *   - the log carries at least one number, and NONE of its numbers is in the
+ *     current message;
+ *   - no word of the tracker's name shares a root with the current message
+ *     ("slept" ~ Sleep, "ran" ~ Running, "visit" ~ Visits);
+ *   - every word of the tracker's name has a root in an earlier user message;
+ *   - the current message has no back-reference ("do that again", "log it").
+ */
+export function isStaleTrackerLogReplay(
+  toolInput: Record<string, any> | undefined | null,
+  currentMessage: string,
+  priorUserMessages: string[],
+): boolean {
+  const label = toolTargetLabel(toolInput);
+  if (!label) return false;
+  if (hasBackReference(currentMessage)) return false;
+  const values = (toolInput as any)?.values;
+  const nums = values && typeof values === "object"
+    ? Object.values(values).filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+    : [];
+  if (nums.length === 0) return false;
+  const current = numbersIn(currentMessage);
+  if (nums.some((n) => current.has(n))) return false;
+  const labelRoots = tokenize(label).map(root);
+  if (labelRoots.length === 0) return false;
+  const matches = (r: string, roots: string[]) => roots.some((x) => x.startsWith(r) || r.startsWith(x));
+  const currentRoots = tokenize(currentMessage).map(root);
+  if (labelRoots.some((r) => matches(r, currentRoots))) return false;
+  const priorRoots = priorUserMessages.flatMap(tokenize).map(root);
+  return labelRoots.every((r) => matches(r, priorRoots));
 }
 
 // ── One request, one record ─────────────────────────────────────────────────
