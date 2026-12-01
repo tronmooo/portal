@@ -321,6 +321,21 @@ test rows too (`findTrackerIdByOwnerAndName`).
    draws; card bodies are inert meanwhile; Save writes the one row, Cancel and
    leaving the tab write nothing (Rule 3). The dashboard chip row is hidden
    while arranging.
+   **Every figure opens its picture** (owner, 2026-12-01: "Everything on the
+   executive tab should be pressable showing you a visualization"). Each card's
+   title (`exec-chart-<id>`), the Tasks figures, Money's Income / Expenses /
+   Cash Flow, the Documents tiles and a custom card's headline open a chart:
+   `ExecVisualSheet` over a `VisualSpec` from `shared/exec-visuals.ts`, built
+   from the lists the card itself drew (Rule 1) — dated things are LANES on a
+   day axis with an Overdue column (Timeline, Needs Attention, Documents,
+   agenda / bills / events), counts per day are COLUMNS (tasks done / due /
+   overdue, spending, calories, entries), habits a HEATMAP, parts and progress
+   BARS, a tracker a LINE. Money opens the net-worth graph, Wellness its own
+   popup, the month figures the cash-flow chart. A loading list is "Loading…",
+   a failed one says so (Rule 7); opening writes nothing (Rule 3); "See the
+   list" opens the card's list popup; a row for one record still opens that
+   record. Titles are not buttons while arranging. A new card names its chart.
+   *Guards:* `tests/exec-visuals.test.ts`, `tests/exec-visuals.dom.test.tsx`.
    **Several dashboards, one set of cards** (`shared/exec-dashboards.ts`;
    owner, 2026-11-22: "different customizations for different types of
    executive dashboards"). A dashboard is a named LAYOUT — what shows, order,
