@@ -117,7 +117,7 @@ describe("real changes are shown in full", () => {
     expect(c.status).toBe("ok");
     expect(c.delta).toBe(60_000);
     expect(c.pct).toBeCloseTo(600, 9);
-    expect(c.breakdown).toEqual({ valuation: 0, debtPaydown: 0, newAssets: 300_000, newDebt: -240_000, ownership: 0 });
+    expect(c.breakdown).toEqual({ valuation: 0, accounts: 0, debtPaydown: 0, newAssets: 300_000, newDebt: -240_000, ownership: 0 });
   });
 
   it("paying a debt down is a positive change", () => {
@@ -154,7 +154,7 @@ describe("insufficient history", () => {
     expect(c.status).toBe("insufficient-history");
     expect(c.pct).toBeNull();
     expect(c.delta).toBeNull();
-    expect(c.breakdown).toEqual({ valuation: 0, debtPaydown: 0, newAssets: 0, newDebt: 0, ownership: 0 });
+    expect(c.breakdown).toEqual({ valuation: 0, accounts: 0, debtPaydown: 0, newAssets: 0, newDebt: 0, ownership: 0 });
   });
 
   it("an empty balance sheet has no history", () => {
@@ -273,8 +273,51 @@ describe("one series for the graph, the % and the dashboard", () => {
   });
 
   it("names what moved it, zeros left out", () => {
-    expect(breakdownParts({ valuation: -120_000, debtPaydown: 1_000, newAssets: 0, newDebt: 0, ownership: 0.2 }).map((p) => p.label))
-      .toEqual(["Valuation", "Debt paid"]);
+    expect(breakdownParts({ valuation: -120_000, accounts: -1_200, debtPaydown: 1_000, newAssets: 0, newDebt: 0, ownership: 0.2 }).map((p) => p.label))
+      .toEqual(["Valuation", "Cash & accounts", "Debt paid"]);
     expect(monthEndBefore("2026-03-15")).toBe("2026-02-28");
+  });
+});
+
+describe("accounts move with their recorded balance history (verifier, 2026-12-01)", () => {
+  it("paying a loan from checking is the interest, not a gain: −1,200 cash + 830 debt paid = −370", () => {
+    // Oct 31: checking 51,200. Nov 5 and Nov 15: $600 loan payments debited
+    // from checking (principal 410 and 420). Today: checking 50,000, loan 10,000.
+    const chk = account({
+      grossNow: 50_000, createdAt: "2026-01-05",
+      balancePoints: [
+        { date: "2026-11-05", previousBalance: 51_200, newBalance: 50_600 },
+        { date: "2026-11-15", previousBalance: 50_600, newBalance: 50_000 },
+      ],
+    });
+    const loan = debt({ grossNow: 10_000, createdAt: "2026-01-05", payments: [{ date: "2026-11-05", principal: 410 }, { date: "2026-11-15", principal: 420 }] });
+    const c = change([chk, loan], MONTH_START, TODAY);
+    expect(c.status).toBe("ok");
+    expect(c.startNetWorth).toBe(51_200 - 10_830);
+    expect(c.delta).toBe(-370);
+    expect(c.breakdown).toEqual({ valuation: 0, accounts: -1_200, debtPaydown: 830, newAssets: 0, newDebt: 0, ownership: 0 });
+    expect(sumCents(c.breakdown)).toBe(-37_000);
+    expect(valueAt(chk, "2026-11-10")).toEqual({ value: 50_600, evidence: "known" });
+  });
+
+  it("a recorded deposit shows in full", () => {
+    const chk = account({ grossNow: 60_000, createdAt: "2026-01-05", balancePoints: [{ date: "2026-11-10", previousBalance: 10_000, newBalance: 60_000 }] });
+    const c = change([chk], MONTH_START, TODAY);
+    expect(c.delta).toBe(50_000);
+    expect(c.pct).toBeCloseTo(500, 9);
+    expect(c.breakdown.accounts).toBe(50_000);
+  });
+
+  it("an account with no history before it was entered stays assumed", () => {
+    const chk = account({ grossNow: 5_000, createdAt: "2026-11-12", balancePoints: [{ date: "2026-11-15", previousBalance: 4_000, newBalance: 5_000 }] });
+    expect(valueAt(chk, MONTH_START)).toEqual({ value: 4_000, evidence: "assumed" });
+    expect(change([chk], MONTH_START, TODAY).status).toBe("insufficient-history");
+    expect(valueAt(account({ grossNow: 5_000, createdAt: "2026-11-12" }), MONTH_START)).toEqual({ value: 5_000, evidence: "assumed" });
+  });
+
+  it("an edit made without a history entry stands from the last recorded change on", () => {
+    const chk = account({ grossNow: 7_000, createdAt: "2026-01-05", balancePoints: [{ date: "2026-10-01", previousBalance: 3_000, newBalance: 6_000 }] });
+    expect(valueAt(chk, "2026-09-30").value).toBe(3_000);
+    expect(valueAt(chk, "2026-10-01").value).toBe(7_000);
   });
 });

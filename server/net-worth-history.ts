@@ -12,13 +12,41 @@
 
 import { resolveAssetValue, resolveLiabilityValue, isAssetProfile, isNetWorthLiabilityProfile } from "../shared/asset-value";
 import { shareForParties, type OwnershipLink } from "../shared/ownership-model";
-import { isAccountProfile } from "../shared/finance-accounts";
+import { isAccountProfile, balanceHistory } from "../shared/finance-accounts";
 import { billsServicingDebt } from "../shared/liability-types";
 import { acquisitionDateOf } from "../shared/net-worth-change";
 import { flattenFieldGroups, PURCHASE_PRICE_KEYS } from "../shared/valuation/context";
 import { parseMoney } from "../shared/asset-value";
-import { localDayOf, getUserToday, DEFAULT_TIMEZONE } from "../shared/timezone";
-import { buildNetWorthHistory, rangeChanges, type NetWorthItem, type NetWorthHistoryPayload, type NetWorthChanges } from "../shared/net-worth-history";
+import { getUserToday, DEFAULT_TIMEZONE } from "../shared/timezone";
+import { buildNetWorthHistory, rangeChanges, type NetWorthItem, type NetWorthHistoryPayload, type NetWorthChanges, type NetWorthChangeResult, type NetWorthChangeError } from "../shared/net-worth-history";
+
+/**
+ * A calendar day in `tz` for a date or instant — one formatter per zone and a
+ * memo per input: a fresh toLocaleDateString per valuation point cost ~1 s on
+ * 200 assets × 120 valuations (verifier, 2026-12-01).
+ */
+const DAY_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+function dayIn(tz: string, memo: Map<string, string | null>, value: unknown): string | null {
+  if (value == null || value === "") return null;
+  const raw = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const hit = memo.get(raw);
+  if (hit !== undefined) return hit;
+  const t = Date.parse(raw);
+  let out: string | null = null;
+  if (Number.isFinite(t)) {
+    let f = DAY_FORMATTERS.get(tz);
+    if (!f) {
+      try { f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }); }
+      catch { f = new Intl.DateTimeFormat("en-CA", { timeZone: DEFAULT_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }); }
+      DAY_FORMATTERS.set(tz, f);
+    }
+    out = f.format(new Date(t));
+  }
+  memo.set(raw, out);
+  return out;
+}
+
 
 export interface BalanceSheetLine {
   id: string;
@@ -149,8 +177,7 @@ function balanceDrop(row: { principalPortion?: number | null; paymentType?: stri
 
 /**
  * Today's share and every recorded change, walked back. Changes recorded on
- * the day the item was entered (or the day after) are its initial setup, not
- * an ownership change. ownership_history is written best-effort, so a change
+ * the day the item was entered are its initial setup, not an ownership change. ownership_history is written best-effort, so a change
  * it never recorded counts as having always been so.
  */
 function shareHistoryOf(
@@ -160,14 +187,15 @@ function shareHistoryOf(
   history: NetWorthHistorySources["ownershipHistory"],
   fpIds: readonly string[] | undefined,
   selfId: string | null,
-  timezone: string,
+  day: (v: unknown) => string | null,
 ): Array<{ at: string; shareBefore: number }> {
   if (!fpIds || fpIds.length === 0 || fpIds.includes(item.id)) return [];
-  const setupUntil = item.createdDay ? nextDay(item.createdDay) : null;
+  // Owners set on the day the item was entered are its setup, not a change.
+  const setupDay = item.createdDay;
   const entries = history
     .filter((h) => h.linkKind === linkKind && h.subjectId === item.id)
-    .map((h) => ({ ...h, day: localDayOf(h.changedAt, timezone) }))
-    .filter((h): h is typeof h & { day: string } => !!h.day && (!setupUntil || h.day > setupUntil))
+    .map((h) => ({ ...h, day: day(h.changedAt) }))
+    .filter((h): h is typeof h & { day: string } => !!h.day && (!setupDay || h.day > setupDay))
     .sort((a, b) => String(b.changedAt).localeCompare(String(a.changedAt)));
   if (entries.length === 0) return [];
   const state = new Map<string, { partyProfileId: string; pct: number }>();
@@ -197,15 +225,37 @@ function shareHistoryOf(
   return out;
 }
 
-function nextDay(day: string): string {
-  const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+/**
+ * Items already built in this request, keyed by the source lists themselves:
+ * with the request memo on, the finance snapshot and the history route read
+ * the same arrays, so the bootstrap builds the items once.
+ */
+const ITEMS_CACHE = new WeakMap<object, Array<{ src: NetWorthHistorySources; rows: any[]; key: string; items: NetWorthItem[] }>>();
+function sameSources(a: NetWorthHistorySources, b: NetWorthHistorySources): boolean {
+  return a.assetLinks === b.assetLinks && a.liabilityLinks === b.liabilityLinks && a.valuationHistories === b.valuationHistories
+    && a.payments === b.payments && a.ownershipHistory === b.ownershipHistory && a.timezone === b.timezone;
 }
 
 /** The history items for a scope. Exported for tests. */
 export function netWorthItemsFrom(src: NetWorthHistorySources, fpIds: readonly string[] | undefined): NetWorthItem[] {
+  const key = (fpIds || []).join(",");
+  // A list changed in place (an in-memory store) is not the list cached: the
+  // rows themselves must be the same objects.
+  const sameRows = (rows: any[]) => rows.length === src.profiles.length && rows.every((r, i) => r === src.profiles[i]);
+  const cached = ITEMS_CACHE.get(src.profiles)?.find((e) => e.key === key && sameSources(e.src, src) && sameRows(e.rows));
+  if (cached) return cached.items;
+  const items = buildItems(src, fpIds);
+  const list = (ITEMS_CACHE.get(src.profiles) || []).filter((e) => sameRows(e.rows));
+  list.push({ src, rows: [...src.profiles], key, items });
+  ITEMS_CACHE.set(src.profiles, list);
+  return items;
+}
+
+function buildItems(src: NetWorthHistorySources, fpIds: readonly string[] | undefined): NetWorthItem[] {
   const sheet = balanceSheetLines(src.profiles, src.assetLinks, src.liabilityLinks, fpIds);
   const tz = src.timezone;
+  const memo = new Map<string, string | null>();
+  const day = (v: unknown) => dayIn(tz, memo, v);
   const paymentsBy = new Map<string, NetWorthHistorySources["payments"][number][]>();
   for (const p of src.payments || []) {
     const list = paymentsBy.get(p.liabilityProfileId) || [];
@@ -217,8 +267,8 @@ export function netWorthItemsFrom(src: NetWorthHistorySources, fpIds: readonly s
 
   for (const line of sheet.assets) {
     const p = line.profile;
-    const createdDay = localDayOf(p?.createdAt, tz);
-    const shareHistory = shareHistoryOf({ id: p.id, createdDay }, "asset_party", sheet.assetLinksBy.get(p.id) || [], src.ownershipHistory, fpIds, sheet.selfId, tz);
+    const createdDay = day(p?.createdAt);
+    const shareHistory = shareHistoryOf({ id: p.id, createdDay }, "asset_party", sheet.assetLinksBy.get(p.id) || [], src.ownershipHistory, fpIds, sheet.selfId, day);
     if (!keep(line.share, shareHistory)) continue;
     const account = isAccountProfile(p);
     items.push({
@@ -226,18 +276,21 @@ export function netWorthItemsFrom(src: NetWorthHistorySources, fpIds: readonly s
       kind: account ? "account" : "asset", sign: 1,
       grossNow: line.grossValue, shareNow: line.share, shareHistory,
       acquiredOn: acquisitionDateOf(p.fields), createdAt: createdDay,
-      ...(account ? {} : {
+      // An account's recorded balance changes are observations of its real
+      // balance: a deposit is a change, a loan payment's debit offsets the
+      // debt paid down (shared/finance-accounts balanceHistory, Rule 1).
+      ...(account ? { balancePoints: balanceHistory(p).filter((b) => b.date).map((b) => ({ date: b.date, previousBalance: b.previousBalance, newBalance: b.newBalance })) } : {
         valuePoints: (src.valuationHistories[p.id] || [])
           .filter((h) => h && h.value != null && Number(h.value) > 0)
-          .map((h) => ({ date: localDayOf(h.valuedAt, tz) || "", value: Number(h.value) })),
+          .map((h) => ({ date: day(h.valuedAt) || "", value: Number(h.value) })),
         purchasePrice: purchasePriceOf(p.fields),
       }),
     });
   }
   for (const line of sheet.liabilities) {
     const p = line.profile;
-    const createdDay = localDayOf(p?.createdAt, tz);
-    const shareHistory = shareHistoryOf({ id: p.id, createdDay }, "liability_party", sheet.liabLinksBy.get(p.id) || [], src.ownershipHistory, fpIds, sheet.selfId, tz);
+    const createdDay = day(p?.createdAt);
+    const shareHistory = shareHistoryOf({ id: p.id, createdDay }, "liability_party", sheet.liabLinksBy.get(p.id) || [], src.ownershipHistory, fpIds, sheet.selfId, day);
     if (!keep(line.share, shareHistory)) continue;
     const account = String(p.type) === "account";
     // A debt's ledger is its own rows plus the rows of the bills that pay it,
@@ -253,7 +306,9 @@ export function netWorthItemsFrom(src: NetWorthHistorySources, fpIds: readonly s
       grossNow: line.grossValue, shareNow: line.share, shareHistory,
       acquiredOn: account ? acquisitionDateOf(p.fields) : debtOriginOf(p.fields),
       createdAt: createdDay,
-      payments: account ? undefined : [...own, ...viaBills],
+      ...(account
+        ? { balancePoints: balanceHistory(p).filter((b) => b.date).map((b) => ({ date: b.date, previousBalance: b.previousBalance, newBalance: b.newBalance })) }
+        : { payments: [...own, ...viaBills] }),
     });
   }
   return items;
@@ -295,4 +350,35 @@ export async function netWorthHistoryFor(storage: any, fpIds: readonly string[] 
 /** Every range's change for a scope, from sources already loaded. */
 export function netWorthChangesFrom(src: NetWorthHistorySources, fpIds: readonly string[] | undefined, today: string): NetWorthChanges {
   return rangeChanges(netWorthItemsFrom(src, fpIds), today);
+}
+
+/**
+ * This month's change for the finance snapshot, over the profiles and links
+ * the snapshot already read. A failed read (ledger, valuations, ownership
+ * history) is `{ status: "error" }` IN PLACE of the change (Rule 7): the
+ * dashboard and today's totals still load, and the screens say "Couldn't load".
+ */
+export async function netWorthChangeForSnapshot(
+  storage: any,
+  base: { profiles: any[]; assetLinks: any[]; liabilityLinks: any[] },
+  fpIds: readonly string[] | undefined,
+  today: string,
+): Promise<NetWorthChangeResult | NetWorthChangeError> {
+  try {
+    const [valuationHistories, payments, ownershipHistory] = await Promise.all([
+      storage.listAssetValuationHistories(),
+      storage.getAllLiabilityPayments(),
+      storage.getOwnershipHistory(),
+    ]);
+    if (!Array.isArray(payments) || !Array.isArray(ownershipHistory)) throw new Error("net-worth history sources did not load");
+    return netWorthChangesFrom({
+      ...base,
+      valuationHistories: valuationHistories && typeof valuationHistories === "object" && !Array.isArray(valuationHistories) ? valuationHistories : {},
+      payments, ownershipHistory,
+      timezone: String(storage._timezone || DEFAULT_TIMEZONE),
+    }, fpIds, today).month;
+  } catch (e: any) {
+    console.warn("[net-worth-history] change unavailable:", e?.message || e);
+    return { status: "error", message: "Couldn't load the net worth history" };
+  }
 }

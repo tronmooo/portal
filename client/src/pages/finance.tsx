@@ -58,7 +58,7 @@ import { sumExpenses, spendByCategory, savingsRatePct, monthlySpend } from "@sha
 import { loanPayoff, loanStoredTermMonths } from "@shared/loan-facts";
 import { apiRequest, queryClient, BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { ActiveFilterNotice } from "@/components/ActiveFilterNotice";
-import { readNetWorthHistory, isInsufficient } from "@/lib/net-worth-history";
+import { readNetWorthHistory, isInsufficient, changeFailed } from "@/lib/net-worth-history";
 import { LifecycleFinanceSummary } from "@/components/asset/AssetLifecycle";
 import { invalidateDomain, invalidateDomains } from "@/lib/cache-bus";
 import { showUndoToast, recreateDeleted } from "@/lib/undo-delete";
@@ -1354,7 +1354,8 @@ export default function FinancePage() {
         // when the month's start can honestly be measured.
         const nwChange = snap.netWorthChange ?? null;
         const nwInsufficient = isInsufficient(nwChange);
-        const momPct = nwInsufficient ? null : (nwChange?.pct ?? null);
+        const nwChangeFailed = changeFailed(nwChange);
+        const momPct = nwInsufficient || nwChangeFailed ? null : (nwChange?.pct ?? null);
         // Sparkline points, oldest → newest.
         const nwSeries = (readNetWorthHistory(nwHistory)?.points ?? []).map((r) => r.netWorth);
 
@@ -1437,6 +1438,7 @@ export default function FinancePage() {
             liabilities={liabilities}
             momPct={momPct}
             nwInsufficient={nwInsufficient}
+            nwChangeFailed={nwChangeFailed}
             nwSeries={nwSeries}
             cashIn={monthlyIncome}
             cashOut={cashOut}

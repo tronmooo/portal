@@ -13,7 +13,8 @@ import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { requestStorageContext } from "../server/storage";
 import { registerRoutes } from "../server/routes";
 import { makeFakeStorage, type FakeDb } from "./helpers/route-harness";
-import { balanceSheetLines } from "../server/net-worth-history";
+import { balanceSheetLines, netWorthChangeForSnapshot, netWorthItemsFrom } from "../server/net-worth-history";
+import { buildNetWorthHistory } from "../shared/net-worth-history";
 import { computeNetWorth } from "../shared/net-worth";
 
 const TODAY = "2026-11-20";
@@ -103,7 +104,7 @@ describe("GET /api/net-worth/history", () => {
     expect(m.start).toBe("2026-10-31");
     expect(m.status).toBe("ok");
     expect(m.delta).toBe(-2_000);
-    expect(m.breakdown).toEqual({ valuation: -3_000, debtPaydown: 1_000, newAssets: 0, newDebt: 0, ownership: 0 });
+    expect(m.breakdown).toEqual({ valuation: -3_000, accounts: 0, debtPaydown: 1_000, newAssets: 0, newDebt: 0, ownership: 0 });
     expect(m.startNetWorth).toBe(200_000 + 150_000 + 21_000 - 10_000);
   });
 
@@ -184,8 +185,92 @@ describe("the finance snapshot reads the same balance sheet and change", () => {
     const src = fs.readFileSync(path.join(__dirname, "../server/supabase-storage.ts"), "utf8");
     const block = src.slice(src.indexOf("async getDashboardEnhanced("), src.indexOf("async takeNetWorthSnapshot("));
     expect(block).toMatch(/balanceSheetLines\(allProfiles, allAssetLinks/);
-    expect(block).toMatch(/netWorthChangesFrom\(/);
+    expect(block).toMatch(/netWorthChangeForSnapshot\(this/);
     expect(block).toMatch(/totalAssetValue: assetBreakdown\.reduce/);
     expect(block).not.toMatch(/monthlyNetWorthBaseline|getNetWorthHistory\(/);
+  });
+
+  it("a failed read is {status: 'error'} in place of the change — the snapshot still loads (Rule 7)", async () => {
+    const base = { profiles: [self, checking, loan], assetLinks: [], liabilityLinks: [] };
+    const failing = {
+      _timezone: "America/Los_Angeles",
+      listAssetValuationHistories: async () => ({}),
+      getAllLiabilityPayments: async () => [],
+      getOwnershipHistory: async () => { throw new Error("ownership_history unavailable"); },
+    };
+    expect(await netWorthChangeForSnapshot(failing, base, undefined, TODAY)).toEqual({ status: "error", message: "Couldn't load the net worth history" });
+    const working = { ...failing, getOwnershipHistory: async () => [] };
+    const ok: any = await netWorthChangeForSnapshot(working, base, undefined, TODAY);
+    expect(ok.status).toBe("ok");
+    expect(ok.start).toBe("2026-10-31");
+  });
+});
+
+describe("accounts, ownership and speed (verifier, 2026-12-01)", () => {
+  it("a checking account's balanceHistory offsets the loan it paid: −370, not +830", async () => {
+    const chk = {
+      ...checking,
+      fields: {
+        balance: 50_000, accountType: "checking",
+        balanceHistory: [
+          { id: "a1", date: "2026-11-05", previousBalance: 51_200, newBalance: 50_600, delta: -600, source: "payment", linkedRecordId: "p1" },
+          { id: "a2", date: "2026-11-15", previousBalance: 50_600, newBalance: 50_000, delta: -600, source: "payment", linkedRecordId: "p2" },
+        ],
+      },
+    };
+    const ln = { ...loan, fields: { currentBalance: 10_000 } };
+    h = await boot([self, chk, ln], {
+      payments: [
+        { liabilityProfileId: "loan-1", paymentDate: "2026-11-05", principalPortion: 410, paymentType: "standard" },
+        { liabilityProfileId: "loan-1", paymentDate: "2026-11-15", principalPortion: 420, paymentType: "standard" },
+      ],
+    });
+    const r = await h.get("/api/net-worth/history?lookbackDays=35");
+    const m = r.data.changes.month;
+    expect(m.delta).toBe(-370);
+    expect(m.breakdown).toMatchObject({ accounts: -1_200, debtPaydown: 830 });
+    expect(r.data.rows[0].netWorth).toBe(liveNetWorth([self, chk, ln], undefined).fromSheet);
+  });
+
+  it("an ownership change the day after an item was entered is a real change (only the same day is setup)", async () => {
+    const profiles = [self, linda, checking, car];
+    const assetLinks = [
+      { id: "lk-s", assetProfileId: "car-1", partyProfileId: "self-1", ownershipPercentage: 50 },
+      { id: "lk-l", assetProfileId: "car-1", partyProfileId: "linda-1", ownershipPercentage: 50 },
+    ];
+    const carNew = { ...car, createdAt: "2026-11-09T18:00:00Z" };
+    const ownership = [
+      { linkKind: "asset_party", linkId: "lk-s", subjectId: "car-1", counterpartyId: "self-1", action: "update", fieldChanged: "ownership_percentage", oldValue: "100", newValue: "50", changedAt: "2026-11-10T18:00:00Z" },
+    ];
+    h = await boot([self, linda, checking, carNew], { assetLinks, ownership });
+    const r = await h.get("/api/net-worth/history?profileIds=self-1&lookbackDays=35");
+    const row = (d: string) => r.data.rows.find((x: any) => x.snapshotDate === d);
+    expect(row("2026-11-09").netWorth - row("2026-11-10").netWorth).toBe(9_000);
+    expect(profiles.length).toBe(4);
+  });
+
+  it("200 assets × 120 valuations + 2,000 payments: the history is built well inside a second", () => {
+    const profiles: any[] = [self];
+    const histories: Record<string, any[]> = {};
+    for (let i = 0; i < 200; i++) {
+      const id = `asset-${i}`;
+      profiles.push({ id, type: "vehicle", name: `Asset ${i}`, fields: { currentValue: 10_000 + i, purchaseDate: "2020-01-15" }, createdAt: "2025-01-02T18:00:00Z" });
+      histories[id] = Array.from({ length: 120 }, (_, k) => ({ valuedAt: new Date(Date.UTC(2023, 0, 1) + k * 9 * 86_400_000).toISOString(), value: 20_000 - k * 50 }));
+    }
+    const payments: any[] = [];
+    for (let i = 0; i < 20; i++) {
+      profiles.push({ id: `debt-${i}`, type: "liability", type_key: "auto_loan", name: `Loan ${i}`, fields: { currentBalance: 5_000 }, createdAt: "2025-01-02T18:00:00Z" });
+      for (let k = 0; k < 100; k++) payments.push({ liabilityProfileId: `debt-${i}`, paymentDate: new Date(Date.UTC(2024, 0, 5) + k * 10 * 86_400_000).toISOString().slice(0, 10), principalPortion: 100, paymentType: "standard" });
+    }
+    const src = { profiles, assetLinks: [], liabilityLinks: [], valuationHistories: histories, payments, ownershipHistory: [], timezone: "America/Los_Angeles" };
+    const t0 = performance.now();
+    const items = netWorthItemsFrom(src, undefined);
+    const payload = buildNetWorthHistory(items, TODAY, 400);
+    const ms = performance.now() - t0;
+    expect(payload.rows.length).toBeGreaterThan(50);
+    // Measured ~30 ms cold on the dev container; the bound is generous for CI.
+    expect(ms).toBeLessThan(1_000);
+    // Built once per set of sources: a second call is the same items.
+    expect(netWorthItemsFrom(src, undefined)).toBe(items);
   });
 });

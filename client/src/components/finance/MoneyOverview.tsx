@@ -142,6 +142,8 @@ export function MoneyOverview(props: {
   momPct: number | null;          // this month's net-worth % (server: financeSnapshot.netWorthChange)
   /** The month's start cannot honestly be measured: say "Insufficient history", no %. */
   nwInsufficient?: boolean;
+  /** The month's change could not be computed (a read failed): "Couldn't load", never a figure (Rule 7). */
+  nwChangeFailed?: boolean;
   nwSeries: number[];             // oldest→newest net-worth points
   cashIn: number;
   cashOut: number;
@@ -187,7 +189,7 @@ export function MoneyOverview(props: {
   onCategoryClick?: (category: string) => void;
 }) {
   const {
-    netWorth, assets, liabilities, momPct, nwInsufficient = false, nwSeries, cashIn, cashOut, spendMtd,
+    netWorth, assets, liabilities, momPct, nwInsufficient = false, nwChangeFailed = false, nwSeries, cashIn, cashOut, spendMtd,
     spendTrendPct, incomeMtd = 0, incomeParts, budgets, budgetsStatus = "ready", onRetryBudgets, spendByCategory = {}, alerts = [],
     assetBreakdown, liabilityBreakdown, monthLabel,
     cashTrend = [], spendSeries, incomeSeries, billsSeries,
@@ -217,6 +219,7 @@ export function MoneyOverview(props: {
   // A move that rounds to 0.0% is flat, not a fall: net worth off by four
   // cents used to draw a red ▼ beside "0.0% mo".
   const nwTrend = (() => {
+    if (nwChangeFailed) return { trend: "Couldn't load", trendTone: "neutral" as const };
     if (nwInsufficient) return { trend: "Insufficient history", trendTone: "neutral" as const };
     if (momPct == null) return {} as { trend?: string; trendTone?: "pos" | "neg" | "neutral" };
     const flat = Math.abs(momPct) < 0.05;

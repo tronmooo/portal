@@ -11,7 +11,7 @@ import { useConfirmArm } from "@/hooks/useConfirmArm";
 import { useMemo, useState } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
 import { isInScope as scopeIsInScope, selfIdsFrom, withAncestorOwnerIds } from "@shared/scope";
-import { readNetWorthHistory, changeCaption, breakdownLine, isInsufficient } from "@/lib/net-worth-history";
+import { readNetWorthHistory, changeCaption, breakdownLine, isInsufficient, changeFailed } from "@/lib/net-worth-history";
 import { INSUFFICIENT_HISTORY_LABEL, type NetWorthRangeKey } from "@shared/net-worth-history";
 import { resolveAssetValue, resolveLiabilityBalance } from "@shared/asset-value";
 import { isRecurringBill } from "@shared/liability-types";
@@ -233,7 +233,7 @@ export function NetWorthPopup({
   // totals are pinned to the server so this popup agrees with the Hero KPI tile
   // and the Finance card to the dollar.
   const param = filterMode === "selected" && filterIds.length > 0 ? `?profileIds=${filterIds.join(",")}` : "";
-  const { data: enhancedRes } = useQuery<any>({
+  const { data: enhancedRes, refetch: refetchEnhanced } = useQuery<any>({
     queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, "networth"],
     queryFn: async () => (await apiRequest("GET", `/api/dashboard-enhanced${param}`)).json(),
     enabled: open,
@@ -244,7 +244,7 @@ export function NetWorthPopup({
   // this one answer, the "this month" headline from the finance snapshot's
   // netWorthChange — the same computation.
   const histUrl = param ? `/api/net-worth/history${param}&lookbackDays=400` : `/api/net-worth/history?lookbackDays=400`;
-  const { data: nwHistory, isError: nwHistoryError } = useQuery<any>({
+  const { data: nwHistory, isError: nwHistoryError, refetch: refetchHistory } = useQuery<any>({
     queryKey: ["/api/net-worth/history", filterMode, ...filterIds, "popup"],
     queryFn: async () => apiRequest("GET", histUrl).then(r => r.json()),
     enabled: open,
@@ -359,7 +359,12 @@ export function NetWorthPopup({
             </div>
             {monthChange && (
               <div className="text-right shrink-0" data-testid="nw-month-change">
-                {isInsufficient(monthChange) ? (
+                {changeFailed(monthChange) ? (
+                  <p className="text-[11px] text-muted-foreground" data-testid="nw-month-change-error">
+                    Couldn't load the change{" "}
+                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => { void refetchEnhanced(); void refetchHistory(); }}>Retry</button>
+                  </p>
+                ) : isInsufficient(monthChange) ? (
                   <p className="text-[11px] font-medium text-muted-foreground" title="Most of what is on file was entered this month with no earlier valuations or payments recorded, so an earlier figure would be a guess.">
                     {INSUFFICIENT_HISTORY_LABEL}
                   </p>
@@ -378,7 +383,10 @@ export function NetWorthPopup({
             <p className="mt-1 text-[11px] text-muted-foreground tabular-nums" data-testid="nw-breakdown">{monthBreakdown}</p>
           )}
           {nwHistoryError && !history && (
-            <p className="mt-2 text-[11px] text-muted-foreground" data-testid="nw-history-error">Couldn't load the net worth history.</p>
+            <p className="mt-2 text-[11px] text-muted-foreground" data-testid="nw-history-error">
+              Couldn't load the net worth history.{" "}
+              <button type="button" className="font-medium text-primary hover:underline" onClick={() => void refetchHistory()}>Retry</button>
+            </p>
           )}
           {nwPoints.length >= 2 && (
             <div className="mt-3">

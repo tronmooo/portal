@@ -64,7 +64,17 @@ export interface NetWorthItem {
   purchasePrice?: number | null;
   /** Payments that moved the balance: `principal` is the amount it fell by (a reversal is negative). */
   payments?: ReadonlyArray<{ date: string; principal: number }> | null;
+  /**
+   * An account's recorded balance changes (fields.balanceHistory, read through
+   * shared/finance-accounts balanceHistory): each is an observation of the
+   * real balance on its day — a deposit, a payment debit, an import. Any order;
+   * same-day entries keep their given order.
+   */
+  balancePoints?: ReadonlyArray<{ date: string; previousBalance: number; newBalance: number }> | null;
 }
+
+/** A change that could not be computed because a read failed (Rule 7): shown as "Couldn't load", never as a zero. */
+export interface NetWorthChangeError { status: "error"; message?: string }
 
 export interface ItemValue { value: number; evidence: NetWorthEvidence }
 
@@ -79,8 +89,10 @@ export interface NetWorthPoint {
 }
 
 export interface NetWorthBreakdown {
-  /** Value moves of assets (and account balances) held at both ends. */
+  /** Value moves of assets held at both ends. */
   valuation: number;
+  /** Balance moves of cash / manual accounts held at both ends (deposits, payment debits). */
+  accounts: number;
   /** Debt balance changes of debts held at both ends; positive = paid down. */
   debtPaydown: number;
   /** Assets acquired inside the period, at their value at the end. */
@@ -134,51 +146,103 @@ export function monthEndBefore(today: string): string {
 }
 
 interface Observation { date: string; value: number; purchase: boolean }
+interface BalanceObs { date: string; previousBalance: number; newBalance: number }
 
-function observationsOf(item: NetWorthItem): Observation[] {
+/** Everything about an item that does not depend on the day, normalized once. */
+interface Prepared {
+  acquired: string | null;
+  created: string | null;
+  now: number;
+  obs: Observation[];
+  balances: BalanceObs[];
+  /** Payments sorted by day, with the principal of every payment dated AFTER index i in `after[i]`. */
+  payDays: string[];
+  payAfter: number[];
+  /** Share changes, newest first. */
+  shares: Array<{ at: string; shareBefore: number }>;
+}
+const PREPARED = new WeakMap<NetWorthItem, Prepared>();
+
+function prepare(item: NetWorthItem): Prepared {
+  const hit = PREPARED.get(item);
+  if (hit) return hit;
+  const created = dayOf(item.createdAt);
+  const acquired = dayOf(item.acquiredOn);
   const obs: Observation[] = [];
   for (const p of item.valuePoints || []) {
     const date = dayOf(p?.date);
     const value = fin(p?.value);
     if (date && value > 0) obs.push({ date, value, purchase: false });
   }
-  const created = dayOf(item.createdAt);
   // Entering the record is an observation of today's value — unless a
   // valuation on or after that day already says what it was worth.
   if (created && !obs.some((o) => o.date >= created)) obs.push({ date: created, value: fin(item.grossNow), purchase: false });
-  const acquired = dayOf(item.acquiredOn);
   if (acquired && fin(item.purchasePrice) > 0) obs.push({ date: acquired, value: fin(item.purchasePrice), purchase: true });
   // Same day: a market observation wins over the purchase price.
-  return obs.sort((a, b) => a.date.localeCompare(b.date) || (a.purchase === b.purchase ? 0 : a.purchase ? -1 : 1));
+  obs.sort((a, b) => a.date.localeCompare(b.date) || (a.purchase === b.purchase ? 0 : a.purchase ? -1 : 1));
+  const balances: BalanceObs[] = [];
+  (item.balancePoints || []).forEach((b) => {
+    const date = dayOf(b?.date);
+    if (date) balances.push({ date, previousBalance: fin(b.previousBalance), newBalance: fin(b.newBalance) });
+  });
+  // Stable: same-day entries keep the order they were written in.
+  const indexed = balances.map((b, i) => ({ b, i })).sort((x, y) => x.b.date.localeCompare(y.b.date) || x.i - y.i).map((x) => x.b);
+  const pays = (item.payments || [])
+    .map((p) => ({ date: dayOf(p?.date), principal: fin(p?.principal) }))
+    .filter((p): p is { date: string; principal: number } => !!p.date)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const payAfter = new Array<number>(pays.length + 1).fill(0);
+  for (let i = pays.length - 1; i >= 0; i--) payAfter[i] = payAfter[i + 1] + pays[i].principal;
+  const shares = (item.shareHistory || [])
+    .map((h) => ({ at: dayOf(h?.at), shareBefore: fin(h?.shareBefore) }))
+    .filter((h): h is { at: string; shareBefore: number } => !!h.at)
+    .sort((x, y) => y.at.localeCompare(x.at));
+  const out: Prepared = {
+    acquired, created, now: Math.max(0, fin(item.grossNow)), obs, balances: indexed,
+    payDays: pays.map((p) => p.date), payAfter, shares,
+  };
+  PREPARED.set(item, out);
+  return out;
+}
+
+/** The number of entries in a sorted day list dated on or before `d`. */
+function countOnOrBefore(days: ReadonlyArray<{ date: string }> | ReadonlyArray<string>, d: string): number {
+  let lo = 0, hi = days.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const v = days[mid] as any;
+    if ((typeof v === "string" ? v : v.date) <= d) lo = mid + 1; else hi = mid;
+  }
+  return lo;
 }
 
 /** The gross value of one item on day `d`, with what it rests on. */
 export function valueAt(item: NetWorthItem, d: string): ItemValue {
-  const acquired = dayOf(item.acquiredOn);
-  if (acquired && acquired > d) return { value: 0, evidence: "not-owned" };
-  const created = dayOf(item.createdAt);
-  const enteredBy = !!created && d >= created;
-  const now = Math.max(0, fin(item.grossNow));
+  const p = prepare(item);
+  if (p.acquired && p.acquired > d) return { value: 0, evidence: "not-owned" };
+  const enteredBy = !!p.created && d >= p.created;
+  const now = p.now;
 
   if (item.kind === "liability") {
-    let bal = now;
-    let ledgerReaches = false;
-    for (const p of item.payments || []) {
-      const pd = dayOf(p?.date);
-      if (!pd) continue;
-      if (pd > d) bal += fin(p.principal);
-      else ledgerReaches = true;
-    }
-    return { value: Math.max(0, bal), evidence: enteredBy || ledgerReaches ? "known" : "assumed" };
+    const onOrBefore = countOnOrBefore(p.payDays, d);
+    const bal = now + p.payAfter[onOrBefore];
+    return { value: Math.max(0, bal), evidence: enteredBy || onOrBefore > 0 ? "known" : "assumed" };
   }
 
   if (item.kind === "account") {
-    return { value: now, evidence: enteredBy ? "known" : "assumed" };
+    const b = p.balances;
+    if (b.length === 0) return { value: now, evidence: enteredBy ? "known" : "assumed" };
+    const k = countOnOrBefore(b, d);
+    // Before the first recorded change: the balance it changed FROM.
+    if (k === 0) return { value: Math.max(0, b[0].previousBalance), evidence: enteredBy ? "known" : "assumed" };
+    // From the last recorded change on, today's balance stands (an edit made
+    // without a history entry applies back to it).
+    if (k === b.length) return { value: now, evidence: "known" };
+    return { value: Math.max(0, b[k - 1].newBalance), evidence: "known" };
   }
 
-  const obs = observationsOf(item);
-  let a = -1;
-  for (let i = 0; i < obs.length; i++) if (obs[i].date <= d) a = i;
+  const obs = p.obs;
+  const a = countOnOrBefore(obs, d) - 1;
   if (a < 0) {
     // Before any value was recorded: the earliest one carried back — known
     // once the record existed (that is the value it was entered at).
@@ -197,11 +261,7 @@ export function valueAt(item: NetWorthItem, d: string): ItemValue {
 /** The ownership share (0–100) on day `d`. */
 export function shareAt(item: NetWorthItem, d: string): number {
   let share = fin(item.shareNow);
-  const hist = (item.shareHistory || [])
-    .map((h) => ({ at: dayOf(h?.at), shareBefore: fin(h?.shareBefore) }))
-    .filter((h): h is { at: string; shareBefore: number } => !!h.at)
-    .sort((x, y) => y.at.localeCompare(x.at));
-  for (const h of hist) {
+  for (const h of prepare(item).shares) {
     if (h.at > d) share = h.shareBefore;
     else break;
   }
@@ -274,7 +334,7 @@ export function sinceLabel(day: string, ref?: string): string {
   return ref && ref.slice(0, 4) !== y ? `${name} ${d}, ${y}` : `${name} ${d}`;
 }
 
-const ZERO_BREAKDOWN: NetWorthBreakdown = { valuation: 0, debtPaydown: 0, newAssets: 0, newDebt: 0, ownership: 0 };
+const ZERO_BREAKDOWN: NetWorthBreakdown = { valuation: 0, accounts: 0, debtPaydown: 0, newAssets: 0, newDebt: 0, ownership: 0 };
 
 /**
  * The change in net worth from the end of day `start` to the end of day `end`,
@@ -307,12 +367,13 @@ export function change(
     }
     // Held at both ends: the value move at the starting share, then the share move.
     const move = sign * (c1.gross - c0.gross) * c0.share / 100;
-    if (sign === 1) raw.valuation += move; else raw.debtPaydown += move;
+    if (item.kind === "account") raw.accounts += move;
+    else if (sign === 1) raw.valuation += move; else raw.debtPaydown += move;
     raw.ownership += sign * c1.gross * (c1.share - c0.share) / 100;
   }
   const delta = cents(endNetWorth - startNetWorth);
   const breakdown: NetWorthBreakdown = {
-    valuation: cents(raw.valuation), debtPaydown: cents(raw.debtPaydown),
+    valuation: cents(raw.valuation), accounts: cents(raw.accounts), debtPaydown: cents(raw.debtPaydown),
     newAssets: cents(raw.newAssets), newDebt: cents(raw.newDebt), ownership: cents(raw.ownership),
   };
   // Rounding each part can leave a cent over: it goes to the largest part.
@@ -346,6 +407,7 @@ function evidenceDays(items: ReadonlyArray<NetWorthItem>): string[] {
     for (const p of i.valuePoints || []) { const d = dayOf(p?.date); if (d) out.add(d); }
     for (const p of i.payments || []) { const d = dayOf(p?.date); if (d) out.add(d); }
     for (const h of i.shareHistory || []) { const d = dayOf(h?.at); if (d) out.add(d); }
+    for (const b of i.balancePoints || []) { const d = dayOf(b?.date); if (d) out.add(d); }
   }
   return Array.from(out);
 }
@@ -422,13 +484,10 @@ export interface NetWorthHistoryPayload {
 /** The whole answer GET /api/net-worth/history gives. */
 export function buildNetWorthHistory(items: ReadonlyArray<NetWorthItem>, today: string, lookbackDays: number): NetWorthHistoryPayload {
   const changes = rangeChanges(items, today);
-  const from = shiftDay(today, -Math.max(1, Math.floor(lookbackDays)));
-  // A long view reaches back to where "All" starts; a short one stays short.
-  const window = lookbackDays > 35 && changes.all.start < from
-    ? Math.round((Date.parse(today) - Date.parse(changes.all.start)) / 86_400_000)
-    : lookbackDays;
-  const starts = Object.values(changes).map((c) => c.start).filter((d) => d >= shiftDay(today, -Math.max(1, Math.floor(window))));
-  const rows = series(items, seriesDays(today, window, starts)).reverse();
+  // Every range's start is a drawn point, even one older than the window, so
+  // a range's first point IS its starting balance; the window is not stretched.
+  const starts = Object.values(changes).map((c) => c.start);
+  const rows = series(items, seriesDays(today, lookbackDays, starts)).reverse();
   return { source: "reconstructed", today, rows, changes };
 }
 
@@ -436,7 +495,7 @@ export function buildNetWorthHistory(items: ReadonlyArray<NetWorthItem>, today: 
 export function breakdownParts(b: NetWorthBreakdown | null | undefined): Array<{ key: keyof NetWorthBreakdown; label: string; amount: number }> {
   if (!b) return [];
   const labels: Record<keyof NetWorthBreakdown, string> = {
-    valuation: "Valuation", debtPaydown: "Debt paid", newAssets: "New assets", newDebt: "New debt", ownership: "Ownership",
+    valuation: "Valuation", accounts: "Cash & accounts", debtPaydown: "Debt paid", newAssets: "New assets", newDebt: "New debt", ownership: "Ownership",
   };
   return (Object.keys(labels) as Array<keyof NetWorthBreakdown>)
     .filter((k) => Math.abs(fin(b[k])) >= 0.5)
