@@ -2584,7 +2584,12 @@ differs, change a saved field only when the person asks for that change.
 *Guards:* `tests/mcp-document-picture.test.ts`. *Simulated host (Chromium, a
 sandboxed frame under the spec's default policy — NOT Claude):*
 `npx tsx tests/mcp-document-view-browser-check.ts`. *Live (API):*
-`tests/live-mcp-check.ts`, `tests/live-mcp-profiles-check.ts`.
+`tests/live-mcp-check.ts`, `tests/live-mcp-profiles-check.ts`,
+`tests/live-mcp-hostile-pdf-check.ts` (the deployed function stops a PDF that
+never finishes drawing, and keeps answering other requests meanwhile).
+The PDF runtime reaches the function because the build PLACES it
+(`api/chunks/pdf-runtime`, `script/build-vercel.ts`): trace hints alone left
+it out on the first deploy ("PDF previews are not available on this server").
 *Not verified (2026-12-01):* in Claude itself, or any other real client — it
 needs the owner's signed-in app. What a client does with `structuredContent`,
 `ui/request-display-mode` and a view's own `tools/call` is the client's.
