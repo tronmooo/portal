@@ -58,6 +58,7 @@ export function CashFlowView({ open, onOpenChange, filterMode, filterIds }: {
       onOpenChange={onOpenChange}
       monthLabel={monthLabel}
       cashIn={monthlyIncome}
+      expectedIn={snap.projectedIncome != null ? Number(snap.projectedIncome) || 0 : null}
       spendMtd={Number(snap.totalMonthlySpend || 0)}
       recurringOut={Number(snap.unpaidBillsThisMonth ?? snap.monthlyObligationTotal ?? 0)}
       incomes={incomes}
