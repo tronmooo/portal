@@ -12,6 +12,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/db-migration-safety.test.ts',
+      'tests/history-value-unit.test.ts',
       'tests/profile-tree-deleted-root.test.ts',
       'tests/bill-owes-no-cycle-before-it-existed.test.ts',
       'tests/chat-bill-next-date.test.ts',
@@ -35,6 +36,7 @@ export default defineConfig({
       'tests/profile-term-fields.test.ts',
       'tests/qa-2026-11-24b-findings.dom.test.tsx',
       'tests/bills-timeline-debts.test.ts',
+      'tests/one-bill-reads-the-same-everywhere.test.ts',
       'tests/edit-profile-dialog-save.dom.test.tsx',
       'tests/bills-all-tab.dom.test.tsx',
       'tests/chat-tool-sweep-2026-11-24.test.ts',
@@ -123,6 +125,7 @@ export default defineConfig({
       'tests/mcp-document-picture.test.ts',
       'tests/mcp-permissions.test.ts',
       'tests/mcp-connections-and-oauth.test.ts',
+      'tests/oauth-token-revoke-mcp-delete-routes.test.ts',
       'tests/mcp-access-scope.test.ts',
       'tests/mcp-connected-apps.dom.test.tsx',
       'tests/mcp-official-client.test.ts',

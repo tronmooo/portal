@@ -235,7 +235,7 @@ import { buildOverviewSpec, isOverviewEntity } from "./overview-engine";
 import { resolveAssetValue, resolveLiabilityValue, resolveMonthlyPayment, canonicalObligationStatus } from "./supabase-storage";
 import { withAssetSummaryShape, ASSET_SUMMARY_TYPES, ASSET_SUMMARY_FAST_MODEL, ASSET_SUMMARY_MAX_TOKENS, ASSET_SUMMARY_OUTPUT_RULE, slimAssetSummaryData } from "@shared/asset-summary-prompt";
 import { computeAiSensitiveStripKeys, deepStripKeys } from "./ai-summary-sanitizer";
-import { shownOccurrenceToPay, rollBillsForward } from "@shared/bills-timeline";
+import { shownOccurrenceToPay, rollBillsForward, upcomingBillDate } from "@shared/bills-timeline";
 import { buildWidgetFromPrompt } from "./exec-widget-builder";
 import { buildWellnessWidgetsFromPrompt, outlineTrackers } from "./wellness-widget-builder";
 import { buildNotifications, mergeDismissedNotifications, restoreDismissedNotifications, listDismissedAlerts } from "./notification-service";
@@ -11224,11 +11224,14 @@ If unsure, use "other". Use "subscription" for recurring services; "vehicle" for
       const avgMoodVal = moods.length > 0 ? moods.reduce((s, m) => s + (moodMap[m!] || 3), 0) / moods.length : 0;
       const avgMoodLabel = avgMoodVal >= 4.5 ? "amazing" : avgMoodVal >= 3.5 ? "good" : avgMoodVal >= 2.5 ? "neutral" : avgMoodVal >= 1.5 ? "bad" : avgMoodVal > 0 ? "awful" : "none";
 
-      // Upcoming obligations
-      const upcomingObligations = obligations.filter(o => {
-        if (!o.nextDueDate) return false;
-        return o.nextDueDate >= todayStr && o.nextDueDate <= toLocalDateStr(new Date(now.getTime() + 14 * 86400000), snapTz);
-      }).map(o => ({ name: o.name, amount: o.amount, dueDate: o.nextDueDate, autopay: o.autopay }));
+      // Upcoming obligations: each bill's NEXT date within 14 days, by the one
+      // rule every bills list reads (shared/bills-timeline `upcomingBillDate`).
+      // The stored date of a recurring bill can be months stale (A7): read
+      // raw, a monthly bill last stamped in June never appeared here again.
+      const upcomingObligations = obligations.flatMap(o => {
+        const due = upcomingBillDate(o as any, todayStr, 14);
+        return due ? [{ name: o.name, amount: o.amount, dueDate: due, autopay: o.autopay }] : [];
+      });
 
       // Documents with a date to act on — expiring OR due.
       //

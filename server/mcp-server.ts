@@ -73,10 +73,13 @@ export const MCP_CORE_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** Added to a tool's own description: what chat enforces from the user's words, an outside model is told. */
+/** Said with every document answer (owner, 2026-12-01: "Do not automatically change my saved address based on the driver's license. Document information may be outdated."). */
+export const DOCUMENT_CAUTION = "A document shows what was true when it was issued and may be out of date. Never change a saved address, profile field or any other record because a document or its picture differs from it: say what differs, and change something only when the person asks for that change.";
+
 const MCP_DESCRIPTION_NOTES: Record<string, string> = {
   create_profile: "Only call this when the person explicitly asked for a profile to be created. A name mentioned in passing is not a request: a birthday is a yearly event, a call is a task, a gift is an expense.",
   log_tracker_entry: "One food or drink per call: 'a banana and a doughnut' is two calls.",
-  retrieve_document: "Use this when the person asks to SEE, open, show or pull up a document or its photo (a driver's license, an insurance card, a receipt): the answer carries the stored picture itself as an image, beside the document's details and a link that opens it in Portol. search_documents only lists details. A PDF or other non-picture file is not sent; give the person the link.",
+  retrieve_document: "Use this when the person asks to SEE, open, show or pull up a document or its photo (a driver's license, an insurance card, a receipt, a PDF): the answer carries the stored picture itself as an image — for a PDF, one page (ask for another with documentId and page) — beside the document's name, kind, dates and a link that opens it in Portol. Several documents at once: documentIds, or max with a query. search_documents only lists details. " + DOCUMENT_CAUTION,
 };
 
 export interface McpTool {
@@ -206,6 +209,9 @@ function toolListing(t: McpTool) {
       idempotentHint: t.readOnly,
       openWorldHint: false,
     },
+    // A host that draws MCP Apps shows this tool's picture in the conversation
+    // (M11); every other host ignores the key and reads the result as before.
+    ...(t.name === DOCUMENT_VIEW_TOOL ? { _meta: documentViewToolMeta() } : {}),
   };
 }
 
@@ -222,6 +228,7 @@ export function mcpInstructions(grant: McpGrant): string {
     "Dates are calendar days as YYYY-MM-DD in the person's own time zone. Money is in dollars.",
     "A loan or card is one record: its payment amount and due day are fields on it, never a second bill beside it.",
     "Journal entries and notes are saved in the person's own words; do not paraphrase what they asked you to save.",
+    DOCUMENT_CAUTION,
     "If a write request may be sent twice (a retry after a timeout), pass the same idempotency_key both times; use a new one for every separate change.",
     everything
       ? "This connection can read every kind of record."
@@ -273,8 +280,10 @@ type JsonRpcId = string | number | null;
 const rpcResult = (id: JsonRpcId, result: any) => ({ jsonrpc: "2.0" as const, id, result });
 const rpcError = (id: JsonRpcId, code: number, message: string) => ({ jsonrpc: "2.0" as const, id, error: { code, message } });
 
+import { DOCUMENT_VIEW_TOOL, documentViewToolMeta, listedMcpResources, readMcpResource } from "./mcp-document-view";
+
 type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
-type McpToolResult = { content: McpContent[]; isError: boolean };
+type McpToolResult = { content: McpContent[]; isError: boolean; structuredContent?: Record<string, unknown> };
 
 function textResult(value: any, isError: boolean): McpToolResult {
   let text: string;
@@ -287,25 +296,55 @@ function textResult(value: any, isError: boolean): McpToolResult {
 }
 
 /**
- * A document answer for an app with no Portol screen: its details as text, the
- * stored picture as an MCP image block, and where to open the original. The
- * picture never rides in the text (it would be cut at the character limit).
+ * A document answer for an app with no Portol screen: the details as text, each
+ * document's picture (a photo, or one page of a PDF) as an MCP image block in
+ * the same order, where to open the original, and `structuredContent` for the
+ * inline view. A picture never rides in the text (it would be cut at the
+ * character limit), and no address of a file is ever given: the only link
+ * opens the document's page in Portol, which asks the person to sign in.
  */
 export function documentResult(result: any, baseUrl: string): McpToolResult {
-  const { __file: file, documentPreview: _preview, ...rest } = result as Record<string, any>;
-  const id = rest?.document?.id;
-  const openIn = typeof id === "string" && id ? `${baseUrl.replace(/\/+$/, "")}/#/documents/${encodeURIComponent(id)}` : null;
-  const sent = !!file && file.ok === true && typeof file.data === "string" && file.data.length > 0;
+  const { __files, __view, __file: _old, documentPreview: _preview, ...rest } = result as Record<string, any>;
+  const files: any[] = Array.isArray(__files) ? __files : [];
+  const views: any[] = Array.isArray(__view) ? __view : [];
+  const base = baseUrl.replace(/\/+$/, "");
+  const linkFor = (id: unknown) => (typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id) ? `${base}/#/documents/${id}` : null);
+  const images: McpContent[] = [];
+  const shown = views.map((v) => {
+    const f = files.find((x) => x && x.id === v.id);
+    const sent = !!f && f.ok === true && typeof f.data === "string" && f.data.length > 0;
+    if (sent) images.push({ type: "image", data: f.data as string, mimeType: String(f.mimeType) });
+    return {
+      ...v,
+      openInPortol: linkFor(v.id),
+      picture: sent
+        ? { attached: true, image: images.length, kind: f.kind, mimeType: f.mimeType, bytes: f.bytes, ...(f.pageCount ? { page: f.page, pageCount: f.pageCount } : {}),
+            ...(f.incomplete === true ? { incomplete: true, incompleteNote: "Part of this page is not shown (an image in it is too large to draw). Open the document in Portol to see all of it." } : {}) }
+        : { attached: false, kind: f?.kind || "other", reason: String(f?.reason || "no picture was read"), ...(f?.pageCount ? { pageCount: f.pageCount } : {}) },
+    };
+  });
+  const first = shown[0];
+  const several = shown.length > 1;
+  const pdf = shown.some((d) => d.picture.attached && d.picture.kind === "pdf" && d.picture.pageCount > 1);
+  const note = [
+    images.length
+      ? `${images.length === 1 ? "The picture follows" : `${images.length} pictures follow, in the order of "shown"`} as ${images.length === 1 ? "an image" : "images"}. An app that draws Portol's document view shows ${several ? "them" : "it"} to the person; otherwise give the link, which opens the document in Portol (they must be signed in).`
+      : "No picture is attached. Give the person the link: it opens the document in Portol (they must be signed in).",
+    pdf ? "A PDF is shown one page at a time: call again with documentId and page for another page." : "",
+  ].filter(Boolean).join(" ");
   const text = textResult({
     ...rest,
-    ...(openIn ? { openInPortol: openIn } : {}),
-    picture: sent
-      ? { attached: true, mimeType: file.mimeType, bytes: file.bytes, note: "The document's picture follows as an image. Show it to the person if you can display images; the link opens the original in Portol (they must be signed in)." }
-      : { attached: false, reason: String(file?.reason || "no picture was read"), note: openIn ? "Give the person the link: it opens the document in Portol (they must be signed in)." : undefined },
+    ...(first?.openInPortol ? { openInPortol: first.openInPortol } : {}),
+    ...(first ? { picture: first.picture } : {}),
+    shown: shown.map(({ id, name, typeLabel, dates, openInPortol, picture }) => ({ id, name, typeLabel, dates, openInPortol, picture })),
+    note,
+    caution: DOCUMENT_CAUTION,
   }, false);
-  return sent
-    ? { content: [...text.content, { type: "image" as const, data: file.data as string, mimeType: String(file.mimeType) }], isError: false }
-    : text;
+  return {
+    content: [...text.content, ...images],
+    structuredContent: { documents: shown, totalMatches: Number(rest.totalMatches) || shown.length, ...(Array.isArray(rest.notFoundIds) ? { notFoundIds: rest.notFoundIds } : {}) },
+    isError: false,
+  };
 }
 
 /** A chat tool's result failed when it says so. */
@@ -499,7 +538,9 @@ async function callToolChecked(ctx: McpContext, rawName: unknown, rawArgs: unkno
       return documentResult(result, ctx.baseUrl || "https://portol.me");
     }
     // A private key never leaves in a text result, whatever tool set it.
-    if (result && typeof result === "object" && !Array.isArray(result) && "__file" in (result as any)) delete (result as any).__file;
+    if (result && typeof result === "object" && !Array.isArray(result)) {
+      for (const k of ["__file", "__files", "__view"]) if (k in (result as any)) delete (result as any)[k];
+    }
     return textResult(result, failed);
   } catch (e: any) {
     const access = e && typeof e === "object" && /^MCP_(READ_ONLY|PROFILE_NOT_ALLOWED|CATEGORY_NOT_ALLOWED)$/.test(String(e.code));
@@ -529,7 +570,7 @@ async function handleOne(msg: any, ctx: McpContext): Promise<object | null> {
       const version = (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0];
       return rpcResult(id, {
         protocolVersion: version,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: MCP_SERVER_NAME, title: "Portol", version: MCP_SERVER_VERSION },
         instructions: mcpInstructions(ctx.grant),
       });
@@ -541,7 +582,12 @@ async function handleOne(msg: any, ctx: McpContext): Promise<object | null> {
     case "tools/call":
       return rpcResult(id, await callTool(ctx, params.name, params.arguments, id));
     // Not offered, but asked for by some clients whatever the capabilities say.
-    case "resources/list": return rpcResult(id, { resources: [] });
+    // The one resource is a fixed page with no data in it (the picture view).
+    case "resources/list": return rpcResult(id, { resources: listedMcpResources() });
+    case "resources/read": {
+      const found = readMcpResource(params.uri, ctx.baseUrl);
+      return found ? rpcResult(id, found) : rpcError(id, -32002, "Resource not found.");
+    }
     case "resources/templates/list": return rpcResult(id, { resourceTemplates: [] });
     case "prompts/list": return rpcResult(id, { prompts: [] });
     default:
