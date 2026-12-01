@@ -12,7 +12,7 @@
 import { getAnthropicClient } from "./anthropic-client";
 import {
   WIDGET_ICONS, WIDGET_PROFILE_TYPES, WIDGET_SOURCES, WIDGET_SOURCE_LABELS,
-  inferWidgetFromText, sanitizeWidget, type ExecWidget,
+  CALORIES_BURNED_RE, inferWidgetFromText, sanitizeWidget, type ExecWidget,
 } from "@shared/exec-widgets";
 
 const BUDGET_MS = 8_000;
@@ -64,7 +64,8 @@ export async function buildWidgetFromPrompt(prompt: string, ctx: WidgetBuildCont
           `- "source": one of ${WIDGET_SOURCES.map((s) => `"${s}" (${WIDGET_SOURCE_LABELS[s]})`).join("; ")}.\n` +
           `- "types": only for source "profiles": any of ${WIDGET_PROFILE_TYPES.join(", ")}. Omit for every kind.\n` +
           `- "match": optional short text the rows must contain (a tracker name, an expense category, a word in a journal entry). Omit when the request names no subject.\n` +
-          `- "days": optional number of days back, for expenses, journal or notes. Omit for "this month" / "recent".\n` +
+          `- "metric": only for source "trackers": "caloriesBurned" when the request is about calories BURNED / active energy / exercise calories. That card totals workout trackers only; never use a food or nutrition tracker as its "match" (those calories are eaten, not burned). Omit otherwise.\n` +
+          `- "days": optional number of days back, for expenses, journal, notes or a calories-burned card. Omit for "this month" / "recent".\n` +
           `- "limit": rows to show, 1-8 (default 4).\n` +
           `- "icon": one of ${WIDGET_ICONS.join(", ")}.\n\n` +
           `What this user has — trackers: ${list(ctx.trackerNames)}. Expense categories: ${list(ctx.expenseCategories)}. Record kinds: ${list(ctx.profileTypes)}.\n` +
@@ -78,7 +79,11 @@ export async function buildWidgetFromPrompt(prompt: string, ctx: WidgetBuildCont
     ]);
     const block = response?.content?.find?.((b: any) => b?.type === "text");
     const widget = sanitizeWidget({ ...(extractJsonObject(block?.text) || {}), id }, id);
-    return widget ? { widget, by: "ai" } : byRules();
+    if (!widget) return byRules();
+    // "Calories burned" is answered by fixed rules whatever the model chose:
+    // the model once filed it under the Nutrition tracker (2026-12-01).
+    if (CALORIES_BURNED_RE.test(said) && (widget.source !== "trackers" || widget.metric !== "caloriesBurned")) return byRules();
+    return { widget, by: "ai" };
   } catch {
     return byRules();
   }

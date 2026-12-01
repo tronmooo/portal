@@ -20,6 +20,9 @@ import { resolveAssetValue } from "./asset-value";
 import { routeForEntity } from "./entity-routes";
 import { nextBillDate } from "./bills-timeline";
 import { isActiveObligation } from "./obligation-windows";
+import { isWorkoutTracker } from "./wellness-readout";
+import { caloriesForStoredEntry } from "./fitness-metrics";
+import { localDayOf } from "./timezone";
 
 export const WIDGET_SOURCES = ["profiles", "trackers", "expenses", "bills", "events", "journal", "notes", "tasks", "goals", "habits"] as const;
 export type WidgetSource = (typeof WIDGET_SOURCES)[number];
@@ -40,6 +43,20 @@ export const WIDGET_SOURCE_LABELS: Record<WidgetSource, string> = {
   habits: "Habits",
 };
 
+/**
+ * What a `trackers` card reads off its trackers. Absent: each tracker's latest
+ * reading. `caloriesBurned`: the calories burned in WORKOUT trackers only —
+ * today's total and each activity's total over `days` (default 7) — from the
+ * one stored-entry calorie reader (`caloriesForStoredEntry`). A food or
+ * nutrition tracker's calories are eaten, never burned (owner, 2026-12-01: a
+ * "Calories Burned" card showed "Nutrition 0.3 g").
+ */
+export const WIDGET_TRACKER_METRICS = ["caloriesBurned"] as const;
+export type WidgetTrackerMetric = (typeof WIDGET_TRACKER_METRICS)[number];
+
+/** A request about calories BURNED (not eaten). */
+export const CALORIES_BURNED_RE = /\b(?:(?:calories?|cals?|kcals?|energy)\s+(?:i\s+)?(?:burn(?:ed|t)?|expended|spent|out)|burn(?:ed|t|ing)?\s+(?:calories?|cals?|kcals?)|active\s+(?:calories|energy))\b/i;
+
 /** Profile kinds a `profiles` widget can be narrowed to. */
 export const WIDGET_PROFILE_TYPES = ["person", "pet", "vehicle", "property", "account", "investment", "asset", "medical", "subscription", "loan", "liability"] as const;
 
@@ -51,6 +68,8 @@ export interface ExecWidget {
   source: WidgetSource;
   /** `profiles` only: which kinds of record. Empty = every kind. */
   types?: string[];
+  /** `trackers` only: what to read off them (see WIDGET_TRACKER_METRICS). */
+  metric?: WidgetTrackerMetric;
   /** Keep rows whose name / title / category / text contains this (case-insensitive). */
   match?: string;
   /** `expenses`, `journal`, `notes`: how many days back. Expenses default to this calendar month. */
@@ -76,12 +95,20 @@ export function sanitizeWidget(raw: unknown, fallbackId?: string): ExecWidget | 
   const types = source === "profiles" && Array.isArray(r.types)
     ? Array.from(new Set(r.types.map(String).filter((t) => (WIDGET_PROFILE_TYPES as readonly string[]).includes(t))))
     : [];
-  const match = clip(r.match, 40);
+  let match = clip(r.match, 40);
+  // A card that SAYS it is about calories burned reads calories burned,
+  // whatever filter it was given — this also repairs a card the builder
+  // saved before the metric existed (it matched the Nutrition tracker).
+  const metric: WidgetTrackerMetric | undefined = source !== "trackers" ? undefined
+    : (WIDGET_TRACKER_METRICS as readonly string[]).includes(String(r.metric)) ? (r.metric as WidgetTrackerMetric)
+    : CALORIES_BURNED_RE.test(title) ? "caloriesBurned" : undefined;
+  if (metric === "caloriesBurned" && /nutrition|food|meal|diet|calorie|eat/i.test(match)) match = "";
   const days = Number(r.days);
   const limit = Number(r.limit);
   return {
     id, title, icon, source,
     ...(types.length ? { types } : {}),
+    ...(metric ? { metric } : {}),
     ...(match ? { match } : {}),
     ...(Number.isFinite(days) && days >= 1 ? { days: Math.min(366, Math.round(days)) } : {}),
     limit: Number.isFinite(limit) ? Math.min(8, Math.max(1, Math.round(limit))) : DEFAULT_LIMIT,
@@ -131,6 +158,7 @@ export const EXTRA_WIDGETS = {
 // ── A sentence → a widget, by fixed rules ────────────────────────────────────
 
 const RULES: Array<{ re: RegExp; widget: Omit<ExecWidget, "id" | "title" | "limit"> }> = [
+  { re: CALORIES_BURNED_RE, widget: { icon: "flame", source: "trackers", metric: "caloriesBurned" } },
   { re: /\bjournal|diary|mood|how i (?:felt|feel)\b/i, widget: { icon: "book", source: "journal" } },
   { re: /\bnotes?\b|memo/i, widget: { icon: "note", source: "notes" } },
   { re: /\b(?:bills?|subscriptions?|rent|utilities|payments? due|upcoming payments?)\b/i, widget: { icon: "wallet", source: "bills" } },
@@ -163,7 +191,7 @@ export function inferWidgetFromText(text: string, id = "widget"): ExecWidget {
   // What is left after the words that only named the source is the filter:
   // "spending on groceries" → groceries; "journal entries about work" → work.
   let match = "";
-  if (base.source !== "profiles") {
+  if (base.source !== "profiles" && !base.metric) {
     const rest = said.replace(FILLER, " ").replace(/[^\p{L}\p{N}\s'-]/gu, " ").replace(/\s+/g, " ").trim();
     // A tracker request keeps its subject as the filter ("sleep"); a fitness
     // one already carries its own.
@@ -256,6 +284,38 @@ export function buildWidgetView(w: ExecWidget, data: WidgetData, todayISO: strin
       .sort((a, b) => a.title.localeCompare(b.title));
     const total = (data.profiles || []).reduce((s, p) => (rows.some((r) => r.key === `profile:${p?.id}`) && ["vehicle", "property", "asset", "investment", "account"].includes(String(p.type)) ? s + resolveAssetValue(p) : s), 0);
     if (total > 0) headline = { label: "Total value", value: money(total) };
+  } else if (w.source === "trackers" && w.metric === "caloriesBurned") {
+    // Calories burned: workout trackers only, each entry's figure from the
+    // one stored-entry reader. Days are the person's calendar days.
+    const span = w.days ?? 7;
+    const from = addDays(today, -(span - 1));
+    let todayTotal = 0, spanTotal = 0;
+    const workouts = (data.trackers || []).filter((t) => t && isWorkoutTracker(t) && has([t.name, t.category], needle));
+    rows = workouts
+      .map((t) => {
+        let kcal = 0, sessions = 0, lastDay = "";
+        for (const e of Array.isArray(t.entries) ? t.entries : []) {
+          const day = localDayOf(e?.timestamp ?? null) ?? "";
+          if (!day || day < from || day > today) continue;
+          const c = caloriesForStoredEntry(t, e)?.value;
+          if (!(typeof c === "number" && Number.isFinite(c) && c > 0)) continue;
+          kcal += c; spanTotal += c; sessions++;
+          if (day > lastDay) lastDay = day;
+          if (day === today) todayTotal += c;
+        }
+        return { t, kcal, sessions, lastDay };
+      })
+      .filter((x) => x.sessions > 0)
+      .sort((a, b) => b.kcal - a.kcal)
+      .map(({ t, kcal, sessions, lastDay }) => ({
+        key: `tracker:${t.id}`, title: String(t.name || "Workout"),
+        sub: `${sessions} ${sessions === 1 ? "session" : "sessions"} · last ${shortDay(lastDay)}`,
+        right: `${Math.round(kcal).toLocaleString("en-US")} cal`,
+        href: routeForEntity("tracker", t.id),
+      }));
+    if (workouts.length > 0) {
+      headline = { label: "Today", value: `${Math.round(todayTotal).toLocaleString("en-US")} cal${span > 1 ? ` · ${Math.round(spanTotal).toLocaleString("en-US")} in ${span} days` : ""}` };
+    }
   } else if (w.source === "trackers") {
     rows = (data.trackers || [])
       .filter((t) => t && has([t.name, t.category], needle))
@@ -354,7 +414,9 @@ export function describeWidget(w: ExecWidget): string {
       const kinds = (w.types && w.types.length ? w.types : ["record"]).map((t) => `${t.replace(/_/g, " ")}s`).join(" and ");
       return `Your ${kinds}${about}, with value and the next task for each (${n}).`;
     }
-    case "trackers": return `Trackers${about} with their latest reading (${n}).`;
+    case "trackers": return w.metric === "caloriesBurned"
+      ? `Calories burned in your workouts${about}: today, and each activity over the last ${w.days ?? 7} days (${n}). Food and nutrition trackers are not counted.`
+      : `Trackers${about} with their latest reading (${n}).`;
     case "bills": return `Bills and subscriptions${about} due in the next ${w.days ?? 30} days, each at its next date, with the total.`;
     case "events": return `Upcoming events${about} in the next ${w.days ?? 60} days (${n}).`;
     case "expenses": return w.match
