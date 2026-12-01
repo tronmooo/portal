@@ -144,9 +144,23 @@ describe("amounts against a record", () => {
   });
 
   it("a per-100 g record never prices a volume it has no measure for as if density were known", () => {
-    const c = componentFromSource({ ...solid, portions: [] }, { phrase: "Rice, cooked", quantityText: "200 ml of rice", branded: false }, { pick: 0 }, NOW);
+    // A solid: a volume with no measure on the record is no answer at all (the estimate stands).
+    expect(componentFromSource({ ...solid, portions: [] }, { phrase: "Rice, cooked", quantityText: "200 ml of rice", branded: false }, { pick: 0 }, NOW)).toBeNull();
+    // A drink is about a gram a millilitre, and says it assumed so.
+    const c = componentFromSource({ ...solid, name: "Milk, whole", portions: [] }, { phrase: "whole milk", quantityText: "200 ml of milk", branded: false }, { pick: 0 }, NOW);
     expect(c!.servingAssumed).toBe(true);
     expect(c!.source).toContain("density not on record");
+  });
+
+  it("ounces of a solid are a weight; ounces of a drink stay fluid ounces", () => {
+    expect(resolveAmount({ ...solid, name: "Chicken breast, grilled without sauce" }, q("6 oz of grilled chicken breast"), "grilled chicken breast")).toMatchObject({ amount: 170.1, unit: "g", assumed: false });
+    expect(resolveAmount(drink, q("8 oz of oat drink"), "oat drink")).toMatchObject({ unit: "ml" });
+  });
+
+  it("the size the user named picks the record's measure for it, and a count multiplies it", () => {
+    const banana: SourceCandidate = { provider: "fdc", id: "3", name: "Bananas, raw", dataType: "SR Legacy", per100: { calories: 89 }, per100Unit: "g", portions: [{ label: "1 NLEA serving", grams: 126 }, { label: "1 medium (7\" to 7-7/8\" long)", grams: 118 }, { label: "1 large", grams: 136 }] };
+    expect(resolveAmount(banana, q("1 medium banana"), "1 medium banana")).toMatchObject({ amount: 118 });
+    expect(resolveAmount(banana, q("2 large bananas"), "2 large bananas")).toMatchObject({ amount: 272 });
   });
 });
 
@@ -170,5 +184,25 @@ describe("what is searched, and what is refused", () => {
     const [quinoa] = (await fdcSearch("quinoa cooked", "generic", deps())).filter((c) => c.id === "168917");
     const detailed = await fdcDetail(quinoa, deps());
     expect(detailed.portions).toEqual([{ label: "1 cup", grams: 185 }]);
+  });
+});
+
+// Real lookups, 2026-11-30: each of these picked the wrong record (or none).
+describe("which record a food's words mean, with no model to choose", () => {
+  const ref = (id: string, name: string, kcal = 100): SourceCandidate => ({ provider: "fdc", id, name, dataType: "SR Legacy", per100: { calories: kcal }, per100Unit: "g" });
+  const best = (phrase: string, list: SourceCandidate[]) => { const p = scoreChoose({ phrase, quantityText: phrase, branded: false } as any, list); return p.pick == null ? null : list[p.pick].id; };
+
+  it("'baked' is the record's 'cooked, dry heat' (which is not the dry product)", () => {
+    expect(best("baked Atlantic cod", [ref("raw", "Fish, cod, Atlantic, raw"), ref("salted", "Fish, cod, Atlantic, dried and salted"), ref("cooked", "Fish, cod, Atlantic, cooked, dry heat")])).toBe("cooked");
+  });
+
+  it("'no skin' is the meat-only record, never meat and skin", () => {
+    expect(best("roasted chicken thigh meat, no skin", [ref("skin", "Chicken, broilers or fryers, thigh, meat and skin, cooked, roasted"), ref("meat", "Chicken, broilers or fryers, thigh, meat only, cooked, roasted")])).toBe("meat");
+    expect(searchQuery("roasted chicken thigh meat, no skin")).toBe("roasted chicken thigh meat meat only");
+  });
+
+  it("a record missing a word the user said is another food; one company's product is not the plain food", () => {
+    expect(best("cooked whole wheat spaghetti", [ref("spinach", "Spaghetti, spinach, cooked")])).toBeNull();
+    expect(best("cooked brown rice", [ref("ub", "Rice, brown, parboiled, cooked, UNCLE BENS"), ref("plain", "Rice, brown, long-grain, cooked")])).toBe("plain");
   });
 });

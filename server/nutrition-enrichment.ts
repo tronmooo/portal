@@ -223,72 +223,23 @@ export async function learnAlias(storage: IStorage, phrase: string, target: Lear
   try { await storage.setPreference(PRODUCT_ALIASES_PREF_KEY, JSON.stringify(all)); } catch { /* best effort */ }
 }
 
-/** Reference facts for one basis, as the chat model states them in its log call. */
-export interface ModelBasis {
-  /** How much the facts describe: 100 (g), 240 (ml), 1 (piece), 3 (cookies). */
-  amount: number;
-  /** "g", "ml", or the countable thing: "piece", "slice", "cookie", "serving". */
-  unit: string;
-  nutrients: Record<string, unknown>;
-}
-
-/** A model's basis cut down to what can be multiplied: a positive amount, a unit, canonical non-negative numbers. */
-export function sanitizeBasis(raw: any): ModelBasis | null {
-  if (!raw || typeof raw !== "object") return null;
-  const amount = Number(raw.amount);
-  const unit = String(raw.unit || "").toLowerCase().trim().slice(0, 24);
-  if (!isFinite(amount) || amount <= 0 || amount > 5000 || !unit) return null;
-  const nutrients = cleanVector(raw.nutrients && typeof raw.nutrients === "object" ? raw.nutrients : {});
-  delete (nutrients as any).fluidMl;
-  if (typeof nutrients.calories !== "number") return null;
-  return { amount, unit, nutrients };
-}
-
 /**
- * The food priced from the model's reference facts and the user's amount.
- * Null when the amount cannot be read against the basis (a weight basis and
- * "a bowl"): then the figures the model logged stand as they are.
+ * Is a database component believable beside the calories already on the
+ * entry? Only a gross disagreement (under 40% or over 250%) rejects it, and
+ * only when the entry is this one food: within that band the database wins,
+ * because the entry's own figure is the less reliable of the two.
  */
-function componentFromBasis(basis: ModelBasis, phrase: Phrase, now: string): NutritionComponent | null {
-  const qty = normalizeQuantity(phrase.quantityText);
-  const own = normalizeQuantity(phrase.text);
-  const q = qty.grams != null || qty.ml != null || qty.count != null ? qty : own;
-  const unit = basis.unit.replace(/s$/, "");
-  const isG = /^(g|gram)$/.test(unit);
-  const isMl = /^(ml|milliliter|millilitre)$/.test(unit);
-  let servings: number | null = null;
-  let method = "";
-  const r = (n: number) => String(Math.round(n * 100) / 100);
-  if (isG && q.grams != null && !q.assumption) { servings = q.grams / basis.amount; method = `${r(q.grams)} g ÷ ${r(basis.amount)} g`; }
-  else if (isMl && q.ml != null && !q.assumption) { servings = q.ml / basis.amount; method = `${r(q.ml)} ml ÷ ${r(basis.amount)} ml`; }
-  else if (!isG && !isMl && q.count != null) { servings = q.count / basis.amount; method = `${r(q.count)} ÷ ${r(basis.amount)} ${unit}`; }
-  else if (!isG && !isMl && q.amount == null && q.grams == null && q.ml == null) { servings = 1 / basis.amount; method = `1 ${unit} (no amount stated)`; }
-  if (servings == null || !isFinite(servings) || servings <= 0 || servings > 200) return null;
-  const perServing = basis.nutrients as NutrientVector;
-  const label = `${r(basis.amount)} ${isG ? "g" : isMl ? "ml" : unit}`;
-  const source = `AI reference values per ${label} · ${method}`;
-  return {
-    name: phrase.text,
-    userQuantity: phrase.quantityText,
-    normalizedQuantity: q,
-    servings: round3(servings),
-    matchedServing: { amount: basis.amount, unit: isG ? "g" : isMl ? "ml" : unit, grams: isG ? basis.amount : null, ml: isMl ? basis.amount : null, label },
-    sourceType: "model_estimate",
-    source,
-    sourceItem: phrase.text,
-    confidence: "medium",
-    perServing,
-    nutrients: componentNutrients(perServing, servings, { source, sourceType: "model_estimate", sourceItem: phrase.text, confidence: "medium", enrichedAt: now }),
-    isBeverage: isMl,
-    servingAssumed: method.includes("no amount stated"),
-    amountFromStatedWeight: true,
-    sourceRef: { provider: "internal", id: "model-basis" },
-  };
+function plausibleAgainst(c: NutritionComponent, baseCalories: number | undefined, foods: number): boolean {
+  const db = c.nutrients.calories?.value;
+  if (foods !== 1 || !baseCalories || !(baseCalories > 20) || typeof db !== "number" || !(db > 0)) return true;
+  if (c.sourceType === "product_database" && c.confidence === "exact") return true; // a barcode match
+  const ratio = db / baseCalories;
+  return ratio >= 0.4 && ratio <= 2.5;
 }
 
 export interface EnrichmentDeps {
-  /** The chat model's reference facts for this entry's food (one food, one basis). */
-  basis?: ModelBasis | null;
+  /** The calories already on the entry (the chat model's own estimate), for the plausibility check. */
+  baseCalories?: number;
   /** Product database lookup for a branded phrase. Null when nothing matched. `strict` when the phrase carries no known brand, only a proper name. */
   productLookup?: (phrase: string, opts?: { strict?: boolean }) => Promise<ExternalProductMatch | null>;
   /** Shorthand the user confirmed earlier (loadLearnedAliases). */
@@ -552,6 +503,8 @@ interface Phrase {
    * judged against the user's words. Undefined when no message is available.
    */
   userQuantityStated?: boolean;
+  /** Something added TO the one food the user named ("with cheese and lettuce"), not a food of its own. */
+  addition?: boolean;
 }
 
 const hasQuantity = (q: ReturnType<typeof normalizeQuantity>) =>
@@ -674,16 +627,34 @@ export function componentPhrases(item: string, message: string): Phrase[] {
   // TO it ("with …", "+", "and") still makes a second component.
   const saidFoods = splitSeparateFoods(String(message || "").trim().replace(/[.!?]+$/, "").replace(/[,;]?\s*\(?\b(?:barcode|upc|ean)\b[\s:#]*[\d -]{8,}\)?/gi, " ")).length;
   const oneFood = String(message || "").trim().length > 0 && saidFoods < 2;
-  const itemParts = splitComponentPhrases(oneFood ? flattenName(item) : item);
-  const msgParts = splitComponentPhrases(message);
-  const parts = itemParts.length > 0 ? itemParts : msgParts;
+  // One food with nothing added to it is ONE component, whatever word joins
+  // its name: "Dave's Killer Bread 21 Whole Grains and Seeds" was priced as
+  // the bread plus an estimate for "Seeds" (production, 2026-11-30: 400 kcal
+  // for a 240 kcal label), "mac and cheese" as mac plus cheese.
+  const whole = oneFood && !!String(item || "").trim() && !/\swith\s|\+/i.test(item);
+  const itemParts = whole ? [flattenName(item)] : splitComponentPhrases(oneFood ? flattenName(item) : item);
+  const cut = splitComponentPhrases(message);
+  const msgParts = !whole ? cut : cut.length === 1 ? cut : [String(message).trim().replace(/^(?:for (?:breakfast|lunch|dinner|a snack),?\s*)?i\s+(?:just\s+|also\s+)?(?:ate|had|drank|eat|have|consumed|finished)\s+/i, "").replace(/[.!?]+$/, "")];
+  const rawParts = itemParts.length > 0 ? itemParts : msgParts;
+  // What was added to the one food: the entry's "(2)" counts the food, never
+  // the lettuce on it, and the food's own words are not the addition's amount.
+  const additionAt = (i: number) => oneFood && !whole && i > 0;
+  const parts = rawParts.map((t, i) => (additionAt(i) ? t.replace(/\s*\([^)]*\)\s*$/, "").trim() || t : t));
+  const baseTok = new Set(tokens(parts[0] || ""));
   const haveMessage = String(message || "").trim().length > 0;
-  return parts.map((text) => {
+  return parts.map((text, index): Phrase => {
     const tk = new Set(tokens(text));
     let best: { seg: string; overlap: number } | null = null;
     for (const seg of msgParts) {
       const overlap = tokens(seg).filter((t) => tk.has(t)).length;
       if (overlap > 0 && (!best || overlap > best.overlap)) best = { seg, overlap };
+    }
+    if (additionAt(index)) {
+      const segTok = best ? tokens(best.seg) : [];
+      const isBaseSegment = baseTok.size > 0 && segTok.filter((t) => baseTok.has(t)).length * 2 >= baseTok.size;
+      const words = best && !isBaseSegment ? best.seg : text;
+      const stated = hasQuantity(normalizeQuantity(words));
+      return { text, quantityText: words, userQuantityStated: haveMessage ? stated : undefined, addition: true };
     }
     // The user's words for this food: the segment that shares its tokens, or
     // the whole message when it is a single-item log.
@@ -918,12 +889,6 @@ export async function lookupComponents(
     if ((m.item.kind === "generic" && branded) || m.item.confidence === "low" || hasBarcode) fallback[i] = componentFromDb(m.item, ph, now);
     else components[i] = componentFromDb(m.item, ph, now);
   });
-  // The chat model's own reference facts, multiplied here: no network, no
-  // key, no added time. Used when the table has no label-grade row.
-  if (deps.basis && phrases.length === 1 && !components[0]) {
-    const c = componentFromBasis(deps.basis, phrases[0], now);
-    if (c) components[0] = c;
-  }
   if (deps.syncOnly) {
     const unresolved = phrases.filter((_, i) => !components[i]).map((p) => p.text);
     return { components: components.filter((c): c is NutritionComponent => !!c), unresolved, usedNetwork: false };
@@ -947,7 +912,9 @@ export async function lookupComponents(
 
   // 2b. the food databases, for every phrase still open (generic or branded)
   if (deps.sourceLookup) {
-    const idx = components.map((c, i) => (c ? -1 : i)).filter((i) => i >= 0);
+    // Something added with no amount of its own is not asked of a database:
+    // a record's first measure for "lettuce" is a whole head.
+    const idx = components.map((c, i) => (c || (phrases[i].addition && !hasQuantity(normalizeQuantity(phrases[i].quantityText))) ? -1 : i)).filter((i) => i >= 0);
     const left = deadline - Date.now();
     if (idx.length > 0 && left > 1500) {
       try {
@@ -966,6 +933,11 @@ export async function lookupComponents(
         idx.forEach((i, k) => {
           const c = found[k];
           if (!c) return;
+          // Two independent readings of the same food: the database record and
+          // the figure already on the entry. When they are far apart the record
+          // is the wrong one (a taco dish matched to raw ground beef, cod
+          // matched to a breaded fillet): it is dropped and the estimate stands.
+          if (!plausibleAgainst(c, deps.baseCalories, phrases.filter((p) => !p.addition).length)) return;
           components[i] = phrases[i].userQuantityStated === false ? { ...c, servingAssumed: true } : c;
           usedNetwork = true;
         });
@@ -973,8 +945,21 @@ export async function lookupComponents(
     }
   }
 
+  // What the food's own record already contains is not priced again: the
+  // reference "taco with beef, cheese and lettuce" has its lettuce.
+  const contained = new Set<number>();
+  const base = components[0];
+  if (base && !phrases[0].addition) {
+    const baseWords = new Set(tokens(`${base.sourceItem || ""} ${base.name || ""}`));
+    phrases.forEach((ph, i) => {
+      if (!ph.addition || components[i] || hasQuantity(normalizeQuantity(ph.quantityText))) return;
+      const tk = tokens(ph.text);
+      if (tk.length > 0 && tk.every((t) => baseWords.has(t))) contained.add(i);
+    });
+  }
+
   // 3. one model call for everything still open
-  const openIdx = components.map((c, i) => (c ? -1 : i)).filter((i) => i >= 0);
+  const openIdx = components.map((c, i) => (c || contained.has(i) ? -1 : i)).filter((i) => i >= 0);
   if (openIdx.length > 0 && deps.modelEstimate && Date.now() < deadline) {
     try {
       const ests = await deps.modelEstimate({ item, message, phrases: openIdx.map((i) => phrases[i].quantityText || phrases[i].text) });
@@ -989,9 +974,9 @@ export async function lookupComponents(
   }
 
   // 4. the generic row, for a branded phrase no product source could answer
-  phrases.forEach((_, i) => { if (!components[i] && fallback[i]) components[i] = fallback[i]; });
+  phrases.forEach((_, i) => { if (!components[i] && fallback[i] && !contained.has(i)) components[i] = fallback[i]; });
 
-  const unresolved = phrases.filter((_, i) => !components[i]).map((p) => p.text);
+  const unresolved = phrases.filter((_, i) => !components[i] && !contained.has(i)).map((p) => p.text);
   return { components: components.filter((c): c is NutritionComponent => !!c), unresolved, usedNetwork };
 }
 
@@ -1017,12 +1002,6 @@ export interface EnrichOptions {
   deps?: EnrichmentDeps;
   /** The in-turn pass: deterministic tables only, applies only exact/high, never a proposal. */
   sync?: boolean;
-  /**
-   * The reference facts the chat model knows for this food, for ONE stated
-   * basis (per 100 g, per piece, per serving). The server multiplies them by
-   * the amount the user said: the model's knowledge, the server's arithmetic.
-   */
-  basis?: ModelBasis;
   /** Look the food up afresh even though the entry is already enriched (its food was replaced). */
   refresh?: boolean;
   /** The entry was logged from a scanned label (or a barcode match): the label is its whole source. */
@@ -1070,12 +1049,15 @@ export async function enrichNutritionEntry(storage: IStorage, opts: EnrichOption
   const deps: EnrichmentDeps = opts.sync
     ? { now: () => new Date().toISOString(), syncOnly: true, aliases: {}, ...(opts.deps || {}) }
     : { ...defaultDeps(), ...(opts.deps || {}) };
-  if (opts.basis) deps.basis = sanitizeBasis(opts.basis);
   const now = deps.now!();
   const done = (o: Omit<EnrichOutcome, "ms">): EnrichOutcome => ({ ...o, ms: Date.now() - started });
 
   const entry: any = opts.entry && opts.entry.id === opts.entryId ? opts.entry : await storage.getTrackerEntry(opts.entryId);
   if (!entry) return done({ status: "failed", reason: "entry not found" });
+  if (!opts.refresh && deps.baseCalories === undefined) {
+    const base = Number(entry.values?.calories);
+    if (isFinite(base) && base > 0) deps.baseCalories = base;
+  }
   const tracker = opts.tracker && opts.tracker.id === (opts.trackerId || entry.trackerId || opts.tracker.id) ? opts.tracker : await resolveTracker(storage, entry, opts.trackerId);
   if (!tracker) return done({ status: "failed", reason: "tracker not found" });
   if (!isNutritionTrackerLike(tracker)) return done({ status: "skipped", reason: "not a nutrition tracker", trackerId: tracker.id, trackerName: tracker.name });
@@ -1196,8 +1178,7 @@ export async function enrichNutritionEntry(storage: IStorage, opts: EnrichOption
 
   // The in-turn pass writes only what a label or a menu states (exact/high)
   // and never leaves a proposal behind; anything less waits for the full pass.
-  const fromBasis = lookup.components.some((c) => c.sourceRef?.id === "model-basis");
-  if (opts.sync && !opts.scan && !fromBasis && (confidence === "medium" || !appliesAutomatically(mode, confidence))) {
+  if (opts.sync && !opts.scan && (confidence === "medium" || !appliesAutomatically(mode, confidence))) {
     return done({ status: "skipped", reason: `sync pass: ${confidence} — left for the full lookup`, needsMore: true, trackerId: tracker.id, trackerName: tracker.name });
   }
   const shouldApply = intent === "force" || !!opts.scan || (intent === "auto" && appliesAutomatically(mode, confidence));
