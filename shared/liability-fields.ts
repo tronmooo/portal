@@ -12,7 +12,7 @@
 // Every reader below starts from the canonical key, then walks the aliases
 // the writers still produce (legacy rows, nested `finance` / `loan` groups
 // the AI used to write) in ONE fixed order. Nothing else in client/ or shared/
-// may spell out these chains — tests/no-inline-liability-field-chains.test.ts
+// may spell out these chains — tests/single-implementation-register.test.ts (row liability-field-chains)
 // scans for them.
 //
 // Pure, dependency-light (asset-value for the balance walk, extraction-

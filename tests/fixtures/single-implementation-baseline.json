@@ -1,0 +1,2656 @@
+{
+  "net-worth": {
+    "canonical": "server/net-worth-history.ts#balanceSheetLines → financeSnapshot; client/src/lib/net-worth-view.ts#netWorthView",
+    "guard": "tests/single-implementation-register.test.ts › net-worth",
+    "violations": [
+      {
+        "file": "client/src/components/dashboard/ExecutiveBriefing.tsx",
+        "match": "const netWorth = snap != null ? (snap.totalAssetValue ?? 0) - (snap.totalLiabilities ?? 0) : null;"
+      },
+      {
+        "file": "client/src/components/dashboard/ExecutiveBriefing.tsx",
+        "match": "value: snap == null ? loadingDots : fmtUSD(snap.totalAssetValue ?? 0), hsl: \"155 65% 45%\", cls: \"\" },"
+      },
+      {
+        "file": "client/src/components/dashboard/ExecutiveBriefing.tsx",
+        "match": "value: snap == null ? loadingDots : fmtUSD(snap.totalLiabilities ?? 0), hsl: \"0 72% 58%\", cls: \"\" },"
+      },
+      {
+        "file": "client/src/components/hub/HubKpiStrip.tsx",
+        "match": "const netWorth = snap != null ? (snap.totalAssetValue ?? 0) - (snap.totalLiabilities ?? 0) : null;"
+      },
+      {
+        "file": "client/src/lib/sheet-functions.ts",
+        "match": "const assets = Number(enh.totalAssetValue || 0);"
+      },
+      {
+        "file": "client/src/lib/sheet-functions.ts",
+        "match": "const liabilities = Number(enh.totalLiabilities || 0);"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "() => (allProfiles ? heroAssetProfiles.reduce((s, p) => s + resolveAssetValue(p), 0) : 0),"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "() => (allProfiles ? heroLiabilityProfiles.reduce((s, p) => s + resolveLiabilityBalance(p), 0) : 0),"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "() => assetProfiles.reduce((s, p) => s + resolveAssetValue(p), 0),"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "() => computeNetWorth(allProfiles || [], { mode: \"everyone\", selectedIds: [], ownership }),"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "() => tileLiabilityProfiles.reduce((s, p) => s + resolveLiabilityBalance(p), 0),"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const netAssetTotal = data?.totalAssetValue ?? filteredAssetTotal;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const netLiabilityTotal = data?.totalLiabilities ?? filteredLiabilityTotal;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const nw = computeNetWorth(allProfiles, { mode: \"selected\", selectedIds: [p.id], ownership });"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const totalAssetValue = useLiveTotal(data?.totalAssetValue, derivedAssetValue, enhancedTotalsKey);"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const totalLiabilities = useLiveTotal(data?.totalLiabilities, derivedLiabilities, enhancedTotalsKey);"
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "const assetValue = Number(snap.totalAssetValue || 0);"
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "const liabilities = Number(snap.totalLiabilities || 0);"
+      },
+      {
+        "file": "server/ai-financial-snapshot.ts",
+        "match": "const nw = computeNetWorth([...input.allProfiles], {"
+      },
+      {
+        "file": "server/finance-routes.ts",
+        "match": "const netWorth = calculateNetWorth(accounts, manual, scope);"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "netWorth: Math.round((fin.totalAssetValue || 0) - (fin.totalLiabilities || 0)),"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "totalAssets: Math.round(fin.totalAssetValue || 0),"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "totalLiabilities: Math.round(fin.totalLiabilities || 0),"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "async getProfileAssetValue(_profileId: string) { return { assetValue: 0, liabilityValue: 0, netValue: 0, assets: [], liabilities: [] }; }"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "async getProfileAssetValue(profileId: string): Promise<{"
+      },
+      {
+        "file": "shared/chat-home.ts",
+        "match": "const assets = Number(snap.totalAssetValue) || 0;"
+      },
+      {
+        "file": "shared/chat-home.ts",
+        "match": "const debt = Number(snap.totalLiabilities) || 0;"
+      },
+      {
+        "file": "shared/exec-widgets.ts",
+        "match": "const total = (data.profiles || []).reduce((s, p) => (rows.some((r) => r.key === `profile:${p?.id}`) && [\"vehicle\", \"property\", \"asset\", \"investment\", \"account\"].includes(String(p.type)) ? s + resolve"
+      }
+    ]
+  },
+  "asset-value": {
+    "canonical": "shared/asset-value.ts#resolveAssetValue / resolveLiabilityBalance; shared/liability-fields.ts#readBalance / readMonthlyPayment / readOriginalBalance",
+    "guard": "tests/single-implementation-register.test.ts › asset-value",
+    "violations": [
+      {
+        "file": "client/src/components/asset/AssetOverviewLayout.tsx",
+        "match": "const now = (auto ? currentAssetValue(fields, record, resolveAssetValue).value : resolveAssetValue(fields)) || 0;"
+      },
+      {
+        "file": "client/src/components/asset/CurrentValueCard.tsx",
+        "match": "const ownValue = fields ? resolveAssetValue(fields) : 0;"
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "const cost = Number(sub.fields?.cost ?? sub.fields?.amount ?? 0);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const cost = Number(f.monthlyCost || f.cost || f.amount || 0);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const cost = Number(profile.fields?.monthlyCost || profile.fields?.cost || profile.fields?.amount || 0);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const cost = parseMoneyVal(fields.cost ?? fields.amount ?? fields.price);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const m = Number(f.monthlyPayment ?? fin.monthlyPayment ?? 0);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const m = Number(f.monthlyPayment ?? fin.monthlyPayment ?? 0);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const m = Number(f.monthlyPayment ?? fin.monthlyPayment ?? 0);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const monthly = Number(f.monthlyPayment ?? fin.monthlyPayment ?? 0);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const monthly = Number(f.monthlyPayment ?? fin.monthlyPayment ?? 0);"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const bal = toNum(f.currentBalance) ?? toNum(f.remainingBalance) ?? toNum(f.loanBalance) ?? toNum(f.balance) ?? toNum(fin.remainingBalance) ?? toNum(fin.loanBalance) ?? toNum(fin.balance);"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const cost = toNum(f.cost) ?? toNum(f.amount) ?? toNum(f.monthlyPayment) ?? toNum(fin.monthlyPayment);"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const cost = toNumLiab(f.cost ?? f.amount) || 0;"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const original = toNumLiab(fields.originalBalance ?? fin.originalBalance ?? fields.originalLoanAmount ?? fin.originalLoanAmount ?? fields.creditLimit ?? fin.creditLimit);"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const subCost = toNumLiab(fields.cost ?? fields.monthlyAmount ?? fields.amount);"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "return s + (toNumLiab(f.monthlyPayment ?? fin.monthlyPayment) || 0);"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "toNum(fields.currentValue) ?? toNum(housing.currentValue) ?? toNum(other.currentValue) ?? toNum(other.value) ?? toNum(finance.balance) ?? toNum(fields.value);"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "toNum(fields.purchasePrice) ?? toNum(other.purchasePrice) ?? toNum(other.purchase_price) ?? toNum(fields.cost) ?? toNum(other.cost) ?? toNum(fields.amount) ?? toNum(fields.price) ?? toNum(other.price)"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "return Number(f.remainingBalance ?? f.loanBalance ?? 0) || 0;"
+      },
+      {
+        "file": "server/ai-envelope.ts",
+        "match": "const a = Number(afterFields.balance ?? afterFields.currentBalance ?? afterFields.currentValue);"
+      },
+      {
+        "file": "server/ai-envelope.ts",
+        "match": "const b = Number(beforeFields.balance ?? beforeFields.currentBalance ?? beforeFields.currentValue);"
+      },
+      {
+        "file": "server/asset-lifecycle-service.ts",
+        "match": "const cur = auto ? currentAssetValue(fields, record, resolveAssetValue) : { value: resolveAssetValue(fields) || null, source: \"stored\" as const };"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "typePrompt = `This is a RECURRING BILL / subscription, not a loan. Summarize ONLY from the stored fields: amount $${rf.monthlyAmount ?? rf.amount ?? 0} per ${rf.frequency ?? \"month\"}, next due ${rf.du"
+      },
+      {
+        "file": "shared/calendar-adapters.ts",
+        "match": "const balance = Number(f.balance ?? f.currentBalance ?? f.amountOwed);"
+      },
+      {
+        "file": "shared/domain/liability-payment.ts",
+        "match": "const balance = Number(liability.fields?.balance ?? liability.fields?.currentBalance ?? liability.fields?.currentValue);"
+      },
+      {
+        "file": "shared/liability-schedule.ts",
+        "match": "const bal = Number(f.currentBalance ?? f.originalBalance ?? 0);"
+      },
+      {
+        "file": "shared/profile-summary-fingerprint.ts",
+        "match": "const asset = resolveAssetValue(fields);"
+      },
+      {
+        "file": "shared/profile-summary-fingerprint.ts",
+        "match": "const debt = resolveLiabilityBalance(fields);"
+      }
+    ]
+  },
+  "asset-value-server-copies": {
+    "canonical": "shared/liability-fields.ts#readMonthlyPayment / readBalance",
+    "guard": "tests/single-implementation-register.test.ts › asset-value-server-copies",
+    "violations": [
+      {
+        "file": "server/routes.ts",
+        "match": "import { resolveAssetValue, resolveLiabilityValue, resolveMonthlyPayment, canonicalObligationStatus } from \"./supabase-storage\";"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "export function resolveMonthlyPayment(fields: any): number {"
+      },
+      {
+        "file": "shared/asset-rollup.ts",
+        "match": "function extractBaseLoans(fields: Record<string, any>): number {"
+      },
+      {
+        "file": "shared/asset-rollup.ts",
+        "match": "function extractMonthlyExpense(fields: Record<string, any>): number {"
+      }
+    ]
+  },
+  "asset-value-currentvalue-chain": {
+    "canonical": "shared/asset-value.ts#resolveAssetValue",
+    "guard": "tests/single-implementation-register.test.ts › asset-value-currentvalue-chain",
+    "violations": []
+  },
+  "liability-field-chains": {
+    "canonical": "shared/liability-fields.ts#readInterestRatePct / readBalance / readMonthlyPayment",
+    "guard": "tests/single-implementation-register.test.ts › liability-field-chains",
+    "violations": []
+  },
+  "profile-scope": {
+    "canonical": "shared/profile-filter.ts#passesProfileFilter (records); shared/ownership-model.ts#itemVisibleForSelection (holdings); server/net-worth-history.ts#scopeShare (money)",
+    "guard": "tests/single-implementation-register.test.ts › profile-scope",
+    "violations": [
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "if (!filterIds.includes(p.id) && !(pParent && filterIds.includes(pParent))) return false;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "if (filterIds.includes(p.id)) return true;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "if (filterIds.includes(p.id)) return true;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "if (filterIds.includes(p.id)) return true;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "if (pParent && filterIds.includes(pParent)) return true;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "if (pParent && filterIds.includes(pParent)) return true;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "if (pParent && filterIds.includes(pParent)) return true;"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "Array.isArray(j.linkedProfiles) && j.linkedProfiles.includes(profileId)"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const hasLinkedMonthlyBill = linkedObs.some((o: any) => o.frequency === \"monthly\" && o.linkedProfiles?.includes(profile.id));"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const isOwnedEvent = (e: any) => Array.isArray(e.linkedProfiles) && e.linkedProfiles.includes(profileId);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const isOwnedTask = (t: any) => Array.isArray(t.linkedProfiles) && t.linkedProfiles.includes(profileId);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const linkedMonthlyBill = linkedObs.find((o: any) => o.frequency === \"monthly\" && o.linkedProfiles?.includes(profile.id));"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "o.linkedProfiles?.includes(profile.id) || o.name?.toLowerCase().includes(profile.name?.toLowerCase())"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const hasSelf = filterMode === \"everyone\" || filterIds.includes(selfProfile?.id || \"\");"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const linkedProfile = profiles?.find(p => tracker.linkedProfiles?.includes(p.id));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "(!(t.linkedProfiles && t.linkedProfiles.length) || (!!targetProfileId && t.linkedProfiles.includes(targetProfileId)))"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "(!(t.linkedProfiles && t.linkedProfiles.length) || (!!targetProfileId && t.linkedProfiles.includes(targetProfileId))));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "(!(t.linkedProfiles && t.linkedProfiles.length) || (!!targetProfileId && t.linkedProfiles.includes(targetProfileId))));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const active = obligations.filter((o:any) => o.status !== \"cancelled\" && (!profileId || o.linkedProfiles?.includes(profileId)));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const events = filterProfileId ? allEvents.filter(e => e.linkedProfiles.includes(filterProfileId!)) : allEvents;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const expenses = filterProfileId ? allExpenses.filter(e => e.linkedProfiles.includes(filterProfileId!)) : allExpenses;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const filtered = expenses.filter(e => new Date(e.date||e.createdAt) >= since && (!profileId || e.linkedProfiles?.includes(profileId)));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const obligations = filterProfileId ? allObligations.filter(o => o.linkedProfiles.includes(filterProfileId!)) : allObligations;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const profileExpenses = thisMonthExpenses.filter(e => e.linkedProfiles?.includes(profile.id));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const profileTrackers = trackers.filter(t => t.linkedProfiles?.includes(profile.id));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const tasks = filterProfileId ? allTasks.filter(t => t.linkedProfiles.includes(filterProfileId!)) : allTasks;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const trackers = filterProfileId ? allTrackers.filter(t => t.linkedProfiles.includes(filterProfileId!)) : allTrackers;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "d.linkedProfiles?.includes(profile.id)"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (evt && !evt.linkedProfiles.includes(profileId)) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (expense && !expense.linkedProfiles.includes(profileId)) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (ob && !ob.linkedProfiles.includes(profileId)) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (profileId && !e.linkedProfiles?.includes(profileId)) return false;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (profileId && !e.linkedProfiles?.includes(profileId)) return false;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (r.linkedProfiles && Array.isArray(r.linkedProfiles)) return r.linkedProfiles.includes(pid);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (score > 0 && profileMatch && d.linkedProfiles.includes(profileMatch.id)) score += 25;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (task && !task.linkedProfiles.includes(profileId)) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (tracker && !tracker.linkedProfiles.includes(profileId)) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (tracker && targetProfileId && !(tracker.linkedProfiles && tracker.linkedProfiles.includes(targetProfileId))) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "return linkedProfiles.some((pid: string) => d.linkedProfiles.includes(pid));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "taskLinkedProfiles.length === 0 || (t.linkedProfiles?.length || 0) === 0 || t.linkedProfiles.some(p => taskLinkedProfiles.includes(p));"
+      },
+      {
+        "file": "server/content-service.ts",
+        "match": "if (!Array.isArray(a.linkedProfiles) || !a.linkedProfiles.includes(opts.profileId)) return false;"
+      },
+      {
+        "file": "server/journal-reflection.ts",
+        "match": "if (selfId && entry.linkedProfiles.includes(selfId)) return null;"
+      },
+      {
+        "file": "server/liability-payments.ts",
+        "match": "return Array.isArray(t.linkedProfiles) && t.linkedProfiles.includes(liabilityId);"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "if (n.entityType === \"profile\") return filterIds.includes(n.entityId);"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "profiles = profiles.filter((p: any) => filterIds.includes(p.id));"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": ".filter(d => d.linkedProfiles.includes(id) || profile.documents.includes(d.id))"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const relatedEvents = allEvents.filter(e => e.linkedProfiles.includes(id) || profile.linkedEvents.includes(e.id));"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const relatedExpenses = allExpenses.filter(e => e.linkedProfiles.includes(id) || profile.linkedExpenses.includes(e.id));"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const relatedObligations = allObs.filter(o => o.linkedProfiles.includes(id));"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const relatedTasks = allTasks.filter(t => t.linkedProfiles.includes(id) || profile.linkedTasks.includes(t.id));"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const relatedTrackers = allTrackers.filter(t => t.linkedProfiles.includes(id));"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "if (!data.linkedProfiles.includes(pid)) {"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "if (!doc.linkedProfiles.includes(pid)) {"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "if (ev.linkedProfiles.includes(id)) {"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "if (expense.linkedProfiles.includes(id)) {"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "if (ob.linkedProfiles.includes(id)) {"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "if (task.linkedProfiles.includes(id)) {"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "if (tracker.linkedProfiles.includes(id)) {"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "return Array.from(this.documents.values()).filter(d => d.linkedProfiles.includes(profileId));"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "!fpIds || fpIds.length === 0 || fpIds.includes(p.id) || (!!p.parentProfileId && fpIds.includes(p.parentProfileId));"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": ".filter((p: any) => !fpIds || fpIds.length === 0 || fpIds.includes(p.id) || (p.parentProfileId && fpIds.includes(p.parentProfileId)))"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "if (targetProfileId && t.linkedProfiles.includes(targetProfileId)) return true;"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "return allDocs.filter(d => d.linkedProfiles.includes(profileId));"
+      },
+      {
+        "file": "shared/exec-widgets.ts",
+        "match": ".filter((t) => Array.isArray(t.linkedProfiles) && t.linkedProfiles.includes(p.id))"
+      }
+    ]
+  },
+  "local-today": {
+    "canonical": "shared/timezone.ts#getUserToday / toLocalDateStr (server); client/src/lib/format.ts#parseLocalDate (client)",
+    "guard": "tests/single-implementation-register.test.ts › local-today",
+    "violations": [
+      {
+        "file": "client/src/lib/warmup.ts",
+        "match": "const month = new Date().toISOString().slice(0, 7);"
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "month: new Date().toISOString().slice(0, 7),"
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "month: new Date().toISOString().slice(0, 7),"
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "setNewCashflow({ month: new Date().toISOString().slice(0,7), week: \"1\", projected_income: \"\", projected_expenses: \"\", actual_income: \"\", actual_expenses: \"\" });"
+      },
+      {
+        "file": "server/ai-modes.ts",
+        "match": "const today = () => new Date().toISOString().slice(0, 10);"
+      },
+      {
+        "file": "server/finance-import.ts",
+        "match": "const base = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(today || \"\")) ? String(today) : new Date().toISOString().slice(0, 10);"
+      },
+      {
+        "file": "server/finance-import.ts",
+        "match": "return normalizeMonthKey(clock.month) || new Date().toISOString().slice(0, 7);"
+      },
+      {
+        "file": "server/finance-routes.ts",
+        "match": "const month = scope.startDate?.slice(0, 7) ?? opts.month ?? new Date().toISOString().slice(0, 7);"
+      },
+      {
+        "file": "server/valuation/providers/market-research.ts",
+        "match": "`Today: ${new Date().toISOString().slice(0, 10)}`,"
+      },
+      {
+        "file": "server/workspace-ai.ts",
+        "match": "`FACTS ON FILE:\\n${block || \"(none)\"}\\n\\nToday is ${new Date().toISOString().slice(0, 10)}.`,"
+      },
+      {
+        "file": "server/workspace-intel.ts",
+        "match": "const today = () => new Date().toISOString().slice(0, 10);"
+      },
+      {
+        "file": "shared/calendar-adapters.ts",
+        "match": "...(input.lifecycles?.length ? seriesFromLifecycles(input.lifecycles as any[], input.today || new Date().toISOString().slice(0, 10)) : []),"
+      }
+    ]
+  },
+  "day-difference": {
+    "canonical": "shared/date-rules.ts#daysBetweenISO / daysUntilISO",
+    "guard": "tests/single-implementation-register.test.ts › day-difference",
+    "violations": [
+      {
+        "file": "client/src/components/dashboard/ExecutiveBriefing.tsx",
+        "match": "const daysFromToday = (dateStr: any): number | null => {"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "function daysDiff(dateStr: string): number {"
+      },
+      {
+        "file": "server/dashboard-explain.ts",
+        "match": "function dayDiff(dateStr: string | undefined | null, today: Date): number | null {"
+      },
+      {
+        "file": "server/insights-engine.ts",
+        "match": "function daysDiff(dateA: Date, dateB: Date): number {"
+      },
+      {
+        "file": "server/notification-service.ts",
+        "match": "function daysDiff(dateA: Date, dateB: Date): number {"
+      },
+      {
+        "file": "shared/attention.ts",
+        "match": "function daysBetween(todayISO: string, dateStr: string | null | undefined): number | null {"
+      },
+      {
+        "file": "shared/bills-timeline.ts",
+        "match": "function dayDiff(fromISO: string, toISO: string): number {"
+      },
+      {
+        "file": "shared/calendar-adapters.ts",
+        "match": "function daysBetween(a: string, b: string): number {"
+      },
+      {
+        "file": "shared/chat-suggestions.ts",
+        "match": "function daysBetween(from: Date, toISO: string | null | undefined): number | null {"
+      },
+      {
+        "file": "shared/debt-payments-timeline.ts",
+        "match": "function dayDiff(fromISO: string, toISO: string): number {"
+      },
+      {
+        "file": "shared/domain/date-status.ts",
+        "match": "function daysBetween(a: string, b: string): number {"
+      },
+      {
+        "file": "shared/domain/wellness-window.ts",
+        "match": "function daysBetween(a: string, b: string): number {"
+      },
+      {
+        "file": "shared/executive-sections.ts",
+        "match": "function daysBetween(todayISO: string, dateStr: string | null | undefined): number | null {"
+      },
+      {
+        "file": "shared/finance-calc.ts",
+        "match": "function daysBetween(a: string, b: string): number {"
+      },
+      {
+        "file": "shared/finance-import-insights.ts",
+        "match": "function daysBetween(a: string, b: string): number {"
+      },
+      {
+        "file": "shared/now-rank.ts",
+        "match": "function daysBetween(now: Date, dateStr: string | undefined | null): number | null {"
+      },
+      {
+        "file": "shared/obligation-windows.ts",
+        "match": "function daysBetween(a: string, b: string): number {"
+      },
+      {
+        "file": "shared/overview-compose.ts",
+        "match": "function daysBetween(from: Date, to: Date): number {"
+      },
+      {
+        "file": "shared/record-details.ts",
+        "match": "function daysBetween(fromISO: string, toISO: string): number {"
+      },
+      {
+        "file": "shared/tracker-analytics.ts",
+        "match": "export function daysBetween(a: string, b: string): number {"
+      },
+      {
+        "file": "shared/upcoming-dates.ts",
+        "match": "function daysBetween(fromISO: string, toISO: string): number {"
+      }
+    ]
+  },
+  "bill-next-date": {
+    "canonical": "shared/bills-timeline.ts#nextBillDate / rollBillsForward / upcomingBillDate / nextBillDateForFields",
+    "guard": "tests/single-implementation-register.test.ts › bill-next-date",
+    "violations": [
+      {
+        "file": "client/src/components/CalendarManagerPanel.tsx",
+        "match": "due: (o.nextDueDate || \"\").slice(0, 10),"
+      },
+      {
+        "file": "client/src/components/dashboard/BriefingPopups.tsx",
+        "match": "const due = String(b.dueDate || b.nextDueDate || \"\").slice(0, 10);"
+      },
+      {
+        "file": "client/src/components/dashboard/BriefingPopups.tsx",
+        "match": "const due = String(b.dueDate || full.nextDueDate || \"\").slice(0, 10);"
+      },
+      {
+        "file": "client/src/components/dashboard/BriefingPopups.tsx",
+        "match": "const due = String(b.dueDate || obById.get(b.id)?.nextDueDate || \"\").slice(0, 10);"
+      },
+      {
+        "file": "client/src/components/dashboard/BriefingPopups.tsx",
+        "match": "dueDate: o.nextDueDate,"
+      },
+      {
+        "file": "client/src/components/DrillDownDialog.tsx",
+        "match": "{o.nextDueDate && ("
+      },
+      {
+        "file": "client/src/components/DrillDownDialog.tsx",
+        "match": "<span className=\"text-xs text-muted-foreground\">due {fmtDate(o.nextDueDate)}</span>"
+      },
+      {
+        "file": "client/src/components/SmartFillDialog.tsx",
+        "match": "{ob.name} — {ob.nextDueDate}"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "id: o.id, name: o.name, amount: o.amount, frequency: o.frequency, nextDueDate: o.nextDueDate || o.dueDate,"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{ob.nextDueDate && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "<span className=\"text-xs text-muted-foreground\">Next: {ob.nextDueDate}</span>"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const diffDays = daysFromToday(ob.nextDueDate);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "Next due {linkedMonthlyBill.nextDueDate?.slice(0, 10)} · {formatCurrency(linkedMonthlyBill.amount || monthlyPayment)}"
+      }
+    ]
+  },
+  "task-done": {
+    "canonical": "shared/task-occurrences.ts#isTaskOccurrenceDone; shared/task-counts.ts#countTasksByDay",
+    "guard": "tests/single-implementation-register.test.ts › task-done",
+    "violations": [
+      {
+        "file": "client/src/components/dashboard/ExecutiveBriefing.tsx",
+        "match": "const goneTaskCount = (tasks || []).filter((t: any) => t.status !== \"done\" && goneKeys.has(`task:${t.id}`)).length;"
+      },
+      {
+        "file": "client/src/components/dashboard/ExecutiveBriefing.tsx",
+        "match": "const pending = (tasks || []).filter((t: any) => t.status !== \"done\" && !goneKeys.has(`task:${t.id}`));"
+      },
+      {
+        "file": "client/src/components/modes/ModeParts.tsx",
+        "match": "const taskFor = (r: ModeReminder) => (tasksQ.data || []).find((t: any) => Array.isArray(t.tags) && t.tags.includes(reminderTaskTag(mode.id, r.id)) && t.status !== \"done\");"
+      },
+      {
+        "file": "client/src/pages/tasks.tsx",
+        "match": "const activeTasks = useMemo(() => visibleTasks.filter(t => t.status !== \"done\"), [visibleTasks]);"
+      },
+      {
+        "file": "client/src/pages/tasks.tsx",
+        "match": "const completedTasks = useMemo(() => visibleTasks.filter(t => t.status === \"done\"), [visibleTasks]);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": ".filter(t => t.status === \"done\" && (!(t as any).completedAt || new Date((t as any).completedAt).getTime() >= cutoff))"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "{label:\"Tasks Done\",value:tasks.filter(t=>t.status===\"done\").length},"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "`Active Tasks: ${tasks.filter(t => t.status !== \"done\").slice(0, 15).map(t => `${t.title}${t.dueDate ? ` (due: ${t.dueDate})` : \"\"}`).join(\"; \") || \"none\"}`,"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "completedTasks: tasks.filter(t => t.status === \"done\").length,"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const active = tasks.filter(t => t.status !== \"done\");"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const taskScore = Math.min(100,Math.round((tasks.filter(t=>t.status===\"done\").length/Math.max(1,tasks.length))*100));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "existingTasks.filter(t => t.status !== \"done\"),"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "let taskPool = tasks.filter(t => t.status !== \"done\");"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "tasks = tasks.filter(t => t.status !== \"done\");"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "tasks = tasks.filter(t => t.status === \"done\");"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "toComplete = tasks.filter(t => t.status !== \"done\" && t.dueDate && t.dueDate < now);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "toComplete = tasks.filter(t => t.status !== \"done\" && t.dueDate && t.dueDate === now);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "toComplete = tasks.filter(t => t.status !== \"done\");"
+      },
+      {
+        "file": "server/ai-modes.ts",
+        "match": "const done = tasks.filter((t) => t.status === \"done\" && String(t.updatedAt || \"\").slice(0, 10) >= since).slice(0, 40)"
+      },
+      {
+        "file": "server/ai-modes.ts",
+        "match": "const open = tasks.filter((t) => t.status !== \"done\").slice(0, 80)"
+      },
+      {
+        "file": "server/insights-engine.ts",
+        "match": "const dueToday = tasks.filter(t => t.status !== \"done\" && localDayOf(t.dueDate, timezone) === todayStr);"
+      },
+      {
+        "file": "server/insights-engine.ts",
+        "match": "const highPriority = tasks.filter(t => t.status !== \"done\" && t.priority === \"high\");"
+      },
+      {
+        "file": "server/liability-payments.ts",
+        "match": "const maybe = (tasks as any[]).filter((t) => t && t.status !== \"done\""
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "const openTasks = tasks.filter((t: any) => t?.status !== \"done\");"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "const tasksCompleted = tasks.filter(t => t.status === \"done\");"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "overdue: tasks.filter(t => t.status !== \"done\" && t.dueDate && t.dueDate < todayStr).length,"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "totalPending: tasks.filter(t => t.status !== \"done\").length,"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "...tasks.filter(t => t.status === 'done')"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const twin = this.reuseRecentDuplicate(\"task\", { ...data, linkedProfiles }, Array.from(this.tasks.values()).filter(t => t.status !== \"done\"), dupCtl);"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "...tasks.filter(t => t.status === 'done')"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const overdueTasks = allTasks.filter(t => { if (t.status === 'done' || !t.dueDate) return false; const dueDay = localDayOf(t.dueDate, this._timezone); return !!dueDay && dueDay < today; }).map(t => ({"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const overdueTasks = tasks.filter(t => { if (t.status === \"done\" || !t.dueDate) return false; const dueDay = localDayOf(t.dueDate, insightTz); return !!dueDay && dueDay < todayLocal; });"
+      },
+      {
+        "file": "server/weekly-review.ts",
+        "match": "const tasksOpen = (tasks as any[]).filter((t: any) => t.status !== \"done\").length;"
+      },
+      {
+        "file": "server/workspace-intel.ts",
+        "match": "const tasks = (((await storage.getTasks()) || []) as any[]).filter((t) => t.status !== \"done\").slice(0, 40);"
+      },
+      {
+        "file": "shared/calendar-adapters.ts",
+        "match": "const open = g.rows.filter((r) => r.row.status !== \"done\");"
+      },
+      {
+        "file": "shared/exec-widgets.ts",
+        "match": ".filter((t) => t && t.status !== \"done\" && has([t.title, t.description, ...(Array.isArray(t.tags) ? t.tags : [])], needle))"
+      },
+      {
+        "file": "shared/exec-widgets.ts",
+        "match": "const openTasks = (data.tasks || []).filter((t) => t && t.status !== \"done\");"
+      }
+    ]
+  },
+  "counts": {
+    "canonical": "shared/task-counts.ts#countTasksByDay",
+    "guard": "tests/single-implementation-register.test.ts › counts",
+    "violations": [
+      {
+        "file": "client/src/components/dashboard/TaskHabitPopups.tsx",
+        "match": "const next = Number(old.activeTasks || 0) + delta;"
+      },
+      {
+        "file": "client/src/components/hub/HubKpiStrip.tsx",
+        "match": ": stats?.activeTasks;"
+      },
+      {
+        "file": "client/src/components/hub/HubKpiStrip.tsx",
+        "match": "const tasksLate: number = taskCounts ? taskCounts.overdue : (enhanced?.overdueTasks || []).length;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "{ label: \"Active tasks\", value: String(stats.activeTasks ?? 0) },"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "<KPITaskCard count={safeStats.activeTasks} onClick={() => setPopup(\"tasks\")} />"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const raw: any[] = enhanced?.overdueTasks || [];"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "old ? { ...old, activeTasks: Math.max(0, Number(old.activeTasks || 0) - 1) } : old);"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "overdueTasks: drop(old.overdueTasks),"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "overdueTasks: enhanced?.overdueTasks || [],"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "overdueTasks: enhanced?.overdueTasks || [],"
+      },
+      {
+        "file": "client/src/pages/settings.tsx",
+        "match": "<StatCard icon={ListTodo} label=\"Active Tasks\" hint=\"Open · all profiles\" value={stats?.activeTasks || 0} href=\"/dashboard/tasks\" accent=\"262 65% 62%\" testId=\"stat-active-tasks\" />"
+      }
+    ]
+  },
+  "period-spend": {
+    "canonical": "server financeSnapshot (server/supabase-storage.ts getDashboardEnhanced) over shared/expense-ledger.ts#monthlySpend / rowsInMonth / spendByCategory",
+    "guard": "tests/single-implementation-register.test.ts › period-spend",
+    "violations": [
+      {
+        "file": "client/src/components/dashboard/BriefingPopups.tsx",
+        "match": ".filter((p: any) => String(p?.date || \"\").slice(0, 7) === monthStr)"
+      },
+      {
+        "file": "client/src/components/dashboard/HeroKPIPopups.tsx",
+        "match": "const lastTotal = sumExpenses(expenses.filter((e) => String(e.date || \"\").slice(0, 7) === ymLast));"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const monthExpenses = allExpenses.filter((e: any) => e.date?.startsWith(currentMonth) && String(e.date).slice(0, 10) <= localTodayISO());"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const monthExpenses = allExpenses.filter((e: any) => e.date?.startsWith(currentMonth) && String(e.date).slice(0, 10) <= localTodayISO());"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const monthExpenses = useMemo(() => allExpenses.filter((e: any) => e.date?.startsWith(month)), [allExpenses, month]);"
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "canonicalIncomeFrequency(i?.frequency) === \"once\" && String(i?.date || \"\").slice(0, 7) === ymNowTop && String(i?.date || \"\").slice(0, 10) <= todayLocalISO ? sum + (Number(i?.amount) || 0) : sum, 0);"
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "const monthExpenses = (Array.isArray(expenses) ? expenses : []).filter((e: any) => String(e.date || \"\").slice(0, 7) === ymNow && String(e.date || \"\").slice(0, 10) <= todayNow);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const monthExpenses = expenses.filter(e => e.date?.startsWith(month));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const thisMonthExpenses = expenses.filter(e => (e.date || \"\").startsWith(budgetMonth));"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "const monthExpenses = filteredExpenses.filter((e: any) => (e.date || \"\").slice(0, 7) === month);"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const monthlyExpenses = expenses.filter(e => (e.date || '').slice(0, 7) === userYM && (e.date || '').slice(0, 10) <= userTodayStats);"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const monthlyExpenses = expenses.filter(e => String(e.date || \"\").slice(0, 7) === thisMonthKey);"
+      },
+      {
+        "file": "shared/budget-ledger.ts",
+        "match": "export function spendByCategory(expenses: Array<{ category?: string | null; amount?: number | null }>): Record<string, number> {"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "export function periodTotals(items: readonly LedgerItem[], opts: PeriodTotalsOptions): PeriodTotals {"
+      },
+      {
+        "file": "shared/finance-calc.ts",
+        "match": "export function calculateSpendingByCategory("
+      },
+      {
+        "file": "shared/finance-import-insights.ts",
+        "match": "for (const e of existingExpenses) if ((e.date || \"\").slice(0, 7) === month) add(e.category || \"general\", e.amount);"
+      },
+      {
+        "file": "shared/finance-import-insights.ts",
+        "match": "for (const t of importExpenses) if ((t.date || \"\").slice(0, 7) === month) add(t.category || \"general\", t.amount);"
+      },
+      {
+        "file": "shared/spending-baseline.ts",
+        "match": "export function sumByCategory(expenses: ExpenseLike[], window?: SpendingWindow): Record<string, number> {"
+      },
+      {
+        "file": "shared/spending-baseline.ts",
+        "match": "export function totalSpend(expenses: ExpenseLike[], window?: SpendingWindow): number {"
+      }
+    ]
+  },
+  "monthly-normalisation": {
+    "canonical": "shared/obligation-windows.ts#toMonthlyAmount",
+    "guard": "tests/single-implementation-register.test.ts › monthly-normalisation",
+    "violations": [
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "case \"biweekly\": return s + (amt * 26) / 12;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "case \"weekly\": return s + (amt * 52) / 12;"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "if (f === \"biweekly\" || f === \"bi-weekly\") return amount * (26 / 12);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "if (f === \"biweekly\" || f === \"bi-weekly\") return amount * (26 / 12);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "if (f === \"daily\") return amount * (365 / 12);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "if (f === \"daily\") return amount * (365 / 12);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "if (f === \"weekly\") return amount * (52 / 12);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "if (f === \"weekly\") return amount * (52 / 12);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "if (freq.startsWith(\"week\")) return cost * 4.345;"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const monthly = freq.startsWith(\"y\") ? cost / 12 : freq.startsWith(\"w\") ? cost * 52 / 12 : freq.startsWith(\"q\") ? cost / 3 : freq.startsWith(\"b\") ? cost * 26 / 12 : cost;"
+      }
+    ]
+  },
+  "cache-key-reachable": {
+    "canonical": "client/src/lib/cache-bus.ts#domainKeys / DERIVED_ENDPOINT_DEPENDENCIES / DERIVED_KEY_SHAPES",
+    "guard": "tests/single-implementation-register.test.ts › cache-key-reachable",
+    "violations": [
+      {
+        "file": "client/src/components/asset/asset-overview.tsx",
+        "match": "[\"/api/assets\", (profile as any).id, \"liabilities\"]"
+      },
+      {
+        "file": "client/src/components/CalendarManagerPanel.tsx",
+        "match": "[\"/api/obligation-occurrences\"]"
+      },
+      {
+        "file": "client/src/components/CalendarManagerPanel.tsx",
+        "match": "[\"/api/obligation-occurrences\"]"
+      },
+      {
+        "file": "client/src/components/dashboard/ExecutiveBriefing.tsx",
+        "match": "[\"/api/dashboard/ai-suggestions\", mode, ...ids, \"exec\"]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/cashflow\", params.toString()]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/cashflow\"]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/connections\"]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/income\", params.toString()]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/liabilities\"]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/spending\", params.toString()]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/spending\", trendParams.toString()]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/spending\"]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/summary\", bounds.startDate, bounds.endDate, accountFilter]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/summary\"]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/summary\"]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/transactions\", \"account-detail\", account?.id]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/transactions\", params.toString()]"
+      },
+      {
+        "file": "client/src/components/finance/ConnectedFinance.tsx",
+        "match": "[\"/api/finance/transactions\"]"
+      },
+      {
+        "file": "client/src/components/finance/FinanceConnectionCard.tsx",
+        "match": "[\"/api/finance/accounts\"]"
+      },
+      {
+        "file": "client/src/components/finance/FinanceConnectionCard.tsx",
+        "match": "[\"/api/finance/summary\"]"
+      },
+      {
+        "file": "client/src/components/finance/FinanceConnectionCard.tsx",
+        "match": "[\"/api/finance/sync-runs\"]"
+      },
+      {
+        "file": "client/src/components/finance/FinanceConnectionCard.tsx",
+        "match": "[\"/api/finance/transactions\"]"
+      },
+      {
+        "file": "client/src/components/notes/NewNoteForm.tsx",
+        "match": "[\"/api/notes\"]"
+      },
+      {
+        "file": "client/src/components/OnboardingWizard.tsx",
+        "match": "[\"/api/onboarding-status\"]"
+      },
+      {
+        "file": "client/src/components/OnboardingWizard.tsx",
+        "match": "[\"/api/onboarding-status\"]"
+      },
+      {
+        "file": "client/src/components/OnboardingWizard.tsx",
+        "match": "[\"/api/onboarding-status\"]"
+      },
+      {
+        "file": "client/src/components/OwnershipEditor.tsx",
+        "match": "[\"/api/assets\", profile.id, \"parties\"]"
+      },
+      {
+        "file": "client/src/components/OwnershipEditor.tsx",
+        "match": "[\"/api/liabilities\", profile.id, \"parties\"]"
+      },
+      {
+        "file": "client/src/components/settings/ConnectedAppsCard.tsx",
+        "match": "[\"/api/connected-apps/activity\"]"
+      },
+      {
+        "file": "client/src/components/workspace/NotesTabs.tsx",
+        "match": "[\"/api/notes\"]"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "[\"/api/obligation-occurrences\"]"
+      },
+      {
+        "file": "client/src/pages/insights.tsx",
+        "match": "[\"/api/anomalies\", filterMode, ...filterIds]"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "[\"/api/liabilities\", liabilityId, \"parties\"]"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "[\"/api/liabilities\", liabilityId, \"parties\"]"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "[\"/api/liabilities\", profile.id, \"parties\"]"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "[\"/api/liabilities\", profile.id, \"parties\"]"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "[\"/api/liabilities\", profile.id, \"schedule\"]"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "[\"/api/liabilities\", profile.id, \"schedule\"]"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "[\"/api/liabilities\", profile.id, \"schedule\"]"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "[\"/api/assets\", id, \"parties\"]"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "[\"/api/assets\", id, \"parties\"]"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "[\"/api/assets\", linkedAssetId, \"parties\"]"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "[\"/api/assets\", profileId, \"liabilities\"]"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "[\"/api/liabilities\", id, \"parties\"]"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "[\"/api/liabilities\", liability.id, \"assets\"]"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "[\"/api/liabilities\", liability.id, \"parties\"]"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "[\"/api/notes\", profileId]"
+      },
+      {
+        "file": "client/src/pages/profile-info.tsx",
+        "match": "[\"/api/memories\"]"
+      },
+      {
+        "file": "client/src/pages/profile-info.tsx",
+        "match": "[\"/api/memories\"]"
+      },
+      {
+        "file": "client/src/pages/profile-info.tsx",
+        "match": "[\"/api/memories\"]"
+      },
+      {
+        "file": "client/src/pages/profile-info.tsx",
+        "match": "[\"/api/notes\", profileId]"
+      },
+      {
+        "file": "client/src/pages/profile-info.tsx",
+        "match": "[\"/api/notes\"]"
+      },
+      {
+        "file": "client/src/pages/profile-info.tsx",
+        "match": "[\"/api/notes\"]"
+      },
+      {
+        "file": "client/src/pages/settings.tsx",
+        "match": "[\"/api/preferences/ai_auto_create_trackers\"]"
+      },
+      {
+        "file": "client/src/pages/settings.tsx",
+        "match": "[\"/api/preferences/ai_auto_expense\"]"
+      },
+      {
+        "file": "client/src/pages/settings.tsx",
+        "match": "[\"/api/preferences/ai_chat_model\"]"
+      },
+      {
+        "file": "client/src/pages/settings.tsx",
+        "match": "[\"/api/preferences/ai_fast_path\"]"
+      },
+      {
+        "file": "client/src/pages/settings.tsx",
+        "match": "[\"/api/preferences/ai_smart_routing\"]"
+      },
+      {
+        "file": "client/src/pages/settings.tsx",
+        "match": "[\"/api/preferences/item_enrichment\"]"
+      },
+      {
+        "file": "client/src/pages/settings.tsx",
+        "match": "[\"/api/preferences/nutrition_enrichment\"]"
+      },
+      {
+        "file": "client/src/pages/workspace-notes.tsx",
+        "match": "[\"/api/notes\"]"
+      }
+    ]
+  },
+  "cache-key-template": {
+    "canonical": "shared/query-keys.ts#scopedKey (array keys with the id as its own segment)",
+    "guard": "tests/single-implementation-register.test.ts › cache-key-template",
+    "violations": [
+      {
+        "file": "client/src/components/NotificationBell.tsx",
+        "match": "queryKey: [`/api/preferences/${DISMISSED_PREF_KEY}`],"
+      },
+      {
+        "file": "client/src/components/NotificationBell.tsx",
+        "match": "queryKey: [`/api/preferences/${DISMISSED_PREF_KEY}`],"
+      },
+      {
+        "file": "client/src/components/workspace/WorkspaceApp.tsx",
+        "match": "const full = useQuery<ContentVersion>({ queryKey: [`/api/workspace/versions/${kind}/${id}/${openId}`], enabled: !!openId });"
+      },
+      {
+        "file": "client/src/pages/chat.tsx",
+        "match": "queryClient.setQueriesData({ queryKey: [`/api/${endpoint}`] }, (old: any) =>"
+      },
+      {
+        "file": "client/src/pages/chat.tsx",
+        "match": "queryClient.setQueriesData({ queryKey: [`/api/${ep}`] }, (old: any) =>"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "await qc.cancelQueries({ queryKey: [`/api/liabilities/${liabilityId}/assets`] });"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "await qc.cancelQueries({ queryKey: [`/api/liabilities/${liabilityId}/parties`] });"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "qc.invalidateQueries({ queryKey: [`/api/liabilities/${liabilityId}/assets`] });"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "qc.invalidateQueries({ queryKey: [`/api/liabilities/${liabilityId}/assets`] });"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "qc.invalidateQueries({ queryKey: [`/api/liabilities/${liabilityId}/assets`] });"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "qc.invalidateQueries({ queryKey: [`/api/liabilities/${liabilityId}/parties`] });"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "queryKey: [`/api/liabilities/${liabilityId}/assets`],"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "queryKey: [`/api/liabilities/${liabilityId}/parties`],"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "queryKey: [`/api/liabilities/${profile.id}/assets`],"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "queryKey: [`/api/liabilities/${profile.id}/payments`],"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "queryKey: [`/api/profiles/${liabilityId}/documents`],"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "queryKey: [`/api/relationships/graph/${liabilityId}`, \"hops2\"],"
+      },
+      {
+        "file": "client/src/pages/settings.tsx",
+        "match": "queryKey: [`/api/preferences/${prefKey}`],"
+      },
+      {
+        "file": "client/src/pages/workspace-journal.tsx",
+        "match": "const doc = useQuery<{ id: string; title?: string; name?: string; fileName?: string }>({ queryKey: [`/api/documents/${id}`] });"
+      },
+      {
+        "file": "client/src/pages/workspace-mode.tsx",
+        "match": "queryKey: [`/api/workspace/modes/${modeId}/digest`],"
+      }
+    ]
+  },
+  "cache-key-seed-shape": {
+    "canonical": "client/src/lib/bootstrap-seed-keys.ts#bootstrapSeedEntries over shared/query-keys.ts#scopedKey",
+    "guard": "tests/single-implementation-register.test.ts › cache-key-seed-shape",
+    "violations": [
+      {
+        "file": "client/src/lib/bootstrap-seed-keys.ts",
+        "match": "[\"/api/budgets\",\"<mode>\",\"<ids>\",\"<month>\"]"
+      },
+      {
+        "file": "client/src/lib/bootstrap-seed-keys.ts",
+        "match": "[\"/api/budgets/summary\",\"<mode>\",\"<ids>\",\"<month>\",\"hero\"]"
+      },
+      {
+        "file": "client/src/lib/bootstrap-seed-keys.ts",
+        "match": "[\"/api/budgets/summary\",\"<mode>\",\"<ids>\",\"<month>\"]"
+      }
+    ]
+  },
+  "ai-money-totals": {
+    "canonical": "the server financeSnapshot / shared/expense-ledger.ts (the figures every screen shows)",
+    "guard": "tests/single-implementation-register.test.ts › ai-money-totals",
+    "violations": [
+      {
+        "file": "client/src/lib/sheet-functions.ts",
+        "match": ".reduce((s: number, e: any) => s + Math.abs(Number(e.amount || 0)), 0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "{label:\"Spent\",value:`$${weeklyExpenses.reduce((s,e)=>s+e.amount,0).toFixed(2)}`},"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const monthlyTotal = obligations.reduce((s, o) => s + o.amount, 0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const prevTotal = prevExpenses.reduce((s, e) => s + e.amount, 0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const summary = (includeSummary && dataSource===\"expenses\") ? { description:`Total (${rows.length} items)`, amount:rows.reduce((s,r)=>s+(r.amount||0),0) } : undefined;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const total = expenses.reduce((s, e) => s + e.amount, 0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const total = filtered.reduce((s,e)=>s+e.amount,0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const total = filtered.reduce((s,e)=>s+e.amount,0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const total = limited.reduce((s: number, e: any) => s + (e.amount || 0), 0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const totalBudget = budgets.reduce((s, b) => s + b.amount, 0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const totalBudgeted = budgets.reduce((sum, b) => sum + (b.amount || 0), 0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const totalMo = data.reduce((s,d)=>s+d.amount,0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const totalSpent = thisMonthExpenses.reduce((sum, e) => sum + (e.amount || 0), 0);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "expenses: { count: profileExpenses.length, total: profileExpenses.reduce((s, e) => s + (e.amount || 0), 0) },"
+      },
+      {
+        "file": "server/ai-financial-snapshot.ts",
+        "match": ".reduce((s: number, o: any) => s + toMonthlyAmount(Number(o.amount || 0), o.frequency), 0);"
+      },
+      {
+        "file": "server/insights-engine.ts",
+        "match": "const totalDue = upcoming.reduce((s, o) => s + o.amount, 0);"
+      },
+      {
+        "file": "server/insights-engine.ts",
+        "match": "const totalOverdue = overdue.reduce((s, o) => s + o.amount, 0);"
+      }
+    ]
+  },
+  "goal-progress": {
+    "canonical": "none yet — to be created as shared/goal-progress.ts#goalProgressPct",
+    "guard": "tests/single-implementation-register.test.ts › goal-progress",
+    "violations": [
+      {
+        "file": "client/src/components/tracker-detail/OverviewTab.tsx",
+        "match": "const goalPct = goal && heroVal != null ? Math.round((heroVal / goal.target) * 100) : null;"
+      },
+      {
+        "file": "client/src/lib/sheet-functions.ts",
+        "match": "const progress = target > 0 ? Math.max(0, Math.min(100, (current / target) * 100)) : 0;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const pct = actionGoal.target > 0 ? Math.min(100, Math.round((currentVal / actionGoal.target) * 100)) : 0;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const pct = g.target > 0 ? Math.min(100, Math.round((goalCurrent / g.target) * 100)) : 0;"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const pct = hasValidTarget ? Math.min(100, Math.round((goal.current / goal.target) * 100)) : 0;"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const pct = g.target > 0 ? Math.min(100, Math.round((g.current / g.target) * 100)) : 0;"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const data = goals.map(g => ({ goal: g.title.slice(0,20), progress: Math.min(100,Math.round((g.current/g.target)*100)) }));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const goalScore = goals.length>0 ? Math.round(goals.reduce((s,g)=>s+Math.min(100,(g.current/g.target)*100),0)/goals.length) : 50;"
+      },
+      {
+        "file": "server/insights-engine.ts",
+        "match": "const progress = goal.target > 0 ? (goal.current / goal.target) * 100 : 0;"
+      },
+      {
+        "file": "shared/exec-widgets.ts",
+        "match": "const pct = Number.isFinite(target) && target !== 0 && Number.isFinite(current) ? Math.max(0, Math.min(100, Math.round((current / target) * 100))) : null;"
+      },
+      {
+        "file": "shared/wellness-cards.ts",
+        "match": "pct = Number.isFinite(start) && start !== target ? ((current - start) / (target - start)) * 100 : target !== 0 ? (current / target) * 100 : null;"
+      }
+    ]
+  },
+  "tracker-latest": {
+    "canonical": "none yet — to be created beside shared/tracker-summary.ts#summarizeTrackerToday",
+    "guard": "tests/single-implementation-register.test.ts › tracker-latest",
+    "violations": [
+      {
+        "file": "client/src/lib/sheet-functions.ts",
+        "match": "function pickLatestTrackerValue(tr: any): number | null {"
+      },
+      {
+        "file": "client/src/lib/tracker-health.ts",
+        "match": "const last = t.entries[t.entries.length - 1];"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const latest = t.entries?.length > 0 ? t.entries[t.entries.length - 1]?.values?.[pf] : null;"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const latest = t.entries?.length > 0 ? t.entries[t.entries.length - 1]?.values?.[pf] : null;"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "? (tracker.entries[tracker.entries.length - 1]?.values[goalField.name] as number | undefined)"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "const latestEntry = tracker.entries[tracker.entries.length - 1];"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const last = t.entries[t.entries.length - 1];"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const latest = t.entries[t.entries.length - 1];"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "trackers: detail.relatedTrackers.map(t => ({ name: t.name, category: t.category, entryCount: t.entries.length, latestEntry: t.entries[t.entries.length - 1]?.values })),"
+      },
+      {
+        "file": "server/insights-engine.ts",
+        "match": "const last = new Date(t.entries[t.entries.length - 1].timestamp);"
+      },
+      {
+        "file": "server/insights-engine.ts",
+        "match": "const latest = bpTracker.entries[bpTracker.entries.length - 1];"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const last = new Date(t.entries[t.entries.length - 1].timestamp);"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const latest = bpTracker.entries[bpTracker.entries.length - 1];"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const latest = bpTracker.entries[bpTracker.entries.length - 1];"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const latest = tracker.entries[tracker.entries.length - 1];"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const latest = tracker.entries[tracker.entries.length - 1];"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const noRecentEntries = trackers.filter(t => { if (t.entries.length === 0) return true; const last = new Date(t.entries[t.entries.length - 1].timestamp); return (now.getTime() - last.getTime()) > 3 * "
+      }
+    ]
+  },
+  "type-sets": {
+    "canonical": "shared/asset-value.ts#isAssetProfile / isAssetTabProfile / isNetWorthLiabilityProfile; shared/liability-types.ts#isRecurringBillProfile; shared/debt-payments-timeline.ts#isCalendarDebtProfile",
+    "guard": "tests/single-implementation-register.test.ts › type-sets",
+    "violations": [
+      {
+        "file": "client/src/components/asset/asset-overview.tsx",
+        "match": "const NESTED_ASSET_TYPES = [\"vehicle\", \"property\", \"investment\", \"asset\", \"account\"];"
+      },
+      {
+        "file": "client/src/components/CalendarManagerPanel.tsx",
+        "match": "const assetProfiles = profiles.filter((p: any) => [\"asset\", \"vehicle\", \"property\"].includes(String(p.type)));"
+      },
+      {
+        "file": "client/src/components/CalendarManagerPanel.tsx",
+        "match": "const liabilityProfiles = profiles.filter((p: any) => [\"liability\", \"loan\"].includes(String(p.type)));"
+      },
+      {
+        "file": "client/src/components/dashboard/HeroKPIPopups.tsx",
+        "match": "const ASSET_TYPES = new Set([\"vehicle\", \"asset\", \"investment\", \"property\", \"account\"]);"
+      },
+      {
+        "file": "client/src/components/dashboard/HeroKPIPopups.tsx",
+        "match": "const LIABILITY_TYPES = new Set([\"liability\", \"loan\"]);"
+      },
+      {
+        "file": "client/src/components/DocumentLinkPicker.tsx",
+        "match": "const ASSET_TYPES = new Set([\"asset\", \"vehicle\", \"property\", \"investment\", \"account\"]);"
+      },
+      {
+        "file": "client/src/components/DocumentLinkPicker.tsx",
+        "match": "const LIABILITY_TYPES = new Set([\"liability\", \"loan\"]);"
+      },
+      {
+        "file": "client/src/components/ProfileSharedTabs.tsx",
+        "match": "if ([\"asset\", \"vehicle\", \"property\"].includes(typeKey)) return \"#10b981\";"
+      },
+      {
+        "file": "client/src/components/ProfileSharedTabs.tsx",
+        "match": "if ([\"liability\", \"loan\"].includes(typeKey)) return \"#ef4444\";"
+      },
+      {
+        "file": "client/src/components/recurring/RecurringDatesManager.tsx",
+        "match": "const assets = profiles.filter(p => [\"vehicle\", \"asset\", \"property\", \"investment\", \"account\"].includes(p.type));"
+      },
+      {
+        "file": "client/src/components/recurring/RecurringDatesManager.tsx",
+        "match": "const liabilities = profiles.filter(p => [\"liability\", \"loan\", \"subscription\", \"insurance\"].includes(p.type));"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": "const ASSET_TYPES_WITH_WARRANTY = new Set([\"asset\", \"vehicle\", \"property\", \"investment\", \"account\"]);"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "const liabTypes = new Set([\"liability\", \"loan\"]);"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "if (![\"liability\", \"loan\"].includes(String(p.type || \"\").toLowerCase())) continue;"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": ".filter((p: any) => [\"asset\", \"vehicle\", \"property\"].includes(p.type))"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"asset\",\"vehicle\",\"property\",\"investment\",\"account\"].includes(profile.type) && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"asset\",\"vehicle\",\"property\",\"investment\",\"account\"].includes(profile.type) && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"asset\",\"vehicle\",\"property\"].includes(profile.type) && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"asset\",\"vehicle\",\"property\"].includes(profile.type) && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"vehicle\", \"asset\", \"property\", \"investment\"].includes(profile.type) && profile.fields?.currentValue != null && profile.fields?.valuationMethod && (() => {"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const ASSET_LIKE = new Set([\"asset\",\"vehicle\",\"property\",\"investment\",\"account\"]);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const ASSET_LIKE_TYPES = [\"asset\", \"vehicle\", \"property\", \"investment\", \"account\"];"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const assetLikeTypes = new Set([\"asset\",\"vehicle\",\"property\",\"subscription\",\"investment\",\"insurance\",\"account\",\"liability\",\"loan\"]);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const assetTypes = [\"vehicle\",\"asset\",\"subscription\",\"loan\",\"investment\",\"property\",\"insurance\",\"medical\",\"account\"];"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const canLookupValue = [\"asset\", \"vehicle\", \"property\", \"investment\"].includes(profileType)"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const isAsset = [\"asset\",\"vehicle\",\"property\"].includes(profileType);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const isAsset = [\"asset\",\"vehicle\",\"property\"].includes(profileType);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const isAsset = [\"asset\",\"vehicle\",\"property\"].includes(profileType);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const linkedTypes = [\"vehicle\", \"asset\", \"subscription\", \"loan\", \"investment\", \"property\", \"insurance\"];"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const listedUnderAssets = [\"vehicle\", \"asset\", \"investment\", \"property\"].includes(profile.type);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const NESTED_ASSET_TYPES = [\"vehicle\", \"property\", \"investment\", \"asset\", \"account\"] as const;"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "hideEmptyEditor={[\"asset\",\"vehicle\",\"property\"].includes(profile.type)}"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "hideEmptyEditor={[\"asset\",\"vehicle\",\"property\"].includes(profile.type)}"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "hideEmptyEditor={[\"asset\",\"vehicle\",\"property\"].includes(profile.type)}"
+      },
+      {
+        "file": "client/src/pages/profiles-list.tsx",
+        "match": "{ key: \"assets\", label: \"Assets & Accounts\", types: [\"asset\", \"account\", \"investment\", \"business\"] },"
+      },
+      {
+        "file": "client/src/pages/profiles-list.tsx",
+        "match": "{ key: \"money\", label: \"Liabilities & Subscriptions\", types: [\"loan\", \"liability\", \"subscription\", \"insurance\"] },"
+      },
+      {
+        "file": "client/src/pages/profiles-list.tsx",
+        "match": "{ key: \"property\", label: \"Property & Vehicles\", types: [\"property\", \"vehicle\"] },"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "} else if ([\"asset\", \"vehicle\", \"property\"].includes(subject.type)) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "&& [\"liability\", \"loan\"].includes(String((result as any).type || \"\")) && !isRecurringBillProfile(result as any)) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "assetType: { type: \"string\", enum: [\"asset\", \"vehicle\", \"property\"], description: \"Asset profile type. Defaults to 'asset' (inferred from the name when possible).\" },"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const asset = profiles.find((p: any) => [\"asset\",\"vehicle\",\"property\"].includes(p.type) && (p.name.toLowerCase() === aNameLC || nameLooselyMatches(p.name, aNameLC)));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const ASSET_TYPES = new Set([\"asset\", \"vehicle\", \"property\", \"investment\", \"account\"]);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const assetish = [\"asset\", \"vehicle\", \"liability\", \"property\", \"subscription\", \"loan\"].includes(String(row.type || \"\"));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const assetProfiles = profiles.filter((p: any) => ['vehicle', 'asset', 'investment', 'property'].includes(p.type));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const assets = profiles.filter((p: any) => [\"asset\", \"vehicle\", \"property\"].includes(p.type));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const assets = profiles.filter((p: any) => [\"asset\", \"vehicle\", \"property\"].includes(p.type));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const assetTypes = new Set([\"vehicle\",\"property\",\"investment\",\"asset\",\"account\",\"banking\"]);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const childTypes = [\"vehicle\", \"asset\", \"subscription\", \"loan\", \"investment\", \"account\", \"property\"];"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const debtSubtype = [\"credit_card\", \"mortgage\", \"auto_loan\", \"student_loan\", \"personal_loan\", \"heloc\", \"business_loan\", \"medical_debt\", \"tax_debt\", \"bnpl\"].includes(String(input.subtype || \"\"));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const financialChildTypes = new Set([\"vehicle\", \"asset\", \"investment\", \"property\", \"loan\", \"account\", \"liability\"]);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const fromAsset = profiles.find((p: any) => [\"asset\",\"vehicle\",\"property\"].includes(p.type) && (p.name.toLowerCase() === fromLC || nameLooselyMatches(p.name, fromLC)));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const VALUABLE_TYPES = new Set([\"vehicle\", \"asset\", \"property\", \"investment\"]);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const valuableTypes = [\"vehicle\", \"asset\", \"property\", \"investment\"];"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if ([\"liability\", \"loan\"].includes(subject.type)) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "let toAsset = profiles.find((p: any) => [\"asset\",\"vehicle\",\"property\"].includes(p.type) && (p.name.toLowerCase() === toLC || nameLooselyMatches(p.name, toLC)));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "subject = profiles.find((p: any) => [\"asset\",\"vehicle\",\"property\"].includes(p.type) && (p.name.toLowerCase() === sNameLC || nameLooselyMatches(p.name, sNameLC)));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "subjectKind: { type: \"string\", enum: [\"asset\", \"liability\"], description: \"Whether the subject is an asset or a liability.\" },"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "subtype: { type: \"string\", enum: [\"credit_card\", \"mortgage\", \"auto_loan\", \"student_loan\", \"personal_loan\", \"heloc\", \"business_loan\", \"medical_debt\", \"tax_debt\", \"bnpl\", \"other\"], description: \"Liabili"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "type: [\"vehicle\", \"property\", \"asset\", \"investment\", \"account\"].includes(assetType) ? assetType : \"asset\","
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "const ASSET_PAGE_TYPES = new Set([\"vehicle\", \"asset\", \"subscription\", \"loan\", \"investment\", \"property\", \"insurance\", \"medical\", \"account\"]);"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "const childTypes = new Set([\"vehicle\", \"asset\", \"subscription\", \"loan\", \"investment\", \"account\", \"property\"]);"
+      },
+      {
+        "file": "server/routes.ts",
+        "match": "const valuableTypes = new Set([\"vehicle\", \"asset\", \"property\", \"investment\"]);"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const CHILD_TYPES = new Set([\"vehicle\", \"asset\", \"subscription\", \"loan\", \"investment\", \"account\", \"property\"]);"
+      },
+      {
+        "file": "server/storage.ts",
+        "match": "const childTypes = new Set([\"vehicle\", \"asset\", \"subscription\", \"loan\", \"liability\", \"investment\", \"account\", \"property\"]);"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "|| [\"asset\", \"vehicle\", \"property\", \"electronics\", \"jewelry\", \"collectible\", \"art\", \"high_value_item\"].includes(p.type_key);"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const assetTypes = new Set([\"asset\", \"vehicle\", \"property\"]);"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const childTypes = new Set([\"vehicle\", \"asset\", \"subscription\", \"loan\", \"liability\", \"investment\", \"account\", \"property\"]);"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const isAsset = (p: any) => [\"asset\", \"vehicle\", \"property\", \"investment\"].includes(p.type)"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const isLia = (p: any) => [\"liability\", \"loan\"].includes(p.type);"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "const liabilityTypes = new Set([\"liability\", \"loan\"]);"
+      },
+      {
+        "file": "server/supabase-storage.ts",
+        "match": "private CHILD_PROFILE_TYPES = new Set([\"vehicle\", \"asset\", \"subscription\", \"loan\", \"investment\", \"account\", \"property\"]);"
+      },
+      {
+        "file": "shared/action-kinds.ts",
+        "match": "const ASSET_TYPES = new Set([\"vehicle\", \"property\", \"asset\", \"account\", \"investment\"]);"
+      },
+      {
+        "file": "shared/action-kinds.ts",
+        "match": "const LIABILITY_TYPES = new Set([\"liability\", \"loan\"]);"
+      },
+      {
+        "file": "shared/asset-summary-prompt.ts",
+        "match": "export const ASSET_SUMMARY_TYPES = new Set([\"asset\", \"vehicle\", \"property\", \"investment\"]);"
+      },
+      {
+        "file": "shared/calendar-occurrences.ts",
+        "match": "const PAYMENT_KINDS = new Set<OccurrenceKind>([\"subscription\", \"liability\", \"bill\", \"renewal\"]);"
+      },
+      {
+        "file": "shared/cost-of-ownership.ts",
+        "match": "const ASSET_TYPES = new Set([\"vehicle\", \"asset\", \"investment\", \"property\", \"account\"]);"
+      },
+      {
+        "file": "shared/entity-routes.ts",
+        "match": "const LIABILITY_TYPES = new Set([\"liability\", \"loan\"]);"
+      },
+      {
+        "file": "shared/exec-widgets.ts",
+        "match": "const total = (data.profiles || []).reduce((s, p) => (rows.some((r) => r.key === `profile:${p?.id}`) && [\"vehicle\", \"property\", \"asset\", \"investment\", \"account\"].includes(String(p.type)) ? s + resolve"
+      },
+      {
+        "file": "shared/exec-widgets.ts",
+        "match": "const value = [\"vehicle\", \"property\", \"asset\", \"investment\", \"account\"].includes(String(p.type)) ? resolveAssetValue(p) : 0;"
+      },
+      {
+        "file": "shared/extraction-actions.ts",
+        "match": "asset: [\"asset\", \"property\", \"vehicle\", \"investment\"],"
+      },
+      {
+        "file": "shared/extraction-actions.ts",
+        "match": "const LIABILITY_PROFILE_TYPES: ReadonlySet<string> = new Set([\"liability\", \"loan\"]);"
+      },
+      {
+        "file": "shared/extraction-actions.ts",
+        "match": "investment: [\"investment\", \"account\"],"
+      },
+      {
+        "file": "shared/extraction-actions.ts",
+        "match": "liability: [\"liability\", \"loan\"],"
+      },
+      {
+        "file": "shared/extraction-actions.ts",
+        "match": "property: [\"property\", \"asset\"],"
+      },
+      {
+        "file": "shared/extraction-actions.ts",
+        "match": "vehicle: [\"vehicle\", \"asset\"],"
+      },
+      {
+        "file": "shared/mcp-permissions.ts",
+        "match": "const ASSET_TYPES = new Set([\"vehicle\", \"property\", \"asset\"]);"
+      },
+      {
+        "file": "shared/profile-link-groups.ts",
+        "match": "{ id: \"assets\", label: \"Assets\", types: [\"asset\", \"investment\"] },"
+      },
+      {
+        "file": "shared/profile-link-groups.ts",
+        "match": "{ id: \"bills\", label: \"Bills & accounts\", types: [\"liability\", \"loan\", \"subscription\", \"account\"] },"
+      }
+    ]
+  },
+  "person-types": {
+    "canonical": "shared/scope.ts#PERSON_TYPES / isPersonType / isPersonLikeType; shared/entity-classify.ts#offerablePeople",
+    "guard": "tests/single-implementation-register.test.ts › person-types",
+    "violations": [
+      {
+        "file": "client/src/components/calendar/detail/EditSeriesScreen.tsx",
+        "match": "const others = profiles.filter((p) => ![\"self\", \"person\", \"pet\"].includes(p?.type));"
+      },
+      {
+        "file": "client/src/components/calendar/detail/EditSeriesScreen.tsx",
+        "match": "const people = profiles.filter((p) => [\"self\", \"person\", \"pet\"].includes(p?.type));"
+      },
+      {
+        "file": "client/src/components/dashboard/TaskHabitPopups.tsx",
+        "match": ".filter((p: any) => ['self', 'person', 'pet'].includes(p.type))"
+      },
+      {
+        "file": "client/src/components/DocumentLinkPicker.tsx",
+        "match": "const PEOPLE_TYPES = new Set([\"person\", \"self\"]);"
+      },
+      {
+        "file": "client/src/components/recurring/RecurringDatesManager.tsx",
+        "match": "const people = profiles.filter(p => [\"self\", \"person\", \"pet\"].includes(p.type));"
+      },
+      {
+        "file": "client/src/components/settings/GrantEditor.tsx",
+        "match": "const PERSON_TYPES = new Set([\"self\", \"person\", \"pet\"]);"
+      },
+      {
+        "file": "client/src/lib/profileFilter.ts",
+        "match": "const primary = [\"self\", \"person\", \"pet\"];"
+      },
+      {
+        "file": "client/src/pages/dashboard.tsx",
+        "match": ".filter((p: any) => [\"self\", \"person\", \"pet\"].includes(p?.type))"
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "{(profiles || []).filter((p: any) => [\"self\", \"person\", \"pet\", \"business\"].includes(p.type)).sort(sortProfilesForSelect).map((p: any) => ("
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "{(profiles || []).filter((p: any) => [\"self\", \"person\", \"pet\", \"business\"].includes(p.type)).sort(sortProfilesForSelect).map((p: any) => ("
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "{(profiles || []).filter((p: any) => [\"self\", \"person\", \"pet\"].includes(p.type)).sort(sortProfilesForSelect).map((p: any) => ("
+      },
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "{(profiles || []).filter((p: any) => [\"self\", \"person\", \"pet\"].includes(p.type)).sort(sortProfilesForSelect).map((p: any) => ("
+      },
+      {
+        "file": "client/src/pages/habits.tsx",
+        "match": "{profiles.filter(p => [\"self\", \"person\", \"pet\"].includes(p.type)).map(p => ("
+      },
+      {
+        "file": "client/src/pages/journal.tsx",
+        "match": "{profiles.filter(p => [\"self\", \"person\", \"pet\"].includes(p.type)).map(p => ("
+      },
+      {
+        "file": "client/src/pages/journal.tsx",
+        "match": "{profiles.filter(p => [\"self\", \"person\", \"pet\"].includes(p.type)).map(p => ("
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "[\"self\", \"person\"].includes(p.type) && !p.parentProfileId"
+      },
+      {
+        "file": "client/src/pages/liability-detail.tsx",
+        "match": "const personTypes = new Set([\"person\", \"self\", \"pet\", \"business\"]);"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": ".filter((p: any) => [\"self\", \"person\"].includes(p.type))"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "[\"self\",\"person\"].includes(p.type) && !p.parentProfileId"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{!([\"person\", \"self\",\"asset\",\"vehicle\",\"property\",\"investment\",\"account\"].includes(profile.type)) && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{!([\"person\", \"self\"].includes(profile.type)) && [\"asset\",\"vehicle\",\"property\",\"investment\",\"account\"].includes(profile.type) && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"person\", \"self\"].includes(profile.type) ? ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"person\", \"self\"].includes(profile.type) && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"person\", \"self\"].includes(profile.type) && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"self\",\"person\",\"pet\"].includes(profile.type) && ("
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "{[\"self\",\"person\",\"pet\"].includes(profile.type) && (() => {"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": "const personLikeTypes = new Set([\"person\", \"self\", \"pet\"]);"
+      },
+      {
+        "file": "client/src/pages/profile-info.tsx",
+        "match": "const INFO_PROFILE_TYPES = [\"person\", \"pet\"] as const;"
+      },
+      {
+        "file": "client/src/pages/profiles-list.tsx",
+        "match": "{ key: \"people\", label: \"People\", types: [\"self\", \"person\"] },"
+      },
+      {
+        "file": "client/src/pages/tasks.tsx",
+        "match": "[\"People\", profiles.filter(p => [\"self\", \"person\", \"pet\"].includes(p.type))],"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "[\"self\", \"person\", \"pet\"].includes(p.type)"
+      },
+      {
+        "file": "client/src/pages/trackers.tsx",
+        "match": "{(profiles || []).filter(p => [\"self\", \"person\", \"pet\", \"vehicle\", \"asset\"].includes(p.type)).sort((a, b) => {"
+      },
+      {
+        "file": "client/src/pages/workspace-journal.tsx",
+        "match": "const writers = profiles.filter((p) => [\"self\", \"person\", \"pet\"].includes(p.type));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": ".filter((p: any) => p?.name && [\"person\", \"self\", \"pet\"].includes(String(p.type)))"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const IDENTITY_TYPES = new Set([\"person\", \"pet\", \"self\"]);"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const identityAsked = [\"person\", \"self\", \"pet\"].includes(String(input.type || \"\"));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "const people = profiles.filter((p) => [\"self\", \"person\", \"pet\"].includes(String(p.type)));"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if ([\"person\", \"pet\"].includes(inferredType) && looksLikeObjectPhrase(candidateName)) {"
+      },
+      {
+        "file": "server/ai-engine.ts",
+        "match": "if (hit && [\"person\", \"pet\"].includes(String((hit as any).type))) targetProfile = hit;"
+      },
+      {
+        "file": "server/ai-modes.ts",
+        "match": "const things = (((await storage.getProfiles()) || []) as any[]).filter((p) => ![\"self\", \"person\", \"pet\"].includes(String(p.type))).slice(0, 100);"
+      },
+      {
+        "file": "server/ai-system-tools.ts",
+        "match": "const MISFILED_AS = new Set([\"person\", \"pet\"]);"
+      },
+      {
+        "file": "server/workspace-ai.ts",
+        "match": "const named = profiles.filter((p) => p !== self && [\"person\", \"pet\"].includes(String(p.type))"
+      },
+      {
+        "file": "server/workspace-ai.ts",
+        "match": "const things = profiles.filter((p) => ![\"self\", \"person\", \"pet\"].includes(String(p.type)));"
+      },
+      {
+        "file": "server/workspace-intel.ts",
+        "match": "const things = profiles.filter((p) => ![\"self\", \"person\", \"pet\"].includes(String(p.type))).slice(0, 60);"
+      },
+      {
+        "file": "shared/date-rules.ts",
+        "match": "const PERSON_PROFILE_TYPES = new Set([\"self\", \"person\", \"pet\"]);"
+      },
+      {
+        "file": "shared/domain/entity-types.ts",
+        "match": "export const PEOPLE_REGISTRY_TYPE_KEYS = new Set([\"self\", \"person\", \"pet\", \"dependent\"]);"
+      },
+      {
+        "file": "shared/entity-routes.ts",
+        "match": "const PERSON_TYPES = new Set([\"self\", \"person\", \"pet\"]);"
+      },
+      {
+        "file": "shared/expense-on-profile.ts",
+        "match": "const PERSON_TYPES = new Set([\"self\", \"person\"]);"
+      },
+      {
+        "file": "shared/extraction-actions.ts",
+        "match": "person: [\"self\", \"person\"],"
+      },
+      {
+        "file": "shared/fact-lookup.ts",
+        "match": "const owned = ![\"person\", \"pet\", \"medical\"].includes(t);"
+      },
+      {
+        "file": "shared/field-receipt.ts",
+        "match": "const OWNER_PARENT_TYPES = new Set([\"self\", \"person\", \"pet\"]);"
+      },
+      {
+        "file": "shared/mcp-permissions.ts",
+        "match": "const PEOPLE_TYPES = new Set([\"self\", \"person\", \"pet\", \"medical\"]);"
+      },
+      {
+        "file": "shared/profile-dedup.ts",
+        "match": "export const PERSON_PROFILE_TYPES = new Set([\"person\", \"self\"]);"
+      },
+      {
+        "file": "shared/profile-field-identity.ts",
+        "match": "const PERSON_TYPES = new Set([\"person\", \"self\", \"pet\"]);"
+      },
+      {
+        "file": "shared/profile-intent.ts",
+        "match": "export const NAMED_BEING_TYPES = new Set([\"person\", \"pet\", \"medical\"]);"
+      },
+      {
+        "file": "shared/profile-link-groups.ts",
+        "match": "{ id: \"people\", label: \"People\", types: [\"self\", \"person\", \"pet\"] },"
+      },
+      {
+        "file": "shared/profile-link-groups.ts",
+        "match": "export const PEOPLE_TYPES: ReadonlySet<string> = new Set([\"self\", \"person\", \"pet\"]);"
+      }
+    ]
+  },
+  "recurring-bill-test": {
+    "canonical": "shared/liability-types.ts#isRecurringBillProfile",
+    "guard": "tests/single-implementation-register.test.ts › recurring-bill-test",
+    "violations": [
+      {
+        "file": "client/src/components/dashboard/HeroKPIPopups.tsx",
+        "match": "if ((LIABILITY_TYPES.has(p.type) || (p.type === \"vehicle\" || p.type === \"property\" || p.type === \"asset\")) && !isRecurringBill(p.type_key)) {"
+      },
+      {
+        "file": "client/src/pages/profile-detail.tsx",
+        "match": ".filter((x: any) => x && !childProfileIds.has(x.profile.id) && !isRecurringBill(x.profile.type_key)),"
+      },
+      {
+        "file": "shared/registry-fields.ts",
+        "match": "if (ctx?.typeKey && ctx.todayISO && isRecurringBill(ctx.typeKey) && ISO_DAY.test(startDate) && !hasDueDate(out)) {"
+      }
+    ]
+  },
+  "duplicate-detection": {
+    "canonical": "shared/duplicate-guard.ts#findPossibleDuplicates (scores nothing for transactions) + server/idempotent-id.ts",
+    "guard": "tests/single-implementation-register.test.ts › duplicate-detection",
+    "violations": [
+      {
+        "file": "client/src/pages/finance.tsx",
+        "match": "const twin = findDuplicateExpense(expenses, payload);"
+      },
+      {
+        "file": "shared/domain/liability-payment.ts",
+        "match": "if (history.some((p) => p.id === id || (p.date === payment.date && Math.abs(p.amount - payment.amount) < 0.005))) {"
+      },
+      {
+        "file": "shared/expense-view.ts",
+        "match": "export function findDuplicateExpense("
+      }
+    ]
+  },
+  "domain-unused-exports": {
+    "canonical": "wire the module into the product, or delete it",
+    "guard": "tests/single-implementation-register.test.ts › domain-unused-exports",
+    "violations": [
+      {
+        "file": "shared/domain/alerts.ts",
+        "match": "unused — scheduled: ALERT_SEVERITY_RANK"
+      },
+      {
+        "file": "shared/domain/alerts.ts",
+        "match": "unused — scheduled: alertActions"
+      },
+      {
+        "file": "shared/domain/alerts.ts",
+        "match": "unused — scheduled: alertScore"
+      },
+      {
+        "file": "shared/domain/alerts.ts",
+        "match": "unused — scheduled: alertSeverity"
+      },
+      {
+        "file": "shared/domain/alerts.ts",
+        "match": "unused — scheduled: alertTitle"
+      },
+      {
+        "file": "shared/domain/alerts.ts",
+        "match": "unused — scheduled: buildAlert"
+      },
+      {
+        "file": "shared/domain/alerts.ts",
+        "match": "unused — scheduled: consolidateAlerts"
+      },
+      {
+        "file": "shared/domain/alerts.ts",
+        "match": "unused — scheduled: toNotificationSeverity"
+      },
+      {
+        "file": "shared/domain/asset-grouping.ts",
+        "match": "unused — scheduled: ASSET_GROUP_ORDER"
+      },
+      {
+        "file": "shared/domain/asset-grouping.ts",
+        "match": "unused — scheduled: assetGroupOf"
+      },
+      {
+        "file": "shared/domain/asset-grouping.ts",
+        "match": "unused — scheduled: groupAndSortAssets"
+      },
+      {
+        "file": "shared/domain/counts.ts",
+        "match": "unused — scheduled: getRecordCount"
+      },
+      {
+        "file": "shared/domain/counts.ts",
+        "match": "unused — scheduled: getTaskCount"
+      },
+      {
+        "file": "shared/domain/counts.ts",
+        "match": "unused — scheduled: getTrackerCount"
+      },
+      {
+        "file": "shared/domain/counts.ts",
+        "match": "unused — scheduled: ownerScopeLabel"
+      },
+      {
+        "file": "shared/domain/date-status.ts",
+        "match": "unused — scheduled: clockFor"
+      },
+      {
+        "file": "shared/domain/date-status.ts",
+        "match": "unused — scheduled: DATE_STATUS_LABEL"
+      },
+      {
+        "file": "shared/domain/date-status.ts",
+        "match": "unused — scheduled: dateInputFromBill"
+      },
+      {
+        "file": "shared/domain/date-status.ts",
+        "match": "unused — scheduled: dateInputFromDocument"
+      },
+      {
+        "file": "shared/domain/date-status.ts",
+        "match": "unused — scheduled: dateInputFromEvent"
+      },
+      {
+        "file": "shared/domain/date-status.ts",
+        "match": "unused — scheduled: dateInputFromTask"
+      },
+      {
+        "file": "shared/domain/date-status.ts",
+        "match": "unused — scheduled: nextImportantItem"
+      },
+      {
+        "file": "shared/domain/date-status.ts",
+        "match": "unused — scheduled: resolveDateStatus"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: collapseActivityEntries"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: dateMentionedIn"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: dedupRecordFromIncome"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: dedupRecordFromPayment"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: dedupRecordFromProfile"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: normalizeText"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: scoreDuplicate"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: SIMILAR_RECORD_WARNING"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: tokenSimilarity"
+      },
+      {
+        "file": "shared/domain/dedup.ts",
+        "match": "unused — scheduled: tokensOf"
+      },
+      {
+        "file": "shared/domain/documents-artifacts.ts",
+        "match": "unused — scheduled: derivationLinks"
+      },
+      {
+        "file": "shared/domain/documents-artifacts.ts",
+        "match": "unused — scheduled: LIBRARY_PURPOSE"
+      },
+      {
+        "file": "shared/domain/documents-artifacts.ts",
+        "match": "unused — scheduled: splitLibrary"
+      },
+      {
+        "file": "shared/domain/entity-types.ts",
+        "match": "unused — scheduled: CANONICAL_ENTITY_TYPES"
+      },
+      {
+        "file": "shared/domain/entity-types.ts",
+        "match": "unused — scheduled: canonicalTypeOfProfile"
+      },
+      {
+        "file": "shared/domain/entity-types.ts",
+        "match": "unused — scheduled: classifyEntityDescription"
+      },
+      {
+        "file": "shared/domain/entity-types.ts",
+        "match": "unused — scheduled: ENTITY_TYPE_META"
+      },
+      {
+        "file": "shared/domain/entity-types.ts",
+        "match": "unused — scheduled: isCanonicalEntityType"
+      },
+      {
+        "file": "shared/domain/entity-types.ts",
+        "match": "unused — scheduled: isPersonEntity"
+      },
+      {
+        "file": "shared/domain/entity-types.ts",
+        "match": "unused — scheduled: PEOPLE_REGISTRY_TYPE_KEYS"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: currentMonthActual"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: dayOf"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: inPeriod"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: LEDGER_BUCKET_LABEL"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: ledgerBucketOf"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: ledgerItemFromBillOccurrence"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: ledgerItemFromExpense"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: monthPeriod"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: monthPeriodOf"
+      },
+      {
+        "file": "shared/domain/financial-period.ts",
+        "match": "unused — scheduled: periodTotals"
+      },
+      {
+        "file": "shared/domain/format.ts",
+        "match": "unused — scheduled: containsInternalId"
+      },
+      {
+        "file": "shared/domain/format.ts",
+        "match": "unused — scheduled: DEFAULT_DATE_FORMAT"
+      },
+      {
+        "file": "shared/domain/format.ts",
+        "match": "unused — scheduled: displayName"
+      },
+      {
+        "file": "shared/domain/format.ts",
+        "match": "unused — scheduled: formatFieldValue"
+      },
+      {
+        "file": "shared/domain/format.ts",
+        "match": "unused — scheduled: formatUserDate"
+      },
+      {
+        "file": "shared/domain/format.ts",
+        "match": "unused — scheduled: humanizeLabel"
+      },
+      {
+        "file": "shared/domain/format.ts",
+        "match": "unused — scheduled: looksLikeInternalId"
+      },
+      {
+        "file": "shared/domain/format.ts",
+        "match": "unused — scheduled: stripFillerPreamble"
+      },
+      {
+        "file": "shared/domain/format.ts",
+        "match": "unused — scheduled: stripInternalIds"
+      },
+      {
+        "file": "shared/domain/health.ts",
+        "match": "unused — scheduled: classifyBloodPressureReading"
+      },
+      {
+        "file": "shared/domain/health.ts",
+        "match": "unused — scheduled: classifyReading"
+      },
+      {
+        "file": "shared/domain/health.ts",
+        "match": "unused — scheduled: contextTrend"
+      },
+      {
+        "file": "shared/domain/health.ts",
+        "match": "unused — scheduled: inferActivityContext"
+      },
+      {
+        "file": "shared/domain/health.ts",
+        "match": "unused — scheduled: readingFromTrackerEntry"
+      },
+      {
+        "file": "shared/domain/health.ts",
+        "match": "unused — scheduled: referenceRangeFor"
+      },
+      {
+        "file": "shared/domain/health.ts",
+        "match": "unused — scheduled: restingHeartRate"
+      },
+      {
+        "file": "shared/domain/liability-payment.ts",
+        "match": "unused — scheduled: assetEquity"
+      },
+      {
+        "file": "shared/domain/liability-payment.ts",
+        "match": "unused — scheduled: attachPayment"
+      },
+      {
+        "file": "shared/domain/liability-payment.ts",
+        "match": "unused — scheduled: classifyLiabilityWrite"
+      },
+      {
+        "file": "shared/domain/liability-payment.ts",
+        "match": "unused — scheduled: depreciation"
+      },
+      {
+        "file": "shared/domain/liability-payment.ts",
+        "match": "unused — scheduled: paymentHistoryOf"
+      },
+      {
+        "file": "shared/domain/outliers.ts",
+        "match": "unused — scheduled: DEFAULT_CEILINGS"
+      },
+      {
+        "file": "shared/domain/outliers.ts",
+        "match": "unused — scheduled: detectOutliers"
+      },
+      {
+        "file": "shared/domain/outliers.ts",
+        "match": "unused — scheduled: sanitizedTotal"
+      },
+      {
+        "file": "shared/domain/ownership.ts",
+        "match": "unused — scheduled: describeOwner"
+      },
+      {
+        "file": "shared/domain/ownership.ts",
+        "match": "unused — scheduled: filterVisible"
+      },
+      {
+        "file": "shared/domain/ownership.ts",
+        "match": "unused — scheduled: profileNameMatches"
+      },
+      {
+        "file": "shared/domain/ownership.ts",
+        "match": "unused — scheduled: resolveOwnership"
+      },
+      {
+        "file": "shared/domain/ownership.ts",
+        "match": "unused — scheduled: resolveVisibleRecords"
+      },
+      {
+        "file": "shared/domain/ownership.ts",
+        "match": "unused — scheduled: visibilityFor"
+      },
+      {
+        "file": "shared/domain/payment-classification.ts",
+        "match": "unused — scheduled: isFixedPayment"
+      },
+      {
+        "file": "shared/domain/payment-classification.ts",
+        "match": "unused — scheduled: isVariablePayment"
+      },
+      {
+        "file": "shared/domain/priority.ts",
+        "match": "unused — scheduled: rankPriorities"
+      },
+      {
+        "file": "shared/domain/priority.ts",
+        "match": "unused — scheduled: thingsThatNeedYou"
+      },
+      {
+        "file": "shared/domain/route-metadata.ts",
+        "match": "unused — scheduled: APP_NAME"
+      },
+      {
+        "file": "shared/domain/route-metadata.ts",
+        "match": "unused — scheduled: canonicalPathFor"
+      },
+      {
+        "file": "shared/domain/route-metadata.ts",
+        "match": "unused — scheduled: LINKED_TAB_TITLES"
+      },
+      {
+        "file": "shared/domain/route-metadata.ts",
+        "match": "unused — scheduled: ROUTE_METADATA"
+      },
+      {
+        "file": "shared/domain/route-metadata.ts",
+        "match": "unused — scheduled: routeMetaFor"
+      },
+      {
+        "file": "shared/domain/route-metadata.ts",
+        "match": "unused — scheduled: TITLE_SEPARATOR"
+      },
+      {
+        "file": "shared/domain/tracker-icons.ts",
+        "match": "unused — scheduled: FALLBACK_TRACKER_ICON"
+      },
+      {
+        "file": "shared/domain/tracker-icons.ts",
+        "match": "unused — scheduled: resolveTrackerIcon"
+      },
+      {
+        "file": "shared/domain/tracker-icons.ts",
+        "match": "unused — scheduled: trackerIconName"
+      },
+      {
+        "file": "shared/domain/tracker-metadata.ts",
+        "match": "unused — scheduled: formatTrackerValue"
+      },
+      {
+        "file": "shared/domain/tracker-metadata.ts",
+        "match": "unused — scheduled: resolveTrackerMetadata"
+      },
+      {
+        "file": "shared/domain/wellness-window.ts",
+        "match": "unused — scheduled: describeStreak"
+      },
+      {
+        "file": "shared/domain/wellness-window.ts",
+        "match": "unused — scheduled: rollingWellness"
+      }
+    ]
+  }
+}
