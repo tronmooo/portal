@@ -44,6 +44,7 @@ export default defineConfig({
       'tests/income-sources.test.ts',
       'tests/chat-income-sources.test.ts',
       'tests/variable-bill-projection.test.ts',
+      'tests/month-cash-flow.dom.test.tsx',
       'tests/scope-ready.dom.test.ts',
       'tests/warm-profile-detail.test.ts',
       'tests/schema-expectations.test.ts',

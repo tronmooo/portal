@@ -521,8 +521,17 @@ recurring source stated again under the same name and owner is updated, never
 duplicated; a payment already recorded for that day and amount is answered,
 not booked twice. *Guards:* `tests/income-sources.test.ts`,
 `tests/chat-income-sources.test.ts`.
-*Not built (2026-12-01):* expected vs received in Cash Flow's own columns;
-income linked to assets; an "irregular" schedule (a variable source is an
+**IS5. The month is expected against expected** (owner, 2026-12-01: "cash
+flow and income should not be zeros because there's an income source").
+Every cash-flow, monthly-income and savings-rate figure — the Finance cards
+and popups, the header chip, the Executive Money card, the dashboard — is
+`monthCashFlow(financeSnapshot)` (`shared/month-cash-flow.ts`): IN is the
+month's expected income (`projectedIncome`, received included), OUT is spent
+plus bills still due, the savings rate is net ÷ IN. What has arrived so far is
+its own labelled figure ("$0 received · $9,750 still expected"), never the
+headline. Never subtract a projected OUT from a received-only IN on a screen.
+*Guard:* `tests/month-cash-flow.dom.test.tsx`.
+*Not built (2026-12-01):* income linked to assets; an "irregular" schedule (a variable source is an
 estimate on a fixed schedule).
 
 ## Liability rules (a debt reads the same everywhere, and a confirmed change is a stored change)

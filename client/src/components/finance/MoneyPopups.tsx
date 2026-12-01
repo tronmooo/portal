@@ -385,13 +385,16 @@ export function SpendPopup({
 const STREAM_COLORS = ["155 65% 45%", "173 60% 44%", "199 89% 60%", "262 80% 66%", "38 96% 54%", "330 80% 62%", "0 72% 58%", "240 10% 60%"];
 
 export function IncomePopup({
-  open, onOpenChange, incomes, paychecks = [], monthlyIncome, ym, onDeleteIncome, onDeletePaycheck, onEditIncome,
+  open, onOpenChange, incomes, paychecks = [], monthlyIncome, receivedIncome, ym, onDeleteIncome, onDeletePaycheck, onEditIncome,
 }: {
   open: boolean; onOpenChange: (o: boolean) => void;
   incomes: any[];
   /** Expected paychecks — the received ones are part of this month's income. */
   paychecks?: any[];
+  /** The month's EXPECTED income (shared/month-cash-flow). */
   monthlyIncome: number;
+  /** What has arrived so far this month, shown beside it. */
+  receivedIncome?: number;
   /** "YYYY-MM" the figure is for. Defaults to the browser's current month. */
   ym?: string;
   onDeleteIncome?: (income: any) => void;
@@ -493,7 +496,7 @@ export function IncomePopup({
       {/* The yearly figure projects the RECURRING part only — twelve times a
           one-off bonus or a single paycheck is not a run-rate. */}
       <PopupHero accent={EMERALD} value={`$${fmt(monthlyIncome)}`}
-        caption={<>recurring <span className="font-semibold text-foreground">${fmt(recurringTotal)}</span>
+        caption={<>{receivedIncome != null && <><span className="font-semibold text-foreground" data-testid="income-received-so-far">${fmt(receivedIncome)}</span> received so far · </>}recurring <span className="font-semibold text-foreground">${fmt(recurringTotal)}</span>
           {" · "}one-time <span className="font-semibold text-foreground">${fmt(groups.oneTime.reduce((s, x) => s + x.monthly, 0))}</span>
           {" · "}paychecks <span className="font-semibold text-foreground">${fmt(groups.received.reduce((s, x) => s + x.monthly, 0))}</span>
           {recurringTotal > 0 && <> · ≈ <span className="font-semibold text-foreground">${fmt(recurringTotal * 12)}</span> / year recurring</>}</>} />
@@ -631,7 +634,7 @@ export function SavingsRatePopup({
           </div>
           <span className="text-lg font-bold text-muted-foreground text-center">−</span>
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-2.5 text-center">
-            <p className="micro-label text-muted-foreground">Spend</p>
+            <p className="micro-label text-muted-foreground">Spent + bills</p>
             <p className="text-sm font-bold tabular-nums text-amber-500">${fmt(spendMtd)}</p>
           </div>
           <span className="text-lg font-bold text-muted-foreground text-center">=</span>
@@ -673,7 +676,7 @@ export function SavingsRatePopup({
           </div>
         )}
         <p className="text-[11px] text-muted-foreground text-center pb-1">
-          Savings rate = (income − spend) ÷ income, using this month&apos;s logged spending.
+          Savings rate = (this month&apos;s income − what was spent and the bills still due) ÷ income.
         </p>
       </div>
     </BubbleModal>
