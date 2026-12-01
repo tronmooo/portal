@@ -187,11 +187,30 @@ Nothing is stored in new tables: connections are one preferences row per
 account (`mcp_connections`, hashes only), the activity log is `audit_log`, the
 ledger is `ai_action_log`. There is no migration.
 
+## Seeing a document
+
+`portol_retrieve_document` answers with three things: the document's details
+(text), its stored picture (an MCP `image` content block: upright JPEG, at
+most 1568 px on the long side, under 900 KB) and `openInPortol`, a link that
+opens the original in the app for a signed-in person. `documentId` takes the
+exact document `portol_search_documents` found. A connection needs **Documents:
+read**; that permission therefore covers the pictures, which can show what the
+extracted details withhold (a licence number, an address).
+
+A PDF or other non-picture file, a document with no file, or a failed read is
+said in `picture.reason` with the link — the answer is then text only.
+
+Whether the person SEES the image is the client's choice: the model always
+receives it and can read it; some clients show a tool's images only inside the
+expanded tool call. Not verified in Claude, ChatGPT, Cursor or VS Code.
+
 ## Not built
 
 - Client ID Metadata Documents; confidential clients; token introspection.
 - MCP resources and prompts; server-sent notifications.
 - Uploading files through MCP.
+- A PDF's pages as pictures (only picture files are sent); more than one
+  picture per answer.
 - A check of the person's own words before a delete or a new person profile
   (chat reads the typed message for that; here the grant and the connecting
   app's own confirmation stand in).

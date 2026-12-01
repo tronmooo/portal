@@ -5839,6 +5839,7 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
       type: "object" as const,
       properties: {
         query: { type: "string", description: "Natural language description of the document to find" },
+        documentId: { type: "string", description: "The document's id, when it is already known (search_documents returns it): that exact document is returned, whatever the query says." },
         profileName: { type: "string", description: "Name of the person/entity who owns the document (e.g., 'Mom', 'Max', 'Tesla')" },
         documentType: { type: "string", description: "Document type filter (drivers_license, medical_report, insurance_card, passport, etc.)" },
       },
@@ -7961,6 +7962,12 @@ export async function executeTool(name: string, input: any, userId?: string): Pr
  * may do (shared/mcp-permissions `grantAllows`) BEFORE calling. Keys starting with
  * `__` are chat's own context and are never accepted from outside.
  */
+/**
+ * Marks a retrieve_document call that should also read the file. A SYMBOL, so
+ * no JSON — an outside caller's arguments or a model's tool input — can set it.
+ */
+const INCLUDE_DOCUMENT_FILE = Symbol("includeDocumentFile");
+
 export async function runToolDirect(
   name: string,
   rawInput: Record<string, any> | null | undefined,
@@ -7970,6 +7977,13 @@ export async function runToolDirect(
   ids?: { requestId: string; operationId: string },
   /** The caller's own reading of the tool as a read (the MCP door also treats the lookup tools chat files under their own action type as reads). */
   treatAsRead?: boolean,
+  /**
+   * What only the server may ask for (never read from the caller's arguments:
+   * keys starting with `__` are stripped below). `includeDocumentFile`: a
+   * `retrieve_document` answer also carries the document's picture, for a door
+   * that can show one (MCP). Chat never sets it: its client fetches the file.
+   */
+  extras?: { includeDocumentFile?: boolean },
 ): Promise<any> {
   if (!TOOL_DEFINITIONS.some((t) => t.name === name)) return { error: `Unknown tool: ${name}` };
   const cleaned: Record<string, any> = {};
@@ -7992,6 +8006,7 @@ export async function runToolDirect(
       continue;
     }
     const input = validation.normalized;
+    if (extras?.includeDocumentFile && name === "retrieve_document") (input as any)[INCLUDE_DOCUMENT_FILE] = true;
     const beforeRows = readOnly ? null : await captureBeforeRows(name, verifyCtx);
     const raw = await executeTool(name, input, userId);
     if (readOnly) { outcomes.push(raw); continue; }
@@ -15102,6 +15117,18 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const allDocs = await storage.getDocuments();
       const profiles = await storage.getProfiles();
       let candidates = [...allDocs];
+      // A document already found (search_documents gives its id) is that one.
+      // An id that was sent but is not one (a number, an object, blank) names
+      // no document: it is never ignored in favour of whichever matches best.
+      if (input.documentId !== undefined && input.documentId !== null && !(typeof input.documentId === "string" && input.documentId.trim())) {
+        return { found: false, message: "documentId must be the document's id as text (search_documents returns it)." };
+      }
+      if (typeof input.documentId === "string") {
+        const wanted = input.documentId.trim();
+        candidates = candidates.filter((d: any) => d.id === wanted);
+        if (candidates.length === 0) return { found: false, message: "No document has that id." };
+        input = { ...input, query: "", profileName: undefined, documentType: undefined };
+      }
 
       // Filter by profile if specified
       if (input.profileName) {
@@ -15146,11 +15173,15 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
 
       if (candidates.length === 0) return { found: false, message: "No matching documents found." };
+      // Nothing to go by (no words, no id, no owner, no type): not "the newest document".
+      if (!input.documentId && !safeLC(input.query || "").trim() && !input.profileName && !input.documentType) {
+        return { found: false, message: "Say which document: a few words about it, or its documentId." };
+      }
 
       // Return top match — use __LAZY_LOAD__ so client fetches file on-demand
       // (avoids embedding multi-MB base64 in the AI JSON response which can blow up Vercel limits)
       const doc = candidates[0];
-      return {
+      const answer: Record<string, any> = {
         found: true,
         document: {
           id: doc.id,
@@ -15170,6 +15201,27 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         },
         totalMatches: candidates.length,
       };
+      // A door that can show a picture (MCP; set by the server, never by the
+      // caller) gets the document's own picture, sized for a model. The bytes
+      // are read through storage like every other read, so the connection's
+      // grant decides (Documents). A failed read is said, never an empty file.
+      if ((input as any)[INCLUDE_DOCUMENT_FILE] === true) {
+        try {
+          const file = await storage.getDocumentFile(doc.id);
+          if (!file || !file.buffer || file.buffer.length === 0) {
+            answer.document.hasFileData = false;
+            answer.__file = { ok: false, reason: "no file is stored with this document, only its details" };
+          } else {
+            const { imageForModel } = await import("./document-image");
+            answer.__file = await imageForModel(file.buffer, file.mimeType || doc.mimeType);
+          }
+        } catch (e: any) {
+          if (e && typeof e === "object" && /^MCP_/.test(String(e.code))) throw e;
+          console.error("[retrieve_document] file read failed:", e?.message || e);
+          answer.__file = { ok: false, reason: "the file could not be read just now" };
+        }
+      }
+      return answer;
     }
 
     case "revalue_asset": {

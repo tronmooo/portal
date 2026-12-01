@@ -12,6 +12,8 @@
 //     granted is refused and unseen; deletes need full access;
 //   - a write is stored, shows in the app's own list, and a retry of the same
 //     request writes nothing twice;
+//   - a document's stored picture comes back as an image to a connection that
+//     may read Documents, and not to one that may not;
 //   - the activity log lists what was read, created, deleted and refused;
 //   - changing permissions and revoking take effect within seconds.
 // Holds the smoke account's gate lock while it writes (runWorkflowCheck) and
@@ -333,6 +335,40 @@ runWorkflowCheck("live-mcp-check", async ({ tag, check, call, cleanup, section }
   check(!(await appExpenses()).some((e) => e.description === `MCP ${tag} badkey`), "…and nothing was written");
   // A tool that stores something is not offered to a read-only connection.
   check(!readNames.includes("portol_preview_bulk_action") && !((await mcp(read, "tools/list", undefined, { url: `${MCP_URL}?tools=all` })).data?.result?.tools ?? []).some((t: any) => t.name === "portol_preview_bulk_action"), "preview_bulk_action (it stores its plan) is not listed for a read-only connection");
+
+  // ── A document's picture ──────────────────────────────────────────────────
+  section("a document's picture reaches the app that asked to see it");
+  {
+    const sharp = (await import("sharp")).default;
+    // A real picture (noise, so it has weight), larger than a model reads.
+    const w = 2200, hgt = 1400, raw = Buffer.alloc(w * hgt * 3);
+    for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
+    const photo: Buffer = await sharp(raw, { raw: { width: w, height: hgt, channels: 3 } }).jpeg({ quality: 60 }).toBuffer();
+    const docName = `MCP ${tag} Licence Card`;
+    const made = await call("POST", "/documents", { name: docName, type: "drivers_license", mimeType: "image/jpeg", fileData: photo.toString("base64"), extractedData: { "License Number": `T${tag}` } });
+    check(made.status < 300 && !!made.data?.id, `a photographed document is on file (${made.status}, ${photo.length} bytes)`);
+    const docId = made.data?.id as string;
+    cleanup(async () => { if (docId) await call("DELETE", `/documents/${docId}`); });
+    const docsKey = await keyFor("docs", everything("none", { documents: "read" }));
+    const listed = (await mcp(docsKey, "tools/list")).data?.result?.tools?.map((t: any) => t.name) ?? [];
+    check(listed.includes("portol_retrieve_document"), "portol_retrieve_document is in the tools an app is shown");
+    const shown = await callTool(docsKey, "portol_retrieve_document", { query: docName, documentId: docId });
+    const blocks = shown.data?.result?.content ?? [];
+    check(shown.data?.result?.isError === false && blocks.map((b: any) => b.type).join(",") === "text,image", `the answer is its details and an image (${blocks.map((b: any) => b.type).join(",")}; ${toolText(shown).slice(0, 120)})`);
+    const img = blocks.find((b: any) => b.type === "image");
+    if (img) {
+      const bytes = Buffer.from(String(img.data), "base64");
+      const meta = await sharp(bytes).metadata();
+      const long = Math.max(meta.width || 0, meta.height || 0);
+      check(meta.format === "jpeg" && long > 900 && long <= 1568 && bytes.length <= 900_000, `the image is a real picture sized for a model (${meta.format} ${meta.width}×${meta.height}, ${bytes.length} bytes)`);
+    }
+    const info = (() => { try { return JSON.parse(String(blocks[0]?.text || "")); } catch { return null; } })();
+    check(info?.document?.id === docId && info?.picture?.attached === true && String(info?.openInPortol || "").endsWith(`/#/documents/${docId}`), "the details name the document and where to open it in Portol");
+    check(!String(blocks[0]?.text || "").includes("__file") && String(blocks[0]?.text || "").length < 6000, "the picture is not inside the text");
+    const tasksOnly = await keyFor("no-docs", everything("none", { tasks: "read" }));
+    const refused = await callTool(tasksOnly, "portol_retrieve_document", { query: docName, documentId: docId });
+    check(refused.data?.result?.isError === true && (refused.data?.result?.content ?? []).every((b: any) => b.type === "text") && toolText(refused).includes("CATEGORY_NOT_ALLOWED"), "a connection without Documents gets neither the details nor the picture");
+  }
 
   // ── Changing permissions ──────────────────────────────────────────────────
   section("changing permissions and revoking");

@@ -9,6 +9,7 @@ import {
   type McpActivityEntry, type McpActivityKind, type McpActivityStatus,
 } from "@shared/mcp-activity";
 import { redactMcpTokens } from "@shared/mcp-connections";
+import { loggableText } from "@shared/mcp-activity";
 
 export interface ActivityInput {
   kind: McpActivityKind;
@@ -26,7 +27,7 @@ export interface ActivityInput {
 
 /** How long a request waits for its log row before answering anyway. */
 const LOG_WAIT_MS = 1500;
-const clip = (v: unknown, n: number) => { const s = redactMcpTokens(String(v ?? "")); return s.length > n ? `${s.slice(0, n)}…` : s; };
+const clip = (v: unknown, n: number) => { const s = redactMcpTokens(String(v ?? "")); return s.length > n ? `${loggableText(s.slice(0, n))}…` : loggableText(s); };
 
 /**
  * Append one entry. Never throws and never makes the call it describes fail;
@@ -59,6 +60,22 @@ export async function recordMcpActivity(store: IStorage, e: ActivityInput): Prom
     ]).finally(() => { if (timer) clearTimeout(timer); });
   } catch (err: any) {
     console.error(`[mcp-activity] could not record ${e.kind} ${e.tool}:`, redactMcpTokens(String(err?.message || err)));
+    // What the app did is still part of the log (M5): the bare fact is written
+    // even when something about its details could not be stored.
+    try {
+      await writeJournalContext.exit(() => store.insertAuditLog({
+        action: mcpActivityAction(e.kind),
+        entityType: "mcp", entityId: null, entityName: null,
+        source: MCP_ACTIVITY_SOURCE,
+        details: {
+          connectionId: e.connectionId, connectionName: clip(e.connectionName, 80).replace(/[^\x20-\x7E]/g, "?"),
+          tool: clip(e.tool, 80).replace(/[^\x20-\x7E]/g, "?"), status: e.status, categories: [],
+          reason: "the details of this request could not be recorded",
+        },
+      }));
+    } catch (again: any) {
+      console.error(`[mcp-activity] could not record ${e.kind} ${e.tool} (bare):`, redactMcpTokens(String(again?.message || again)));
+    }
   }
 }
 

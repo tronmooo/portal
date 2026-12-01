@@ -118,6 +118,7 @@ export default defineConfig({
       'tests/ai-modes.test.ts',
       'tests/ai-modes-routes.test.ts',
       'tests/mcp-server-routes.test.ts',
+      'tests/mcp-document-picture.test.ts',
       'tests/mcp-permissions.test.ts',
       'tests/mcp-connections-and-oauth.test.ts',
       'tests/mcp-access-scope.test.ts',

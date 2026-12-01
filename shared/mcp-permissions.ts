@@ -39,7 +39,7 @@ export const MCP_CATEGORY_INFO: Record<McpCategory, { label: string; covers: str
   // none: do not split these again without separating the storage first.
   trackers: { label: "Health & trackers", covers: "Trackers and everything logged in them (weight, sleep, workouts, blood pressure…), medications, doses and refills, habits and check-ins, and goals." },
   journal: { label: "Journal", covers: "Your journal entries and moods." },
-  documents: { label: "Documents & notes", covers: "Uploaded documents, notes and saved artifacts." },
+  documents: { label: "Documents & notes", covers: "Uploaded documents and the pictures stored with them, notes and saved artifacts." },
   people: { label: "People & profiles", covers: "The people, pets and other profiles in your account and their details." },
 };
 

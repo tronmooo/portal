@@ -60,7 +60,7 @@ export const MCP_CORE_TOOLS: ReadonlySet<string> = new Set([
   "search", "recall_memory", "get_summary", "get_profile_data", "query_tasks", "query_calendar",
   "query_expenses", "spending_analytics", "get_budget_summary", "get_cashflow", "get_accounts",
   "get_liability_summary", "get_loan_schedule", "query_net_worth_history", "get_goal_progress",
-  "read_journal", "search_notes", "search_documents", "get_related", "get_asset_rollup", "get_record_details",
+  "read_journal", "search_notes", "search_documents", "retrieve_document", "get_related", "get_asset_rollup", "get_record_details",
   // add and change
   "create_task", "update_task", "complete_task", "create_event", "update_event",
   "create_expense", "update_expense", "log_income", "log_tracker_entry", "create_tracker",
@@ -76,6 +76,7 @@ export const MCP_CORE_TOOLS: ReadonlySet<string> = new Set([
 const MCP_DESCRIPTION_NOTES: Record<string, string> = {
   create_profile: "Only call this when the person explicitly asked for a profile to be created. A name mentioned in passing is not a request: a birthday is a yearly event, a call is a task, a gift is an expense.",
   log_tracker_entry: "One food or drink per call: 'a banana and a doughnut' is two calls.",
+  retrieve_document: "Use this when the person asks to SEE, open, show or pull up a document or its photo (a driver's license, an insurance card, a receipt): the answer carries the stored picture itself as an image, beside the document's details and a link that opens it in Portol. search_documents only lists details. A PDF or other non-picture file is not sent; give the person the link.",
 };
 
 export interface McpTool {
@@ -254,6 +255,8 @@ export interface McpContext {
   catalog: McpTool[];
   /** The session the client was given at initialize (it names a retry of the same request). */
   sessionId?: string | null;
+  /** This deployment's public address, for links back into the app. */
+  baseUrl?: string;
   /** The type of the profile a profile tool names, to place the call in a category. */
   profileTypeByName?: (name: string) => Promise<string | null>;
   /**
@@ -270,14 +273,39 @@ type JsonRpcId = string | number | null;
 const rpcResult = (id: JsonRpcId, result: any) => ({ jsonrpc: "2.0" as const, id, result });
 const rpcError = (id: JsonRpcId, code: number, message: string) => ({ jsonrpc: "2.0" as const, id, error: { code, message } });
 
-function textResult(value: any, isError: boolean) {
+type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+type McpToolResult = { content: McpContent[]; isError: boolean };
+
+function textResult(value: any, isError: boolean): McpToolResult {
   let text: string;
   if (typeof value === "string") text = value;
   else { try { text = JSON.stringify(value ?? null, null, 1); } catch { text = String(value); } }
   if (text.length > MCP_CHARACTER_LIMIT) {
     text = `${text.slice(0, MCP_CHARACTER_LIMIT)}\n…[cut at ${MCP_CHARACTER_LIMIT} characters of ${text.length}. Ask for less at once: a narrower query, a date range or a smaller limit.]`;
   }
-  return { content: [{ type: "text" as const, text }], isError };
+  return { content: [{ type: "text", text }], isError };
+}
+
+/**
+ * A document answer for an app with no Portol screen: its details as text, the
+ * stored picture as an MCP image block, and where to open the original. The
+ * picture never rides in the text (it would be cut at the character limit).
+ */
+export function documentResult(result: any, baseUrl: string): McpToolResult {
+  const { __file: file, documentPreview: _preview, ...rest } = result as Record<string, any>;
+  const id = rest?.document?.id;
+  const openIn = typeof id === "string" && id ? `${baseUrl.replace(/\/+$/, "")}/#/documents/${encodeURIComponent(id)}` : null;
+  const sent = !!file && file.ok === true && typeof file.data === "string" && file.data.length > 0;
+  const text = textResult({
+    ...rest,
+    ...(openIn ? { openInPortol: openIn } : {}),
+    picture: sent
+      ? { attached: true, mimeType: file.mimeType, bytes: file.bytes, note: "The document's picture follows as an image. Show it to the person if you can display images; the link opens the original in Portol (they must be signed in)." }
+      : { attached: false, reason: String(file?.reason || "no picture was read"), note: openIn ? "Give the person the link: it opens the document in Portol (they must be signed in)." : undefined },
+  }, false);
+  return sent
+    ? { content: [...text.content, { type: "image" as const, data: file.data as string, mimeType: String(file.mimeType) }], isError: false }
+    : text;
 }
 
 /** A chat tool's result failed when it says so. */
@@ -365,7 +393,7 @@ export function filterCalendarResult(result: any, grant: McpGrant): any {
 const labelsOf = (cats: McpCategory[]) => cats.map((c) => MCP_CATEGORY_INFO[c].label).join(", ");
 const SETTINGS_HINT = "The person can change what this app may reach in Portol → Settings → Connected apps.";
 
-async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpcId: JsonRpcId): Promise<ReturnType<typeof textResult>> {
+async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpcId: JsonRpcId): Promise<McpToolResult> {
   try {
     return await callToolChecked(ctx, rawName, rawArgs, rpcId);
   } catch (e: any) {
@@ -375,7 +403,7 @@ async function callTool(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpc
   }
 }
 
-async function callToolChecked(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpcId: JsonRpcId): Promise<ReturnType<typeof textResult>> {
+async function callToolChecked(ctx: McpContext, rawName: unknown, rawArgs: unknown, rpcId: JsonRpcId): Promise<McpToolResult> {
   let name = String(rawName ?? "");
   let args: Record<string, any> = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? { ...(rawArgs as Record<string, any>) } : {};
 
@@ -467,6 +495,11 @@ async function callToolChecked(ctx: McpContext, rawName: unknown, rawArgs: unkno
       recordId: target.id ?? null, recordName: target.name ?? null,
       ...(failed ? { reason: String(result?.error || "the change was not stored") } : existed ? { reason: "already existed; nothing new was created" } : {}),
     });
+    if (chatTool === "retrieve_document" && !failed && result && typeof result === "object" && (result as any).found === true) {
+      return documentResult(result, ctx.baseUrl || "https://portol.me");
+    }
+    // A private key never leaves in a text result, whatever tool set it.
+    if (result && typeof result === "object" && !Array.isArray(result) && "__file" in (result as any)) delete (result as any).__file;
     return textResult(result, failed);
   } catch (e: any) {
     const access = e && typeof e === "object" && /^MCP_(READ_ONLY|PROFILE_NOT_ALLOWED|CATEGORY_NOT_ALLOWED)$/.test(String(e.code));
