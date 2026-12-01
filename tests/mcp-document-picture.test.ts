@@ -205,3 +205,26 @@ describe("the activity log holds a call whatever its arguments carry", () => {
     expect(JSON.stringify(mine[0])).not.toMatch(/\\u0000/);
   });
 });
+
+describe("a connection's last-used time is written before the request is answered", () => {
+  it("is awaited, and takes the lock in one try (a frozen function must not hold it)", () => {
+    const src = readFileSync(join(__dirname, "../server/mcp-connections.ts"), "utf8");
+    expect(src).toMatch(/await touchLastUsed\(store, match\.id, now\)/);
+    expect(src).not.toMatch(/void touchLastUsed/);
+    const touch = src.slice(src.indexOf("async function touchLastUsed"));
+    expect(touch.slice(0, touch.indexOf("\n}\n"))).not.toMatch(/withRowLock/);
+  });
+
+  it("a key's first use is on record by the time its request has answered, and Settings can change it at once", async () => {
+    h = await startHarness();
+    const made = await h.api("POST", "/api/connected-apps/keys", { name: "First use", grant: { categories: { tasks: "read" }, profiles: "all" } });
+    expect(made.status).toBe(201);
+    const r = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: `Bearer ${made.data.token}` });
+    expect(r.status).toBe(200);
+    const listed = await h.api("GET", "/api/connected-apps");
+    const rows = Array.isArray(listed.data) ? listed.data : listed.data.connections;
+    expect(rows.find((c: any) => c.id === made.data.connection.id).lastUsedAt).toBeTruthy();
+    const patched = await h.api("PATCH", `/api/connected-apps/${made.data.connection.id}`, { name: "Renamed" });
+    expect(patched.status).toBe(200);
+  });
+});
