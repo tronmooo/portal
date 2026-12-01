@@ -243,6 +243,7 @@ import { financialSnapshotLine } from "./ai-financial-snapshot";
 // One resolver for "does a thing by this name exist?" — see server/entity-resolver.ts.
 import { resolveActionable, ofKind, crossKindHint } from "./entity-resolver";
 import { taskNamedOverHabit } from "@shared/named-task-over-habit";
+import { taskPoolsForProfile, profileIsOwnerFilter } from "@shared/task-profile-narrowing";
 import { activeTasksContextLine } from "@shared/active-tasks-context";
 import { shouldRetryUnlookedDenial, UNLOOKED_DENIAL_RETRY_INSTRUCTION } from "@shared/unlooked-denial";
 
@@ -9570,13 +9571,24 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     case "complete_task": {
       const tasks = await storage.getTasks();
       // Filter by profile if specified
-      let taskPool = tasks.filter(t => t.status !== "done");
+      // A person or pet in forProfile is an owner; a thing ("the Honda") is
+      // what the task is about, so its pool is searched first and then every
+      // task (shared/task-profile-narrowing.ts; 2026-12-01: the "Oil change —
+      // Honda" task under My Tasks was "not found for the Honda").
+      let pools = [tasks.filter(t => t.status !== "done")];
       if (input.forProfile) {
         const allProfs = await storage.getProfiles();
         const prof = matchProfileByName(allProfs, input.forProfile);
-        if (prof) taskPool = taskPool.filter(t => (t.linkedProfiles || []).includes(prof.id));
+        if (prof) {
+          pools = taskPoolsForProfile(pools[0], prof);
+          if (!profileIsOwnerFilter(prof)) input = { ...input, forProfile: undefined };
+        }
       }
-      const result = safeMatchEntity(taskPool, input.title || "", t => t.title);
+      let result = safeMatchEntity(pools[0], input.title || "", t => t.title);
+      for (const pool of pools.slice(1)) {
+        if (result.match || (result.candidates || []).length > 0) break;
+        result = safeMatchEntity(pool, input.title || "", t => t.title);
+      }
       if (!result.match) {
         // fallback: search all tasks (any profile, any status)
         const fallback = safeMatchEntity(tasks, input.title || "", t => t.title);
@@ -9668,10 +9680,12 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     case "delete_task": {
       const tasks = await storage.getTasks();
       let taskPool = tasks;
+      let widerPool: typeof tasks | null = null;
       if (input.forProfile) {
         const allProfs = await storage.getProfiles();
         const prof = matchProfileByName(allProfs, input.forProfile);
-        if (prof) taskPool = tasks.filter(t => (t.linkedProfiles || []).includes(prof.id));
+        // Same rule as complete_task (shared/task-profile-narrowing.ts).
+        if (prof) [taskPool, widerPool = null] = taskPoolsForProfile(tasks, prof) as [typeof tasks, (typeof tasks)?];
       }
       // A REPEATING task written as several rows ("Refill … - August",
       // "… - September", …) is ONE thing to the user: "delete my Propranolol
@@ -9714,7 +9728,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         };
       };
 
-      const result = safeMatchEntity(taskPool, input.title || "", t => t.title, { isDestructive: true });
+      let result = safeMatchEntity(taskPool, input.title || "", t => t.title, { isDestructive: true });
+      if (!result.match && !(result.candidates || []).length && widerPool) {
+        result = safeMatchEntity(widerPool, input.title || "", t => t.title, { isDestructive: true });
+      }
       if (!result.match) {
         // Ambiguity that is really one schedule: resolve it instead of refusing.
         const ids = (result.candidates || []).map((c: any) => String(c?.id)).filter(Boolean);

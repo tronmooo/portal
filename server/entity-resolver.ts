@@ -18,6 +18,7 @@ import {
 import { normalizeHabitText } from "@shared/habit-match";
 import { passesProfileFilter } from "@shared/profile-filter";
 import { selfIdsFrom } from "@shared/scope";
+import { profileIsOwnerFilter } from "@shared/task-profile-narrowing";
 
 /** The subset of storage this resolver needs — keeps it unit-testable. */
 export interface ResolverStorage {
@@ -76,7 +77,10 @@ function scopeToProfile(
   if (forProfile) {
     const prof = matchProfile(profiles, forProfile);
     if (!prof) return [];              // named someone we don't know — no guessing
-    selectedIds = [prof.id];
+    // A person or pet is an owner. A thing ("the Honda") is what the record
+    // is ABOUT: records about it are often filed under the account holder,
+    // so both are searched (shared/task-profile-narrowing.ts, 2026-12-01).
+    selectedIds = profileIsOwnerFilter(prof) ? [prof.id] : [prof.id, ...selfIdsFrom(profiles)];
   } else {
     selectedIds = [...selfIdsFrom(profiles)];
   }

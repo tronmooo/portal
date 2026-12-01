@@ -40,36 +40,44 @@ import {
 import { CANONICAL_METRICS } from "@shared/wellness-canon";
 import { CardError, WidgetViewBody, type ListState } from "./WellnessCards";
 
-const QUERY_KEY = [`/api/preferences/${WELLNESS_PREFS_KEY}`];
+const prefsQueryKey = (key: string) => [`/api/preferences/${key}`];
 /** Starters for the "in your own words" box: a tap fills the box, it does not build. */
 const WORDS_EXAMPLES = ["My weekly sleep average", "How often I work out", "Do I exercise more after sleeping 8 hours?", "My weight trend and my water per day"];
 const PURPLE = "265 85% 66%";
 
-/** The Wellness layout, on the account. The screen follows a change at once; the save follows behind it. */
-export function useWellnessPrefs(enabled = true) {
+/**
+ * The Wellness layout of the person on screen, on the account (owner,
+ * 2026-12-01: each profile has its own dashboard). `prefsKey` is the row
+ * (`wellness_card_prefs` for you, `wellness_card_prefs:profile:<id>` for
+ * anyone else — shared/exec-dashboard-owner); null while it is not known.
+ * The screen follows a change at once; the save follows behind it.
+ */
+export function useWellnessPrefs(enabled = true, prefsKey: string | null = WELLNESS_PREFS_KEY) {
   const queryClient = useQueryClient();
   const { data, isPending } = useQuery<WellnessBoards>({
-    queryKey: QUERY_KEY,
-    enabled,
-    queryFn: () => apiRequest("GET", `/api/preferences/${WELLNESS_PREFS_KEY}`).then((r) => r.json()).then((d) => parseWellnessBoards(d?.value)),
+    queryKey: prefsQueryKey(prefsKey ?? "wellness_card_prefs:pending"),
+    enabled: enabled && prefsKey != null,
+    queryFn: () => apiRequest("GET", `/api/preferences/${encodeURIComponent(prefsKey!)}`).then((r) => r.json()).then((d) => parseWellnessBoards(d?.value)),
     staleTime: 5 * 60_000,
   });
   const save = useMutation({
-    mutationFn: async (next: WellnessBoards) => {
-      await apiRequest("PUT", `/api/preferences/${WELLNESS_PREFS_KEY}`, { value: serializeWellnessBoards(next) });
+    mutationFn: async ({ to, next }: { to: string; next: WellnessBoards }) => {
+      await apiRequest("PUT", `/api/preferences/${encodeURIComponent(to)}`, { value: serializeWellnessBoards(next) });
       return next;
     },
-    onError: () => { queryClient.invalidateQueries({ queryKey: QUERY_KEY }); },
+    onError: (_e, v) => { queryClient.invalidateQueries({ queryKey: prefsQueryKey(v.to) }); },
   });
   const boards = useMemo(() => data ?? defaultWellnessBoards(), [data]);
   return {
-    /** False only while the stored choice is on its way; a failed read settles too (the defaults apply). */
-    loaded: !enabled || !isPending,
+    /** False while the owner or the stored choice is on its way; a failed read settles too (the defaults apply). */
+    loaded: !enabled || (prefsKey != null && !isPending),
     boards,
     saving: save.isPending,
-    setBoards: (next: WellnessBoards) => {
-      queryClient.setQueryData(QUERY_KEY, next);
-      return save.mutateAsync(next);
+    /** `to` pins the row: a dialog saves to the person it was OPENED for. */
+    setBoards: (next: WellnessBoards, to: string | null = prefsKey) => {
+      if (!to) return Promise.reject(new Error("Whose dashboard this is is not known yet"));
+      queryClient.setQueryData(prefsQueryKey(to), next);
+      return save.mutateAsync({ to, next });
     },
   };
 }
@@ -311,14 +319,19 @@ export function WellnessWidgetForm({ initial, id, onValid, data, testId = "welln
 
 // ── The dialog ───────────────────────────────────────────────────────────────
 
-export function WellnessCustomizeDialog({ open, onClose, data, lists, range, todayISO }: {
+export function WellnessCustomizeDialog({ open, onClose, data, lists, range, todayISO, prefsKey = WELLNESS_PREFS_KEY, ownerLabel = "your dashboard" }: {
   open: boolean; onClose: () => void;
+  /** Whose layout this is (useWellnessPrefs); Save writes only that row. */
+  prefsKey?: string | null; ownerLabel?: string;
   /** The subject's records, so a preview reads exactly what its card will. */
   data: WellnessSourceData; lists: WellnessLists;
   /** The range the tab is showing (a preview with no range of its own follows it). */
   range: WellnessRange; todayISO: string;
 }) {
-  const { boards, setBoards, saving } = useWellnessPrefs(open);
+  const { boards, setBoards, saving } = useWellnessPrefs(open, prefsKey);
+  // The person this dialog was opened for: Save writes THEIR row only.
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => { if (open && openedFor.current == null && prefsKey) openedFor.current = prefsKey; if (!open) openedFor.current = null; }, [open, prefsKey]);
   const { toast } = useToast();
   const [draft, setDraft] = useState<WellnessBoards>(boards);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -415,7 +428,7 @@ export function WellnessCustomizeDialog({ open, onClose, data, lists, range, tod
 
   const save = async () => {
     try {
-      await setBoards(draft);
+      await setBoards(draft, openedFor.current ?? prefsKey);
       toast({ title: "Wellness tab updated" });
       onClose();
     } catch {
@@ -520,7 +533,7 @@ export function WellnessCustomizeDialog({ open, onClose, data, lists, range, tod
 
   return (
     <BubbleModal open={open} onClose={onClose} testId="wellness-customize" width="lg" tall
-      title="Customize Wellness" subtitle="Choose what to show, reorder sections, and set your defaults."
+      title="Customize Wellness" subtitle={`Changes apply to ${ownerLabel} only. Choose what to show, reorder sections, and set your defaults.`}
       icon={Settings} accent={PURPLE}
       footer={
         <div className="flex items-center gap-2">

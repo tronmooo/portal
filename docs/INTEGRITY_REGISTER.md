@@ -226,7 +226,10 @@ read as the whole account — and a denial with no tool run reached the person.
 where each side has a word the other lacks. `taskNamedOverHabit`
 (`shared/named-task-over-habit.ts`, stemmed: "petted" names "Pet my dog") sends `checkin_habit` to the open task the
 person named in full when the habit was not. A message that says "task" never checks in a
-habit (`explicitKind`). `activeTasksContextLine`
+habit (`explicitKind`). A thing named in `forProfile` ("the Honda", a
+vehicle) is what a task is about, not its owner: its tasks are searched
+first, then all of them (`taskPoolsForProfile`,
+`shared/task-profile-narrowing.ts`); a person or pet stays a hard filter. `activeTasksContextLine`
 (`shared/active-tasks-context.ts`) lists every open task, due first, and says
 when it is scoped or cut. A reply that denies a record exists with no tool run
 gets one more round told to look it up (`shared/unlooked-denial.ts`). The

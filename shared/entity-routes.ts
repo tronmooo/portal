@@ -64,6 +64,8 @@ export interface RouteContext {
   parentId?: string;
   /** Optional tab on a profile page (`/profiles/:id/:tab`). */
   tab?: string;
+  /** Which date of a repeating record (an event's occurrence): `&on=`. */
+  on?: string;
 }
 
 /**
@@ -231,7 +233,7 @@ export function routeForEntity(
     case "memory": return withHash(LIST_ROUTES.memory, ctx?.hash);
     default: {
       const ht = HIGHLIGHT_TYPE[t];
-      return withHash(ht ? highlightHref(LIST_ROUTES[t], ht, rid) : LIST_ROUTES[t], ctx?.hash);
+      return withHash(ht ? highlightHref(LIST_ROUTES[t], ht, rid, ctx?.on) : LIST_ROUTES[t], ctx?.hash);
     }
   }
 }

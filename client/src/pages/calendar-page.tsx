@@ -158,7 +158,7 @@ export default function CalendarPage() {
             ))}
           </div>
 
-          <CalendarView externalFilterIds={filterIds} externalFilterMode={filterMode} highlightSourceId={highlight?.id ?? null} />
+          <CalendarView externalFilterIds={filterIds} externalFilterMode={filterMode} highlightSourceId={highlight?.id ?? null} highlightOn={highlight?.on ?? null} />
         </>
       ) : (
         <SeriesDialogHost>

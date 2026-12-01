@@ -6,8 +6,11 @@
 // A failed read is an error with a retry, never "nothing here" (Rule 7).
 import { useQueries } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { apiRequest } from "@/lib/queryClient";
-import { buildWidgetView, widgetNeeds, type ExecWidget, type WidgetData } from "@shared/exec-widgets";
+import { apiRequest, BROWSER_TIMEZONE } from "@/lib/queryClient";
+import type { LucideIcon } from "lucide-react";
+import { ExecVisualSheet } from "@/components/dashboard/ExecVisualSheet";
+import { widgetVisuals, type VisualSpec } from "@shared/exec-visuals";
+import { buildWidgetView, describeWidget, widgetNeeds, type ExecWidget, type WidgetData } from "@shared/exec-widgets";
 import type { ExecCardSize } from "@shared/exec-card-prefs";
 import { canonicalTimelineWindow, timelineQueryKey, timelineUrl } from "@shared/calendar-window";
 
@@ -56,8 +59,10 @@ export function widgetListQuery(k: keyof WidgetData, mode: string, ids: string[]
   };
 }
 
-export function ExecWidgetBody({ widget, mode = "everyone", ids = [], todayISO, accent, preview = false, size = "medium" }: {
+export function ExecWidgetBody({ widget, mode = "everyone", ids = [], todayISO, accent, preview = false, size = "medium", onHeadlinePress }: {
   widget: ExecWidget;
+  /** Pressing the headline figure opens the card's chart (ExecWidgetVisualSheet). */
+  onHeadlinePress?: () => void;
   /** The card's size: a small card is its headline and first two rows; a
    *  large one lays its rows out in two columns from a tablet up. */
   size?: ExecCardSize;
@@ -93,7 +98,10 @@ export function ExecWidgetBody({ widget, mode = "everyone", ids = [], todayISO, 
       {view.headline && (
         // The card's figure, drawn as its headline (what makes a card more
         // than a list): big number first, its label under it.
-        <div className="mb-2 rounded-xl px-3 py-2" style={{ background: `hsl(${accent} / 0.12)`, boxShadow: `inset 0 0 0 1px hsl(${accent} / 0.25)` }}
+        <div role={onHeadlinePress && !preview ? "button" : undefined} tabIndex={onHeadlinePress && !preview ? 0 : undefined}
+          onClick={onHeadlinePress && !preview ? onHeadlinePress : undefined}
+          onKeyDown={onHeadlinePress && !preview ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onHeadlinePress(); } } : undefined}
+          className={`mb-2 rounded-xl px-3 py-2 ${onHeadlinePress && !preview ? "cursor-pointer hover:opacity-90" : ""}`} style={{ background: `hsl(${accent} / 0.12)`, boxShadow: `inset 0 0 0 1px hsl(${accent} / 0.25)` }}
           data-testid={`exec-widget-headline-${widget.id}`}>
           <p className={`${size === "small" ? "text-[18px]" : "text-[22px]"} font-extrabold leading-none tabular-nums`} style={{ color: `hsl(${accent})` }}>{view.headline.value}</p>
           <p className="micro-label text-muted-foreground mt-1">{view.headline.label}</p>
@@ -135,4 +143,26 @@ export function ExecWidgetBody({ widget, mode = "everyone", ids = [], todayISO, 
       )}
     </div>
   );
+}
+
+/**
+ * A custom card's chart (shared/exec-visuals `widgetVisuals`), over the SAME
+ * queries the card reads (`widgetListQuery`: one request, one cache slot).
+ * Loading is "Loading…", a failed list an error (Rule 7); it writes nothing.
+ */
+export function ExecWidgetVisualSheet({ widget, mode = "everyone", ids = [], todayISO, accent, icon, onClose }: {
+  widget: ExecWidget; mode?: string; ids?: string[]; todayISO: string; accent: string; icon: LucideIcon; onClose: () => void;
+}) {
+  const needs = widgetNeeds(widget);
+  const results = useQueries({ queries: needs.map((k) => widgetListQuery(k, mode, ids, todayISO)) });
+  const failed = results.some((r) => r.isError && r.data === undefined);
+  const loading = !failed && results.some((r) => r.data === undefined);
+  let specs: VisualSpec[] | null = null;
+  if (failed) specs = [{ type: "empty", title: widget.title, reason: "Couldn't load this card's records. Close and try again." }];
+  else if (!loading) {
+    const data: WidgetData = {};
+    needs.forEach((k, i) => { data[k] = results[i].data as any[]; });
+    specs = widgetVisuals(widget, data, todayISO, BROWSER_TIMEZONE);
+  }
+  return <ExecVisualSheet open onClose={onClose} title={widget.title} subtitle={describeWidget(widget)} icon={icon} accent={accent} specs={specs} />;
 }

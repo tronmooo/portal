@@ -54,7 +54,9 @@ export function taskNamedOverHabit<T extends TaskLike>(args: {
   for (const t of args.tasks) {
     if (String(t?.status || "").trim().toLowerCase() === "done") continue;
     const title = normalizeHabitText(t?.title);
-    const words = habitTokens(title);
+    // A note in brackets is not part of the name: "Oil change — Honda (every
+    // 5,000 miles or 6 months)" is named by "Oil change — Honda" (2026-12-01).
+    const words = habitTokens(String(t?.title || "").replace(/\([^)]*\)/g, " "));
     // A title of one short word ("Eat") is too easily part of any sentence.
     if (!title || words.length === 0 || (words.length < 2 && words[0].length < 4)) continue;
     const named = title === name || containsPhrase(name, title) || containsPhrase(msg, title)
