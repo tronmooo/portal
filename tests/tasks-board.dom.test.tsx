@@ -208,6 +208,42 @@ describe("ticking", () => {
     expect(writes).toEqual([{ method: "PATCH", url: "/api/tasks/phone", body: { status: "done" } }]);
   });
 
+  it("taps on several rows in a row each land at once, while the first saves are still on their way", async () => {
+    // Owner, 2026-12-01: "responsive to the touch every time when I mark it
+    // complete". A save in the air for one row must not swallow a tap on the
+    // next, and a refetch started meanwhile must not flick a row back.
+    const real = globalThis.fetch as any;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    vi.stubGlobal("fetch", vi.fn(async (input: any, init?: any) => {
+      if (String(init?.method || "").toUpperCase() === "PATCH") await gate;
+      return real(input, init);
+    }));
+    const page = await renderTasks();
+    for (const id of ["report", "oil", "phone"]) fireEvent.click(within(page).getByTestId(`checkbox-task-${id}`));
+    // Every row shows its tick before any save has answered.
+    for (const id of ["report", "oil", "phone"]) {
+      expect(within(page).getByTestId(`card-task-${id}`).getAttribute("data-done")).toBe("true");
+      expect(within(page).getByTestId(`checkbox-task-${id}`).getAttribute("aria-checked")).toBe("true");
+    }
+    // A second tap on a row whose save is in the air is not a second save.
+    fireEvent.click(within(page).getByTestId("checkbox-task-report"));
+    release();
+    await waitFor(() => expect(writes.map(w => w.url).sort()).toEqual(["/api/tasks/oil", "/api/tasks/phone", "/api/tasks/report"]));
+    expect(writes.every(w => w.body?.status === "done")).toBe(true);
+    await waitFor(() => { for (const id of ["report", "oil", "phone"]) expect(within(page).getByTestId(`card-task-${id}`).getAttribute("data-done")).toBe("true"); });
+  });
+
+  it("the check is a finger-sized target (44 px) that reports its state", async () => {
+    const page = await renderTasks();
+    const box = within(page).getByTestId("checkbox-task-report");
+    expect(box.getAttribute("role")).toBe("checkbox");
+    expect(box.className).toMatch(/\bh-11\b/);
+    expect(box.className).toMatch(/\bw-11\b/);
+    expect(box.className).toMatch(/touch-manipulation/);
+    expect(box.hasAttribute("disabled")).toBe(false);
+  });
+
   it("a habit: one check-in through the habit queue, and the row reads Completed", async () => {
     const page = await renderTasks();
     fireEvent.click(within(page).getByTestId("checkbox-habit-water"));

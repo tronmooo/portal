@@ -86,9 +86,27 @@ export function TaskBoard({
   const [keep, setKeep] = useState<Set<string>>(() => new Set());
   const [showAllDone, setShowAllDone] = useState(initialTab === "all");
 
+  // Each row is ticked on its own: a save on its way for one row never makes
+  // another row's tap do nothing (owner, 2026-12-01: "responsive to the touch
+  // every time"). Until its save is answered, the status a tap asked for is
+  // laid over every fresh task list, so a refetch started by another row's
+  // tick cannot flick this row back for a moment.
+  const [pending, setPending] = useState<Map<string, Task["status"]>>(() => new Map());
+  const setRowPending = (id: string, status: Task["status"] | null) => setPending((cur) => {
+    if (status === null ? !cur.has(id) : cur.get(id) === status) return cur;
+    const next = new Map(cur);
+    if (status === null) next.delete(id); else next.set(id, status);
+    return next;
+  });
+  const shownTasks = useMemo(() => pending.size === 0 ? tasks
+    : tasks.map((t) => {
+      const want = pending.get(t.id);
+      return want && t.status !== want ? { ...t, status: want, completedAt: want === "done" ? ((t as any).completedAt ?? new Date().toISOString()) : null } as Task : t;
+    }), [tasks, pending]);
+
   const board = useMemo(
-    () => buildBoard({ tasks, habits: habits ?? [], profilesById, today, timezone: BROWSER_TIMEZONE, keep, showAllDone }),
-    [tasks, habits, profilesById, today, keep, showAllDone],
+    () => buildBoard({ tasks: shownTasks, habits: habits ?? [], profilesById, today, timezone: BROWSER_TIMEZONE, keep, showAllDone }),
+    [shownTasks, habits, profilesById, today, keep, showAllDone],
   );
   const rows = useMemo(() => filterByKind(board.items[tab], kind), [board, tab, kind]);
   const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
@@ -107,6 +125,7 @@ export function TaskBoard({
       queryClient.setQueriesData<Task[]>({ queryKey: ["/api/tasks"] }, (old) =>
         Array.isArray(old) ? old.map((t) => t.id === task.id ? { ...t, status: completing ? "done" : "todo", completedAt: completing ? now : null, updatedAt: now } as Task : t) : old);
       setKeep((k) => new Set(k).add(task.id));
+      setRowPending(task.id, completing ? "done" : "todo");
       return { prev, completing };
     },
     onSuccess: (_d, task, ctx) => {
@@ -130,7 +149,14 @@ export function TaskBoard({
       invalidateDomain("tasks");
     },
     onError: (err, task, ctx) => {
-      for (const [key, data] of ctx?.prev ?? []) queryClient.setQueryData(key, data);
+      // Put back THIS row only: another row ticked meanwhile keeps its tick.
+      const before = new Map<unknown, Task>();
+      for (const [, data] of ctx?.prev ?? []) {
+        if (Array.isArray(data)) for (const t of data as Task[]) if (t.id === task.id) before.set(t.id, t);
+      }
+      const old = before.get(task.id);
+      if (old) queryClient.setQueriesData<Task[]>({ queryKey: ["/api/tasks"] }, (list) =>
+        Array.isArray(list) ? list.map((t) => t.id === task.id ? old : t) : list);
       invalidateDomain("tasks");
       if (err.message === "STILL_SAVING") {
         toast({ title: "Still saving…", description: "This task is a moment from being created — try again in a second." });
@@ -140,6 +166,7 @@ export function TaskBoard({
         toast({ title: `Couldn't update "${task.title}"`, description: formatApiError(err), variant: "destructive" });
       }
     },
+    onSettled: (_d, _e, task) => setRowPending(task.id, null),
   });
 
   const toggleHabit = (habitId: string) => {
@@ -155,7 +182,11 @@ export function TaskBoard({
   const pressCheck = (it: BoardItem) => {
     if (it.source === "habit") { toggleHabit(it.id); return; }
     const t = taskById.get(it.id);
-    if (t && !toggleTask.isPending) toggleTask.mutate(t);
+    if (!t || pending.has(t.id)) return;
+    // The tick shows on the tap itself, before the save is even sent.
+    setRowPending(t.id, t.status === "done" ? "todo" : "done");
+    setKeep((k) => k.has(t.id) ? k : new Set(k).add(t.id));
+    toggleTask.mutate(t);
   };
   const open = (it: BoardItem) => {
     if (it.source === "habit") { hashNavigate("/dashboard/habits"); return; }
@@ -255,7 +286,7 @@ export function TaskBoard({
               task={it.source === "task" ? taskById.get(it.id) : undefined}
               habitIcon={it.source === "habit" ? (habitById.get(it.id) as any)?.icon ?? null : null}
               profilesById={profilesById}
-              busy={it.source === "task" && toggleTask.isPending && toggleTask.variables?.id === it.id}
+              busy={it.source === "task" && pending.has(it.id)}
               onCheck={() => pressCheck(it)}
               onOpen={() => open(it)}
             />
@@ -335,11 +366,13 @@ function BoardRow({ item, task, habitIcon, profilesById, busy, onCheck, onOpen }
         aria-checked={item.done}
         aria-label={item.done ? `Mark "${item.title}" not done` : `Mark "${item.title}" done`}
         onClick={onCheck}
-        disabled={busy}
-        className={`shrink-0 h-6 w-6 rounded-md border-2 flex items-center justify-center transition-colors ${item.done ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/50 hover:border-primary"} ${busy ? "opacity-50 animate-pulse" : ""}`}
+        aria-busy={busy || undefined}
+        className="shrink-0 -m-2.5 h-11 w-11 flex items-center justify-center touch-manipulation select-none [-webkit-tap-highlight-color:transparent]"
         data-testid={`checkbox-${prefix}-${item.id}`}
       >
-        {item.done && <Check className="h-4 w-4" strokeWidth={3} />}
+        <span className={`h-6 w-6 rounded-md border-2 flex items-center justify-center transition-colors ${item.done ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/50 hover:border-primary"} ${busy ? "opacity-70" : ""}`}>
+          {item.done && <Check className="h-4 w-4" strokeWidth={3} />}
+        </span>
       </button>
       <span className="shrink-0 h-10 w-10 rounded-xl flex items-center justify-center"
         style={{ background: `hsl(${hs} 55% / 0.16)`, color: `hsl(${hs} 65%)` }} aria-hidden="true">
