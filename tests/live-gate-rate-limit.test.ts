@@ -37,7 +37,8 @@ describe("fetchWithRateLimitRetry", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(respond(429)).mockResolvedValueOnce(respond(200)));
     const t0 = Date.now();
     const { ms } = await fetchWithRateLimitRetry("https://x.test/api/profiles", { method: "POST" }, [200]);
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(200);
+    // A 200 ms timer can be observed as 199 on the millisecond clock (CI, 2026-12-01).
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(190);
     expect(ms).toBeLessThan(150);
   });
 

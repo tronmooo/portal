@@ -309,6 +309,8 @@ export interface IStorage {
   // Preferences
   getPreference(key: string): Promise<string | null>;
   setPreference(key: string, value: string): Promise<void>;
+  /** Remove the row outright (a list that became empty leaves nothing behind). Throws when the delete fails. */
+  deletePreference(key: string): Promise<void>;
 
   // Asset valuations (server/valuation): the latest estimate per profile and a
   // bounded history. Stored per user, so one account's estimate can never be
@@ -2975,6 +2977,9 @@ export class MemStorage implements IStorage {
   }
   async setPreference(key: string, value: string): Promise<void> {
     this.preferences.set(key, value);
+  }
+  async deletePreference(key: string): Promise<void> {
+    this.preferences.delete(key);
   }
 
   // ---- Record details (preferences-backed, same keys as SupabaseStorage) ----

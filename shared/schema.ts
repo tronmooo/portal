@@ -856,6 +856,14 @@ export function isCalendarDay(s: string): boolean {
   const t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
+/**
+ * What follows the "T" of an ISO timestamp, when it is a real time: HH:MM,
+ * optional :SS and fraction, optional Z or ±HH:MM offset. Hours 00–23,
+ * minutes and seconds 00–59 ("24:00" and leap seconds are not accepted).
+ */
+export function isTimestampTail(tail: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,9})?)?(Z|[+-]([01]\d|2[0-3]):?[0-5]\d)?$/.test(tail);
+}
 /** A calendar day, or "" to clear the field. */
 const isoDayOrEmpty = z.string().refine((v) => v === "" || isCalendarDay(v), "Use YYYY-MM-DD");
 /**
@@ -867,11 +875,26 @@ const isoDayOrEmpty = z.string().refine((v) => v === "" || isCalendarDay(v), "Us
  * schedule can never be derived (liability fields.dueDate is free text).
  * Blank means "not given" so a form's empty date input reads as absent.
  */
-const calendarDay = z.string().trim()
-  .transform((s) => (/^\d{4}-\d{2}-\d{2}T/.test(s) ? s.slice(0, 10) : s))
-  .pipe(z.string().refine(isCalendarDay, "Use YYYY-MM-DD"));
+function toCalendarDay(s: string, ctx: z.RefinementCtx): string {
+  let day = s;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    // The day is kept only when what follows it is a real time: "T25:99:00Z"
+    // was stored as its day (integrity run, 2026-11-27) — junk is refused.
+    if (!isTimestampTail(s.slice(11))) {
+      ctx.addIssue({ code: "custom", message: `"${s.slice(11, 40)}" is not a real time of day. Use YYYY-MM-DD (or a full timestamp such as 2026-11-27T14:30:00Z)` });
+      return z.NEVER;
+    }
+    day = s.slice(0, 10);
+  }
+  if (!isCalendarDay(day)) {
+    ctx.addIssue({ code: "custom", message: "Use YYYY-MM-DD" });
+    return z.NEVER;
+  }
+  return day;
+}
+const calendarDay = z.string().trim().transform(toCalendarDay);
 /** An optional calendar day; "" (an empty date input) means "not given". */
-const calendarDayOrBlank = z.union([z.literal(""), calendarDay]).transform((v) => (v === "" ? undefined : v));
+const calendarDayOrBlank = z.string().transform((raw, ctx): string | undefined => (raw === "" ? undefined : toCalendarDay(raw.trim(), ctx)));
 /** A clock time, or "" to clear the field. */
 const clockTimeOrEmpty = z.string().refine((v) => v === "" || CLOCK_TIME_RE.test(v), "Use HH:MM (24-hour)");
 

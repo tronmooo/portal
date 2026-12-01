@@ -1,7 +1,7 @@
 import { build as esbuild } from "esbuild";
 import { CONTENT_SECURITY_POLICY } from "../server/security-headers";
 import { build as viteBuild } from "vite";
-import { rm, mkdir, cp, readFile, writeFile } from "fs/promises";
+import { rm, mkdir, cp, readFile, writeFile, readdir } from "fs/promises";
 import { existsSync } from "fs";
 
 async function buildForVercel() {
@@ -53,6 +53,14 @@ async function buildForVercel() {
       // ships its binaries; if it's ever missing at runtime, document preview
       // generation silently degrades to serving originals.
       "sharp",
+      // PDF page previews for the MCP document viewer (server/document-image
+      // pdfPageForModel): pdf.js loads its worker by path and the canvas is a
+      // native module, so neither can be bundled. Both are loaded through
+      // guarded dynamic imports; the AI function's stub carries the trace
+      // hints, and the fonts pdf.js reads are copied beside the chunks below.
+      "pdfjs-dist",
+      "pdfjs-dist/*",
+      "@napi-rs/canvas",
     ],
     plugins: [{
       name: "fix-is-promise",
@@ -133,8 +141,34 @@ export async function __traceSharp() { return import("sharp"); }
     "api/ai.js",
     FUNCTION_STUB +
       "\n\n// Chat SSE streaming (routes.ts /api/chat?stream=1) requires response streaming.\nexport const config = { supportsResponseStreaming: true };\n" +
+      "\n// Dependency-trace hints, never called at runtime (AI function only: it serves /api/mcp).\n// PDF page previews load pdf.js and a native canvas through guarded dynamic\n// imports inside a code-split chunk the tracer does not analyze; these literal\n// imports make it package both. If either is absent at runtime the preview is\n// reported as not available (server/document-image.ts).\nexport async function __tracePdfPreview() { return [import(\"pdfjs-dist/legacy/build/pdf.mjs\"), import(\"pdfjs-dist/legacy/build/pdf.worker.mjs\"), import(\"@napi-rs/canvas\")]; }\n" +
       "\n// Cold-start head start (AI lambda only): begin parsing the ai-engine chunk\n// graph the moment the base bundle is up, in parallel with the first request,\n// instead of serialized inside its processMessage call.\nloadHandler().then(() => { try { globalThis.__PORTOL_WARM_AI?.(); } catch {} }).catch(() => {});\n"
   );
+
+  // The fonts and character maps pdf.js reads for text a PDF does not embed.
+  // They are data files nothing imports, so the tracer would leave them out;
+  // beside the chunks they ship through the functions' includeFiles glob.
+  await cp("node_modules/pdfjs-dist/standard_fonts", "api/chunks/pdf-fonts", { recursive: true });
+  await cp("node_modules/pdfjs-dist/cmaps", "api/chunks/pdf-cmaps", { recursive: true });
+
+  // The PDF drawing process's own runtime, as a folder it can run from
+  // (server/document-image.ts pdfEnvironment). The trace hints in api/ai.js
+  // were not enough: on the first deploy the function had no pdfjs-dist beside
+  // it ("PDF previews unavailable", production, 2026-12-01). These files are
+  // few and known, so they are placed, not traced: pdf.js and its worker, the
+  // canvas package, and the canvas binary for this machine (the build machine
+  // and the function are the same platform).
+  const rt = "api/chunks/pdf-runtime/node_modules";
+  await mkdir(`${rt}/pdfjs-dist/legacy/build`, { recursive: true });
+  await cp("node_modules/pdfjs-dist/package.json", `${rt}/pdfjs-dist/package.json`);
+  for (const f of ["pdf.mjs", "pdf.worker.mjs"]) await cp(`node_modules/pdfjs-dist/legacy/build/${f}`, `${rt}/pdfjs-dist/legacy/build/${f}`);
+  await mkdir(`${rt}/@napi-rs`, { recursive: true });
+  // Only the binary for this machine's C library (the other is ~30 MB of dead weight in both functions).
+  const glibc = !!(process.report?.getReport() as any)?.header?.glibcVersionRuntime;
+  for (const name of await readdir("node_modules/@napi-rs")) {
+    if (name.startsWith("canvas-") && name.endsWith(glibc ? "-musl" : "-gnu")) continue;
+    if (name === "canvas" || name.startsWith("canvas-")) await cp(`node_modules/@napi-rs/${name}`, `${rt}/@napi-rs/${name}`, { recursive: true, dereference: true });
+  }
 
   // 3. Copy static files to public/ for Vercel
   console.log("Preparing deployment directory...");

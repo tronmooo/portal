@@ -55,7 +55,10 @@ async function firstId(path: string, pick: (row: any) => boolean = () => true): 
   return list(r.data).find(pick)?.id ?? null;
 }
 
-async function run(browser: any, mode: "desktop" | "phone", routes: Array<{ path: string; name: string }>) {
+/** A page to open. `shows`: an element only that page draws, so "it rendered" is that page and not a fallback. */
+type PageRoute = { path: string; name: string; shows?: string };
+
+async function run(browser: any, mode: "desktop" | "phone", routes: PageRoute[]) {
   const phone = mode === "phone";
   const ctx = await browser.newContext(phone
     ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: SHOTS ? 2 : 1, timezoneId: "America/Los_Angeles" }
@@ -195,6 +198,7 @@ async function run(browser: any, mode: "desktop" | "phone", routes: Array<{ path
     if (state.crashed) problems.push("shows the error screen");
     if (state.notFound) problems.push("shows Page not found");
     if (state.chars < 40) problems.push(`is nearly blank (${state.chars} characters)`);
+    if (r.shows && !(await page.locator(r.shows).first().isVisible().catch(() => false))) problems.push(`does not show its own content (${r.shows})`);
     if (errors.length) problems.push(`script error: ${errors[0]}`);
     if (stillOpen.length) problems.push(`still loading after 12 s: ${[...new Set(stillOpen)].join(", ")}`);
     if (bad.length) problems.push(`server error: ${[...new Set(bad)].join(", ")}`);
@@ -248,7 +252,7 @@ async function run(browser: any, mode: "desktop" | "phone", routes: Array<{ path
     const made = (saved.data?.modes as any[] | undefined)?.find((m) => m.name === "Page Check Mode");
     return { ok: saved.ok && !!made, status: saved.status, data: made ?? null };
   }, (id) => api("DELETE", `/workspace/modes/${id}`));
-  const routes: Array<{ path: string; name: string }> = [
+  const routes: PageRoute[] = [
     { path: "/dashboard", name: "Dashboard" }, { path: "/dashboard/executive", name: "Dashboard · Executive" },
     { path: "/dashboard/daily", name: "Dashboard · Daily" }, { path: "/chat", name: "Chat" },
     { path: "/trackers", name: "Trackers" }, { path: "/linked", name: "Assets" }, { path: "/liabilities", name: "Liabilities" },
@@ -263,18 +267,26 @@ async function run(browser: any, mode: "desktop" | "phone", routes: Array<{ path
     { path: "/workspace/word", name: "Word workspace" }, { path: "/workspace/modes", name: "AI Modes" },
     { path: "/privacy", name: "Privacy" }, { path: "/terms", name: "Terms" },
   ];
-  const record = (id: string | null, path: (id: string) => string, name: string) => {
-    if (id) routes.push({ path: path(id), name });
-    else { console.log(`FAIL  ${name}: no record to open it with`); failed = true; }
+  // Written as `path: (id) => …` so the workflow matrix (scripts/workflow-inventory.ts)
+  // can see which screens this check opens: DocumentReviewPage and the desktop
+  // ModeWorkspacePage read as opened by no check while this file opened them.
+  const record = (id: string | null, r: { path: (id: string) => string; name: string; shows?: string }) => {
+    if (id) routes.push({ path: r.path(id), name: r.name, shows: r.shows });
+    else { console.log(`FAIL  ${r.name}: no record to open it with`); failed = true; }
   };
-  record(person, (id) => `/profiles/${id}/info`, "A person's Info");
-  record(asset, (id) => `/profiles/${id}`, "An asset");
-  record(liability, (id) => `/profiles/${id}`, "A liability");
-  record(account, (id) => `/profiles/${id}`, "An account");
-  record(document, (id) => `/documents/${id}`, "A document");
-  record(document, (id) => `/documents/${id}/review`, "A document's review");
-  record(artifact, (id) => `/editor/${id}`, "A saved document in the editor");
-  record(mode, (id) => `/workspace/mode/${id}`, "An AI mode's workspace (ModeWorkspacePage)");
+  record(person, { path: (id) => `/profiles/${id}/info`, name: "A person's Info" });
+  record(asset, { path: (id) => `/profiles/${id}`, name: "An asset" });
+  record(liability, { path: (id) => `/profiles/${id}`, name: "A liability" });
+  record(account, { path: (id) => `/profiles/${id}`, name: "An account" });
+  record(document, { path: (id) => `/documents/${id}`, name: "A document" });
+  // Opened by its link, nothing is pending for it (the extraction lives in the
+  // uploading tab's session), so the page owes its "Nothing awaiting review" state.
+  record(document, { path: (id) => `/documents/${id}/review`, name: "A document's review (DocumentReviewPage)", shows: `${t("page-document-review-empty")}, ${t("page-document-review")}` });
+  record(artifact, { path: (id) => `/editor/${id}`, name: "A saved document in the editor" });
+  record(mode, { path: (id) => `/workspace/mode/${id}`, name: "An AI mode's workspace (ModeWorkspacePage)", shows: t("mode-hero-name") });
+  // The page an e-mailed reset link opens. It is public and drawn outside the
+  // app's chrome; signed in, it is the same form. Last: it replaces the shell.
+  routes.push({ path: "/reset-password", name: "Reset password (ResetPasswordPage)", shows: t("input-new-password") });
 
   const browser = await chromium.launch();
   try {
