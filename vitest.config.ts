@@ -200,6 +200,7 @@ export default defineConfig({
       'tests/tracker-identity.test.ts',
       'tests/tracker-shapes-domain.test.ts',
       'tests/tracker-units.test.ts',
+      'tests/chat-entry-card-stored-values.test.ts',
       // Fitness measurement semantics + the one calorie estimator (the
       // "Squats shows 3 lbs" defect).
       'tests/fitness-metrics.test.ts',
@@ -586,6 +587,8 @@ export default defineConfig({
       'tests/net-worth-history-route.test.ts',
       'tests/net-worth-agreement.test.ts',
       'tests/architecture-guards.test.ts',
+    'tests/chat-scope-agreement.test.ts',
+    'tests/monthly-bills-agreement.test.ts',
       'tests/net-worth-history.dom.test.tsx',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent
