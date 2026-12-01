@@ -207,7 +207,7 @@ import {
 import { normalizeTrackerEntry, stripUnstatedSleepQuality } from "./tracker-normalize";
 import { buildNotifications, DISMISSED_NOTIFICATIONS_PREF, mergeDismissedNotifications } from "./notification-service";
 import { upcomingEventOccurrences } from "@shared/event-upcoming";
-import { rankByName } from "@shared/entity-resolution";
+import { rankByName, explicitKind } from "@shared/entity-resolution";
 import { journalFilingContent, parseJournalReadIntent, parseNoteFindIntent, rankNotesByTopic } from "@shared/journal-intent";
 import { answerJournalRead, answerNoteFind, journalContextBlock, journalEntriesFor, resolveJournalDay, moodLabel, longDay, dropFalseJournalRefusal } from "./journal-read";
 import { markOccurrence as markRecurringOccurrence, pruneOccurrenceTags as pruneRecurringOccurrenceTags } from "@shared/recurring-dates";
@@ -242,6 +242,9 @@ import { removeTrackerEntry } from "./tracker-entries";
 import { financialSnapshotLine } from "./ai-financial-snapshot";
 // One resolver for "does a thing by this name exist?" — see server/entity-resolver.ts.
 import { resolveActionable, ofKind, crossKindHint } from "./entity-resolver";
+import { taskNamedOverHabit } from "@shared/named-task-over-habit";
+import { activeTasksContextLine } from "@shared/active-tasks-context";
+import { shouldRetryUnlookedDenial, UNLOOKED_DENIAL_RETRY_INSTRUCTION } from "@shared/unlooked-denial";
 
 /**
  * The due date chat SAYS for a bill: its next date, the one every list shows
@@ -6492,6 +6495,8 @@ ONLY ask for the value when the user has EXPLICITLY signaled an exact figure the
 - update: update_task(title, changes)
 - delete: delete_task(title, forProfile?)
 - If complete_task returns not-found: say "Task not found" — do NOT create_task as a fallback
+- NEVER say a task, habit or record "isn't there" / "I don't see it" from the EXISTING DATA lists alone: they can be cut short or scoped to the profiles selected in the app. Call complete_task / query_tasks (or the kind's own tool) first; only its answer may say something does not exist.
+- WRONG RECORD, CORRECTED: when the user says the thing you just acted on was the wrong one ("no, it was a task", "not that habit, the task", "wrong one") → in the SAME turn take the wrong write back (a habit check-in: uncomplete_habit(name:"<that habit>"), which removes that one completion; anything else: undo_last_action), then act on the record they mean (the name they used earlier in the conversation, e.g. complete_task(title:"Pet my dog")). Never leave the wrong check-in in place, and never ask them to re-type the name.
 - REPEATING TASKS WRITTEN AS SEVERAL ROWS: a schedule is sometimes stored as one task per occurrence ("Refill X - August", "Refill X - September", …) with no recurrence tag. Treat those as ONE repeating task, not several: describe it as "a monthly schedule with N occurrences", never as separate to-dos. delete_task removes the WHOLE series and reports seriesDeleted + count — say how many occurrences went and that it is gone from tasks, calendar and recurring dates. To drop a single occurrence the user must name its date ("delete the September refill").
 
 ━━━ HABIT CRUD ━━━
@@ -12691,6 +12696,43 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           code: "NOT_A_HABIT_CHECKIN",
         };
       }
+      // A task the person named word for word beats a habit named in part
+      // (shared/named-task-over-habit.ts): "Pet my dog" is the open task of
+      // that name, never the "Walk the Dog" habit (2026-12-01). An explicit
+      // "habit" in the message still keeps this on habits.
+      // The word "task" is a hard constraint (shared/entity-resolution.ts
+      // explicitKind): "Mark off the task that I petted my dog" checked in
+      // "Walk the Dog" 2 of 2 on production (2026-12-01). With it, no habit is
+      // touched here — the task is completed, or the reply says none matched.
+      const saidKind = explicitKind(checkinMsg);
+      if (saidKind !== "habit") {
+        const openTasks = (await storage.getTasks()).filter((t: any) => t.status !== "done");
+        const named = taskNamedOverHabit({
+          habitName: saidKind === "task" ? "" : (habit?.name ?? ""),
+          name: String(input.name || ""),
+          message: checkinMsg,
+          tasks: openTasks as any[],
+        }) ?? (saidKind === "task"
+          ? (() => {
+              const ranked = rankByName(openTasks as any[], String(input.name || ""), (t: any) => t.title || "");
+              return ranked.length === 1 ? ranked[0] : null;
+            })()
+          : null);
+        if (!named && saidKind === "task") {
+          return {
+            error: `The user said "task", so no habit was checked in. No single open task matched "${input.name || ""}" — call complete_task with the task's title (query_tasks lists them). Do NOT check in a habit and do NOT create anything.`,
+            code: "WRONG_ENTITY_KIND",
+          };
+        }
+        if (named) {
+          const done = await executeTool("complete_task", {
+            title: named.title,
+            __userMessage: `mark task ${named.title} done`,
+          }, userId);
+          return { resolvedAs: "task", taskTitle: named.title, ...(done || {}), _verify: { type: "task", id: named.id } };
+        }
+      }
+
       if (checkinMsg && !hasExplicitHabitCheckinIntent(checkinMsg)) {
         const inferDate = input.date || getUserToday(aiUserTimezone());
         const inferred = matchHabitForCompletionReport(eligible, checkinMsg, undefined, {
@@ -18584,7 +18626,11 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
       const ownerNames = (t.linkedProfiles || []).map((pid: string) => profiles.find((p: any) => p.id === pid)?.name || pid.slice(0,8)).join(",");
       return `${t.name} (${t.category}, owner:${ownerNames || "unlinked"}, ${t.entries.length} entries${last ? `, latest: ${JSON.stringify(last.values).slice(0,60)}` : ""})`;
     }).join("; ") || "none"}`,
-    `Active Tasks: ${tasks.filter(t => t.status !== "done").slice(0, 15).map(t => `${t.title}${t.dueDate ? ` (due: ${t.dueDate})` : ""}`).join("; ") || "none"}`,
+    // EVERY open task's title, due ones first (2026-12-01: "Pet my dog" sat
+    // past a 15-row cut, and the reply was "I don't see a task called 'Pet my
+    // dog'" with no lookup run). The list is cut to the UI scope; the task
+    // tools search the whole account, so absence here is never proof.
+    activeTasksContextLine(tasks, profileFilterIds.length > 0),
     // Recently completed tasks ride along so "actually I haven't done that
     // yet, reopen it" can find the record. With only active tasks listed the
     // model concluded the task did not exist and offered to create a new one.
@@ -19083,6 +19129,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     let unbackedWriteRetried = false;
     // One more round when the model asked to confirm a delete the user asked for outright (shared/delete-confirm-ask.ts).
     let deleteConfirmRetried = false;
+    let unlookedDenialRetried = false;
     // Envelope verification context — one per chat turn; memoizes the user's
     // profile-id set across all tool calls in the turn (see server/ai-envelope).
     const turnVerifyCtx = buildTurnVerifyContext(storage);
@@ -19254,6 +19301,21 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           logger.warn("ai", `[turn ${turnId.slice(0, 8)}] reply claimed a write with zero tool calls — retrying with a tool instruction. msg="${(userMessage || "").slice(0, 80)}"`);
           messages.push({ role: "assistant", content: response.content as any });
           messages.push({ role: "user", content: UNBACKED_WRITE_RETRY_INSTRUCTION });
+          textReply = "";
+          continue;
+        }
+        // "I don't see a task called X" with nothing looked up: the context
+        // lists are cut and scoped, the tools are not (shared/unlooked-denial.ts).
+        if (
+          toolUses.length === 0 &&
+          !unlookedDenialRetried &&
+          !unbackedWriteRetried &&
+          shouldRetryUnlookedDenial({ reply: textReply, toolCallsSoFar: totalToolCalls })
+        ) {
+          unlookedDenialRetried = true;
+          logger.warn("ai", `[turn ${turnId.slice(0, 8)}] reply denied a record exists without a lookup — retrying with a lookup instruction. msg="${(userMessage || "").slice(0, 80)}"`);
+          messages.push({ role: "assistant", content: response.content as any });
+          messages.push({ role: "user", content: UNLOOKED_DENIAL_RETRY_INSTRUCTION });
           textReply = "";
           continue;
         }
