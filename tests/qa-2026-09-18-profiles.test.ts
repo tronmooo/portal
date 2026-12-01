@@ -355,11 +355,6 @@ describe("F-05: View all tasks navigates; the tab strip wraps instead of clippin
     expect(src).toMatch(/label="View all tasks"[^\n]*go\("\/dashboard\/tasks"\)/);
   });
 
-  it("the Tasks popup tab strip wraps (no hidden horizontal scroll that clips 'Upcoming')", () => {
-    const src = read("client/src/components/dashboard/TaskHabitPopups.tsx");
-    const strip = src.slice(src.indexOf("Tabs — Today / One-time / Recurring / Upcoming"), src.indexOf('data-testid="task-sort"'));
-    expect(strip).toMatch(/flex-wrap/);
-    expect(strip).not.toMatch(/overflow-x-auto/);
-    expect(strip).not.toMatch(/scrollbar-hide/);
-  });
+  // The Tasks popup and its tab strip were removed (one Tasks screen,
+  // 2026-12-01): every Tasks door opens the Tasks page — tests/one-tasks-screen.test.ts.
 });

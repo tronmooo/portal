@@ -42,7 +42,7 @@ const REQUIRED: Record<string, string[]> = {
     "wellness-labs", "wellness-care", "wellness-activity",
   ],
   "client/src/components/dashboard/TaskHabitPopups.tsx": [
-    "button-add-task", "btn-new-habit-add",
+    "btn-new-habit-add",
   ],
   "client/src/components/dashboard/HeroKPIPopups.tsx": [
     "budget-add-submit",
