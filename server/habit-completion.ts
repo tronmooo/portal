@@ -530,6 +530,10 @@ export async function uncompleteHabitOccurrence(
     };
   }
 
+  // The tracker entry to remove is the one for the day the check-in IS on —
+  // a check-in named by id may belong to another day than `date` (today).
+  const targetDay = String((target as any).date || date).slice(0, 10);
+
   // ── 2. Remove it (streak recompute lives in the storage method) ──────────
   const deleted = await storage.deleteHabitCheckin(habit.id, target.id);
   if (!deleted) {
@@ -549,7 +553,7 @@ export async function uncompleteHabitOccurrence(
     try {
       const tracker = await storage.getTracker(linkedTrackerId);
       const mirrors = (tracker?.entries || [])
-        .filter((e) => mirrorHabitIds(e.values).includes(habit.id) && dayOf(e.timestamp, tz) === date)
+        .filter((e) => mirrorHabitIds(e.values).includes(habit.id) && dayOf(e.timestamp, tz) === targetDay)
         .sort((a, b) => String(b.timestamp ?? "").localeCompare(String(a.timestamp ?? "")));
       const mirror = mirrors[0];
       if (mirror?.id && tracker) {
@@ -579,10 +583,10 @@ export async function uncompleteHabitOccurrence(
     ok: true,
     habitId: habit.id,
     habitName: habit.name,
-    date,
+    date: targetDay,
     removedCheckinId: target.id,
     removedTrackerEntryIds,
-    progress: habitDayProgress(fresh as any, date),
+    progress: habitDayProgress(fresh as any, targetDay),
     habit: fresh,
     currentStreak: fresh.currentStreak || 0,
   };

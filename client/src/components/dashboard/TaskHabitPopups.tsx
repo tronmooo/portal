@@ -3,6 +3,7 @@
 // can open the SAME popups the dashboard KPI tiles use, without importing the
 // ~7k-line dashboard page chunk. Exported: TasksPopup, HabitsPopup.
 // Behavior is unchanged — only the module boundary moved.
+import { checkInHabit, uncheckHabit } from "@/lib/habit-checkin-queue";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -1374,99 +1375,14 @@ export function HabitsPopup({ open, onClose, filterIds = [], filterMode = "every
   const isLoading = habitsLoading;
   const habits = habitsRaw;
 
-  // Optimistically bump stats.habitCompletionRate so the dashboard
-  // donut ring jumps to 100% the instant the user marks every habit
-  // done, instead of waiting on the server roundtrip.
-  const recomputeStatsHabitRate = (habitsList: any[]) => {
-    if (!habitsList || habitsList.length === 0) return;
-    const total = habitsList.filter((h: any) => !h.archivedAt).length;
-    if (total === 0) return;
-    const completed = habitsList.filter((h: any) =>
-      !h.archivedAt && (h.checkins || []).some((c: any) => c.date === today)
-    ).length;
-    const pct = Math.round((completed / total) * 100);
-    const statsKey = ["/api/stats", filterMode, ...filterIds];
-    queryClient.setQueryData<any>(statsKey, (old: any) => {
-      if (!old) return old;
-      return { ...old, habitCompletionRate: pct, totalHabits: total };
-    });
-  };
-
-  const checkinMutation = useMutation({
-    mutationFn: ({ id }: { id: string }) => apiRequest("POST", `/api/habits/${id}/checkin`, { date: today }),
-    onMutate: async ({ id }) => {
-      await queryClient.cancelQueries({ queryKey: ["/api/habits"] });
-      const prev = queryClient.getQueriesData<any[]>({ queryKey: ["/api/habits"] });
-      const prevStats = queryClient.getQueryData<any>(["/api/stats", filterMode, ...filterIds]);
-      // Optimistically add today's check-in to the habit AND bump its streak so
-      // the flame/streak chip paints instantly; the server-computed streak
-      // reconciles on the onSettled invalidation.
-      queryClient.setQueriesData<any[]>({ queryKey: ["/api/habits"] }, (old) =>
-        (old || []).map((h: any) => h.id === id
-          ? {
-              ...h,
-              checkins: [...(h.checkins || []), { date: today, id: 'tmp-' + Date.now() }],
-              currentStreak: (h.checkins || []).some((c: any) => c.date === today)
-                ? h.currentStreak
-                : Number(h.currentStreak || 0) + 1,
-            }
-          : h)
-      );
-      // Recompute completion% from the (now-updated) cache.
-      const updated = queryClient.getQueryData<any[]>(["/api/habits", filterMode, ...filterIds]);
-      if (updated) recomputeStatsHabitRate(updated);
-      return { prev, prevStats };
-    },
-    onError: (_e: any, _v: any, ctx: any) => {
-      if (ctx?.prev) for (const [key, data] of ctx.prev) queryClient.setQueryData(key, data);
-      if (ctx?.prevStats !== undefined) queryClient.setQueryData(["/api/stats", filterMode, ...filterIds], ctx.prevStats);
-      toast({ title: "Failed to check in habit", variant: "destructive" });
-    },
-    onSettled: () => {
-      invalidateDomain("habits");
-    },
-  });
-
-  // Un-check (toggle off) today's completion. The design's check button toggles,
-  // so tapping a completed habit must remove today's check-in.
-  const deleteCheckinMutation = useMutation({
-    mutationFn: async ({ id, checkinId }: { id: string; checkinId: string }) => {
-      // Idempotent un-check: 404 = already gone (stale render / double tap);
-      // the desired state holds, so don't surface a red error for it.
-      try {
-        await apiRequest("DELETE", `/api/habits/${id}/checkin/${checkinId}`);
-      } catch (e: any) {
-        if (!String(e?.message || "").startsWith("404")) throw e;
-      }
-    },
-    onMutate: async ({ id }) => {
-      await queryClient.cancelQueries({ queryKey: ["/api/habits"] });
-      const prev = queryClient.getQueriesData<any[]>({ queryKey: ["/api/habits"] });
-      const prevStats = queryClient.getQueryData<any>(["/api/stats", filterMode, ...filterIds]);
-      // Mirror of the check-in path: drop today's check-in and walk the streak
-      // back optimistically; server confirms via the onSettled invalidation.
-      queryClient.setQueriesData<any[]>({ queryKey: ["/api/habits"] }, (old) =>
-        (old || []).map((h: any) => h.id === id
-          ? {
-              ...h,
-              checkins: (h.checkins || []).filter((c: any) => c.date !== today),
-              currentStreak: (h.checkins || []).some((c: any) => c.date === today)
-                ? Math.max(0, Number(h.currentStreak || 0) - 1)
-                : h.currentStreak,
-            }
-          : h)
-      );
-      const updated = queryClient.getQueryData<any[]>(["/api/habits", filterMode, ...filterIds]);
-      if (updated) recomputeStatsHabitRate(updated);
-      return { prev, prevStats };
-    },
-    onError: (_e: any, _v: any, ctx: any) => {
-      if (ctx?.prev) for (const [key, data] of ctx.prev) queryClient.setQueryData(key, data);
-      if (ctx?.prevStats !== undefined) queryClient.setQueryData(["/api/stats", filterMode, ...filterIds], ctx.prevStats);
-      toast({ title: "Failed to update habit", variant: "destructive" });
-    },
-    onSettled: () => { invalidateDomain("habits"); },
-  });
+  // Check-ins and un-checks go through ONE path for every screen
+  // (client/src/lib/habit-checkin-queue.ts): one occurrence per tap, taps in
+  // order, the ring from the same rollup the server reports, and every screen
+  // the habit feeds read again once the last tap is answered.
+  const checkIn = (id: string) =>
+    checkInHabit(queryClient, id, today).catch(() => toast({ title: "Failed to check in habit", variant: "destructive" }));
+  const uncheck = (id: string, checkinId?: string | null) =>
+    uncheckHabit(queryClient, id, today, checkinId).catch(() => toast({ title: "Failed to update habit", variant: "destructive" }));
 
   // Edit a habit's schedule (time-of-day / precise time) from its profile row.
   const updateHabitMutation = useMutation({
@@ -1518,7 +1434,9 @@ export function HabitsPopup({ open, onClose, filterIds = [], filterMode = "every
   // the habits page and the server can't disagree (shared/habit-progress.ts).
   const isDone = (h: any, dk: string) => habitDayProgress(h, dk).isComplete;
   const progressOn = (h: any, dk: string) => habitDayProgress(h, dk);
-  const togglePending = checkinMutation.isPending || deleteCheckinMutation.isPending;
+  // Taps are queued per habit, so a button never has to wait for the last
+  // answer before it can be pressed again.
+  const togglePending = false;
   /**
    * The main button records or removes ONE occurrence.
    *
@@ -1530,18 +1448,17 @@ export function HabitsPopup({ open, onClose, filterIds = [], filterMode = "every
     const p = progressOn(h, today);
     if (p.isComplete) {
       const last = p.occurrences[p.occurrences.length - 1]?.checkin;
-      if (last?.id) deleteCheckinMutation.mutate({ id: h.id, checkinId: last.id });
+      void uncheck(h.id, last?.id ?? null);
       return;
     }
-    checkinMutation.mutate({ id: h.id });
+    void checkIn(h.id);
   };
-  /** Tap occurrence N directly: fill the next one, or undo that exact one. */
+  /** Tap occurrence N directly: fill the next one, or undo that exact one
+   *  (one still being saved is undone once it lands — the queue runs taps in
+   *  order). */
   const toggleOccurrence = (h: any, occ: any) => {
-    if (occ.done && occ.checkin?.id && !String(occ.checkin.id).startsWith('tmp-')) {
-      deleteCheckinMutation.mutate({ id: h.id, checkinId: occ.checkin.id });
-    } else if (!occ.done) {
-      checkinMutation.mutate({ id: h.id });
-    }
+    if (occ.done) void uncheck(h.id, occ.checkin?.id ?? null);
+    else void checkIn(h.id);
   };
   // Time-of-day bucket. Prefer the habit's EXPLICIT schedule (editable from the
   // habit profile); fall back to inferring the slot from the most recent

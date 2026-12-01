@@ -21,6 +21,7 @@
 // in, Pay arms then commits (money moves on the SECOND tap), medications get
 // "Taken", managed recurring dates get "Done". Popups are the same components
 // the dashboard KPI tiles use.
+import { checkInHabit } from "@/lib/habit-checkin-queue";
 import { sumMonthIncomeNow, UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation-windows";
 import { setEventOccurrence } from "@/lib/event-occurrence";
 import { isDoneToday } from "@shared/task-counts";
@@ -1480,23 +1481,13 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // also writes the linked tracker record. The ring moves optimistically —
   // waiting for a cold serverless roundtrip is what made the counter look
   // stuck — and reconciles against what the server actually recorded.
-  const checkinHabit = useMutation<any, Error, string, { prev: any }>({
-    mutationFn: async (id: string) => await apiRequest("POST", `/api/habits/${id}/checkin`, { date: todayStr }),
-    onMutate: async (id: string) => {
-      await queryClient.cancelQueries({ queryKey: ["/api/habits"] });
-      const prev = queryClient.getQueriesData<any[]>({ queryKey: ["/api/habits"] });
-      queryClient.setQueriesData<any[]>({ queryKey: ["/api/habits"] }, (old) =>
-        (old || []).map((h: any) => h.id === id
-          ? { ...h, checkins: [...(h.checkins || []), { id: `optimistic-${Date.now()}`, date: todayStr, timestamp: new Date().toISOString() }] }
-          : h));
-      return { prev };
-    },
+  // One path for every screen (client/src/lib/habit-checkin-queue.ts): the
+  // optimistic occurrence, the order of taps, the ring, and reading again what
+  // the habit feeds once the last tap is answered all live there.
+  const checkinHabit = useMutation<any, Error, string>({
+    mutationFn: async (id: string) => (await checkInHabit(queryClient, id, todayStr)).response,
     onSuccess: (res: any) => {
       const c = res?.completion;
-      if (res?.id) {
-        queryClient.setQueriesData<any[]>({ queryKey: ["/api/habits"] }, (old) =>
-          (old || []).map((h: any) => (h.id === res.id ? { ...h, ...res } : h)));
-      }
       // Say what actually happened: a day that was already finished records
       // nothing, and claiming otherwise is the "it says done but the count
       // didn't move" report in reverse.
@@ -1510,10 +1501,8 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
       } else {
         toast({ title: "Checked in", description: c?.tracker ? `Logged to ${c.tracker.name} too.` : undefined });
       }
-      invalidateDomain("habits");
     },
-    onError: (_e, _id, ctx) => {
-      if (ctx?.prev) for (const [key, data] of ctx.prev) queryClient.setQueryData(key, data);
+    onError: () => {
       toast({ title: "Check-in failed", variant: "destructive" });
     },
   });
