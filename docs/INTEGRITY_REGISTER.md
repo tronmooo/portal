@@ -196,6 +196,30 @@ code.
 
 **Guard.** `tests/integrity-model.test.ts`, `tests/workflow-matrix.test.ts`.
 
+### R12. Chat acts on a near-miss name, then denies the real one
+
+**Seen.** 2026-12-01 (owner, production): "Pet my dog" (an open task) was
+checked in as the habit "Walk the Dog"; after "No, it was a task" the reply was
+'I don't see a task called "Pet my dog" in your data' with no lookup run.
+
+**Root cause.** Three gaps in one chain: the habit matcher accepted ONE shared
+word ("dog") as a match, looser than the task ranker (`rankByName`); a task
+named word for word had no say once a habit matched; and the context listed
+the 15 newest open tasks, scoped to the app's profile filter, which the model
+read as the whole account — and a denial with no tool run reached the person.
+
+**Safeguard.** `matchHabitByName` (`shared/habit-match.ts`) refuses a name
+where each side has a word the other lacks. `taskNamedOverHabit`
+(`shared/named-task-over-habit.ts`) sends `checkin_habit` to the open task the
+person named in full when the habit was not. `activeTasksContextLine`
+(`shared/active-tasks-context.ts`) lists every open task, due first, and says
+when it is scoped or cut. A reply that denies a record exists with no tool run
+gets one more round told to look it up (`shared/unlooked-denial.ts`). The
+prompt says a wrong check-in is taken back (`uncomplete_habit`) before acting on
+the record meant.
+
+**Guard.** `tests/chat-pet-my-dog-task-not-habit.test.ts`.
+
 ---
 
 ## Open structural weaknesses (next increments)
