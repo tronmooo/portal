@@ -2527,9 +2527,33 @@ match instead". An entry's text is cleaned for the database (`loggableText`):
 a NUL in an argument once made the call vanish from the activity log (M5).
 Chat is unchanged: its screen fetches the file itself.
 *Guard:* `tests/mcp-document-picture.test.ts`; live: `tests/live-mcp-check.ts`.
+**M11. The picture is DRAWN in the conversation by a host that renders MCP
+Apps** (owner, 2026-12-01, a screenshot of Claude on a phone: the model had
+read the address off the licence photo and the chat showed only text — "it's
+not showing the actual photo"). A tool's `image` block reaches the model;
+Claude does not draw it for the person. `portol_retrieve_document` therefore
+names a view (`_meta.ui.resourceUri` and the older `ui/resourceUri`,
+`documentViewToolMeta`), the server declares `resources` and answers
+`resources/read` for `ui://portol/document-picture` with ONE fixed page
+(`DOCUMENT_VIEW_HTML`, `server/mcp-document-view.ts`, mime
+`text/html;profile=mcp-app`). The page holds no data, loads nothing from the
+network and never writes a value into markup (`textContent`, an `img` whose
+source is the result's own image block, checked as base64 of a known picture
+type): it completes the host's handshake (`ui/initialize` →
+`ui/notifications/initialized`), draws the picture from
+`ui/notifications/tool-result`, asks for its height (`size-changed`: a frame
+with none is invisible), and "Open in Portol" asks the HOST to open the https
+link. When the host hands it the details without the picture it asks for that
+one document again, once. A host without MCP Apps ignores all of it. Add a
+view for another tool the same way: a fixed page, never markup built from a
+record or a model.
+*Guards:* `tests/mcp-document-picture.test.ts`; real browser, hosted in a
+sandboxed frame under the spec's default policy:
+`npx tsx tests/mcp-document-view-browser-check.ts`.
+*Not verified (2026-12-01):* in Claude itself (web, desktop, iOS) — it needs
+the owner's signed-in app.
 *Not built (2026-12-01):* a PDF's pages as pictures; several pictures in one
-answer; whether a given client DISPLAYS a tool's image to the person is that
-client's (the model sees it either way).
+answer.
 *Not built (2026-11-30):* Client ID Metadata Documents and confidential
 clients; MCP resources and prompts; server-sent notifications; file upload;
 profile limits for account-wide data; Claude, ChatGPT, Cursor and VS Code were

@@ -228,3 +228,38 @@ describe("a connection's last-used time is written before the request is answere
     expect(patched.status).toBe(200);
   });
 });
+
+describe("the picture is drawn in the conversation by a host that renders MCP Apps (M11)", () => {
+  it("the tool names its view, the server says it has resources, and the view is served as an MCP App", async () => {
+    h = await startHarness();
+    const init = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } } } });
+    expect(init.data.result.capabilities.resources).toBeTruthy();
+    const list = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 2, method: "tools/list" });
+    const tools = list.data.result.tools as any[];
+    const tool = tools.find((t) => t.name === "portol_retrieve_document");
+    expect(tool._meta.ui.resourceUri).toBe("ui://portol/document-picture");
+    expect(tool._meta["ui/resourceUri"]).toBe("ui://portol/document-picture");
+    // Only that tool: no other tool's result is handed to a view.
+    expect(tools.filter((t) => t._meta).map((t) => t.name)).toEqual(["portol_retrieve_document"]);
+
+    const res = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 3, method: "resources/list" });
+    expect(res.data.result.resources.map((r: any) => r.uri)).toEqual(["ui://portol/document-picture"]);
+    const read = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 4, method: "resources/read", params: { uri: "ui://portol/document-picture" } });
+    const item = read.data.result.contents[0];
+    expect(item.mimeType).toBe("text/html;profile=mcp-app");
+    expect(item.text).toMatch(/^<!DOCTYPE html>/);
+    const missing = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 5, method: "resources/read", params: { uri: "ui://portol/other" } });
+    expect(missing.data.error.code).toBe(-32002);
+  });
+
+  it("the view is one fixed page: it loads nothing from the network and carries no data", async () => {
+    const { DOCUMENT_VIEW_HTML } = await import("../server/mcp-document-view");
+    // No address of any kind in the markup (the default policy is connect-src 'none').
+    expect(DOCUMENT_VIEW_HTML).not.toMatch(/https?:\/\/(?!\/)[a-z0-9]/i);
+    expect(DOCUMENT_VIEW_HTML).not.toMatch(/<script[^>]+src=|<link\b|@import|fetch\(|XMLHttpRequest|innerHTML|document\.write|eval\(/);
+    // It speaks the handshake a host waits for, and asks for a height (a frame with none is invisible).
+    for (const needle of ["ui/initialize", "ui/notifications/initialized", "ui/notifications/tool-result", "ui/notifications/size-changed"]) {
+      expect(DOCUMENT_VIEW_HTML).toContain(needle);
+    }
+  });
+});

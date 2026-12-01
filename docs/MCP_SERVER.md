@@ -200,9 +200,22 @@ extracted details withhold (a licence number, an address).
 A PDF or other non-picture file, a document with no file, or a failed read is
 said in `picture.reason` with the link — the answer is then text only.
 
-Whether the person SEES the image is the client's choice: the model always
-receives it and can read it; some clients show a tool's images only inside the
-expanded tool call. Not verified in Claude, ChatGPT, Cursor or VS Code.
+Whether the person SEES an `image` block is the client's choice: the model
+always receives it; Claude (seen on iOS, 2026-12-01) shows only the model's
+text. So the tool also names an **MCP App view** (`io.modelcontextprotocol/ui`,
+spec 2026-01-26): `_meta.ui.resourceUri = ui://portol/document-picture` on the
+tool, served by `resources/read` as `text/html;profile=mcp-app`. A host that
+renders MCP Apps loads that page in a sandboxed frame and posts the tool result
+to it; the page draws the picture and an "Open in Portol" button. It is one
+fixed page with no data and no network access (`server/mcp-document-view.ts`).
+
+Verified: in Chromium, hosted in a sandboxed frame under the spec's default
+content policy, phone and desktop width
+(`npx tsx tests/mcp-document-view-browser-check.ts`). **Not verified in
+Claude, ChatGPT, Cursor or VS Code.** Claude's documentation says MCP Apps
+render on web, desktop and mobile and that a custom connector's app is marked
+"Unverified"; a client caches a connector's tool list, so reconnect the
+connector after a deploy that adds a view.
 
 ## Not built
 

@@ -206,6 +206,9 @@ function toolListing(t: McpTool) {
       idempotentHint: t.readOnly,
       openWorldHint: false,
     },
+    // A host that draws MCP Apps shows this tool's picture in the conversation
+    // (M11); every other host ignores the key and reads the result as before.
+    ...(t.name === DOCUMENT_VIEW_TOOL ? { _meta: documentViewToolMeta() } : {}),
   };
 }
 
@@ -272,6 +275,8 @@ export interface McpContext {
 type JsonRpcId = string | number | null;
 const rpcResult = (id: JsonRpcId, result: any) => ({ jsonrpc: "2.0" as const, id, result });
 const rpcError = (id: JsonRpcId, code: number, message: string) => ({ jsonrpc: "2.0" as const, id, error: { code, message } });
+
+import { DOCUMENT_VIEW_TOOL, documentViewToolMeta, listedMcpResources, readMcpResource } from "./mcp-document-view";
 
 type McpContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 type McpToolResult = { content: McpContent[]; isError: boolean };
@@ -529,7 +534,7 @@ async function handleOne(msg: any, ctx: McpContext): Promise<object | null> {
       const version = (MCP_PROTOCOL_VERSIONS as readonly string[]).includes(asked) ? asked : MCP_PROTOCOL_VERSIONS[0];
       return rpcResult(id, {
         protocolVersion: version,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, resources: { listChanged: false, subscribe: false } },
         serverInfo: { name: MCP_SERVER_NAME, title: "Portol", version: MCP_SERVER_VERSION },
         instructions: mcpInstructions(ctx.grant),
       });
@@ -541,7 +546,12 @@ async function handleOne(msg: any, ctx: McpContext): Promise<object | null> {
     case "tools/call":
       return rpcResult(id, await callTool(ctx, params.name, params.arguments, id));
     // Not offered, but asked for by some clients whatever the capabilities say.
-    case "resources/list": return rpcResult(id, { resources: [] });
+    // The one resource is a fixed page with no data in it (the picture view).
+    case "resources/list": return rpcResult(id, { resources: listedMcpResources() });
+    case "resources/read": {
+      const found = readMcpResource(params.uri);
+      return found ? rpcResult(id, found) : rpcError(id, -32002, "Resource not found.");
+    }
     case "resources/templates/list": return rpcResult(id, { resourceTemplates: [] });
     case "prompts/list": return rpcResult(id, { prompts: [] });
     default:
