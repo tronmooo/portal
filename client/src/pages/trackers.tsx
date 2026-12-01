@@ -55,7 +55,7 @@ import {
 import { classifyTrackerPresentation } from "@shared/tracker-presentation";
 import { trackerTheme, accentTriple, tone } from "@/components/tracker-detail/theme";
 import { RingStack } from "@/components/tracker-detail/primitives";
-import { pickPrimaryField, dayModeFor, readNumber, dailySeries } from "@shared/tracker-analytics";
+import { pickPrimaryField, dayModeFor, readNumber, dailySeries, valueWithUnit } from "@shared/tracker-analytics";
 import { buildTrackerModel, themeVars, periodFor, PERIOD_OPTIONS, OverviewTab, TrendsTab, BreakdownTab, CorrelationsTab, InsightsTab, type TrackerModel } from "@/components/tracker-detail";
 import { TimeRangeSelector } from "@/components/ui/time-range";
 import type { RangeKey } from "@shared/tracker-analytics";
@@ -4933,7 +4933,7 @@ function HistoryTabContent({ tracker, primaryField, profiles }: { tracker: Track
                 tracker={tracker}
                 displayVal={displayVal}
                 delta={delta}
-                secondaryText={!isBPEntry && secondaryVals.length > 0 ? secondaryVals.map(([k, v]) => `${humanizeFieldName(k)}: ${v}`).join(" · ") : ""}
+                secondaryText={!isBPEntry && secondaryVals.length > 0 ? secondaryVals.map(([k, v]) => `${humanizeFieldName(k)}: ${valueWithUnit(tracker, k, v)}`).join(" · ") : ""}
                 noteText={notes || entry.notes || ""}
               />
             </Fragment>
@@ -5358,6 +5358,7 @@ const PROFILE_TYPE_ICONS: Record<string, any> = {
   // Not a star: a star on a card reads as a favorite control, and there is none.
   asset: Box,
 };
+
 
 export default function TrackersPage() {
   // Hub consolidation (2026-07): true when rendered under the hub shell,

@@ -163,6 +163,18 @@ export function fieldUnit(t: AnalyticsTracker, name: string): string {
   return resolveTrackerUnit(t as any, name);
 }
 
+/** A value with its field's unit ("Duration: 42 min" on a history row), from
+ *  the tracker's own field definitions. A value that is not a plain number, or
+ *  a field with no unit, is shown as it is. (Tracker history read "Duration: 42"
+ *  beside the compact list's "42 min", 2026-12-01.) */
+export function valueWithUnit(t: AnalyticsTracker, name: string, value: unknown): string {
+  const text = String(value);
+  if (!/^-?\d+(?:\.\d+)?$/.test(text.trim())) return text;
+  let unit = "";
+  try { unit = String(fieldUnit(t, name) || "").trim(); } catch { unit = ""; }
+  return unit ? `${text} ${unit}` : text;
+}
+
 /** How a field combines within one day: totals add up, readings don't. */
 export function dayModeFor(t: AnalyticsTracker, field: string): DayMode {
   const f = norm(field);
