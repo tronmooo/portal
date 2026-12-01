@@ -183,7 +183,10 @@
     "postcss": {
       "nanoid": "^3.3.18"
     },
-    "brace-expansion@^5.0.0": "^5.0.12"
+    "brace-expansion@^5.0.0": "^5.0.12",
+    "postcss-selector-parser@^6.0.0": "^6.1.5",
+    "glob@>=9.0.0 <15.0.0": "^15.0.0",
+    "minimatch@>=7.0.0 <11.0.1": "^11.0.10"
   },
   "optionalDependencies": {
     "bufferutil": "^4.0.8"
