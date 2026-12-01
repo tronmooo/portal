@@ -173,8 +173,17 @@ export function classifyCompletionReport(message: string): CompletionConfidence 
   const explicit = COMPLETION_MARKER.test(m);
   if (FUTURE_OR_HYPOTHETICAL.test(m) && !explicit) return "none";
   if (explicit) return "explicit";
+  if (LOG_COMMAND.test(m)) return "reported";
   return hasPastTenseVerb(m) ? "reported" : "none";
 }
+
+/**
+ * "Log Walk the Dog" / "track my walk the dog" — the user telling the app to
+ * record that they did it. A report, at the "reported" bar: the habit's whole
+ * name must be in the message, so "log my walk" never finishes the dog's walk.
+ * (Owner, 2026-12-01: the walk was logged and the habit stayed at 0 of 2.)
+ */
+const LOG_COMMAND = /^\s*(?:please\s+)?(?:log|record|track|add)\b/i;
 
 export interface CompletionMatch<T extends HabitLike> {
   habit: T;

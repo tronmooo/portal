@@ -91,3 +91,28 @@ describe("wiring", () => {
     expect(chat).not.toMatch(/disabled=\{!canSave\}/);
   });
 });
+
+import { classifyCompletionReport, matchHabitForCompletionReport } from "../shared/habit-completion-intent";
+
+describe("'Log <habit>' completes the habit (owner, 2026-12-01: stayed at 0 of 2)", () => {
+  const habits = [
+    { id: "h1", name: "Walk the Dog" },
+    { id: "h2", name: "Daily Walk" },
+    { id: "h3", name: "Morning Run" },
+  ] as any[];
+  it("is a report", () => {
+    expect(classifyCompletionReport("Log Walk the Dog")).toBe("reported");
+    expect(classifyCompletionReport("log walk the dog")).toBe("reported");
+  });
+  it("finds the habit the message names in full", () => {
+    expect(matchHabitForCompletionReport(habits, "Log Walk the Dog")?.habit.id).toBe("h1");
+  });
+  it("a partial name never finishes the dog's walk", () => {
+    expect(matchHabitForCompletionReport(habits, "Log my walk")?.habit.id).not.toBe("h1");
+    expect(matchHabitForCompletionReport([{ id: "h1", name: "Walk the Dog" }] as any[], "Log my walk")).toBeNull();
+  });
+  it("questions, denials and plans still veto", () => {
+    expect(classifyCompletionReport("Log walk the dog later?")).toBe("none");
+    expect(classifyCompletionReport("I didn't walk the dog")).toBe("none");
+  });
+});
