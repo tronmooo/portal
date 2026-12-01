@@ -11,7 +11,7 @@ import { parseRecurrence, isRecurring, type RecurrenceRule } from "./recurrence"
 import { taskGroupOf, type TaskGroupKind, type TaskGroupProfile } from "./task-groups";
 import { isDoneToday } from "./task-counts";
 import { habitDayProgress, type HabitProgressShape } from "./habit-progress";
-import { occurrenceDateOf } from "./routine-completion";
+import { occurrenceDateOf, routineSeriesKey, routineDayLabel } from "./routine-completion";
 
 export type BoardTab = "today" | "soon" | "recurring" | "assets" | "liabilities" | "all";
 export type BoardKind = "all" | "onetime" | "recurring" | "asset" | "liability";
@@ -254,8 +254,10 @@ export function buildBoard<P extends TaskGroupProfile & { name?: string | null }
   const { tasks, habits, profilesById, today, timezone, keep, showAllDone } = input;
   const items = { today: [], soon: [], recurring: [], assets: [], liabilities: [], all: [] } as Record<BoardTab, BoardItem[]>;
   let doneTotal = 0;
+  const seriesOf = new Map<string, string>();
   for (const t of tasks) {
     const it = taskItem(t, profilesById, today);
+    if (it.repeating) seriesOf.set(it.id, routineSeriesKey(t));
     if (it.done) doneTotal++;
     const kept = !!keep?.has(t.id);
     for (const tab of BOARD_TABS.map((x) => x.key)) {
@@ -265,6 +267,38 @@ export function buildBoard<P extends TaskGroupProfile & { name?: string | null }
   for (const h of habits || []) {
     const it = habitItem(h, today);
     if (it) items.today.push(it);
+  }
+  // One row per repeating task on a tab. Completing a routine's date makes
+  // the next date's row at once; shown beside the one just ticked, it read
+  // as "my tick did nothing", and its own tick was refused (2026-12-01:
+  // "Pet my dog", tapped 22 times in five seconds, every tap refused). Where
+  // a tab shows a series' completed row, that row names the next date and
+  // the next row waits for its day.
+  // A series is settled when its date was done today or ticked this visit;
+  // its next open row (not yet due) is what the completed row names.
+  const settled = new Set<string>();
+  const nextOf = new Map<string, string>();
+  for (const t of tasks) {
+    const key = seriesOf.get(t.id);
+    if (!key) continue;
+    const it = taskItem(t, profilesById, today);
+    if (it.done && (keep?.has(t.id) || isDoneToday(t as any, today, timezone))) settled.add(key);
+    if (!it.done && it.dueDate && it.dueDate > today && (!nextOf.has(key) || it.dueDate < nextOf.get(key)!)) nextOf.set(key, it.dueDate);
+  }
+  const waits = (i: BoardItem) => {
+    const key = seriesOf.get(i.id);
+    return i.source === "task" && i.repeating && !i.done && !!key && settled.has(key) && !(i.dueDate && i.dueDate <= today);
+  };
+  for (const k of Object.keys(items) as BoardTab[]) {
+    const doneHere = new Set(items[k].filter((i) => i.source === "task" && i.repeating && i.done).map((i) => seriesOf.get(i.id)));
+    // The agenda (Today, Due Soon) never offers a settled routine's next date;
+    // a list tab hides it only where the completed row stands in its place.
+    items[k] = items[k]
+      .filter((i) => !waits(i) || (k !== "today" && k !== "soon" && !doneHere.has(seriesOf.get(i.id))))
+      .map((i) => {
+        const next = i.source === "task" && i.repeating && i.done && settled.has(seriesOf.get(i.id)!) ? nextOf.get(seriesOf.get(i.id)!) : undefined;
+        return next ? { ...i, detail: [i.detail, `next ${routineDayLabel(next, today)}`].filter(Boolean).join(" · ") } : i;
+      });
   }
   for (const k of Object.keys(items) as BoardTab[]) items[k].sort(sortItems);
   const counts = Object.fromEntries((Object.keys(items) as BoardTab[]).map((k) => [k, items[k].filter((i) => !i.done).length])) as Record<BoardTab, number>;
