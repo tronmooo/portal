@@ -319,6 +319,7 @@ import { isInScope, ownerCandidatesForProfile, selfIdsFrom } from "@shared/scope
 import { toMonthlyAmount, sumMonthlyIncomeNow, findDuplicatePaycheck } from "@shared/obligation-windows";
 import { guessExpenseCategory } from "@shared/expense-category-guess";
 import { DEFAULT_TIMEZONE, getUserCurrentMonth, todayAtTimeISO, addZonedDays, getZonedParts, zonedTimeToUTC, parseUserDateTime, normalizeClockTime, toLocalDateStr, toLocalTimeStr, getUserToday, addDays } from "@shared/timezone";
+import { routineCompletionSummary, routineCompletionMessage, occurrenceDateOf, ROUTINE_JUST_COMPLETED } from "@shared/routine-completion";
 import { setAutoPay, setOccurrenceStatus } from "./autopay";
 import { isAutoPayOn } from "@shared/autopay";
 import { resolveLiabilityBalance as autopayResolveBalance } from "@shared/asset-value";
@@ -4334,7 +4335,7 @@ export const TOOL_DEFINITIONS: Anthropic.Messages.Tool[] = [
   },
   {
     name: "complete_task",
-    description: "Mark a task as DONE/COMPLETE. Use this when user says 'I completed X', 'mark X as done', 'finished X task', 'checked off X', 'did X', 'I did the X task'. Find by title. NEVER use create_task when the user is referring to completing an EXISTING task. If task is not found, say so — do NOT create a new one.",
+    description: "Mark a task as DONE/COMPLETE. Use this when user says 'I completed X', 'mark X as done', 'finished X task', 'checked off X', 'did X', 'I did the X task'. Find by title. NEVER use create_task when the user is referring to completing an EXISTING task. If task is not found, say so — do NOT create a new one. A REPEATING task is a routine: one call marks ONE date done (its nearest open date) and the routine moves on; call it once per thing the user did, never again for the next week. When the result has `routine`, confirm with `routine.message` (the date it counted for and the next date) — do not work out dates yourself. An error with code ROUTINE_JUST_COMPLETED means that date was already marked done: say so; nothing more was completed.",
     input_schema: {
       type: "object" as const,
       properties: {
@@ -9546,7 +9547,31 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           checkedKinds: resolved.searched,
         };
       }
-      const doneTask = await storage.updateTask(result.match.id, { status: "done" });
+      // A repeating task is a routine: this marks ONE date done and the
+      // routine moves to its next date (shared/routine-completion). The
+      // reply is built from these facts, never the model's own date math.
+      const routineToday = getUserToday(aiUserTimezone());
+      const routine = routineCompletionSummary(result.match, routineToday);
+      let doneTask;
+      try {
+        doneTask = await storage.updateTask(result.match.id, { status: "done" });
+      } catch (e: any) {
+        if (e?.code === ROUTINE_JUST_COMPLETED) {
+          return { error: e.message, code: ROUTINE_JUST_COMPLETED, alreadyDoneFor: occurrenceDateOf(result.match) };
+        }
+        throw e;
+      }
+      if (routine && doneTask) {
+        return {
+          ...doneTask,
+          routine: {
+            completedFor: routine.completedFor,
+            nextDate: routine.nextDate,
+            ended: routine.ended,
+            message: routineCompletionMessage(result.match.title, routine, routineToday),
+          },
+        };
+      }
       // (Removed 2026-08-09: a pass that hunted down reminder rows whose title
       // contained the task's and deleted them plus their mirrored calendar
       // events. It existed because a reminder set FOR a task was a separate row
