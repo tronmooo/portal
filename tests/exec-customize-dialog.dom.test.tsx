@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 //
-// Customize Executive — the dialog behind the ⋮ menu (owner's design,
-// 2026-11-22): tabs, Quiet Mode, a row per card with a drag handle, a size and
-// a switch, Widget Ideas, Hidden Cards, the AI Builder, and Save / Cancel.
+// Customize Executive — the dialog behind the ⋮ menu. Owner's design,
+// 2026-12-01: the SAME layout as Customize Wellness — a box to describe a card
+// in your own words, the dashboards, Visible Sections (drag, switch, chevron),
+// Available Sections (tap to add), Build Your Own (offers from your own
+// records, Widget Ideas, a manual builder) and Display Options (Quiet Mode).
 // Everything edits a draft: opening writes nothing, Save writes it all, Cancel
 // drops it.
 import React from "react";
@@ -62,29 +64,42 @@ const rowIds = (list = "exec-customize-list") => within(screen.getByTestId(list)
 const saved = () => activeExecPrefs(parseExecDashboards(stored));
 const savedBoards = () => parseExecDashboards(stored);
 
-describe("the dialog matches the owner's design", () => {
-  it("has the header, four tabs, Quiet Mode, the card rows, the builder, ideas, hidden cards and the footer", async () => {
+describe("the dialog matches the owner's design (the Wellness layout, for Executive)", () => {
+  it("has the header, the words box, dashboards, Visible and Available Sections, Build Your Own, Display Options and the footer — in that order, with no tabs", async () => {
     await open();
     const dlg = screen.getByTestId("exec-customize");
     expect(dlg.textContent).toContain("Customize Executive");
-    expect(dlg.textContent).toContain("Choose what appears on your Executive tab and build your own.");
-    expect(within(screen.getByTestId("exec-customize-tabs")).getAllByRole("tab").map((t) => t.textContent))
-      .toEqual(["Cards & Widgets", "My Custom", "AI Builder", "Layout"]);
-    expect(dlg.textContent).toContain("Quiet Mode");
-    expect(dlg.textContent).toContain("Show only your essentials (Needs Attention, Timeline, Money, Tasks).");
-    expect(dlg.textContent).toContain("Executive Cards");
-    expect(dlg.textContent).toContain("Show, hide, and reorder the cards on your Executive dashboard.");
-    // Quiet mode is the default: its four cards are the list, the rest are hidden.
+    expect(dlg.textContent).toContain("Choose what to show, reorder sections, and build your own.");
+    expect(screen.queryByTestId("exec-customize-tabs")).toBeNull();
+    // Document order of the panels = the Wellness dialog's order.
+    const panels = ["exec-customize-panel-ai", "exec-customize-boards", "exec-customize-visible-panel", "exec-customize-available-panel", "exec-customize-build-panel", "exec-customize-options-panel"]
+      .map((id) => screen.getByTestId(id));
+    panels.slice(1).forEach((el, i) => expect(panels[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING, `panel ${i + 1} follows panel ${i}`).toBeTruthy());
+    expect(screen.getByTestId("exec-customize-panel-ai").textContent).toContain("Create a widget in your own words");
+    const visible = screen.getByTestId("exec-customize-visible-panel");
+    expect(visible.textContent).toContain("Visible Sections");
+    expect(visible.textContent).toContain("drag to reorder");
+    const available = screen.getByTestId("exec-customize-available-panel");
+    expect(available.textContent).toContain("Available Sections");
+    expect(available.textContent).toContain("tap to add");
+    expect(screen.getByTestId("exec-customize-build-panel").textContent).toContain("Build Your Own");
+    expect(screen.getByTestId("exec-customize-build-panel").textContent).toContain("0 of 20");
+    const options = screen.getByTestId("exec-customize-options-panel");
+    expect(options.textContent).toContain("Display Options");
+    expect(options.textContent).toContain("Quiet Mode");
+    expect(options.textContent).toContain("Show only your essentials (Needs Attention, Timeline, Money, Tasks).");
+    // Quiet mode is the default: its four cards are Visible, the other four are Available.
     expect(rowIds()).toEqual(["attention", "tasks", "schedule", "money"]);
-    expect(screen.getByTestId("exec-customize-hidden-toggle").textContent).toContain("Hidden Cards (4)");
-    // Each row: a drag handle, a size, a switch, a details chevron.
-    for (const part of ["drag", "size", "show", "more"]) expect(screen.getByTestId(`exec-customize-${part}-money`), part).toBeTruthy();
-    expect((screen.getByTestId("exec-customize-size-money") as HTMLSelectElement).value).toBe("large");
-    expect((screen.getByTestId("exec-customize-size-tasks") as HTMLSelectElement).value).toBe("medium");
-    expect(screen.getByTestId("exec-customize-create").textContent).toContain("Create Your Own Widget");
-    expect(screen.getByTestId("exec-customize-create").textContent).toContain("AI Powered");
-    expect(within(screen.getByTestId("exec-customize-ideas")).getAllByRole("button").map((b) => b.textContent))
-      .toEqual(["VehicleOverview", "FitnessSummary", "Pet CareTracker", "Home &Property", "SpendingThis Month", "RecentJournal"]);
+    expect(rowIds("exec-customize-available")).toEqual(["habits", "documents", "wellness", "activity"]);
+    // A visible row: drag handle, switch, chevron. An available one: switch and a plus — no handle.
+    for (const part of ["drag", "show", "more"]) expect(screen.getByTestId(`exec-customize-${part}-money`), part).toBeTruthy();
+    for (const part of ["show", "add"]) expect(screen.getByTestId(`exec-customize-${part}-habits`), part).toBeTruthy();
+    expect(screen.queryByTestId("exec-customize-drag-habits")).toBeNull();
+    // An available row says what it is; a visible one does not repeat it.
+    expect(within(screen.getByTestId("exec-customize-row-habits")).getByText("Today's habits and check-ins")).toBeTruthy();
+    expect(screen.getByTestId("exec-customize-row-money").textContent).not.toContain("Assets, debt, net worth");
+    expect(within(screen.getByTestId("exec-customize-ideas")).getAllByRole("button").map((b) => b.textContent!.trim()))
+      .toEqual(["Vehicle Overview", "Fitness Summary", "Pet Care Tracker", "Home & Property", "Spending This Month", "Recent Journal"]);
     for (const id of ["exec-customize-reset", "exec-customize-cancel", "exec-customize-save"]) expect(screen.getByTestId(id), id).toBeTruthy();
     expect(screen.getByTestId("exec-customize-reset").textContent).toContain("Reset to Default");
     expect(screen.getByTestId("exec-customize-save").textContent).toBe("Save Changes");
@@ -110,6 +125,7 @@ describe("a draft until Save", () => {
     const onClose = vi.fn();
     await open(onClose);
     fireEvent.click(screen.getByTestId("exec-customize-quiet"));            // quiet off → all eight
+    fireEvent.click(screen.getByTestId("exec-customize-more-tasks"));       // a size is in the row's details
     fireEvent.change(screen.getByTestId("exec-customize-size-tasks"), { target: { value: "large" } });
     fireEvent.click(screen.getByTestId("exec-customize-save"));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
@@ -146,22 +162,28 @@ describe("cards: show, hide, reorder, size", () => {
     expect(saved().order.slice(0, 4)).toEqual(["money", "attention", "tasks", "schedule"]);
   });
 
-  it("a card switched off stays in the list until saved; a hidden one is switched on under Hidden Cards", async () => {
+  it("a card switched off moves to Available Sections; an available one is added with its switch or its plus", async () => {
     await open();
     fireEvent.click(screen.getByTestId("exec-customize-show-money"));
-    expect(rowIds()).toContain("money");
-    expect(screen.getByTestId("exec-customize-show-money").getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(screen.getByTestId("exec-customize-hidden-toggle"));
-    const hidden = screen.getByTestId("exec-customize-hidden");
-    expect(within(hidden).getAllByTestId(/^exec-customize-row-/).map((n) => n.getAttribute("data-testid")))
-      .toEqual(["habits", "documents", "wellness", "activity"].map((id) => `exec-customize-row-${id}`));
-    fireEvent.click(within(hidden).getByTestId("exec-customize-show-habits"));
-    expect(within(hidden).getByTestId("exec-customize-show-habits").getAttribute("aria-checked")).toBe("true");
+    expect(rowIds()).toEqual(["attention", "tasks", "schedule"]);
+    expect(rowIds("exec-customize-available")).toEqual(["money", "habits", "documents", "wellness", "activity"]);
+    expect(within(screen.getByTestId("exec-customize-available")).getByTestId("exec-customize-show-money").getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByTestId("exec-customize-add-habits"));            // the plus
+    fireEvent.click(screen.getByTestId("exec-customize-show-documents"));        // the switch
+    expect(rowIds()).toEqual(["attention", "tasks", "schedule", "habits", "documents"]);
+    expect(rowIds("exec-customize-available")).toEqual(["money", "wellness", "activity"]);
     fireEvent.click(screen.getByTestId("exec-customize-save"));
     await waitFor(() => expect(writes).toHaveLength(1));
-    // Touching single cards leaves quiet mode; exactly those two changed.
+    // Touching single cards leaves quiet mode; exactly those cards changed.
     expect(saved().quiet).toBe(false);
-    expect([...saved().hidden].sort()).toEqual(["activity", "documents", "money", "wellness"]);
+    expect([...saved().hidden].sort()).toEqual(["activity", "money", "wellness"]);
+  });
+
+  it("with every section on there is no Available Sections panel", async () => {
+    stored = JSON.stringify({ quiet: false, hidden: [], order: [], sizes: {}, widgets: [] });
+    await open();
+    await waitFor(() => expect(rowIds()).toHaveLength(8));
+    expect(screen.queryByTestId("exec-customize-available-panel")).toBeNull();
   });
 
   it("the chevron opens a row's details", async () => {
@@ -172,14 +194,16 @@ describe("cards: show, hide, reorder, size", () => {
     expect(screen.getByTestId("exec-customize-details-money").textContent).toContain("Quiet Mode essentials");
   });
 
-  it("Layout shows the order and sizes of what is showing", async () => {
+  it("a row's details hold its size (Large / Medium / Small) and say what it means", async () => {
     await open();
-    fireEvent.click(screen.getByTestId("exec-customize-tab-layout"));
-    const panel = screen.getByTestId("exec-customize-panel-layout");
-    expect(within(panel).getAllByTestId(/^exec-customize-layout-row-/).map((n) => n.getAttribute("data-testid")!.replace("exec-customize-layout-row-", "")))
-      .toEqual(["attention", "tasks", "schedule", "money"]);
-    expect(within(screen.getByTestId("exec-customize-preview")).getByText("Money").className).toContain("col-span-2");
-    expect(within(screen.getByTestId("exec-customize-preview")).getByText("Tasks").className).not.toContain("col-span-2");
+    fireEvent.click(screen.getByTestId("exec-customize-more-money"));
+    expect((screen.getByTestId("exec-customize-size-money") as HTMLSelectElement).value).toBe("large");
+    fireEvent.click(screen.getByTestId("exec-customize-more-tasks"));          // one row's details open at a time
+    expect(screen.queryByTestId("exec-customize-size-money")).toBeNull();
+    expect((screen.getByTestId("exec-customize-size-tasks") as HTMLSelectElement).value).toBe("medium");
+    expect(within(screen.getByTestId("exec-customize-size-tasks")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Large", "Medium", "Small"]);
+    fireEvent.change(screen.getByTestId("exec-customize-size-tasks"), { target: { value: "small" } });
+    expect(screen.getByTestId("exec-customize-details-tasks").textContent).toContain("Small: a compact tile");
   });
 });
 
@@ -190,8 +214,9 @@ describe("cards you build", () => {
     expect(rowIds()).toEqual(["attention", "tasks", "schedule", "money", "w:recent-journal"]);
     expect((screen.getByTestId("exec-customize-idea-journal") as HTMLButtonElement).disabled).toBe(true); // not twice
     expect(writes).toEqual([]);
-    fireEvent.click(screen.getByTestId("exec-customize-tab-custom"));
-    expect(screen.getByTestId("exec-customize-panel-custom").textContent).toContain("Recent Journal");
+    // The card is a Visible Section like any other, and says what it shows.
+    expect(screen.getByTestId("exec-customize-row-w:recent-journal").textContent).toContain("Your latest journal entries (up to 3).");
+    expect(screen.getByTestId("exec-customize-build-panel").textContent).toContain("1 of 20");
     fireEvent.click(screen.getByTestId("exec-customize-save"));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(saved().widgets).toEqual([{ id: "recent-journal", title: "Recent Journal", icon: "book", source: "journal", limit: 3 }]);
@@ -201,7 +226,6 @@ describe("cards you build", () => {
     let asked = "";
     suggest = (prompt) => { asked = prompt; return { status: 200, body: { by: "ai", widget: { id: "widget", title: "Work Journal", icon: "book", source: "journal", match: "work", limit: 3 } } }; };
     await open();
-    fireEvent.click(screen.getByTestId("exec-customize-create"));
     fireEvent.change(screen.getByTestId("exec-customize-ai-input"), { target: { value: "journal entries about work" } });
     fireEvent.click(screen.getByTestId("exec-customize-ai-build"));
     const proposal = await screen.findByTestId("exec-customize-ai-proposal");
@@ -223,7 +247,6 @@ describe("cards you build", () => {
   it("a reply the app cannot draw is refused, not added", async () => {
     suggest = () => ({ status: 200, body: { by: "ai", widget: { id: "x", title: "Secrets", source: "passwords" } } });
     await open();
-    fireEvent.click(screen.getByTestId("exec-customize-tab-ai"));
     fireEvent.change(screen.getByTestId("exec-customize-ai-input"), { target: { value: "show my passwords" } });
     fireEvent.click(screen.getByTestId("exec-customize-ai-build"));
     await screen.findByTestId("exec-customize-ai-error");
@@ -318,11 +341,13 @@ describe("several dashboards, each its own", () => {
     fireEvent.click(screen.getByTestId("exec-customize-board-template-everything"));
     fireEvent.click(screen.getByTestId("exec-customize-board-form-create"));
     fireEvent.click(screen.getByTestId("exec-customize-show-money"));
+    fireEvent.click(screen.getByTestId("exec-customize-more-tasks"));
     fireEvent.change(screen.getByTestId("exec-customize-size-tasks"), { target: { value: "large" } });
     // Back to Main: its list is its own.
     fireEvent.click(screen.getByTestId("exec-customize-board-main"));
     expect(rowIds()).toEqual(["attention", "tasks", "schedule", "money"]);
     expect(screen.getByTestId("exec-customize-show-money").getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByTestId("exec-customize-more-tasks"));
     expect((screen.getByTestId("exec-customize-size-tasks") as HTMLSelectElement).value).toBe("medium");
     fireEvent.click(screen.getByTestId("exec-customize-save"));
     await waitFor(() => expect(writes).toHaveLength(1));
@@ -357,19 +382,35 @@ describe("several dashboards, each its own", () => {
 describe("every part of a custom card can be changed", () => {
   it("build it yourself: choose what it reads, filter it, size the list, and add it", async () => {
     await open();
-    fireEvent.click(screen.getByTestId("exec-customize-tab-ai"));
-    fireEvent.click(screen.getByTestId("exec-customize-ai-manual"));
-    fireEvent.change(screen.getByTestId("exec-customize-ai-title"), { target: { value: "Dining out" } });
+    expect(screen.queryByTestId("exec-customize-builder")).toBeNull();       // closed until asked for
+    fireEvent.click(screen.getByTestId("exec-customize-builder-toggle"));
+    fireEvent.change(screen.getByTestId("exec-customize-builder-title"), { target: { value: "Dining out" } });
     fireEvent.change(screen.getByTestId("widget-editor-source-preview"), { target: { value: "expenses" } });
     fireEvent.change(screen.getByTestId("widget-editor-match-preview"), { target: { value: "dining" } });
     fireEvent.change(screen.getByTestId("widget-editor-days-preview"), { target: { value: "90" } });
     fireEvent.change(screen.getByTestId("widget-editor-limit-preview"), { target: { value: "6" } });
     fireEvent.click(screen.getByTestId("widget-editor-icon-preview-wallet"));
-    expect(screen.getByTestId("exec-customize-ai-description").textContent).toBe("What you spent matching “dining” in the last 90 days, with the total.");
-    fireEvent.click(screen.getByTestId("exec-customize-ai-add"));
+    expect(screen.getByTestId("exec-customize-builder-description").textContent).toBe("What you spent matching “dining” in the last 90 days, with the total.");
+    expect(writes).toEqual([]);
+    fireEvent.click(screen.getByTestId("exec-customize-builder-add"));
+    expect(screen.queryByTestId("exec-customize-builder")).toBeNull();       // closes once it is added
+    expect(rowIds().slice(-1)).toEqual(["w:dining-out"]);
     fireEvent.click(screen.getByTestId("exec-customize-save"));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(saved().widgets).toEqual([{ id: "dining-out", title: "Dining out", icon: "wallet", source: "expenses", match: "dining", days: 90, limit: 6 }]);
+  });
+
+  it("a half-typed name does not swallow a change to what the card reads, and a name already taken is refused", async () => {
+    stored = JSON.stringify({ quiet: true, hidden: [], order: [], sizes: {}, widgets: [{ id: "recent-journal", title: "Recent Journal", icon: "book", source: "journal", limit: 3 }] });
+    await open();
+    fireEvent.click(screen.getByTestId("exec-customize-builder-toggle"));
+    fireEvent.change(screen.getByTestId("exec-customize-builder-title"), { target: { value: "R" } });
+    fireEvent.change(screen.getByTestId("widget-editor-source-preview"), { target: { value: "notes" } });
+    expect((screen.getByTestId("widget-editor-source-preview") as HTMLSelectElement).value).toBe("notes");
+    expect((screen.getByTestId("exec-customize-builder-add") as HTMLButtonElement).disabled).toBe(true);   // too short
+    fireEvent.change(screen.getByTestId("exec-customize-builder-title"), { target: { value: "Recent Journal" } });
+    expect((screen.getByTestId("exec-customize-builder-add") as HTMLButtonElement).disabled).toBe(true);   // taken
+    expect(screen.getByTestId("exec-customize-builder-add").textContent).toContain("already have a card with this name");
   });
 
   it("an existing card is edited in place from its details", async () => {
@@ -386,4 +427,41 @@ describe("every part of a custom card can be changed", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(saved().widgets).toEqual([{ id: "pets", title: "Rex & Luna", icon: "paw", source: "profiles", types: ["pet", "vehicle"], limit: 2 }]);
   });
+});
+
+// ── Build Your Own → "From your records": offered only for what the person has ──
+describe("Build Your Own offers cards from the person's own records", () => {
+  it("offers a card for a list that has records, with how much there is, and none for lists that are empty", async () => {
+    await open();
+    const box = await screen.findByTestId("exec-customize-suggest-journal");   // the mock holds two journal entries
+    expect(box.textContent).toContain("Recent Journal");
+    expect(box.textContent).toContain("2 entries");
+    const offered = within(screen.getByTestId("exec-customize-from-records")).getAllByTestId(/^exec-customize-suggest-/).map((n) => n.getAttribute("data-testid"));
+    expect(offered).toEqual(["exec-customize-suggest-journal"]);              // no bills, vehicles, notes… to show
+  });
+
+  it("an offer is one tap, and is then no longer offered", async () => {
+    await open();
+    fireEvent.click(await screen.findByTestId("exec-customize-suggest-journal"));
+    expect(rowIds().slice(-1)).toEqual(["w:recent-journal"]);
+    expect(screen.queryByTestId("exec-customize-suggest-journal")).toBeNull();
+    expect(writes).toEqual([]);
+    fireEvent.click(screen.getByTestId("exec-customize-save"));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(saved().widgets.map((w) => w.title)).toEqual(["Recent Journal"]);
+  });
+
+  it("a list that cannot be read is said so, with a retry — never 'you have none' (Rule 7)", async () => {
+    const impl = (globalThis.fetch as any).getMockImplementation();
+    (globalThis.fetch as any).mockImplementation(async (url: any, opts?: any) =>
+      String(url).includes("/api/expenses")
+        ? new Response(JSON.stringify({ error: "down" }), { status: 500, headers: { "Content-Type": "application/json" } })
+        : impl(url, opts));
+    await open();
+    await screen.findByTestId("exec-customize-suggest-journal");               // what could be read is still offered
+    const note = await screen.findByTestId("exec-customize-records-partial", {}, { timeout: 9000 }); // the query retries with a back-off first
+    expect(note.textContent).toContain("couldn't be read");
+    expect(within(note).getByText("Retry")).toBeTruthy();
+    expect(screen.queryByTestId("exec-customize-records-none")).toBeNull();    // never "nothing to build from"
+  }, 20000);
 });

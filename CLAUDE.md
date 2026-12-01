@@ -275,11 +275,20 @@ test rows too (`findTrackerIdByOwnerAndName`).
    (whenever the briefing is on the page), never from the tab itself; there
    is no Quick Actions row** (owner, 2026-11-23; 2026-11-22: "at the bottom, the customization shouldn't be
    there"). It is the `ExecCustomizeDialog` (`components/dashboard/ExecCustomize.tsx`),
-   built to the owner's design: tabs (Cards & Widgets, My Custom, AI Builder,
-   Layout), Quiet Mode, a row per card (drag handle, size, switch, details),
-   Widget Ideas, Hidden Cards, and Reset / Cancel / Save. It edits a DRAFT:
-   opening writes nothing (Rule 3), Save Changes writes the one preference row,
-   Cancel drops it; Reset to Default keeps the cards the user built.
+   built to the owner's design, which since 2026-12-01 is the Customize Wellness
+   layout ("make Executive look exactly like Wellness, with Executive's own
+   content"): no tabs, one scroll — the box to describe a card in your own words
+   (always open), the dashboards, **Visible Sections** (drag to reorder, switch,
+   chevron for size and details), **Available Sections** (the built-in cards
+   that are off: tap to add), **Build Your Own** (offers "From your records" —
+   a card is offered only for a list that has records, `suggestExecWidgets`,
+   `shared/exec-widgets.ts`, and a list that failed to load is named with a
+   retry, never "you have none" — Rule 7; Widget Ideas; a manual builder),
+   **Display Options** (Quiet Mode), and Reset / Cancel / Save. It edits a
+   DRAFT: opening writes nothing (Rule 3), Save Changes writes the one
+   preference row, Cancel drops it; Reset to Default keeps the cards the user
+   built. A card switched off moves to Available; a custom card is removed from
+   its details (two taps, Rule 8). At most `MAX_EXEC_WIDGETS` (20) custom cards.
    **A custom card stores no data.** A widget (`shared/exec-widgets.ts`) is a
    typed description — a source, a filter, a row count — rendered from the
    same lists every screen reads (`ExecWidgetBody`; Rule 1), with an error and
