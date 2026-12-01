@@ -9,8 +9,8 @@ import { computeNetWorth, type OwnershipTables } from "@shared/net-worth";
 import { toMonthlyAmount } from "@shared/obligation-windows";
 import { getUserCurrentMonth } from "@shared/timezone";
 import { monthlySpend, LEDGER_MANUAL, type LedgerSource } from "@shared/expense-ledger";
-import { excludeTestData, isTestEntity } from "@shared/test-data";
-import { isAssetProfile, isNetWorthLiabilityProfile } from "@shared/asset-value";
+import { excludeTestData } from "@shared/test-data";
+import { netWorthProfiles } from "@shared/test-holdings";
 
 export interface FinancialSnapshotInput {
   /** EVERY profile — the net-worth model scopes by `selectedIds` itself. */
@@ -35,9 +35,7 @@ export function financialSnapshot(input: FinancialSnapshotInput) {
   // balanceSheetLines, CLAUDE.md NW5): a test-patterned HOLDING is in no total
   // unless opted in, so chat's net worth is the dashboard's. Owners are kept —
   // they carry no value, only shares.
-  const profiles = input.includeTestData
-    ? [...input.allProfiles]
-    : input.allProfiles.filter((p: any) => !(isTestEntity(p) && (isAssetProfile(p) || isNetWorthLiabilityProfile(p))));
+  const profiles = netWorthProfiles(input.allProfiles, input.includeTestData);
   const nw = computeNetWorth(profiles, {
     mode: selectedIds.length > 0 ? "selected" : "everyone",
     selectedIds,

@@ -63,7 +63,7 @@ describe("every fixture name the repo writes is test data", () => {
     "QA Test Task with high priority", "QA Test Event - Recurring", "QA Test Report", "QA Test Person",
     "QA Test Loan", "QA Test Coffee", "QA Test Car",
     "EMPTYPROBE_QA", "__qa_e2e__ shared expense", "__qa_cascade_test__ sole expense", "__aichat_audit_cfd4d673__ weekly groceries",
-    "Test Expense QA", "Internet bill_QA", "Buy printer paper QA778", "Test QA Task", "Test Habit QA", "Test Laptop QA",
+    "Test Expense QA", "Internet bill_QA", "Buy printer paper QA778", "Test QA Task", "Test Habit QA", "Test Laptop QA", "Test Child QA",
   ])("%s", (name) => {
     expect(isTestDataRow(name)).toBe(true);
   });

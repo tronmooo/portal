@@ -11228,9 +11228,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         const specific = ["auto_loan", "mortgage", "student_loan"];
         let gotType = String((liability.fields || {}).subtype || (liability as any).type_key || (liability as any).typeKey || "").toLowerCase();
         // Fixture/legacy liabilities may carry no subtype — infer from the name
-        // so "Smoke Mortgage" still reads as a mortgage for this guard.
+        // so "SMOKE_Mortgage" still reads as a mortgage for this guard (an
+        // underscore is a word break here: \b does not fall between "_" and "m").
         if (!specific.includes(gotType)) {
-          const gn = String(liability.name || "").toLowerCase();
+          const gn = String(liability.name || "").toLowerCase().replace(/_/g, " ");
           if (/\bmortgage\b/.test(gn)) gotType = "mortgage";
           else if (/\b(car|auto)\s*loan\b/.test(gn)) gotType = "auto_loan";
           else if (/\bstudent\s*loan\b/.test(gn)) gotType = "student_loan";

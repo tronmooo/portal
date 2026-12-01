@@ -64,6 +64,7 @@ import {
   BookOpen, Apple, Pill, Music, StretchHorizontal, Star, Infinity as InfinityIcon,
   type LucideIcon,
 } from "lucide-react";
+import { testDataKeyPart } from "@/lib/test-data-query";
 
 // Same short-date formatter the dashboard page uses (kept local — 2 lines).
 //
@@ -160,6 +161,10 @@ export function TasksPopup({ open, onClose, filterIds = [], filterMode = "everyo
   // Same test-data preference the dashboard header toggle drives — QA/AUDIT
   // rows stay out of the popup unless "Show test data" is on.
   const showTestData = useShowTestData();
+  // The snapshot slot the dashboard actually reads: its key carries the
+  // test-data choice (lib/test-data-query), so the optimistic patch below
+  // writes THAT slot, not the "off" one.
+  const dashKeyInUse = ["/api/dashboard-enhanced", filterMode, ...filterIds, ...testDataKeyPart(showTestData)];
   const tasks = useMemo(
     () => showTestData ? tasksRaw : tasksRaw.filter((t: any) => !isTestDataRow(t.title) && !isTestDataRow(t.description)),
     [tasksRaw, showTestData],
@@ -213,7 +218,7 @@ export function TasksPopup({ open, onClose, filterIds = [], filterMode = "everyo
       const next = Number(old.activeTasks || 0) + delta;
       return { ...old, activeTasks: Math.max(0, next) };
     });
-    const dashKey = ["/api/dashboard-enhanced", filterMode, ...filterIds];
+    const dashKey = dashKeyInUse;
     queryClient.setQueryData<any>(dashKey, (old: any) => {
       if (!old || !old.taskSnapshot) return old;
       const open = Math.max(0, Number(old.taskSnapshot.open || 0) + delta);
@@ -239,7 +244,7 @@ export function TasksPopup({ open, onClose, filterIds = [], filterMode = "everyo
       await queryClient.cancelQueries({ queryKey: ["/api/tasks", filterMode, ...filterIds] });
       const prev = queryClient.getQueryData<any[]>(["/api/tasks", filterMode, ...filterIds]);
       const prevStats = queryClient.getQueryData<any>(["/api/stats", filterMode, ...filterIds]);
-      const prevDash = queryClient.getQueryData<any>(["/api/dashboard-enhanced", filterMode, ...filterIds]);
+      const prevDash = queryClient.getQueryData<any>(dashKeyInUse);
       // Update the task list itself
       queryClient.setQueryData(["/api/tasks", filterMode, ...filterIds], (old: any[]) =>
         (old || []).map((t: any) => t.id === id ? { ...t, status } : t)
@@ -263,7 +268,7 @@ export function TasksPopup({ open, onClose, filterIds = [], filterMode = "everyo
     onError: (e: any, _v, ctx: any) => {
       if (ctx?.prev !== undefined) queryClient.setQueryData(["/api/tasks", filterMode, ...filterIds], ctx.prev);
       if (ctx?.prevStats !== undefined) queryClient.setQueryData(["/api/stats", filterMode, ...filterIds], ctx.prevStats);
-      if (ctx?.prevDash !== undefined) queryClient.setQueryData(["/api/dashboard-enhanced", filterMode, ...filterIds], ctx.prevDash);
+      if (ctx?.prevDash !== undefined) queryClient.setQueryData(dashKeyInUse, ctx.prevDash);
       if (String(e?.message) === STILL_SAVING) { stillSavingToast(); return; }
       toast({ title: "Failed to update task", variant: "destructive" });
     },
@@ -306,7 +311,7 @@ export function TasksPopup({ open, onClose, filterIds = [], filterMode = "everyo
       await queryClient.cancelQueries({ queryKey: ["/api/tasks", filterMode, ...filterIds] });
       const prev = queryClient.getQueryData<any[]>(["/api/tasks", filterMode, ...filterIds]);
       const prevStats = queryClient.getQueryData<any>(["/api/stats", filterMode, ...filterIds]);
-      const prevDash = queryClient.getQueryData<any>(["/api/dashboard-enhanced", filterMode, ...filterIds]);
+      const prevDash = queryClient.getQueryData<any>(dashKeyInUse);
       const removed = (prev || []).find(t => t.id === id);
       queryClient.setQueryData(["/api/tasks", filterMode, ...filterIds], (old: any[]) => (old || []).filter((t: any) => t.id !== id));
       // If the deleted task was open, drop the active-task count too
@@ -320,7 +325,7 @@ export function TasksPopup({ open, onClose, filterIds = [], filterMode = "everyo
     onError: (e: any, _v, ctx: any) => {
       if (ctx?.prev !== undefined) queryClient.setQueryData(["/api/tasks", filterMode, ...filterIds], ctx.prev);
       if (ctx?.prevStats !== undefined) queryClient.setQueryData(["/api/stats", filterMode, ...filterIds], ctx.prevStats);
-      if (ctx?.prevDash !== undefined) queryClient.setQueryData(["/api/dashboard-enhanced", filterMode, ...filterIds], ctx.prevDash);
+      if (ctx?.prevDash !== undefined) queryClient.setQueryData(dashKeyInUse, ctx.prevDash);
       if (String(e?.message) === STILL_SAVING) { stillSavingToast(); return; }
       toast({ title: "Failed to delete task", variant: "destructive" });
     },

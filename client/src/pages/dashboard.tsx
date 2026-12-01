@@ -108,6 +108,7 @@ import {
 } from "lucide-react";
 import { useShowTestData, toggleShowTestData } from "@/lib/showTestData";
 import { withTestDataParam, testDataKeyPart } from "@/lib/test-data-query";
+import { netWorthProfiles } from "@shared/test-holdings";
 import { devToolsEnabled } from "@/lib/dev-affordances";
 import { isTestEntity } from "@shared/test-data";
 import { formatMoney, formatMoneyCents, formatListDate } from "@/lib/format";
@@ -5188,14 +5189,17 @@ function useOwnershipTables(allProfiles: any[]): OwnershipTables {
 // "Everyone" reads as an aggregate view at a glance. Uses computeNetWorth (the
 // single source of truth) so it agrees with the per-profile cards + personal
 // dashboards to the dollar.
-function HouseholdHero({ allProfiles }: { allProfiles: any[] }) {
+export function HouseholdHero({ allProfiles }: { allProfiles: any[] }) {
   // Household total is unfiltered, so every share sums to 100% and the
   // ownership tables can't change the answer — but pass them anyway so this
   // hero and the per-person cards below run the exact same code path.
   const ownership = useOwnershipTables(allProfiles);
+  // The same test-data choice as the Money card's server snapshot (NW5): a
+  // test-patterned holding counts only when "show test data" is on.
+  const showTestData = useShowTestData();
   const { assets, liabilities, netWorth } = useMemo(
-    () => computeNetWorth(allProfiles || [], { mode: "everyone", selectedIds: [], ownership }),
-    [allProfiles, ownership],
+    () => computeNetWorth(netWorthProfiles(allProfiles, showTestData), { mode: "everyone", selectedIds: [], ownership }),
+    [allProfiles, ownership, showTestData],
   );
   const total = assets + liabilities;
   const assetPct = total > 0 ? Math.round((assets / total) * 100) : (assets > 0 ? 100 : 0);
@@ -5228,18 +5232,21 @@ function HouseholdHero({ allProfiles }: { allProfiles: any[] }) {
 // breakdown + each person's share of household net worth. Net worth per person
 // comes from the SINGLE source of truth (computeNetWorth). Clicking a card
 // switches scope to that profile's personal dashboard.
-function ProfileSummaryGrid({ allProfiles }: { allProfiles: any[] }) {
+export function ProfileSummaryGrid({ allProfiles }: { allProfiles: any[] }) {
   // BUG (QA 2026-07-25, "House: $250,000 in Finance but $500,000 in Assets"):
   // these per-person cards used to sum WHOLE asset/liability values, so a
   // 50/50 house counted $500k on both owners' cards while the Finance tab —
   // which reads the server's share-adjusted snapshot — showed $250k. Feeding
   // computeNetWorth the ownership tables makes both surfaces one calculation.
   const ownership = useOwnershipTables(allProfiles);
+  // NW5: the holdings the Money card counts, for the same test-data choice.
+  const showTestData = useShowTestData();
   const cards = useMemo(() => {
     const people = (allProfiles || []).filter((p: any) => p.type === "self" || p.type === "person" || p.type === "pet");
+    const counted = netWorthProfiles(allProfiles, showTestData);
     return people
       .map((p: any) => {
-        const nw = computeNetWorth(allProfiles, { mode: "selected", selectedIds: [p.id], ownership });
+        const nw = computeNetWorth(counted, { mode: "selected", selectedIds: [p.id], ownership });
         return {
           id: p.id,
           name: p.name || "Unnamed",
@@ -5252,7 +5259,7 @@ function ProfileSummaryGrid({ allProfiles }: { allProfiles: any[] }) {
         };
       })
       .sort((a: any, b: any) => b.netWorth - a.netWorth);
-  }, [allProfiles, ownership]);
+  }, [allProfiles, ownership, showTestData]);
 
   const totalPositiveNW = useMemo(() => cards.reduce((s: number, c: any) => s + Math.max(0, c.netWorth), 0), [cards]);
 

@@ -583,6 +583,7 @@ export default defineConfig({
       'tests/net-worth-test-data.dom.test.tsx',
       'tests/test-data-patterns.test.ts',
       'tests/net-worth-test-data-finance.dom.test.tsx',
+      'tests/net-worth-test-data-household.dom.test.tsx',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent
       // valuationMode always means auto; manual gathers nothing anywhere.

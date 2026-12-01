@@ -404,7 +404,10 @@ includeTestData })`, both `/api/dashboard-enhanced` and
 `/api/net-worth/history`; `financialSnapshot`). Every screen that reads the
 snapshot or the history asks with the user's preference and keys on it
 (`withTestDataParam` / `testDataKeyPart`, `client/src/lib/test-data-query.ts`);
-the hub tile reads through `netWorthView`. (2026-12-01: hub tile $175,000,
+the hub tile reads through `netWorthView`. A net worth computed on the client
+from the profile list (`computeNetWorth`: the Everyone dashboard's household
+hero and per-person cards) and chat's line take the same holdings through
+`netWorthProfiles` (`shared/test-holdings.ts`). (2026-12-01: hub tile $175,000,
 popup $0 over a $175k graph.) The popup's graph is drawn as served — no pin.
 Because the switch drops money by default, a test pattern is the exact shape
 a fixture or QA run WRITES, case included — never an ordinary word: "Smoke
@@ -418,7 +421,7 @@ test data.
 *Guards:* `tests/net-worth-history.test.ts`, `tests/net-worth-history-route.test.ts`,
 `tests/net-worth-history.dom.test.tsx`, `tests/net-worth-test-data.test.ts`,
 `tests/net-worth-test-data.dom.test.tsx`, `tests/net-worth-test-data-finance.dom.test.tsx`,
-`tests/test-data-patterns.test.ts`.
+`tests/net-worth-test-data-household.dom.test.tsx`, `tests/test-data-patterns.test.ts`.
 
 ## Liability rules (a debt reads the same everywhere, and a confirmed change is a stored change)
 

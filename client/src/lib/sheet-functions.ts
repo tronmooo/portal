@@ -20,6 +20,8 @@ import { BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { localTodayISO } from "@/lib/dates";
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest } from "@/lib/queryClient";
+import { useShowTestData } from "@/lib/showTestData";
+import { withTestDataParam } from "@/lib/test-data-query";
 
 // ── Snapshot shape ──
 type Snapshot = {
@@ -64,6 +66,8 @@ function pickLatestTrackerValue(tr: any): number | null {
 // Hook that loads the snapshot once (and refreshes every 60s) so formulas have data.
 export function useSheetSnapshot(enabled: boolean = true): Snapshot {
   const [snap, setSnap] = useState<Snapshot>(EMPTY);
+  // The dashboard's test-data choice (NW5), so a sheet's NETWORTH() is the tile's.
+  const showTestData = useShowTestData();
 
   useEffect(() => {
     if (!enabled) return;
@@ -72,7 +76,7 @@ export function useSheetSnapshot(enabled: boolean = true): Snapshot {
     const load = async () => {
       try {
         const [enhRes, budRes, trkRes, incRes, goalRes] = await Promise.all([
-          apiRequest("GET", "/api/dashboard-enhanced").then(r => r.json()).catch(() => null),
+          apiRequest("GET", withTestDataParam("/api/dashboard-enhanced", showTestData)).then(r => r.json()).catch(() => null),
           apiRequest("GET", "/api/budgets").then(r => r.json()).catch(() => []),
           apiRequest("GET", "/api/trackers").then(r => r.json()).catch(() => []),
           apiRequest("GET", "/api/incomes").then(r => r.json()).catch(() => []),
@@ -128,7 +132,7 @@ export function useSheetSnapshot(enabled: boolean = true): Snapshot {
     load();
     const id = setInterval(load, 60_000);
     return () => { cancelled = true; clearInterval(id); };
-  }, [enabled]);
+  }, [enabled, showTestData]);
 
   return snap;
 }

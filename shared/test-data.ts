@@ -51,7 +51,8 @@ const TEST_PATTERNS: RegExp[] = [
   /^Internet bill_QA$/,           // the one "_QA"-suffixed row seen — never "Router_QA"
   /^Buy printer paper QA\d{3,}$/, // "Buy printer paper QA778" — never "Canon PIXMA QA123"
   /^Test QA Task\b/,              // "Test QA Task"
-  /^Test (?:Habit|Laptop|Expense) QA$/, // "Test Habit QA" — never "Test Kitchen QA"
+  // "Test Habit QA", "Test Child QA" (a QA person, 2026-08-20) — never "Test Kitchen QA"
+  /^Test (?:Habit|Laptop|Expense|Child) QA$/,
 ];
 
 /**
