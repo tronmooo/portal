@@ -27,7 +27,7 @@ export interface ActivityInput {
 
 /** How long a request waits for its log row before answering anyway. */
 const LOG_WAIT_MS = 1500;
-const clip = (v: unknown, n: number) => { const s = loggableText(redactMcpTokens(String(v ?? ""))); return s.length > n ? `${s.slice(0, n)}…` : s; };
+const clip = (v: unknown, n: number) => { const s = redactMcpTokens(String(v ?? "")); return s.length > n ? `${loggableText(s.slice(0, n))}…` : loggableText(s); };
 
 /**
  * Append one entry. Never throws and never makes the call it describes fail;

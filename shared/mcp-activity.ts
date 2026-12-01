@@ -76,8 +76,9 @@ export function summarizeArgs(args: unknown): Record<string, string> {
     if (typeof v === "string") text = LONG_TEXT_KEY.test(k) && v.length > 60 ? `${v.slice(0, 40)}… (${v.length} characters)` : v;
     else if (typeof v === "number" || typeof v === "boolean") text = String(v);
     else { try { text = JSON.stringify(v).replace(/\\u00[01][0-9a-f]/gi, ""); } catch { text = "[…]"; } }
-    text = loggableText(text);
-    out[loggableText(k).slice(0, 40) || "(key)"] = text.length > ARG_VALUE_MAX ? `${text.slice(0, ARG_VALUE_MAX)}…` : text;
+    // Cut first, clean after: a cut can split an emoji's surrogate pair, and
+    // half a pair is refused by the database like any other malformed text.
+    out[loggableText(k.slice(0, 40)) || "(key)"] = text.length > ARG_VALUE_MAX ? `${loggableText(text.slice(0, ARG_VALUE_MAX))}…` : loggableText(text);
   }
   return out;
 }

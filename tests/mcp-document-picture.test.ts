@@ -187,6 +187,9 @@ describe("the activity log holds a call whatever its arguments carry", () => {
     expect(out.profileName).toBe("xy");
     expect(Object.keys(out)).toContain("k");
     expect(loggableText("a\u0000b\u0007c\nd")).toBe("abc\nd");
+    // A cut through an emoji leaves no half pair behind.
+    const cut = summarizeArgs({ zz: "x" + "😀".repeat(400) }).zz;
+    expect((cut as any).isWellFormed()).toBe(true);
   });
 
   it("the call is in the connection's activity", async () => {
