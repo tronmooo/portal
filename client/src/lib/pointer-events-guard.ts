@@ -98,6 +98,9 @@ export function installPointerEventsGuard(doc: Document = document): () => void 
   doc.addEventListener("pointerdown", onPress, true);
   doc.addEventListener("touchstart", onPress, { capture: true, passive: true });
 
+  // A cheap once-a-second check (one style read; it acts only while the style
+  // is stuck and no overlay is open). It runs for the app's lifetime and is
+  // removed by the returned cleanup.
   const poll = win.setInterval(() => { if (stuck()) clearStuckBodyPointerEvents(doc); }, GUARD_POLL_MS);
 
   return () => {

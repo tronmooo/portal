@@ -1340,11 +1340,11 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
   // (integrity run, ui-planning.event, 2026-11-28). A press that arrives
   // within a double-click's span of a close belongs to that button.
   const formClosedAt = useRef(0);
-  // A dialog opened from the options menu opens once the menu has closed.
-  // Opened in the same tap, the menu's modal layer and the dialog's overlap,
-  // and Radix's one saved copy of <body>'s pointer-events can come back as
-  // "none" after the dialog closes: every tap on the app was dead (isolated
-  // CI, 2026-12-01, phone: "Add event", then Cancel). The global net is
+  // A dialog opened from the options menu opens once the menu has closed — a
+  // precaution, so the menu's modal layer and the dialog's never overlap. The
+  // trigger of the dead-tap state seen once in isolated CI (2026-12-01, phone:
+  // "Add event", then Cancel; <body> kept pointer-events "none" with nothing
+  // open) was NOT reproduced; the guarantee of recovery is the global guard,
   // lib/pointer-events-guard.ts.
   const openAfterMenu = (open: () => void) => { window.setTimeout(open, 0); };
   const pressFollowsClose = () => Date.now() - formClosedAt.current < GRID_PRESS_AFTER_CLOSE_MS;
