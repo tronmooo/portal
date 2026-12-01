@@ -6220,6 +6220,7 @@ export class SupabaseStorage implements IStorage {
       nextDueDate = currentBillDueDate(
         nextDueDate === readDueDate(f) ? f : { ...f, dueDate: nextDueDate },
         getUserToday(this._timezone),
+        (p as any).createdAt ?? (p as any).created_at,
       );
     }
     // A rescheduled occurrence is due on the day it was moved to (D221).

@@ -228,7 +228,7 @@ function dayInMonth(ym: string, day: number): string {
  * and the answer for a recorded occurrence is null.
  */
 export function autopayDueOccurrence(
-  liability: { fields?: Record<string, any> | null; type_key?: string | null; typeKey?: string | null },
+  liability: { fields?: Record<string, any> | null; type_key?: string | null; typeKey?: string | null; createdAt?: string | null; created_at?: string | null },
   todayISO: string,
 ): AutopayDue | null {
   const f = liability.fields || {};
@@ -262,7 +262,7 @@ export function autopayDueOccurrence(
     // Auto Pay is responsible for. A cycle that came due before the switch
     // stays the user's to settle (it still shows overdue), but it must not
     // stall every cycle after it.
-    let key = currentBillDueDate(f, today);
+    let key = currentBillDueDate(f, today, liability.createdAt ?? liability.created_at);
     const frequency = f.frequency ?? f.billingFrequency;
     if (isOneTimeFrequency(frequency)) return eligible(key);
     const rule = billRecurrenceRule(frequency);
