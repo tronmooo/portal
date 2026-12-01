@@ -303,7 +303,7 @@ scenario({
 
 // ── bankLedger — connected bank rows (seeded; isolated stack only) ──────────
 
-interface Bank {
+export interface Bank {
   conn: any; checking: any; savings: any;
   groceries: any; coffee: any; pay: any; out: any; inn: any; link: any;
   G: number; C: number; P: number; X: number; BAL_C: number; BAL_S: number;
@@ -311,7 +311,7 @@ interface Bank {
 }
 
 /** One connection, two accounts, five transactions this month and one detected transfer — as a bank sync stores them. */
-async function seedBank(ctx: Ctx): Promise<Bank> {
+export async function seedBank(ctx: Ctx): Promise<Bank> {
   const u = SMOKE_USER_ID, t = ctx.tag;
   ctx.cleanup(async () => {
     await dbWrite("DELETE", `financial_accounts?stripe_financial_connections_account_id=like.${enc(t)}*&${mine}`); // transactions, overrides and links cascade
@@ -337,9 +337,9 @@ async function seedBank(ctx: Ctx): Promise<Bank> {
   return { conn, checking, savings, groceries, coffee, pay, out, inn, link, G, C, P, X, BAL_C, BAL_S, from, to, scope: `startDate=${from}&endDate=${to}&accountIds=${checking.id},${savings.id}` };
 }
 
-const usd = (m: any) => Number(m?.usd ?? 0);
+export const usd = (m: any) => Number(m?.usd ?? 0);
 /** The month's connected figures, scoped to the seeded accounts. Amounts are in cents. */
-async function ledger(ctx: Ctx, b: Bank) {
+export async function ledger(ctx: Ctx, b: Bank) {
   const cash = must(await ctx.api("GET", `/finance/cashflow?${b.scope}`), "cashflow");
   const spend = must(await ctx.api("GET", `/finance/spending?${b.scope}`), "spending");
   const inc = must(await ctx.api("GET", `/finance/income?${b.scope}`), "income");
