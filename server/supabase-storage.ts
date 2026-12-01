@@ -97,7 +97,7 @@ import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/leg
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
 import { trackerIdentityKey } from "../shared/tracker-identity";
 import { seriesFromEvents, seriesFromIncomes } from "../shared/calendar-adapters";
-import { reconstructNetWorthBaseline, acquisitionDateOf, type BaselineItem } from "../shared/net-worth-change";
+import { reconstructNetWorthBaseline, acquisitionDateOf, previousMonthEnd, type BaselineItem } from "../shared/net-worth-change";
 import { rulesFromAll, seriesFromDateRules, daysBetweenISO, normalizeEntityDateFields, EXPIRY_RULE_TYPES, isDocumentAttentionRule, documentExpirationDate } from "../shared/date-rules";
 import { deleteProfileFields, mergeFieldWrite } from "../shared/profile-field-identity";
 import { generateSeriesOccurrences } from "../shared/calendar-occurrences";
@@ -8658,17 +8658,21 @@ export class SupabaseStorage implements IStorage {
     }
     liabilityBreakdown.sort((a, b) => b.value - a.value);
 
-    // The 30-day net-worth baseline every "this month" caption measures
-    // against (shared/net-worth-change). The stored snapshot row is corrected
-    // for items entered after it was written; with no row that old the items'
-    // own values at the cutoff are used. QA 2026-09-18 F-10: the snapshot
-    // table was two days old and half-populated, so a $1.6M household read
-    // "↑ $1,488,253 this month".
+    // The month-end net-worth baseline every "this month" caption measures
+    // against (shared/net-worth-change): the last snapshot row before the 1st
+    // of this month — never a rolling 30-days-ago row, which made whatever one
+    // day's valuation said the baseline. The row is corrected for items
+    // entered after it was written (net of what it counted that has since been
+    // deleted, so a re-entered house is not counted twice); with no row that
+    // old the items' own values at the month end are used. QA 2026-09-18
+    // F-10: the snapshot table was two days old and half-populated, so a
+    // $1.6M household read "↑ $1,488,253 this month". 2026-11-30: re-created
+    // records on top of a row that held them read "▼75.0% this month".
     const netWorthBaseline = await (async () => {
       try {
-        const cutoff = tzAddDays(today, -30);
+        const cutoff = previousMonthEnd(today);
         const [storedRows, histories] = await Promise.all([
-          this.getNetWorthHistory(noFilterBreak ? undefined : fpIds, 60).catch(() => [] as Array<{ snapshotDate: string; netWorth: number }>),
+          this.getNetWorthHistory(noFilterBreak ? undefined : fpIds, 75).catch(() => [] as Array<{ snapshotDate: string; netWorth: number; assetsTotal?: number; liabilitiesTotal?: number }>),
           this.listAssetValuationHistories().catch(() => ({} as Record<string, Array<{ valuedAt: string; value: number | null }>>)),
         ]);
         const onOrBefore = storedRows.filter(r => String(r.snapshotDate).slice(0, 10) <= cutoff)
