@@ -134,6 +134,7 @@ export function makeFakeStorage(db: FakeDb) {
     getPreference: async (key: string) => (db.preferences ||= {})[key] ?? null,
     getPreferenceStrict: async (key: string) => { if (db.failPreferenceReads) throw new Error("preferences read failed"); return (db.preferences ||= {})[key] ?? null; },
     setPreference: async (key: string, value: string) => { (db.preferences ||= {})[key] = value; },
+    deletePreference: async (key: string) => { delete (db.preferences ||= {})[key]; },
     getDetailDefinitions: async () => parseDefinitions((db.preferences ||= {})[DETAIL_DEFS_PREF] ?? null),
     saveDetailDefinitions: async (defs: any[]) => { (db.preferences ||= {})[DETAIL_DEFS_PREF] = JSON.stringify(defs); },
     getRecordDetails: async (t: string, rid: string) => parseRecordDetails((db.preferences ||= {})[recordDetailsKey(t, rid)] ?? null),
@@ -290,6 +291,12 @@ export function makeFakeStorage(db: FakeDb) {
       const row = { id: rid, ...rest };
       db.incomes.push(row);
       return row;
+    },
+    updateIncome: async (rid: string, patch: any) => {
+      const row = db.incomes.find(i => i.id === rid);
+      if (!row) return undefined;
+      Object.assign(row, patch);
+      return { ...row };
     },
 
     getObligations: async () => db.obligations,

@@ -481,6 +481,14 @@ const ENTRY_APPEND_TOOLS = new Set([
   "append_journal_entry",
 ]);
 
+/**
+ * An expense is money that moved (I14): "Two coffees, $5 each" is two
+ * "Coffee" expenses in one turn, never one plus a refusal. Exempt from the
+ * one-record-per-turn guard only — a replay of an EARLIER message's expense
+ * is still refused (isStaleReplayCall).
+ */
+const TRANSACTION_CREATE_TOOLS = new Set(["create_expense"]);
+
 /** Does this tool append an entry (a log, a dose, a payment) rather than create a record? */
 export function isEntryAppendTool(toolName: string): boolean {
   return ENTRY_APPEND_TOOLS.has(toolName);
@@ -504,7 +512,7 @@ export function findDuplicateCreateInTurn(
   priorCreates: TurnCreate[],
 ): TurnCreate | null {
   if (toolOperation(toolName) !== "create") return null;
-  if (ENTRY_APPEND_TOOLS.has(toolName)) return null;
+  if (ENTRY_APPEND_TOOLS.has(toolName) || TRANSACTION_CREATE_TOOLS.has(toolName)) return null;
   const entity = TOOL_INTENT_ENTITY[toolName];
   if (!entity) return null;
   const key = createNameKey(toolTargetLabel(input));
@@ -519,7 +527,7 @@ export function findDuplicateCreateInTurn(
 
 export function recordTurnCreate(toolName: string, input: Record<string, any> | undefined | null): TurnCreate | null {
   if (toolOperation(toolName) !== "create") return null;
-  if (ENTRY_APPEND_TOOLS.has(toolName)) return null;
+  if (ENTRY_APPEND_TOOLS.has(toolName) || TRANSACTION_CREATE_TOOLS.has(toolName)) return null;
   const entity = TOOL_INTENT_ENTITY[toolName];
   const key = createNameKey(toolTargetLabel(input));
   if (!entity || !key) return null;

@@ -52,6 +52,7 @@ scenario({
       if ("date" in valid) cases.push(
         ["Feb 30", { ...valid, date: "2026-02-30" }], ["month 13", { ...valid, date: "2026-13-01" }],
         ["a date in words", { ...valid, date: "next tuesday" }], ["day zero", { ...valid, date: "2026-11-00" }],
+        ["an impossible time", { ...valid, date: `${ctx.today}T25:99:00Z` }],
       );
       if ("target" in valid) cases.push(["target \"lots\"", { ...valid, target: "lots" }]);
       const statuses: string[] = [];

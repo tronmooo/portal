@@ -33,12 +33,6 @@ export const KNOWN: Known[] = [
     evidence: "shared/ai-tool-routing.ts findDuplicateCreateInTurn; not observed failing in the chat check",
   },
   {
-    kind: "discrepancy",
-    title: "Chat sometimes asks before a delete the person asked for directly",
-    detail: "The chat's instructions say a direct \"delete X\" counts as confirmation. About one delete in six still came back as \"…Shall I go ahead?\" (a tracker entry, a budget). Nothing is lost and a \"yes\" completes it; the chat scenarios answer once and hold the result to the same database check.",
-    evidence: "chat.habits-goals-trackers and chat.money-records, preview 143d076, 2026-11-27 (replies recorded in test-results)",
-  },
-  {
     kind: "question",
     title: "OPEN — chat: a budget for a category outside the fixed list is filed somewhere different each time",
     detail: "\"Set a budget of $90 for gifts\" was saved under Shopping; \"raise my gifts budget to $120\" then made a General budget of $120; \"delete my gifts budget\" deleted General. The budget tools tell the model the category MUST be one of the screens' categories (EXPENSE_CATEGORIES — since 2026-11-28 the same list the Budget popup offers, so \"travel\" is kept as travel; it used to be filed as transport), so for anything OFF that list it picks one, and not the same one twice — and a delete then acts on the guess, which could remove a real General budget. The API itself keeps an unknown name as its own budget. Not changed: whether an unlisted category should be refused, asked about, mapped by a fixed table or allowed as its own budget is a product decision.",
@@ -55,18 +49,6 @@ export const KNOWN: Known[] = [
     title: "Another device's reads can be up to about two seconds behind a write",
     detail: "The server's response cache is keyed by a data version each instance memoizes for ~2 s. The device that made the write carries the new version in its next requests and always reads fresh (0 stale of 384 reads, production, 2026-11-27). A different device, which has no such token, can be answered from the pre-write cache for up to ~2 s (17 of 64 dashboard-bootstrap reads immediately after a write).",
     evidence: "production probe, 2026-11-27 (server/routes.ts VERSION_MEMO_MS)",
-  },
-  {
-    kind: "gap",
-    title: "An emptied version history leaves an empty preferences row",
-    detail: "Deleting a note, journal entry or document empties its versions (the text is gone) but the row versions:<kind>:<id> stays with the value \"[]\". No text is kept; one small row per deleted record is.",
-    evidence: "records.journal-notes; server/content-versions.ts forgetVersions",
-  },
-  {
-    kind: "gap",
-    title: "An income date given as a timestamp is accepted for its day, even when the time is not a real time",
-    detail: "POST /api/incomes with date \"2026-11-27T25:99:00Z\" is stored as 2026-11-27. The day is valid and is what is kept; the junk after it is ignored rather than refused.",
-    evidence: "first integrity run on production, 2026-11-27 (hardening.refused-input-writes-nothing)",
   },
   {
     kind: "gap",

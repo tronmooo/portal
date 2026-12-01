@@ -9201,6 +9201,11 @@ export class SupabaseStorage implements IStorage {
     }
   }
 
+  async deletePreference(key: string): Promise<void> {
+    const { error } = await this.supabase.from("preferences").delete().eq("user_id", this.userId).eq("key", key);
+    if (error) throw error;
+  }
+
   // ============================================================
   // BUDGETS (stored in preferences table as JSON)
   // ============================================================

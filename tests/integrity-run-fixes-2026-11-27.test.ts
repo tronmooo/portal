@@ -127,6 +127,26 @@ describe("inputs the create routes used to take", () => {
     expect(ok.data.amount).toBe(1200.5);
   });
 
+  it("an income dated with an impossible time is refused with the reason; a real timestamp keeps its day", async () => {
+    const before = h.db.incomes.length;
+    for (const date of ["2026-11-27T25:99:00Z", "2026-11-27T12:60", "2026-11-27Tnoon", "2026-11-27T"]) {
+      const r = await h.api("POST", "/api/incomes", { description: "Pay", amount: 10, category: "salary", date });
+      expect(r.status, date).toBe(400);
+      expect(r.data.error, date).toMatch(/not a real time/);
+    }
+    expect(h.db.incomes).toHaveLength(before);
+    const ok = await h.api("POST", "/api/incomes", { description: "Pay", amount: 10, category: "salary", date: "2026-11-27T23:59:59.000Z" });
+    expect(ok.status).toBe(201);
+    expect(ok.data.date).toBe("2026-11-27");
+    // the same rule on an edit
+    const bad = await h.api("PATCH", `/api/incomes/${ok.data.id}`, { date: "2026-11-28T25:99:00Z" });
+    expect(bad.status).toBe(400);
+    expect(bad.data.error).toMatch(/not a real time/);
+    const good = await h.api("PATCH", `/api/incomes/${ok.data.id}`, { date: "2026-11-28T08:15:00+02:00" });
+    expect(good.status).toBe(200);
+    expect(good.data.date).toBe("2026-11-28");
+  });
+
   it("a note's title is text: an object is not saved as \"[object Object]\"", () => {
     const src = read("server/routes.ts");
     const at = src.indexOf('app.post("/api/notes"');
