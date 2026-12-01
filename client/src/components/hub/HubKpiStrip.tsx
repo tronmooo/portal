@@ -12,6 +12,7 @@
 // /api/trackers (not bootstrap-seeded): the HEALTH chip shows "—" until it
 // lands, and its key/URL match the trackers page exactly so the cache is
 // shared with the Trackers tab.
+import { monthCashFlow } from "@shared/month-cash-flow";
 import { sumMonthIncomeNow } from "@shared/obligation-windows";
 import { BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { useState, useMemo, useRef, useCallback, useEffect, lazy, Suspense } from "react";
@@ -19,6 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 // hashNavigate handles query-carrying targets ("/linked?tab=documents") correctly
 // under hash routing (see HubShell.tsx note).
 import { hashNavigate } from "@/lib/hashNavigate";
+import { openTasksPage } from "@/lib/open-tasks";
 import { apiRequest } from "@/lib/queryClient";
 import { useProfileScope } from "@/hooks/useProfileScope";
 import { useOverflowX } from "@/hooks/useOverflowX";
@@ -53,7 +55,6 @@ const NetWorthPopup = lazyPopup(() => import("@/components/dashboard/HeroKPIPopu
 // One data type = one UI (2026-08-13): cash flow opens the canonical waterfall
 // (finance/CashFlowView), the same interface Executive and Finance open.
 const CashFlowPopup = lazyPopup(() => import("@/components/finance/CashFlowView"), m => m.CashFlowView, "/dashboard/finance");
-const TasksPopup = lazyPopup(() => import("@/components/dashboard/TaskHabitPopups"), m => m.TasksPopup, "/dashboard/tasks");
 const HabitsPopup = lazyPopup(() => import("@/components/dashboard/TaskHabitPopups"), m => m.HabitsPopup, "/dashboard/habits");
 // DOCS EXP opened the Documents tab instead of a popup — the one number on the
 // strip you could not read (user report 2026-09-04: "there is no pop up here …
@@ -120,7 +121,7 @@ function StatChip({ label, value, icon, accent, tone, sub, subTone, onClick, tes
 
 export function HubKpiStrip() {
   const navigate = hashNavigate;
-  const [popup, setPopup] = useState<"networth" | "cashflow" | "tasks" | "habits" | "docs" | null>(null);
+  const [popup, setPopup] = useState<"networth" | "cashflow" | "habits" | "docs" | null>(null);
   const scope = useProfileScope();
   const mode = scope.mode;
   const ids = scope.selectedIds;
@@ -149,7 +150,7 @@ export function HubKpiStrip() {
   // late" while the card said "8 Remaining · 4 Overdue"; the chip read
   // /api/stats + /api/dashboard-enhanced, two older snapshots, and stayed
   // wrong through two reloads). Key shape ["/api/tasks", mode, ...ids] is
-  // what ExecutiveBriefing/TasksPopup use, so one invalidation refreshes all.
+  // what ExecutiveBriefing and the Tasks page use, so one invalidation refreshes all.
   const { data: tasksRaw } = useQuery<any[]>({
     queryKey: ["/api/tasks", mode, ...ids],
     queryFn: () => apiRequest("GET", `/api/tasks${param}`).then(r => r.json()),
@@ -190,8 +191,9 @@ export function HubKpiStrip() {
     ? Number(snap.monthlyIncome) || 0
     : sumMonthIncomeNow(incomes, null, BROWSER_TIMEZONE);
   const monthlySpend = snap?.totalMonthlySpend ?? stats?.monthlySpend;
+  // The month's expected income against its whole outflow (shared/month-cash-flow).
   const cashFlow = monthlySpend != null
-    ? monthlyIncome - (monthlySpend + Number(snap?.unpaidBillsThisMonth ?? snap?.monthlyObligationTotal ?? 0))
+    ? (snap ? monthCashFlow(snap).net : monthlyIncome - monthlySpend)
     : null;
 
   // WELLNESS — the SAME score the Wellness tab shows, computed by the same
@@ -371,7 +373,7 @@ export function HubKpiStrip() {
         value={tasksDue == null ? "—" : String(tasksDue)}
         sub={tasksLate > 0 ? `${tasksLate} late` : undefined}
         subTone="neg"
-        onClick={() => setPopup("tasks")}
+        onClick={() => openTasksPage()}
         testId="hub-kpi-tasks"
       />
       <StatChip
@@ -390,7 +392,6 @@ export function HubKpiStrip() {
       <Suspense fallback={null}>
         {popup === "networth" && <NetWorthPopup open onOpenChange={(o: boolean) => !o && setPopup(null)} filterMode={mode} filterIds={ids} />}
         {popup === "cashflow" && <CashFlowPopup open onOpenChange={(o: boolean) => !o && setPopup(null)} filterMode={mode} filterIds={ids} />}
-        {popup === "tasks" && <TasksPopup open onClose={() => setPopup(null)} filterMode={mode} filterIds={ids} />}
         {popup === "habits" && <HabitsPopup open onClose={() => setPopup(null)} filterMode={mode} filterIds={ids} />}
         {/* Pass the RAW rows: the popup applies the same snooze filter and
             grouping itself, and its dismiss action needs every rule id a card

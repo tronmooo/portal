@@ -18,6 +18,9 @@ import { formatMoney, formatListDate } from "@/lib/format";
 import { parseHighlight, stripHighlight, HIGHLIGHT_MS } from "@shared/record-highlight";
 import { EmptyState } from "@/components/ui/empty-state";
 import { resolveAssetValue } from "@shared/asset-value";
+import { incomeStatus, annualSalaryOf } from "@shared/income-status";
+import { monthCashFlow } from "@shared/month-cash-flow";
+import { incomeScheduleLabel, nextIncomePayDay } from "@shared/income-sources";
 import { toMonthlyAmount, sumMonthIncomeToDateNow, canonicalIncomeFrequency, latePaychecks, reconcileExpectedPaychecks, paycheckStatus } from "@shared/obligation-windows";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { dateInputState, isCommittableDay, UNFINISHED_DATE_MESSAGE } from "@/lib/date-input";
@@ -48,7 +51,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { DollarSign, TrendingUp, ShoppingCart, ArrowLeft, Plus, Filter, AlertCircle, Pencil, Trash2, Check, Wallet, Landmark, BarChart3, Loader2, Repeat, ChevronDown, ChevronRight, Search, ArrowUpDown, X, CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { isNetWorthLiabilityProfile, resolveLiabilityBalance } from "@shared/asset-value";
 import { isAmortizable } from "@shared/liability-types";
 import { resolveAnnualRate } from "@shared/liability-calc";
@@ -156,6 +159,7 @@ function ExpandableRow({
 }
 
 export default function FinancePage() {
+  const [, navigate] = useLocation();
   useEffect(() => { document.title = "Finance — Portol"; }, []);
   const { toast } = useToast();
   // Hub consolidation (2026-07): shell owns back-nav + profile switcher.
@@ -1378,9 +1382,12 @@ export default function FinancePage() {
           canonicalIncomeFrequency(i?.frequency) === "once" && String(i?.date || "").slice(0, 7) === ymNowTop && String(i?.date || "").slice(0, 10) <= todayLocalISO ? sum + (Number(i?.amount) || 0) : sum, 0);
         const spendMtd = Number(snap.totalMonthlySpend || 0);
         const billsStillOwed = Number(snap.unpaidBillsThisMonth ?? snap.monthlyObligationTotal ?? 0) || 0;
-        const cashOut = spendMtd + billsStillOwed;
-        // ONE savings-rate definition (shared/expense-ledger): (income − spend) / income.
-        const savingsRate = savingsRatePct(monthlyIncome, spendMtd);
+        // The month's cash flow, savings rate and income — ONE definition for
+        // every surface (shared/month-cash-flow): the month's expected income
+        // against what was spent plus the bills still due.
+        const cf = monthCashFlow(snap);
+        const cashOut = cf.out;
+        const savingsRate = cf.savingsRatePct;
 
         // Budgets: limit from /api/budgets, spent from snapshot.spendByCategory.
         const spendByCat: Record<string, number> = snap.spendByCategory || {};
@@ -1437,15 +1444,14 @@ export default function FinancePage() {
             nwInsufficient={nwInsufficient}
             nwChangeFailed={nwChangeFailed}
             nwSeries={nwSeries}
-            cashIn={monthlyIncome}
+            cashIn={cf.expectedIn}
             cashOut={cashOut}
             spendMtd={spendMtd}
             spendTrendPct={typeof snap.spendTrend === "number" ? snap.spendTrend : null}
-            incomeMtd={monthlyIncome}
-            incomeParts={snap.recurringIncome != null && snap.receivedPaycheckIncome != null
-              ? `recurring ${formatMoney(Math.max(0, Number(snap.recurringIncome) - oneTimeIncomeNow))} · one-time ${formatMoney(oneTimeIncomeNow)} · paychecks ${formatMoney(Number(snap.receivedPaycheckIncome))}`
-                + (projectedIncome != null && projectedIncome > monthlyIncome + 0.5 ? ` · ${formatMoney(projectedIncome)} expected by month end` : "")
-              : undefined}
+            incomeMtd={cf.expectedIn}
+            savingsRatePct={savingsRate}
+            incomeParts={`${formatMoney(cf.receivedIn)} received${cf.stillExpectedIn > 0.5 ? ` · ${formatMoney(cf.stillExpectedIn)} still expected` : ""}`
+              + (oneTimeIncomeNow > 0 ? ` · one-time ${formatMoney(oneTimeIncomeNow)}` : "")}
             budgets={budgetRows}
             budgetsStatus={budgetData != null ? "ready" : budgetsFailed ? "error" : budgetsLoading ? "loading" : "ready"}
             onRetryBudgets={() => { void refetchBudgets(); }}
@@ -1487,6 +1493,8 @@ export default function FinancePage() {
         // The popups plot the same OUT the cards do — bills still owed, not the
         // monthly-equivalent of bills already paid (see the Money overview).
         const recurringOut = Number(snap.unpaidBillsThisMonth ?? snap.monthlyObligationTotal ?? 0) || 0;
+        // ONE month cash flow for every popup (shared/month-cash-flow).
+        const cfP = monthCashFlow(snap);
         const spendByCat: Record<string, number> = snap.spendByCategory || {};
         const monthLabel = new Date().toLocaleDateString("en-US", { month: "short", timeZone: BROWSER_TIMEZONE }).toUpperCase();
         const ymNow = new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE }).slice(0, 7);
@@ -1499,9 +1507,10 @@ export default function FinancePage() {
         return (
           <>
             <NetWorthPopup open={financePopup === "networth"} onOpenChange={closer} filterMode={fc} filterIds={filterIds} />
-            <BudgetPopup open={financePopup === "budget"} onOpenChange={closer} filterMode={fc} filterIds={filterIds} monthlyIncome={monthlyIncome} />
+            <BudgetPopup open={financePopup === "budget"} onOpenChange={closer} filterMode={fc} filterIds={filterIds} monthlyIncome={cfP.expectedIn} />
             <CashFlowWaterfallPopup open={financePopup === "cashflow"} onOpenChange={closer}
               monthLabel={monthLabel} cashIn={monthlyIncome} spendMtd={spendMtd} recurringOut={recurringOut}
+              expectedIn={cfP.expectedIn}
               debtPrincipalPaid={Number((snap as any).debtPrincipalPaidThisMonth) || 0}
               incomes={incomes || []} spendByCategory={spendByCat} />
             <SpendPopup open={financePopup === "spend"} onOpenChange={closer}
@@ -1509,16 +1518,16 @@ export default function FinancePage() {
               spendTrendPct={typeof snap.spendTrend === "number" ? snap.spendTrend : null}
               spendByCategory={spendByCat} monthExpenses={monthExpenses} />
             <IncomePopup open={financePopup === "income"} onOpenChange={closer}
-              incomes={incomes || []} paychecks={paychecks || []} monthlyIncome={monthlyIncome} ym={ymNow}
+              incomes={incomes || []} paychecks={paychecks || []} monthlyIncome={cfP.expectedIn} receivedIncome={cfP.receivedIn} ym={ymNow}
               onEditIncome={(inc) => { setFinancePopup(null); setEditingIncome(inc); }}
               onDeleteIncome={(inc) => { setFinancePopup(null); setIncomeToDelete(inc); }}
               onDeletePaycheck={(pc) => { setFinancePopup(null); setPaycheckToDelete(pc); }} />
             <BillsDuePopup open={financePopup === "bills"} onOpenChange={closer}
               timeline={readBillsTimeline(snap)} />
             <SavingsRatePopup open={financePopup === "savings"} onOpenChange={closer}
-              incomeMtd={monthlyIncome} spendMtd={spendMtd} />
+              incomeMtd={cfP.expectedIn} spendMtd={cfP.out} />
             <CashFlowOverviewPopup open={financePopup === "overview"} onOpenChange={closer}
-              cashIn={monthlyIncome} cashOut={spendMtd + recurringOut}
+              cashIn={cfP.expectedIn} cashOut={cfP.out}
               cashTrend={cashTrend} monthLabel={monthLabel} />
           </>
         );
@@ -2178,14 +2187,17 @@ export default function FinancePage() {
                 summary={
                   <>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium truncate">{inc.description}</p>
+                      <p className="text-xs font-medium truncate">{inc.description}
+                        {incomeStatus(inc, localTodayISO()) !== "active" && (
+                          <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold capitalize text-muted-foreground" data-testid={`income-status-${inc.id}`}>{incomeStatus(inc, localTodayISO())}</span>
+                        )}</p>
                       <p className="text-[11px] text-muted-foreground">
                         {/* Say which kind it is; "monthly" and "once" alone read as
                             the same list, which is how a one-off bonus and a salary
                             looked interchangeable. */}
                         {canonicalIncomeFrequency(inc.frequency) === "once"
                           ? `One-time${inc.date ? ` · ${formatLocalDate(inc.date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
-                          : `Recurring · ${String(inc.frequency || 'monthly')}${inc.date ? ` · from ${formatLocalDate(inc.date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`}
+                          : `${incomeScheduleLabel(inc.frequency)}${annualSalaryOf(inc) ? ` · ${formatMoney(annualSalaryOf(inc)!)}/yr` : ''}${(() => { const n = incomeStatus(inc, localTodayISO()) === "active" ? nextIncomePayDay(inc, localTodayISO()) : null; return n ? ` · next ${formatLocalDate(n, { month: 'short', day: 'numeric' })}` : ''; })()}`}
                       </p>
                     </div>
                     <span className="text-xs font-bold tabular-nums">{formatMoney(Number(inc.amount || 0))}</span>
@@ -2199,6 +2211,7 @@ export default function FinancePage() {
                       {inc.date && <span className="text-muted-foreground">{formatLocalDate(inc.date, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}</span>}
                     </div>
                     <div className="flex items-center gap-2">
+                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={stopProp(() => navigate(`/finance/income/${inc.id}`))} data-testid={`btn-open-income-${inc.id}`}>Open</Button>
                       <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={stopProp(() => setEditingIncome(inc))} data-testid={`btn-edit-income-${inc.id}`}><Pencil className="h-3 w-3" /> Edit</Button>
                       <Button variant="outline" size="sm" className="h-7 text-xs gap-1 text-destructive" disabled={deleteIncomeMut.isPending} onClick={stopProp(() => setIncomeToDelete(inc))} data-testid={`btn-delete-income-${inc.id}`}>
                         {deleteIncomeMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />} Delete

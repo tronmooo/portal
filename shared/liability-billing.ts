@@ -511,3 +511,81 @@ const MONTH_NAMES = [
   "january", "february", "march", "april", "may", "june",
   "july", "august", "september", "october", "november", "december",
 ];
+
+// ─── Variable bills: what an unrecorded month is expected to cost ────────────
+//
+// Owner, 2026-12-01: "Variable liabilities should support estimated amounts,
+// actual billed amounts, historical averages, and upcoming payment
+// projections"; "My electricity bill varies between $80 and $150 per month."
+//
+// A VARIABLE bill's month with nothing of its own (no estimate, no actual, no
+// charge) used to cost the definition's single amount forever. Its expected
+// cost is now, in order:
+//   1. the average of its last VARIABLE_HISTORY_PERIODS real bills — an
+//      actual amount the person or a document recorded; a payment Auto Pay
+//      ASSUMED (A2) is not evidence of what the bill was;
+//   2. the middle of the range the person stated (`amountLow`–`amountHigh`);
+//   3. the definition's amount.
+// It is the base handed to `resolveOccurrenceAmount` by every caller
+// (`periodBaseAmount`), so the schedule, the calendar, the bills list, cash
+// flow and payment all read one number. A month's own estimate or actual
+// still wins over it, and recorded months never move.
+
+export const VARIABLE_HISTORY_PERIODS = 6;
+
+export interface VariableBillProjection {
+  /** What an unrecorded month is expected to cost. */
+  expected: number;
+  basis: "history" | "range" | "definition";
+  /** Average of the real bills used, or null with none. */
+  average: number | null;
+  /** The real bills averaged, newest first. */
+  history: { date: string; amount: number }[];
+  low: number | null;
+  high: number | null;
+}
+
+const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The person's stated range, when both ends are sensible. */
+export function statedAmountRange(fields: Record<string, any> | null | undefined): { low: number; high: number } | null {
+  const lo = num(fields?.amountLow), hi = num(fields?.amountHigh);
+  if (lo == null || hi == null || lo < 0 || hi <= 0 || lo > hi) return null;
+  return { low: round2(lo), high: round2(hi) };
+}
+
+export function variableBillProjection(
+  fields: Record<string, any> | null | undefined,
+  definitionAmount: number,
+  /** Only bills dated before this day count as history (default: all). */
+  beforeDay?: string | null,
+): VariableBillProjection {
+  const occ = fields?.occurrences && typeof fields.occurrences === "object" ? fields.occurrences : {};
+  const history = Object.entries(occ as Record<string, any>)
+    .filter(([d, o]) => DAY_KEY.test(d) && o && typeof o === "object" && (!beforeDay || d < beforeDay))
+    .filter(([, o]) => num(o.actualAmount) != null && o.verification !== "assumed" && o.status !== "skipped")
+    .sort(([a], [b]) => (a < b ? 1 : -1))
+    .slice(0, VARIABLE_HISTORY_PERIODS)
+    .map(([date, o]) => ({ date, amount: round2(num(o.actualAmount)!) }));
+  const range = statedAmountRange(fields);
+  const average = history.length ? round2(history.reduce((s, h) => s + h.amount, 0) / history.length) : null;
+  if (average != null) return { expected: average, basis: "history", average, history, low: range?.low ?? null, high: range?.high ?? null };
+  const def = Number.isFinite(definitionAmount) && definitionAmount > 0 ? definitionAmount : null;
+  if (range) return { expected: round2((range.low + range.high) / 2), basis: "range", average: null, history, low: range.low, high: range.high };
+  return { expected: round2(def ?? 0), basis: "definition", average: null, history, low: null, high: null };
+}
+
+/**
+ * The base amount for ONE period, for every caller of
+ * `resolveOccurrenceAmount`: a variable bill's projection, anything else's
+ * definition amount.
+ */
+export function periodBaseAmount(
+  definitionAmount: number,
+  fields: Record<string, any> | null | undefined,
+  billingModel: BillingModel,
+  periodDay?: string | null,
+): number {
+  if (billingModel !== "variable") return definitionAmount;
+  return variableBillProjection(fields, definitionAmount, periodDay).expected;
+}

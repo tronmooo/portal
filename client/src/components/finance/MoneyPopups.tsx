@@ -60,15 +60,31 @@ const ROSE = "350 80% 58%", VIOLET = "262 80% 66%", INDIGO = "234 85% 68%";
 // ═════════════════════════════════════════════════════════════════════════════
 
 export function CashFlowWaterfallPopup({
-  open, onOpenChange, monthLabel, cashIn, spendMtd, recurringOut, incomes, spendByCategory, debtPrincipalPaid = 0,
+  open, onOpenChange, monthLabel, cashIn: receivedIn, spendMtd, recurringOut, incomes, spendByCategory, debtPrincipalPaid = 0,
+  expectedIn = null,
 }: {
   open: boolean; onOpenChange: (o: boolean) => void; monthLabel: string;
-  cashIn: number; spendMtd: number; recurringOut: number;
+  /** Income RECEIVED this month to date. */
+  cashIn: number; spendMtd: number;
+  /** Bills still due through the END of the month — a projection. */
+  recurringOut: number;
+  /**
+   * The month's EXPECTED income (`financeSnapshot.projectedIncome`). OUT
+   * counts every bill still due this month, so IN must count the income
+   * still expected this month too, or a month read "−$1,346" on the 1st with
+   * $9,750 of income set up (owner, 2026-12-01). Received and spent so far
+   * are still shown, labelled as such.
+   */
+  expectedIn?: number | null;
   /** Loan / card principal paid this month: cash that left, but not spending. */
   debtPrincipalPaid?: number;
   incomes: any[]; spendByCategory: Record<string, number>;
 }) {
   const cashOut = spendMtd + recurringOut;
+  // Like with like: the month's income (received + still expected) against
+  // the month's outflow (spent + still due).
+  const cashIn = expectedIn != null && Number.isFinite(expectedIn) ? Math.max(receivedIn, expectedIn) : receivedIn;
+  const stillExpected = Math.max(0, cashIn - receivedIn);
   const net = cashIn - cashOut;
   const sky = "hsl(203 92% 60%)";
 
@@ -105,7 +121,9 @@ export function CashFlowWaterfallPopup({
       title={`Cash Flow · ${monthLabel}`} icon={Waves} accent={SKY}>
       <PopupHero accent={SKY} value={signed(net)}
         valueTone={net >= 0 ? sky : "hsl(38 96% 54%)"}
-        caption={<>how money moved<br />through this month</>} />
+        caption={stillExpected > 0 || recurringOut > 0
+          ? <span data-testid="cashflow-so-far">expected for {monthLabel}<br />so far: +{formatMoneyRound(receivedIn)} in · −{formatMoneyRound(spendMtd)} out</span>
+          : <>how money moved<br />through this month</>} />
 
       <div className="space-y-3">
         {/* Waterfall */}
@@ -152,7 +170,9 @@ export function CashFlowWaterfallPopup({
         {/* Money in / money out side-by-side */}
         <div className="grid grid-cols-2 gap-3">
           <div className="min-w-0 space-y-2">
-            <StatTile label="Money in" value={formatMoneyRound(cashIn)} basis={`received · ${monthLabel} to date`}
+            <StatTile label="Money in" value={formatMoneyRound(cashIn)} basis={stillExpected > 0
+                ? `${formatMoneyRound(receivedIn)} received · ${formatMoneyRound(stillExpected)} still expected`
+                : `received · ${monthLabel} to date`}
               icon={ArrowDownToLine} hs="155 65%" i={0} />
             <div className="px-1">
               <p className="micro-label text-muted-foreground mb-1.5">Sources · per month</p>
@@ -169,7 +189,9 @@ export function CashFlowWaterfallPopup({
             </div>
           </div>
           <div className="min-w-0 space-y-2">
-            <StatTile label="Money out" value={formatMoneyRound(cashOut)} basis={`recurring + one-time · ${monthLabel}`}
+            <StatTile label="Money out" value={formatMoneyRound(cashOut)} basis={recurringOut > 0
+                ? `${formatMoneyRound(spendMtd)} spent · ${formatMoneyRound(recurringOut)} bills still due`
+                : `spent · ${monthLabel} to date`}
               icon={ArrowUpFromLine} hs="0 72%" i={1} />
             <div className="px-1">
               <p className="micro-label text-muted-foreground mb-1.5">Where it went · {monthLabel}</p>
@@ -363,13 +385,16 @@ export function SpendPopup({
 const STREAM_COLORS = ["155 65% 45%", "173 60% 44%", "199 89% 60%", "262 80% 66%", "38 96% 54%", "330 80% 62%", "0 72% 58%", "240 10% 60%"];
 
 export function IncomePopup({
-  open, onOpenChange, incomes, paychecks = [], monthlyIncome, ym, onDeleteIncome, onDeletePaycheck, onEditIncome,
+  open, onOpenChange, incomes, paychecks = [], monthlyIncome, receivedIncome, ym, onDeleteIncome, onDeletePaycheck, onEditIncome,
 }: {
   open: boolean; onOpenChange: (o: boolean) => void;
   incomes: any[];
   /** Expected paychecks — the received ones are part of this month's income. */
   paychecks?: any[];
+  /** The month's EXPECTED income (shared/month-cash-flow). */
   monthlyIncome: number;
+  /** What has arrived so far this month, shown beside it. */
+  receivedIncome?: number;
   /** "YYYY-MM" the figure is for. Defaults to the browser's current month. */
   ym?: string;
   onDeleteIncome?: (income: any) => void;
@@ -471,7 +496,7 @@ export function IncomePopup({
       {/* The yearly figure projects the RECURRING part only — twelve times a
           one-off bonus or a single paycheck is not a run-rate. */}
       <PopupHero accent={EMERALD} value={`$${fmt(monthlyIncome)}`}
-        caption={<>recurring <span className="font-semibold text-foreground">${fmt(recurringTotal)}</span>
+        caption={<>{receivedIncome != null && <><span className="font-semibold text-foreground" data-testid="income-received-so-far">${fmt(receivedIncome)}</span> received so far · </>}recurring <span className="font-semibold text-foreground">${fmt(recurringTotal)}</span>
           {" · "}one-time <span className="font-semibold text-foreground">${fmt(groups.oneTime.reduce((s, x) => s + x.monthly, 0))}</span>
           {" · "}paychecks <span className="font-semibold text-foreground">${fmt(groups.received.reduce((s, x) => s + x.monthly, 0))}</span>
           {recurringTotal > 0 && <> · ≈ <span className="font-semibold text-foreground">${fmt(recurringTotal * 12)}</span> / year recurring</>}</>} />
@@ -609,7 +634,7 @@ export function SavingsRatePopup({
           </div>
           <span className="text-lg font-bold text-muted-foreground text-center">−</span>
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-2.5 text-center">
-            <p className="micro-label text-muted-foreground">Spend</p>
+            <p className="micro-label text-muted-foreground">Spent + bills</p>
             <p className="text-sm font-bold tabular-nums text-amber-500">${fmt(spendMtd)}</p>
           </div>
           <span className="text-lg font-bold text-muted-foreground text-center">=</span>
@@ -651,7 +676,7 @@ export function SavingsRatePopup({
           </div>
         )}
         <p className="text-[11px] text-muted-foreground text-center pb-1">
-          Savings rate = (income − spend) ÷ income, using this month&apos;s logged spending.
+          Savings rate = (this month&apos;s income − what was spent and the bills still due) ÷ income.
         </p>
       </div>
     </BubbleModal>

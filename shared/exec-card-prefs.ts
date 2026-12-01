@@ -10,7 +10,7 @@
 // and tasks. The rest — habits, documents, wellness, recent activity — is one
 // tap away, never gone: the dashboard names what is hidden (Rule 4).
 
-import { sanitizeWidget, type ExecWidget } from "./exec-widgets";
+import { MAX_EXEC_WIDGETS, sanitizeWidget, type ExecWidget } from "./exec-widgets";
 // Ordering, sizing and the phone-grid rule are the shared dashboard engine's
 // (shared/dashboard-engine) — the Wellness tab uses the same functions.
 import * as engine from "./dashboard-engine";
@@ -94,7 +94,7 @@ export function parseExecCardPrefs(raw: string | null | undefined): ExecCardPref
     const saved = JSON.parse(raw);
     if (!saved || typeof saved !== "object" || Array.isArray(saved)) return base();
     const widgets: ExecWidget[] = [];
-    for (const w of Array.isArray(saved.widgets) ? saved.widgets.slice(0, 20) : []) {
+    for (const w of Array.isArray(saved.widgets) ? saved.widgets.slice(0, MAX_EXEC_WIDGETS) : []) {
       const ok = sanitizeWidget(w);
       if (ok && !widgets.some((x) => x.id === ok.id)) widgets.push(ok);
     }

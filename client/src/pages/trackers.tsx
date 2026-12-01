@@ -1,5 +1,6 @@
 import { ArtifactCard, documentToUnified } from "@/components/artifacts/ArtifactCard";
 import { changedFieldsOnly } from "@shared/field-patch";
+import { monthlyEquivalent } from "@shared/overview-compose";
 import { BROWSER_TIMEZONE as TRACKER_TZ } from "@/lib/queryClient";
 import { resolveLiabilityDueDate, deriveScheduleFields } from "@shared/liability-schedule";
 import { nextBillDateForFields } from "@shared/bills-timeline";
@@ -1656,7 +1657,7 @@ export function AddEntryDialog({
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">One tap to log · or fill the form below for details.</p>
+              <p className="text-[11px] text-muted-foreground mt-1">One tap logs it with the details of your last entry · or fill the form below.</p>
             </div>
           )}
           {tracker.fields.map((f) => {
@@ -7122,7 +7123,7 @@ export default function TrackersPage() {
           if (l.type === "subscription") {
             const cost = toNumLiab(f.cost ?? f.amount) || 0;
             const freq = String(f.frequency || "monthly").toLowerCase();
-            const monthly = freq.startsWith("y") ? cost / 12 : freq.startsWith("w") ? cost * 52 / 12 : freq.startsWith("q") ? cost / 3 : freq.startsWith("b") ? cost * 26 / 12 : cost;
+            const monthly = monthlyEquivalent(cost, freq);
             return s + monthly;
           }
           return s + (toNumLiab(f.monthlyPayment ?? fin.monthlyPayment) || 0);

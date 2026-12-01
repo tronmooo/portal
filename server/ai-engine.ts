@@ -21,7 +21,20 @@ import { propagateDocumentFieldChange } from "./document-provenance";
 import { storage } from "./storage";
 import { loadNetWorthHistorySources, netWorthItemsFrom } from "./net-worth-history";
 import { change as netWorthChangeBetween, shiftDay as nwShiftDay, breakdownParts as nwBreakdownParts } from "@shared/net-worth-history";
-import { getActiveProfileId } from "./active-scope-context";
+import { runWithoutDashboardScope } from "./active-scope-context";
+import {
+  planAttribution,
+  attributionDirective,
+  checkWriteAttribution,
+  missingAttribution,
+  missingAttributionInstruction,
+  attributionReceipt,
+  writeDescriptor,
+  OWNED_WRITE_TOOLS,
+  type AttributionPlan,
+  type AttributedWrite,
+  type WriteOwner,
+} from "@shared/profile-attribution";
 import { OWNER_UNKNOWN_MESSAGE } from "@shared/owner-resolution";
 import { findPossibleDuplicates, duplicateQuestion } from "@shared/duplicate-guard";
 import {
@@ -29,7 +42,7 @@ import {
   upsertJournalEntry, syncDateRulesForEntity,
 } from "./content-service";
 import { findActionableTime } from "@shared/temporal-rules";
-import { classifyContent, routeContent, checkContentRouting, isStructured, extractSharedActivities, type ContentClassification } from "@shared/content-routing";
+import { classifyContent, routeContent, checkContentRouting, isStructured, type ContentClassification } from "@shared/content-routing";
 import { planSharedActivityFanout, type FanoutWrite } from "@shared/shared-activity";
 import type { ChatMutation, ParsedAction, RecurrencePattern } from "@shared/schema";
 import { classifyTrackerAutoCreate } from "@shared/expense-shaped";
@@ -250,11 +263,29 @@ export function billDueForChat(o: any, todayISO: string): string {
 /** The co-ownership tables for a scoped rule (shared/profile-filter): a
  * habit on the car Self half-owns is Self's to check in. */
 async function ownershipLinksFor(storage: any): Promise<{ assetPartyLinks: any[]; liabilityProfileLinks: any[] }> {
+  // Rule 7: a failed read throws. Read as "no owners", it took every
+  // co-owned car and loan out of a person's scope and the answer said so.
   const [a, l] = await Promise.all([
-    Promise.resolve(storage?.getAssetPartyLinks?.()).catch(() => []),
-    Promise.resolve(storage?.getLiabilityProfileLinks?.()).catch(() => []),
+    Promise.resolve(storage?.getAssetPartyLinks?.()),
+    Promise.resolve(storage?.getLiabilityProfileLinks?.()),
   ]);
   return { assetPartyLinks: Array.isArray(a) ? a : [], liabilityProfileLinks: Array.isArray(l) ? l : [] };
+}
+
+/**
+ * Chat's "for <person>" filter: the SAME rule every screen's profile scope
+ * uses (`passesProfileFilter`, shared/profile-filter.ts) — a record with no
+ * owner is the account holder's, a bill on Sam's car is Sam's, a co-owned
+ * loan's payments are each co-owner's. (2026-12-01: chat's summaries,
+ * tables, charts and reports used `linkedProfiles.includes(id)`, so "my
+ * tasks" in chat left out every unassigned task the Tasks screen showed.)
+ * tests/architecture-guards.test.ts holds chat to it.
+ */
+async function chatScopeFor(profileId: string | undefined): Promise<(linkedProfiles: unknown) => boolean> {
+  if (!profileId) return () => true;
+  const [allProfiles, links] = await Promise.all([storage.getProfiles(), ownershipLinksFor(storage)]);
+  const ctx = { selectedIds: [profileId], allProfiles, ...links };
+  return (linkedProfiles) => passesProfileFilter(Array.isArray(linkedProfiles) ? linkedProfiles as string[] : [], ctx);
 }
 import { hasExplicitHabitCreateIntent, hasExplicitHabitCheckinIntent, parseCompletionCount, parseOccurrencePosition } from "@shared/habit-intent";
 import { parseTurnIntent, parseTurnPlan, parseDailyTarget, parseDurationDays, isActionable, type ParsedIntent, type TurnIntentPlan } from "@shared/ai-intent";
@@ -264,6 +295,7 @@ import {
   staleReplayViolation,
   movedExistingViolation,
   notReportedViolation,
+  attributionViolation,
   findDuplicateCreateInTurn,
   duplicateCreateViolation,
   recordTurnCreate,
@@ -318,11 +350,16 @@ import {
 } from "@shared/estimation-engine";
 import { stripOwnerPossessivePrefix, stripLeadingDeterminer, extractOwnerPossessive, detectPossessiveOwner, looksLikeObjectPhrase, suggestObjectProfileType } from "@shared/entity-naming";
 import { resolveTrackerUnit } from "@shared/tracker-units";
+import { entryCardValues } from "@shared/entry-card-values";
 import { classifyFitnessActivity, isCalorieBearingActivity, calorieContextForOwner } from "@shared/fitness-metrics";
 import { isInScope, ownerCandidatesForProfile, selfIdsFrom } from "@shared/scope";
-import { toMonthlyAmount, sumMonthlyIncomeNow, findDuplicatePaycheck } from "@shared/obligation-windows";
+import { toMonthlyAmount, monthlyObligationsTotal, sumMonthlyIncomeNow, findDuplicatePaycheck, canonicalIncomeFrequency } from "@shared/obligation-windows";
+import { perPaymentAmount, withIncomeTerms, incomeStatus, INCOME_KINDS } from "@shared/income-status";
+import { buildIncomeSourceView } from "@shared/income-sources";
+import { setIncomeStatus, setIncomeTerms, recordIncomeReceived } from "./income-sources";
 import { guessExpenseCategory } from "@shared/expense-category-guess";
 import { DEFAULT_TIMEZONE, getUserCurrentMonth, todayAtTimeISO, addZonedDays, getZonedParts, zonedTimeToUTC, parseUserDateTime, normalizeClockTime, toLocalDateStr, toLocalTimeStr, getUserToday, addDays } from "@shared/timezone";
+import { routineCompletionSummary, routineCompletionMessage, occurrenceDateOf, ROUTINE_JUST_COMPLETED } from "@shared/routine-completion";
 import { setAutoPay, setOccurrenceStatus } from "./autopay";
 import { isAutoPayOn } from "@shared/autopay";
 import { resolveLiabilityBalance as autopayResolveBalance } from "@shared/asset-value";
@@ -431,23 +468,14 @@ function aiUserTimezone(): string {
 }
 
 /**
- * Rule 6 — the profile a create defaults to when the user names nobody.
- *
- * The ACTIVE profile (the scope chip the user can see, carried by
- * server/active-scope-context: the auth middleware sets it from
- * X-Active-Profile-Ids, the chat route may set it with runWithActiveScope)
- * wins over self. Only an empty scope ("Everyone") falls back to self, because
- * the speaker is the user. Never first / last-used / cached — those are how a
- * record lands on the wrong person.
+ * The profile an AI create defaults to when the user's words name nobody: the
+ * USER (owner, 2026-12-01: "All AI commands must default to the main user's
+ * profile, regardless of which person's dashboard is currently selected").
+ * Who else a message is about is read from the words alone
+ * (shared/profile-attribution.ts) — never the open dashboard, and never
+ * first / last-used / cached.
  */
 function aiDefaultOwner<T extends { id: string; type?: string | null }>(profiles: ReadonlyArray<T>): T | undefined {
-  try {
-    const activeId = getActiveProfileId();
-    if (activeId) {
-      const active = profiles.find(p => p.id === activeId);
-      if (active) return active;
-    }
-  } catch { /* outside a request: no active scope */ }
   return profiles.find(p => p.type === "self");
 }
 
@@ -839,7 +867,7 @@ async function perplexityValuation(
 // the person's profile.
 const VALUABLE_TYPES = new Set(["vehicle", "asset", "property", "investment"]);
 /** What update_obligation may write onto a recurring bill. */
-const OBLIGATION_EDITABLE_KEYS = ["name", "amount", "frequency", "nextDueDate", "category", "notes", "status", "recurrenceEnd"];
+const OBLIGATION_EDITABLE_KEYS = ["name", "amount", "frequency", "nextDueDate", "category", "notes", "status", "recurrenceEnd", "amountLow", "amountHigh", "billingModel"];
 
 /**
  * The field changes one update_obligation call carries, whichever way the
@@ -1001,8 +1029,6 @@ export interface ClassifyCaptureContext {
   profiles?: Array<{ id: string; name: string; type?: string }>;
   /** The "Self" profile id — used as the default owner when unclear. */
   selfProfileId?: string | null;
-  /** The single ACTIVE profile id (Rule 6): the default owner before self. */
-  activeProfileId?: string | null;
   /** Recent capture/chat snippets for disambiguation (optional). */
   recentContext?: string;
 }
@@ -1022,8 +1048,8 @@ function heuristicClassify(rawInput: string, ctx?: ClassifyCaptureContext): Capt
   else if (/\bnote\b|\bthought\b|\bidea\b/.test(lower)) type = "note";
 
   // Owner heuristic: scan first 80 chars for a profile name (other than self).
-  // Rule 6: the active profile, else self — never anything else.
-  let ownerProfileId: string | null = ctx?.activeProfileId ?? ctx?.selfProfileId ?? null;
+  // Nobody named: the user (shared/profile-attribution.ts) — never the open dashboard.
+  let ownerProfileId: string | null = ctx?.selfProfileId ?? null;
   let ownerName: string | null = null;
   if (ctx?.profiles?.length) {
     const head = text.slice(0, 80).toLowerCase();
@@ -1063,13 +1089,11 @@ export async function classifyCapture(
   ctx?: ClassifyCaptureContext
 ): Promise<CaptureClassification> {
   const text = (rawInput || "").trim();
-  // Rule 6: the caller's active profile (from the request context when the
-  // caller did not pass one) is the default owner; self only under "Everyone".
-  ctx = { ...(ctx || {}), activeProfileId: ctx?.activeProfileId ?? getActiveProfileId() };
+  // Nobody named: the user. The open dashboard never decides (shared/profile-attribution.ts).
   if (!text) {
     return {
       type: "unknown",
-      ownerProfileId: ctx?.activeProfileId ?? ctx?.selfProfileId ?? null,
+      ownerProfileId: ctx?.selfProfileId ?? null,
       ownerName: null,
       title: "",
       structuredData: {},
@@ -1092,7 +1116,7 @@ USER INPUT:
 ${text}
 """
 
-${profileList ? `KNOWN PROFILES (people, pets, vehicles, assets, etc.):\n${profileList}\n` : ""}${ctx?.selfProfileId ? `SELF PROFILE ID: ${ctx.selfProfileId}\n` : ""}${ctx?.activeProfileId ? `ACTIVE PROFILE ID (the default owner when the text names nobody): ${ctx.activeProfileId}\n` : ""}${ctx?.recentContext ? `\nRECENT CONTEXT:\n${ctx.recentContext}\n` : ""}
+${profileList ? `KNOWN PROFILES (people, pets, vehicles, assets, etc.):\n${profileList}\n` : ""}${ctx?.selfProfileId ? `SELF PROFILE ID: ${ctx.selfProfileId}\n` : ""}${ctx?.recentContext ? `\nRECENT CONTEXT:\n${ctx.recentContext}\n` : ""}
 Return ONLY a JSON object with this shape (no markdown, no commentary):
 {
   "type": "<short snake_case label describing what this is — e.g. expense, tracker_entry, task, event, note, recipe, workout, trip, medical_record, idea — pick whatever fits best, NOT limited to a fixed list>",
@@ -1133,9 +1157,9 @@ RULES (CRITICAL):
     let ownerProfileId: string | null = null;
     if (typeof parsed.ownerProfileId === "string" && parsed.ownerProfileId.trim() && parsed.ownerProfileId !== "null") {
       ownerProfileId = parsed.ownerProfileId.trim();
-    } else if (ctx?.activeProfileId || ctx?.selfProfileId) {
-      // Rule 6: the active profile when one is selected, else Self.
-      ownerProfileId = ctx.activeProfileId || ctx.selfProfileId || null;
+    } else if (ctx?.selfProfileId) {
+      // Nobody named: the user (shared/profile-attribution.ts).
+      ownerProfileId = ctx.selfProfileId;
     }
     const ownerName = typeof parsed.ownerName === "string" ? parsed.ownerName : null;
     const title = typeof parsed.title === "string" && parsed.title.trim()
@@ -1732,21 +1756,15 @@ async function tryFastPath(message: string, userId?: string): Promise<FastPathRe
     return { matched: false, reply: "", actions: [], results: [] };
   }
 
-  // PROFILE DETECTION: If message starts with a non-self profile name, bail to AI.
-  // The AI path has robust profile resolution (tracker ownership, forProfile routing).
-  // Fast-path has zero profile awareness, so any profile-prefixed message must go to AI.
+  // WHOSE IS IT? The quick lanes file everything under the user. A message
+  // that is about anyone else — named anywhere, a "she", a "we", "my wife" —
+  // goes to the model, where every write is checked against the one reading
+  // of who it belongs to (shared/profile-attribution.ts).
   try {
     const profiles = await storage.getProfiles();
-    const nonSelfProfiles = profiles.filter(p => p.type !== "self" && p.name.length >= 2);
-    // Sort longest name first to avoid "Rex" matching before "Rex Jr."
-    nonSelfProfiles.sort((a, b) => b.name.length - a.name.length);
-    for (const p of nonSelfProfiles) {
-      const nameLC = p.name.toLowerCase();
-      // Check: "Rex ran...", "Rex's weight...", "mom ran...", "Mom's bp..."
-      if (lower.startsWith(nameLC + " ") || lower.startsWith(nameLC + "'") || lower.startsWith(nameLC + "\u2019")) {
-        logger.info("ai", `Fast-path bail: message starts with profile "${p.name}" — routing to AI for profile-aware handling`);
-        return { matched: false, reply: "", actions: [], results: [] };
-      }
+    if (planAttribution({ message, profiles: profiles as any[] }).involvesOthers) {
+      logger.info("ai", "Fast-path bail: the message is about someone other than the user — routing to AI for attribution");
+      return { matched: false, reply: "", actions: [], results: [] };
     }
   } catch { /* if profile fetch fails, continue with fast-path */ }
 
@@ -4338,7 +4356,7 @@ export const TOOL_DEFINITIONS: Anthropic.Messages.Tool[] = [
   },
   {
     name: "complete_task",
-    description: "Mark a task as DONE/COMPLETE. Use this when user says 'I completed X', 'mark X as done', 'finished X task', 'checked off X', 'did X', 'I did the X task'. Find by title. NEVER use create_task when the user is referring to completing an EXISTING task. If task is not found, say so — do NOT create a new one.",
+    description: "Mark a task as DONE/COMPLETE. Use this when user says 'I completed X', 'mark X as done', 'finished X task', 'checked off X', 'did X', 'I did the X task'. Find by title. NEVER use create_task when the user is referring to completing an EXISTING task. If task is not found, say so — do NOT create a new one. A REPEATING task is a routine: one call marks ONE date done (its nearest open date) and the routine moves on; call it once per thing the user did, never again for the next week. When the result has `routine`, confirm with `routine.message` (the date it counted for and the next date) — do not work out dates yourself. An error with code ROUTINE_JUST_COMPLETED means that date was already marked done: say so; nothing more was completed.",
     input_schema: {
       type: "object" as const,
       properties: {
@@ -4494,14 +4512,15 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
   },
   {
     name: "confirm_paycheck_received",
-    description: "Confirm an expected paycheck was received. Marks it as confirmed with the actual received date and amount. Find it by source (the employer/payer, partial match) and optionally its expected date — use for 'the Acme paycheck arrived', 'mark my paycheck received'.",
+    description: "Record that a paycheck / payment from an income source was received — 'I received my paycheck today', 'the Acme paycheck arrived', 'got paid by Northwind on the 15th'. Matches an expected paycheck first; otherwise records the payment against the INCOME SOURCE of that name (with no name: the user's only active salary). Pass received_date for a day other than today.",
     input_schema: {
       type: "object" as const,
       properties: {
         source: { type: "string", description: "Who the paycheck is from (partial match)" },
         expected_date: { type: "string", description: "Expected date (YYYY-MM-DD), only needed when several paychecks share a source" },
         paycheck_id: { type: "string", description: "ID of the paycheck, when already known from a tool result" },
-        actual_amount: { type: "number", description: "Actual amount received (if different from expected)" }
+        actual_amount: { type: "number", description: "Actual amount received (if different from expected)" },
+        received_date: { type: "string", description: "Day it arrived (YYYY-MM-DD) when not today" }
       },
       required: []
     }
@@ -4922,6 +4941,8 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
         reminderLeadDays: { type: "integer", description: "Days before each due date to remind the user, ONLY when they explicitly ask ('remind me 3 days before' → 3). NEVER invent this — omit it entirely if the user did not request a reminder." },
         category: { type: "string", description: "Category (rent, utilities, insurance, subscription, loan, phone, internet, etc.)" },
         autopay: { type: "boolean", description: "Whether this is on autopay" },
+        amountLow: { type: "number", description: "The LOW end of the range a variable bill moves in ('varies between $80 and $150' → 80). Set with amountHigh; the bill becomes variable, and `amount` (if omitted) is the middle of the range." },
+        amountHigh: { type: "number", description: "The HIGH end of that range (→ 150)." },
         billingModel: { type: "string", enum: ["fixed", "variable", "usage_based", "one_time", "installment"], description: "HOW the amount behaves each cycle — get this right, it decides whether history is preserved.\n\n'fixed' (default): the same amount every cycle. '$86.50 phone bill every month', 'Netflix $15.49/mo'.\n\n'variable': recurs on schedule but the amount CHANGES each cycle. Utilities are almost always this: electricity, gas, water, and any bill the user describes as 'it varies', 'depends on the month', or where they quote different amounts for different months. `amount` becomes the typical/expected figure and each month records its own actual.\n\n'usage_based': a base price PLUS charges accrued during the period. AI/API services, cloud hosting, prepaid credits, metered plans. 'ChatGPT $20/month plus credits', 'AWS', 'OpenAI API'. Pass the BASE price as `amount` — additional credits and usage are added later per month with add_liability_charge and must never be baked into `amount`.\n\n'one_time': a single bill owed once, no recurrence (also set frequency:'once').\n\n'installment': a loan-style balance paid down on a schedule — prefer create_liability for real debt." },
         forProfile: { type: "string", description: "Name of the person/pet this obligation belongs to (e.g. 'Max', 'Mom', 'Luna'). The auto-created subscription profile will be nested under this person/pet. ALWAYS set this when the user mentions a specific person or pet." },
       },
@@ -5365,7 +5386,7 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
       type: "object" as const,
       properties: {
         name: { type: "string", description: "Name of the obligation (partial match)" },
-        changes: { type: "object", description: "Fields to update — can include 'name', 'amount', 'frequency' (weekly|biweekly|monthly|quarterly|yearly), 'nextDueDate' (YYYY-MM-DD), 'dueDay' (1-31), 'category', 'autopay', 'notes', 'recurrenceEnd' (YYYY-MM-DD, the last date the bill recurs; null clears it). Send every change for one bill in ONE call. Confirm only what the result's `saved` shows; anything listed in `notApplied` was not changed." },
+        changes: { type: "object", description: "Fields to update — can include 'name', 'amount', 'frequency' (weekly|biweekly|monthly|quarterly|yearly), 'nextDueDate' (YYYY-MM-DD), 'dueDay' (1-31), 'category', 'autopay', 'notes', 'recurrenceEnd' (YYYY-MM-DD, the last date the bill recurs; null clears it), 'amountLow' + 'amountHigh' (the range it varies between — 'my electricity bill varies between $80 and $150' → amountLow:80, amountHigh:150; this also makes it a variable bill), 'billingModel' (fixed|variable|usage_based). Send every change for one bill in ONE call. Confirm only what the result's `saved` shows; anything listed in `notApplied` was not changed." },
         recurrenceEnd: { type: "string", description: "The date the bill stops recurring (YYYY-MM-DD). Resolve a spoken span to it: 'for the next two years' from 2026-11-29 → '2028-11-29'. Omit to leave the end as it is." },
         skip: { type: "string", description: "Skip one occurrence: 'next' for the next due one, or a YYYY-MM (month) / YYYY-MM-DD (exact) date." },
         pause: { type: "boolean", description: "Pause the recurring payments (stop generating occurrences)." },
@@ -5985,25 +6006,30 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
     input_schema: {
       type: "object" as const,
       properties: {
-        amount: { type: "number", description: "Income amount in dollars, per payment (not the annual total)." },
+        amount: { type: "number", description: "Income amount in dollars, per payment (not the annual total). Omit it when the user states a yearly salary (annualAmount) or an hourly rate (hourlyRate + hoursPerWeek): the server cuts each payment from the schedule." },
+        annualAmount: { type: "number", description: "A salary stated PER YEAR ('I make $85,000 a year'). Set frequency to how often they are PAID ('every two weeks' → biweekly); if they did not say, use biweekly for a salary." },
+        hourlyRate: { type: "number", description: "Hourly pay ('$25 an hour'). Needs hoursPerWeek." },
+        hoursPerWeek: { type: "number", description: "Hours worked per week, with hourlyRate." },
+        variable: { type: "boolean", description: "true when the amount varies and is an estimate ('around $200 a day, but it varies', gig / delivery / tips)." },
+        kind: { type: "string", enum: ["salary", "hourly", "variable", "gig", "self-employment", "rental", "investment", "pension", "one-time", "other"], description: "What sort of income it is." },
         source: { type: "string", description: "Income source (employer, client, freelance, etc.)" },
         date: { type: "string", description: "Date received, or the first/next payment date for recurring income (YYYY-MM-DD). Defaults to today." },
         category: { type: "string", enum: ["salary", "freelance", "business", "rental", "investment", "gift", "refund", "other"], description: "Category — the same list the Finance screen offers. Rent a tenant pays → rental; own company/side business → business." },
-        frequency: { type: "string", enum: ["once", "weekly", "biweekly", "monthly", "quarterly", "yearly"], description: "How often this income arrives. 'every Friday' → weekly; 'every other week' → biweekly; 'monthly'/'every month' → monthly. Defaults to 'once' (a single payment). Set it whenever the user states a cadence — recurring income is fully supported." },
+        frequency: { type: "string", enum: ["once", "daily", "weekly", "biweekly", "semimonthly", "monthly", "quarterly", "yearly"], description: "How often this income is PAID (not how the amount was stated: '$85k a year paid every two weeks' → biweekly with annualAmount). 'twice a month' / 'on the 1st and 15th' → semimonthly; 'every other week' → biweekly; 'a day' → daily. 'every Friday' → weekly; 'every other week' → biweekly; 'monthly'/'every month' → monthly. Defaults to 'once' (a single payment). Set it whenever the user states a cadence — recurring income is fully supported." },
         forProfile: { type: "string", description: "Name of the person this income belongs to (e.g. 'Sarah Miller'). ALWAYS set it when the user names whose money it is; without it the income is filed under the account owner and is invisible on that person's Finance screen." },
         notes: { type: "string", description: "Optional notes" },
       },
-      required: ["amount", "source"],
+      required: ["source"],
     },
   },
   {
     name: "update_income",
-    description: "Update an EXISTING income entry (amount, source/description, frequency, category, date). Find it by its description/source (partial match). Use for 'change my freelance income to $250', 'my paycheck income is actually monthly'. Do NOT use for paychecks (confirm_paycheck_received) or expenses (update_expense).",
+    description: "Update an EXISTING income source (amount, source/description, frequency, category, date, salary, hourly pay, whether it varies, or its status). Find it by its description/source (partial match). Use for 'change my freelance income to $250', 'my paycheck income is actually monthly', 'my salary increased to $95,000' (changes.annualAmount), 'I no longer work at Acme' (changes.status:'ended'), 'pause my rental income' (changes.status:'paused'), 'I'm back at work' (changes.status:'active'). Ending or pausing keeps every payment already received. Do NOT use for paychecks (confirm_paycheck_received) or expenses (update_expense).",
     input_schema: {
       type: "object" as const,
       properties: {
         description: { type: "string", description: "Description/source of the income to update (partial match, e.g. 'freelance')" },
-        changes: { type: "object", description: "Fields to update — any of 'description', 'amount' (number), 'frequency' (once|weekly|biweekly|monthly|yearly), 'category', 'date' (YYYY-MM-DD)" },
+        changes: { type: "object", description: "Fields to update — any of 'description', 'amount' (number, per payment), 'frequency' (once|daily|weekly|biweekly|semimonthly|monthly|quarterly|yearly), 'category', 'date' (YYYY-MM-DD, first pay day), 'annualAmount' (yearly salary — each payment is re-cut from the schedule), 'hourlyRate' + 'hoursPerWeek', 'variable' (boolean), 'status' ('active'|'paused'|'ended'), 'statusDate' (YYYY-MM-DD the pause or end takes effect; default today)" },
       },
       required: ["description", "changes"],
     },
@@ -7536,6 +7562,14 @@ export function validateToolInput(toolName: string, input: Record<string, any>):
     case "create_obligation": {
       if (!normalized.name?.trim()) errors.push("Obligation name is required");
       else normalized.name = normalized.name.trim();
+      // "It varies between $80 and $150" with no single figure: the middle of
+      // the range is the typical amount (variableBillProjection).
+      {
+        const lo = Number(normalized.amountLow), hi = Number(normalized.amountHigh);
+        if (!(Number(normalized.amount) > 0) && Number.isFinite(lo) && Number.isFinite(hi) && lo >= 0 && hi > 0 && lo <= hi) {
+          normalized.amount = Math.round(((lo + hi) / 2) * 100) / 100;
+        }
+      }
       const amt2 = Number(normalized.amount);
       if (!amt2 || amt2 <= 0) errors.push(`Invalid amount: ${normalized.amount}`);
       else normalized.amount = Math.round(amt2 * 100) / 100;
@@ -7677,6 +7711,43 @@ export function validateToolInput(toolName: string, input: Record<string, any>):
 // ============================================================
 
 /** Safe lowercase — returns "" for null/undefined/non-string values */
+/**
+ * "I received my paycheck" with no expected-paycheck row to confirm: record
+ * it against the income SOURCE of that name, or, with no name, the user's
+ * one active recurring salary. Null when no single source is meant (the
+ * caller then answers as before). Same operation as the income page.
+ */
+async function receivedFromIncomeSource(input: any, needle: string): Promise<any | null> {
+  const today = getUserToday(aiUserTimezone());
+  const recurring = (await storage.getIncomes()).filter((i: any) =>
+    canonicalIncomeFrequency(i.frequency) !== "once" && incomeStatus(i, today) === "active");
+  let pool = needle ? recurring.filter((i: any) => safeLC(i.description).includes(needle) || needle.includes(safeLC(i.description))) : recurring;
+  if (!needle && pool.length > 1) {
+    const salaries = pool.filter((i: any) => safeLC(i.category) === "salary");
+    if (salaries.length === 1) pool = salaries;
+  }
+  if (pool.length !== 1) {
+    if (pool.length > 1) return { error: "Which income was it? " + pool.map((i: any) => i.description).join(", "), candidates: pool.map((i: any) => i.description) };
+    return null;
+  }
+  const source = pool[0];
+  const r = await recordIncomeReceived(storage as any, source.id, { day: input.received_date, amount: input.actual_amount }, today);
+  if (!r.ok) return { error: r.error };
+  const p = r.row.paycheck;
+  const amount = Number(p.actual_amount ?? p.amount);
+  const day = String(p.received_date || p.expected_date || today).slice(0, 10);
+  return {
+    success: true,
+    result: p,
+    already: r.row.already,
+    saved: { source: source.description, amount, day },
+    message: r.row.already
+      ? "That " + source.description + " payment ($" + amount + " on " + day + ") was already recorded; nothing new was added. Say so."
+      : "Recorded $" + amount + " received from " + source.description + " on " + day + ".",
+    actions: [{ type: "create", category: "paycheck", data: p }],
+  };
+}
+
 function safeLC(val: any): string {
   return (typeof val === "string" ? val : "").toLowerCase();
 }
@@ -7957,7 +8028,14 @@ async function detailCandidates(kind: DetailEntityType): Promise<Array<{ id: str
 
 export async function executeTool(name: string, input: any, userId?: string): Promise<any> {
   try {
-    return await executeToolInner(name, input, userId);
+    const out = await executeToolInner(name, input, userId);
+    // The chat card shows (and its Edit form edits) the entry as STORED, not
+    // the model's input: shared/entry-card-values.
+    if (name === "log_tracker_entry" && out && typeof out === "object" && !(out as any)._displayData?.values) {
+      const stored = entryCardValues(out);
+      if (stored) (out as any)._displayData = { ...((out as any)._displayData || {}), values: stored };
+    }
+    return out;
   } catch (e: any) {
     if (e instanceof AmbiguousProfileError) return { error: e.message, candidates: e.matches.slice(0, 5).map((m: any) => ({ id: m.id, name: m.name, type: m.type })) };
     throw e;
@@ -8157,9 +8235,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         const profiles = await storage.getProfiles();
         summary.profiles = { count: profiles.length, items: profiles.map(p => ({ id: p.id, name: p.name, type: p.type })) };
       }
+      const inSummaryScope = await chatScopeFor(filterProfileId);
       if (entityType === "all" || entityType === "trackers") {
         const allTrackers = await storage.getTrackers();
-        const trackers = filterProfileId ? allTrackers.filter(t => t.linkedProfiles.includes(filterProfileId!)) : allTrackers;
+        const trackers = allTrackers.filter(t => inSummaryScope(t.linkedProfiles));
         summary.trackers = {
           count: trackers.length,
           items: trackers.map(t => ({ id: t.id, name: t.name, category: t.category, entryCount: t.entries.length })),
@@ -8167,13 +8246,13 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
       if (entityType === "all" || entityType === "tasks") {
         const allTasks = await storage.getTasks();
-        const tasks = filterProfileId ? allTasks.filter(t => t.linkedProfiles.includes(filterProfileId!)) : allTasks;
+        const tasks = allTasks.filter(t => inSummaryScope(t.linkedProfiles));
         const active = tasks.filter(t => t.status !== "done");
         summary.tasks = { total: tasks.length, active: active.length, done: tasks.length - active.length, items: active.map(t => ({ id: t.id, title: t.title, priority: t.priority, dueDate: t.dueDate })) };
       }
       if (entityType === "all" || entityType === "expenses" || entityType === "incomes" || entityType === "income" || entityType === "finances") {
-        const allIncomes = await storage.getIncomes().catch(() => [] as any[]);
-        const incomesForSummary = filterProfileId ? allIncomes.filter((i: any) => (i.linkedProfiles || []).includes(filterProfileId!)) : allIncomes;
+        const allIncomes = await storage.getIncomes();
+        const incomesForSummary = allIncomes.filter((i: any) => inSummaryScope(i.linkedProfiles));
         // The same figure the Income tile shows: this month's recurring
         // income in the user's zone, a job that starts next month left out.
         // (An inline sum here counted every income regardless of its first
@@ -8183,23 +8262,23 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
       if (entityType === "all" || entityType === "expenses") {
         const allExpenses = await storage.getExpenses();
-        const expenses = filterProfileId ? allExpenses.filter(e => e.linkedProfiles.includes(filterProfileId!)) : allExpenses;
+        const expenses = allExpenses.filter(e => inSummaryScope(e.linkedProfiles));
         const total = expenses.reduce((s, e) => s + e.amount, 0);
         summary.expenses = { count: expenses.length, totalAmount: total, recent: expenses.slice(-5).map(e => ({ amount: e.amount, description: e.description, date: e.date })) };
       }
       if (entityType === "all" || entityType === "events") {
         const allEvents = await storage.getEvents();
-        const events = filterProfileId ? allEvents.filter(e => e.linkedProfiles.includes(filterProfileId!)) : allEvents;
+        const events = allEvents.filter(e => inSummaryScope(e.linkedProfiles));
         summary.events = { count: events.length, items: events.slice(-5).map(e => ({ id: e.id, title: e.title, date: e.date, time: e.time })) };
       }
       if (entityType === "all" || entityType === "habits") {
-        const habits = await storage.getHabits();
+        const habits = (await storage.getHabits()).filter((h: any) => inSummaryScope(h.linkedProfiles));
         summary.habits = { count: habits.length, items: habits.map(h => ({ id: h.id, name: h.name, streak: h.currentStreak, frequency: h.frequency })) };
       }
       if (entityType === "all" || entityType === "obligations") {
         const allObligations = await storage.getObligations();
-        const obligations = filterProfileId ? allObligations.filter(o => o.linkedProfiles.includes(filterProfileId!)) : allObligations;
-        const monthlyTotal = obligations.reduce((s, o) => s + o.amount, 0);
+        const obligations = allObligations.filter(o => inSummaryScope(o.linkedProfiles));
+        const monthlyTotal = monthlyObligationsTotal(obligations);
         summary.obligations = { count: obligations.length, monthlyTotal, items: obligations.map(o => ({ id: o.id, name: o.name, amount: o.amount, nextDue: billDueForChat(o, getUserToday(aiUserTimezone())) })) };
       }
       if (entityType === "all" || entityType === "journal") {
@@ -9563,7 +9642,31 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           checkedKinds: resolved.searched,
         };
       }
-      const doneTask = await storage.updateTask(result.match.id, { status: "done" });
+      // A repeating task is a routine: this marks ONE date done and the
+      // routine moves to its next date (shared/routine-completion). The
+      // reply is built from these facts, never the model's own date math.
+      const routineToday = getUserToday(aiUserTimezone());
+      const routine = routineCompletionSummary(result.match, routineToday);
+      let doneTask;
+      try {
+        doneTask = await storage.updateTask(result.match.id, { status: "done" });
+      } catch (e: any) {
+        if (e?.code === ROUTINE_JUST_COMPLETED) {
+          return { error: e.message, code: ROUTINE_JUST_COMPLETED, alreadyDoneFor: occurrenceDateOf(result.match) };
+        }
+        throw e;
+      }
+      if (routine && doneTask) {
+        return {
+          ...doneTask,
+          routine: {
+            completedFor: routine.completedFor,
+            nextDate: routine.nextDate,
+            ended: routine.ended,
+            message: routineCompletionMessage(result.match.title, routine, routineToday),
+          },
+        };
+      }
       // (Removed 2026-08-09: a pass that hunted down reminder rows whose title
       // contained the task's and deleted them plus their mirrored calendar
       // events. It existed because a reminder set FOR a task was a separate row
@@ -10372,7 +10475,9 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const autoTrackerPayload = validateAiPayload(insertTrackerSchema, {
         name: trackerDisplayName,
         category: autoCategory,
-        fields: Object.keys(input.values || {}).filter(k => k !== '_notes').map(k => ({
+        // Reserved keys (`_notes`, `_enrichment`) are metadata, never a field:
+        // a new "Walk the Dog" tracker was born with an "_enrichment" field.
+        fields: Object.keys(input.values || {}).filter(k => !k.startsWith('_')).map(k => ({
           name: k,
           type: typeof input.values[k] === "number" ? "number" as const : "text" as const,
         })),
@@ -10716,7 +10821,12 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       let paycheckId = typeof input.paycheck_id === "string" && UUID.test(input.paycheck_id.trim()) ? input.paycheck_id.trim() : "";
       if (!paycheckId) {
         const needle = safeLC(input.source || input.paycheck_id);
-        if (!needle) return { error: "Which paycheck? Name its source (the employer or payer)." };
+        if (!needle) {
+          // "I received my paycheck today": the one active salary, if there is one.
+          const viaSource = await receivedFromIncomeSource(input, "");
+          if (viaSource) return viaSource;
+          return { error: "Which paycheck? Name its source (the employer or payer)." };
+        }
         const paychecks = await storage.getPaychecks();
         let matches = paychecks.filter((p: any) => !p.confirmed && safeLC(p.source).includes(needle));
         if (input.expected_date && matches.length > 1) {
@@ -10724,6 +10834,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           if (byDate.length > 0) matches = byDate;
         }
         if (matches.length === 0) {
+          // No expected paycheck: record it against the income SOURCE of that
+          // name (server/income-sources, the same operation as the page).
+          const viaSource = await receivedFromIncomeSource(input, needle);
+          if (viaSource) return viaSource;
           const already = paychecks.find((p: any) => p.confirmed && safeLC(p.source).includes(needle));
           return already
             ? { error: `The ${already.source} paycheck expected ${already.expected_date} is already marked received.` }
@@ -10732,7 +10846,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         if (matches.length > 1) return { error: `Multiple expected paychecks match "${input.source || input.paycheck_id}" — specify the expected date`, candidates: matches.slice(0, 5).map((p: any) => `${p.source} (${p.expected_date})`) };
         paycheckId = matches[0].id;
       }
-      const r = await storage.confirmPaycheck(paycheckId, input.actual_amount);
+      const r = await storage.confirmPaycheck(paycheckId, input.actual_amount, typeof input.received_date === "string" ? input.received_date : undefined);
       return { result: r, actions: [{ type: "update", category: "paycheck", data: r }] };
     }
     case "delete_paycheck": {
@@ -12886,6 +13000,11 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     }
 
     case "create_obligation": {
+      // A stated range ("between $80 and $150"): both ends, low to high, or none.
+      const rangeLow = Number.isFinite(Number(input.amountLow)) && Number.isFinite(Number(input.amountHigh))
+        && Number(input.amountLow) >= 0 && Number(input.amountHigh) > 0 && Number(input.amountLow) <= Number(input.amountHigh)
+        ? Number(input.amountLow) : null;
+      const rangeHigh = rangeLow != null ? Number(input.amountHigh) : null;
       // Name hygiene: the model sometimes appends "payment" to a recurring bill
       // ("Phone Bill payment"). The recurring charge IS the bill — strip a
       // trailing "payment"/"bill payment" so it lands as "Phone Bill", matching
@@ -13073,7 +13192,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
       const obligationPayload = validateAiPayload(insertObligationSchema, {
         name: input.name,
-        amount: parseFloat(input.amount) || 0,
+        amount: parseFloat(input.amount) || (rangeLow != null && rangeHigh != null ? Math.round(((rangeLow + rangeHigh) / 2) * 100) / 100 : 0),
         frequency: normalizedFrequency,
         category: input.category || "general",
         nextDueDate: resolvedDue,
@@ -13082,7 +13201,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         // Only forward a billing model the model actually recognized; an
         // unparseable value must not silently become "fixed" on a bill the
         // user described as varying.
-        ...(normalizeBillingModel(input.billingModel) ? { billingModel: normalizeBillingModel(input.billingModel)! } : {}),
+        ...(normalizeBillingModel(input.billingModel) ? { billingModel: normalizeBillingModel(input.billingModel)! } : rangeLow != null && rangeHigh != null ? { billingModel: "variable" as const } : {}),
         linkedProfiles: preResolvedTargetProfileId ? [preResolvedTargetProfileId] : [],
       }, "obligation");
       if (!obligationPayload.ok) return { error: obligationPayload.error };
@@ -13090,6 +13209,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // them from `fields`); only set when the user actually specified them.
       const newObligation = await storage.createObligation({
         ...obligationPayload.data,
+        ...(rangeLow != null && rangeHigh != null ? { amountLow: rangeLow, amountHigh: rangeHigh } : {}),
         ...(derivedEnd ? { recurrenceEnd: derivedEnd } : {}),
         ...(finiteCount != null ? { count: finiteCount } : {}),
         ...(reminderLead != null ? { reminderLeadDays: reminderLead } : {}),
@@ -14173,6 +14293,15 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         if (!isFinite(amt) || amt < 0) return { error: `Invalid amount: ${toWrite.amount}` };
         toWrite.amount = amt;
       }
+      // "It varies between $80 and $150": a range makes the bill variable, and
+      // its middle is the typical amount until real bills are recorded
+      // (variableBillProjection, shared/liability-billing).
+      if (toWrite.amountLow !== undefined || toWrite.amountHigh !== undefined) {
+        const lo = Number(toWrite.amountLow), hi = Number(toWrite.amountHigh);
+        if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < 0 || hi <= 0 || lo > hi) return { error: "A range needs both ends, low to high (e.g. amountLow 80, amountHigh 150)." };
+        if (toWrite.billingModel === undefined) toWrite.billingModel = "variable";
+      }
+      if (toWrite.billingModel !== undefined && !normalizeBillingModel(toWrite.billingModel)) return { error: `Unknown billingModel "${toWrite.billingModel}"` };
       if (toWrite.nextDueDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(toWrite.nextDueDate).slice(0, 10))) {
         return { error: `nextDueDate must be YYYY-MM-DD (got "${toWrite.nextDueDate}")` };
       }
@@ -14197,6 +14326,11 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       if (toWrite.frequency !== undefined && String(savedBill.frequency) !== String(toWrite.frequency)) unsaved.push("frequency");
       if (toWrite.nextDueDate !== undefined && String(savedBill.nextDueDate || "").slice(0, 10) !== String(toWrite.nextDueDate).slice(0, 10)) unsaved.push("nextDueDate");
       if (toWrite.recurrenceEnd !== undefined && (savedBill.recurrenceEnd ?? null) !== toWrite.recurrenceEnd) unsaved.push("recurrenceEnd");
+      const savedFields: any = (toWrite.amountLow !== undefined || toWrite.billingModel !== undefined)
+        ? ((await storage.getProfile(match.id).catch(() => undefined)) as any)?.fields || {}
+        : {};
+      if (toWrite.amountLow !== undefined && (Number(savedFields.amountLow) !== Number(toWrite.amountLow) || Number(savedFields.amountHigh) !== Number(toWrite.amountHigh))) unsaved.push("amount range");
+      if (toWrite.billingModel !== undefined && savedFields.billingModel !== normalizeBillingModel(toWrite.billingModel)) unsaved.push("billingModel");
       if (unsaved.length) return { error: `${match.name}: ${unsaved.join(", ")} did not save. Tell the user it was not changed.`, obligation: savedBill };
       return {
         ...(autoPayOut || {}),
@@ -14206,6 +14340,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           name: savedBill.name, amount: savedBill.amount, frequency: savedBill.frequency,
           nextDueDate: savedBill.nextDueDate ?? null, endsOn: savedBill.recurrenceEnd ?? null,
           autopay: savedBill.autopay === true,
+          ...(savedFields.billingModel ? { billingModel: savedFields.billingModel } : {}),
+          ...(savedFields.amountLow != null ? { range: { low: savedFields.amountLow, high: savedFields.amountHigh } } : {}),
         },
         ...(notApplied.length ? { notApplied, note: notAppliedNote } : {}),
       };
@@ -15489,14 +15625,26 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
 
     // --- Income logging ---
     case "log_income": {
-      if (!input.amount || !input.source) return { error: "amount and source are required" };
+      if (!input.source) return { error: "source is required" };
       const todayDate = getUserToday(aiUserTimezone());
+      // Pay as the person states it (shared/income-status): a yearly salary or
+      // an hourly rate becomes the amount of ONE payment on the schedule.
+      const statedAnnual = Number(input.annualAmount) > 0 ? Number(input.annualAmount) : null;
+      const statedRate = Number(input.hourlyRate) > 0 ? Number(input.hourlyRate) : null;
+      const statedHours = Number(input.hoursPerWeek) > 0 ? Number(input.hoursPerWeek) : null;
+      if ((statedAnnual || statedRate) && (!input.frequency || String(input.frequency).toLowerCase() === "once")) input.frequency = statedRate ? "weekly" : "biweekly";
+      if (statedAnnual || (statedRate && statedHours)) {
+        const per = perPaymentAmount(String(input.frequency).toLowerCase(), { annual: statedAnnual, hourlyRate: statedRate, hoursPerWeek: statedHours });
+        if (per == null) return { error: "That pay schedule can't carry a yearly or hourly amount — say how often they are paid." };
+        input.amount = per;
+      }
+      if (!input.amount) return { error: "amount is required (per payment), or annualAmount / hourlyRate + hoursPerWeek" };
       // RECURRING INCOME (user report 2026-08-22: "recurring freelance income is
       // unsupported; only one $750 income entry was created"). The income record
       // has carried a `frequency` column all along and createIncome honours it —
       // this tool just hardcoded "once", so the assistant truthfully told the
       // user the app could not do it. It can.
-      const ALLOWED_FREQ = ["once", "weekly", "biweekly", "monthly", "quarterly", "yearly"];
+      const ALLOWED_FREQ = ["once", "daily", "weekly", "biweekly", "semimonthly", "monthly", "quarterly", "yearly"];
       const incomeFrequency = ALLOWED_FREQ.includes(String(input.frequency || "").toLowerCase())
         ? String(input.frequency).toLowerCase()
         : "once";
@@ -15514,6 +15662,39 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           incomeProfileId = miss.self.id;
         }
       }
+      const incomeTermsTags = withIncomeTerms([], {
+        annual: statedAnnual,
+        hourly: statedRate && statedHours ? { rate: statedRate, hoursPerWeek: statedHours } : null,
+        variable: input.variable === true,
+        kind: typeof input.kind === "string" && (INCOME_KINDS as readonly string[]).includes(input.kind) ? input.kind as any : null,
+      });
+      // One source per name and owner: "I make $95,000 a year at Acme" when
+      // Acme is already on file is a change to Acme, not a second salary.
+      if (incomeFrequency !== "once") {
+        const sameName = (await storage.getIncomes()).filter((i: any) =>
+          canonicalIncomeFrequency(i.frequency) !== "once"
+          && safeLC(i.description).trim() === safeLC(input.source).trim()
+          && (incomeProfileId ? (i.linkedProfiles || []).includes(incomeProfileId) : true)
+          && incomeStatus(i, todayDate) === "active");
+        if (sameName.length === 1) {
+          const existing = sameName[0];
+          const t = await setIncomeTerms(storage as any, existing.id, {
+            frequency: incomeFrequency, annual: statedAnnual, hourlyRate: statedRate, hoursPerWeek: statedHours,
+            variable: input.variable === true ? true : undefined,
+          });
+          if (!t.ok) return { error: t.error };
+          let row = t.row;
+          if (!statedAnnual && !(statedRate && statedHours)) row = (await storage.updateIncome(existing.id, { amount: Number(input.amount) })) || row;
+          const view = buildIncomeSourceView(row as any, await storage.getPaychecks().catch(() => []), todayDate);
+          return {
+            success: true,
+            updatedExisting: true,
+            income: row,
+            saved: { name: view.name, perPayment: view.perPayment, schedule: view.scheduleLabel, yearly: view.yearly, nextPayDay: view.nextPayDay },
+            message: `"${existing.description}" was already an income source — updated it instead of adding a second one: ${view.scheduleLabel.toLowerCase()}, $${view.perPayment} per payment${view.yearly ? ` ($${Math.round(view.yearly).toLocaleString("en-US")} a year)` : ""}. Say it was UPDATED, not added.`,
+          };
+        }
+      }
       // P0.3a: validate with the shared insert schema before writing.
       const incomePayload = validateAiPayload(insertIncomeSchema, {
         description: input.source,
@@ -15522,6 +15703,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         frequency: incomeFrequency,
         date: input.date || todayDate,
         ...(incomeProfileId ? { linkedProfiles: [incomeProfileId] } : {}),
+        ...(incomeTermsTags.length ? { tags: incomeTermsTags } : {}),
       }, "income");
       if (!incomePayload.ok) return { error: incomePayload.error };
       // Identical incomes are legitimate (owner, 2026-11-27) — the same rule
@@ -15531,7 +15713,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         await storage.linkProfileTo(incomeProfileId, "income", created.id).catch(() => { /* non-fatal */ });
       }
       const everyLabel: Record<string, string> = {
-        weekly: "every week", biweekly: "every other week", monthly: "every month",
+        daily: "every day", weekly: "every week", biweekly: "every other week", semimonthly: "twice a month", monthly: "every month",
         quarterly: "every quarter", yearly: "every year",
       };
       const recurLabel = everyLabel[incomeFrequency];
@@ -15541,7 +15723,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         frequency: incomeFrequency,
         forProfile: input.forProfile,
         message: recurLabel
-          ? `Logged $${input.amount} from ${input.source}${input.forProfile ? ` for ${input.forProfile}` : ""} — recurring ${recurLabel}. Say it is recurring in your reply; do NOT tell the user recurring income is unsupported or that they must log each payment by hand.`
+          ? `Logged $${input.amount}${input.variable === true ? " (an estimate — it varies)" : ""} from ${input.source}${input.forProfile ? ` for ${input.forProfile}` : ""} — recurring ${recurLabel}${statedAnnual ? ` ($${statedAnnual.toLocaleString("en-US")} a year)` : statedRate && statedHours ? ` ($${statedRate}/hour × ${statedHours} h/week)` : ""}. Say it is recurring in your reply; do NOT tell the user recurring income is unsupported or that they must log each payment by hand.`
           : `Logged $${input.amount} income from ${input.source}${input.forProfile ? ` for ${input.forProfile}` : ""}`,
       };
     }
@@ -15556,10 +15738,50 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         };
       }
       const match = uiMatch.match;
+      const c = (input.changes && typeof input.changes === "object") ? input.changes : {};
+      const todayInc = getUserToday(aiUserTimezone());
+      // Terms and status go through the same operations as the income page
+      // (server/income-sources.ts): the stored row is changed, and the answer
+      // is a read-back of it (`saved`).
+      const wantsTerms = c.annualAmount !== undefined || c.hourlyRate !== undefined || c.hoursPerWeek !== undefined || c.variable !== undefined;
+      const wantsStatus = c.status !== undefined;
+      if (wantsTerms || wantsStatus) {
+        let row: any = match;
+        const notApplied: string[] = [];
+        if (wantsTerms || (c.frequency !== undefined && (wantsTerms || wantsStatus))) {
+          const t = await setIncomeTerms(storage as any, match.id, {
+            annual: c.annualAmount, hourlyRate: c.hourlyRate, hoursPerWeek: c.hoursPerWeek,
+            frequency: c.frequency, variable: c.variable,
+          });
+          if (!t.ok) return { error: t.error };
+          row = t.row;
+        }
+        if (wantsStatus) {
+          const st = await setIncomeStatus(storage as any, match.id, c.status, c.statusDate, todayInc);
+          if (!st.ok) return { error: st.error };
+          row = st.row;
+        }
+        const plain: Record<string, any> = {};
+        for (const k of ["description", "category", "date"] as const) if (c[k] !== undefined) plain[k] = c[k];
+        if (c.amount !== undefined && !wantsTerms) plain.amount = Number(c.amount);
+        if (Object.keys(plain).length) row = (await storage.updateIncome(match.id, plain)) || row;
+        for (const k of Object.keys(c)) if (!["description", "category", "date", "amount", "frequency", "annualAmount", "hourlyRate", "hoursPerWeek", "variable", "status", "statusDate"].includes(k)) notApplied.push(k);
+        const view = buildIncomeSourceView(row, await storage.getPaychecks().catch(() => []), todayInc);
+        return {
+          updated: true,
+          income: row,
+          saved: {
+            name: view.name, status: view.status, stopDay: view.stopDay, perPayment: view.perPayment,
+            schedule: view.scheduleLabel, yearly: view.yearly, annualSalary: view.annualSalary, variable: view.variable, nextPayDay: view.nextPayDay,
+          },
+          ...(notApplied.length ? { notApplied } : {}),
+          message: `Income "${view.name}" now reads: ${view.status}${view.stopDay ? ` (from ${view.stopDay})` : ""}, $${view.perPayment} ${view.scheduleLabel.toLowerCase()}${view.yearly ? `, $${Math.round(view.yearly).toLocaleString("en-US")} a year` : ""}. Payments already received are kept.`,
+        };
+      }
       const allowed = ["description", "amount", "frequency", "category", "date"] as const;
       const changes: Record<string, any> = {};
       for (const k of allowed) if (input.changes?.[k] !== undefined) changes[k] = input.changes[k];
-      if (Object.keys(changes).length === 0) return { error: "No valid fields to update — supported: description, amount, frequency, category, date" };
+      if (Object.keys(changes).length === 0) return { error: "No valid fields to update — supported: description, amount, frequency, category, date, annualAmount, hourlyRate, hoursPerWeek, variable, status" };
       if (changes.amount !== undefined) {
         const amt = typeof changes.amount === "number" ? changes.amount : parseFloat(changes.amount);
         if (!isFinite(amt) || amt < 0) return { error: `Invalid amount: ${input.changes.amount}` };
@@ -16152,12 +16374,13 @@ async function buildChartSpec(input: Record<string, any>): Promise<ChartSpec> {
   const { chartType, title, subtitle, dataSource, trackerName, dateRange, forProfile, groupBy, showLegend } = input;
   const since = dateRangeStart(dateRange);
   const profileId = await resolveProfileId(forProfile);
+  const inScope = await chatScopeFor(profileId);
 
   if (dataSource === "expenses") {
     const expenses = await storage.getExpenses();
     const filtered = expenses.filter(e => {
       if (new Date(e.date || e.createdAt) < since) return false;
-      if (profileId && !e.linkedProfiles?.includes(profileId)) return false;
+      if (!inScope(e.linkedProfiles)) return false;
       return true;
     });
     if (filtered.length === 0) throw new Error("No expense data found for the selected period.");
@@ -16201,7 +16424,7 @@ async function buildChartSpec(input: Record<string, any>): Promise<ChartSpec> {
 
   if (dataSource === "obligations") {
     const obligations = await storage.getObligations();
-    const active = obligations.filter((o:any) => o.status !== "cancelled" && (!profileId || o.linkedProfiles?.includes(profileId)));
+    const active = obligations.filter((o:any) => o.status !== "cancelled" && inScope(o.linkedProfiles));
     if (active.length === 0) throw new Error("No active bills/obligations found to chart.");
     // Normalize each to a monthly amount so a yearly bill doesn't dwarf rent.
     const monthly = (o:any) => toMonthlyAmount(Number(o.amount||0), o.frequency);
@@ -16386,6 +16609,7 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
   const { title, subtitle, dataSource, columns: inputColumns, filters={}, sortBy, sortDir="desc", limit=50, includeSummary } = input;
   const since = dateRangeStart(filters.dateRange);
   const profileId = await resolveProfileId(filters.forProfile);
+  const inScope = await chatScopeFor(profileId);
   let rows: Array<Record<string,any>> = [];
   let columns = inputColumns || [];
 
@@ -16396,7 +16620,7 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
       if (filters.category && e.category !== filters.category) return false;
       if (filters.minAmount && e.amount < filters.minAmount) return false;
       if (filters.maxAmount && e.amount > filters.maxAmount) return false;
-      if (profileId && !e.linkedProfiles?.includes(profileId)) return false;
+      if (!inScope(e.linkedProfiles)) return false;
       return true;
     }).map(e => ({ date:e.date, description:e.description, category:e.category, amount:e.amount, vendor:e.vendor||"", id:e.id }));
     if (!inputColumns?.length) columns = [
@@ -16419,7 +16643,7 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
       if (want === "inprogress") return st === "in_progress";
       return st === want;
     };
-    rows = all.filter(t => statusOk(String(t.status || "todo")) && (!profileId || (t.linkedProfiles || []).includes(profileId)))
+    rows = all.filter(t => statusOk(String(t.status || "todo")) && inScope(t.linkedProfiles))
       .map(t=>({title:t.title,status:t.status,priority:t.priority,dueDate:t.dueDate||"",id:t.id}));
     if (!inputColumns?.length) columns = [{key:"title",label:"Task",align:"left"},{key:"priority",label:"Priority"},{key:"status",label:"Status"},{key:"dueDate",label:"Due",format:"date"}];
   } else if (dataSource === "habits") {
@@ -16431,25 +16655,25 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
   // failed with "No <source> data found." (2026-11-09 sweep of every chat tool).
   } else if (dataSource === "obligations") {
     const all = await storage.getObligations();
-    rows = all.filter((o: any) => o.status !== "cancelled" && (!profileId || (o.linkedProfiles || []).includes(profileId)))
+    rows = all.filter((o: any) => o.status !== "cancelled" && inScope(o.linkedProfiles))
       .map((o: any) => ({ name:o.name, amount:Number(o.amount)||0, frequency:o.frequency||"", nextDueDate:billDueForChat(o, getUserToday(aiUserTimezone()))||"", category:o.category||"", autopay:o.autopay ? "Yes" : "No", id:o.id }));
     if (!inputColumns?.length) columns = [{key:"name",label:"Bill",align:"left"},{key:"amount",label:"Amount",format:"currency",align:"right"},{key:"frequency",label:"Frequency"},{key:"nextDueDate",label:"Next due",format:"date"}];
   } else if (dataSource === "goals") {
     const all = await storage.getGoals();
-    rows = all.filter((g: any) => (!filters.status || g.status === filters.status) && (!profileId || (g.linkedProfiles || []).includes(profileId)))
+    rows = all.filter((g: any) => (!filters.status || g.status === filters.status) && inScope(g.linkedProfiles))
       .map((g: any) => ({ title:g.title, current:Number(g.current)||0, target:Number(g.target)||0, unit:g.unit||"", progress:g.target ? Math.min(100, Math.round((Number(g.current)||0) / Number(g.target) * 100)) : 0, deadline:g.deadline||"", status:g.status||"", id:g.id }));
     if (!inputColumns?.length) columns = [{key:"title",label:"Goal",align:"left"},{key:"current",label:"Current",format:"number",align:"right"},{key:"target",label:"Target",format:"number",align:"right"},{key:"unit",label:"Unit"},{key:"progress",label:"Progress",format:"percent",align:"right"}];
   } else if (dataSource === "events") {
     const all = await storage.getEvents();
     rows = all.filter((e: any) => {
-      if (profileId && !(e.linkedProfiles || []).includes(profileId)) return false;
+      if (!inScope(e.linkedProfiles)) return false;
       // No date range asked for → every event; otherwise from the range start on.
       return !filters.dateRange || new Date(e.date || e.createdAt) >= since;
     }).map((e: any) => ({ title:e.title, date:e.date||"", time:e.time||"", location:e.location||"", category:e.category||"", id:e.id }));
     if (!inputColumns?.length) columns = [{key:"title",label:"Event",align:"left"},{key:"date",label:"Date",format:"date"},{key:"time",label:"Time"},{key:"location",label:"Location",align:"left"}];
   } else if (dataSource === "trackers") {
     const all = await storage.getTrackers();
-    rows = all.filter((t: any) => !profileId || (t.linkedProfiles || []).includes(profileId)).map((t: any) => {
+    rows = all.filter((t: any) => inScope(t.linkedProfiles)).map((t: any) => {
       const entries = Array.isArray(t.entries) ? t.entries : [];
       const last = entries[entries.length - 1];
       return { name:t.name, category:t.category||"", unit:t.unit||"", entries:entries.length, lastLogged:last?.timestamp ? String(last.timestamp).slice(0, 10) : "", id:t.id };
@@ -16458,7 +16682,7 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
   } else if (dataSource === "journal") {
     const all = await storage.getJournalEntries();
     rows = all.filter((j: any) => {
-      if (profileId && !(j.linkedProfiles || []).includes(profileId)) return false;
+      if (!inScope(j.linkedProfiles)) return false;
       return !filters.dateRange || new Date(j.date || j.createdAt) >= since;
     }).map((j: any) => ({ date:j.date||"", mood:j.mood||"", content:String(j.content||"").replace(/\s+/g, " ").slice(0, 160), id:j.id }));
     if (!inputColumns?.length) columns = [{key:"date",label:"Date",format:"date"},{key:"mood",label:"Mood"},{key:"content",label:"Entry",align:"left"}];
@@ -16504,11 +16728,12 @@ async function buildReportSpec(input: Record<string, any>): Promise<ReportSpec> 
   const now = new Date();
   const since = dateRangeStart(dateRange);
   const profileId = await resolveProfileId(forProfile);
+  const inScope = await chatScopeFor(profileId);
   const sections: ReportSection[] = [];
 
   if (reportType === "financial") {
     const expenses = await storage.getExpenses();
-    const filtered = expenses.filter(e => new Date(e.date||e.createdAt) >= since && (!profileId || e.linkedProfiles?.includes(profileId)));
+    const filtered = expenses.filter(e => new Date(e.date||e.createdAt) >= since && inScope(e.linkedProfiles));
     const total = filtered.reduce((s,e)=>s+e.amount,0);
     const byCategory = spendByCategory(filtered);
     const topCategory = Object.entries(byCategory).sort((a,b)=>b[1]-a[1])[0]?.[0] || "\u2014";
@@ -16871,28 +17096,9 @@ export function buildContentRoutingDirective(userMessage: string, profiles?: Arr
     );
   }
 
-  // ── SHARED ACTIVITIES ──────────────────────────────────────────────────
-  // "Sarah and I played soccer for 30 minutes" is TWO records, one per
-  // participant. Reported 2026-09-02: it produced one, on the user's tracker,
-  // and the other person's history simply lost the afternoon. The single-owner
-  // hint above cannot see a joint subject — it only ever looked for "for
-  // Robert" or "Robert's …" — so the activity defaulted to the user in
-  // silence. Names are confirmed against real profiles here, so a capitalized
-  // phrase that is not a person ("Grilled Chicken and Rice") says nothing.
-  for (const shared of extractSharedActivities(userMessage)) {
-    const matched = shared.names
-      .map((n) => matchProfileByName(profiles || [], n))
-      .filter((p): p is { id: string; name: string; type?: string } => !!p);
-    if (matched.length === 0) continue;
-    const participants = [...(shared.includesSelf ? ["you"] : []), ...matched.map((p) => p.name)];
-    if (participants.length < 2) continue;
-    lines.push(
-      `[ROUTER] SHARED ACTIVITY — "${shared.clause.slice(0, 80)}" names ${participants.length} participants: ${participants.join(" and ")}. ` +
-      `They ALL did it. Write it SEPARATELY for EACH one — ${matched.map((p) => `log_tracker_entry(..., forProfile:"${p.name}")`).join(" and ")}` +
-      `${shared.includesSelf ? " and one more for the user (no forProfile)" : ""} — same activity, same values, one entry per participant. ` +
-      `A single entry for a shared activity silently loses the other person's record.`,
-    );
-  }
+  // Shared activities ("Sarah and I both played soccer") and every other
+  // question of WHO are the [WHO] directive's (shared/profile-attribution.ts),
+  // appended beside this one.
 
   const owners = Array.from(new Set(plan.actions.map((a) => a.profileHint).filter(Boolean))) as string[];
   const knownOwners = owners.filter((o) => !isUnprofiled(o));
@@ -17517,9 +17723,6 @@ function synthesizeMutations(actions: ParsedAction[]): ChatMutation[] | undefine
 
 export interface ProcessMessageOptions {
   profileFilterIds?: string[];
-  /** Rule 6: the profile(s) selected in the UI. Exactly one → the default
-   *  owner for anything this turn creates that names no one else. */
-  activeProfileIds?: string[];
   debug?: boolean;
   onEvent?: (ev: ChatStreamEvent) => void;
   turnId?: string;
@@ -17700,10 +17903,13 @@ export async function processMessage(userMessage: string, conversationHistory?: 
   if (turnScope.allowedMutations === "none") {
     logger.info("ai", `[turn ${turnId.slice(0, 8)}] scope READ — mutations disabled (${turnScope.reason})`);
   }
-  return runWithMutationScope(
+  // The open dashboard never owns what the chat writes: the whole turn runs
+  // with no dashboard scope, so a record the words do not attribute to
+  // someone is the user's (shared/profile-attribution.ts).
+  return runWithoutDashboardScope(() => runWithMutationScope(
     { intent: turnScope.intent, allowedMutations: turnScope.allowedMutations, turnId, requestId, userId },
     () => processMessageInner(userMessage, conversationHistory, userId, { ...options, turnId, requestId }, turnScope),
-  );
+  ));
 }
 
 async function processMessageInner(userMessage: string, conversationHistory: Array<{ role: "user" | "assistant"; content: string }> | undefined, userId: string | undefined, options: ProcessMessageOptions | undefined, turnScope: TurnScope): Promise<{
@@ -18539,12 +18745,28 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
   // When no filter ids arrive, behavior is unchanged.
   const allProfiles = profiles;
   const selfProfileId = allProfiles.find((p: any) => p.type === "self")?.id || '';
-  // Scope enforcement (shared/domain/ownership): the UI selection is the
-  // default scope; a question that NAMES another person switches to them and
-  // one that asks for Everyone widens. Bob never receives Jane's records unless
-  // he asked for Jane. The resolved scope is what the context below is cut to.
-  const uiSelection = (options?.profileFilterIds || []).filter((id: any) => typeof id === "string" && id.length > 0);
-  const requestedScope = resolveRequestedScope({ message: userMessage, selectedProfileIds: uiSelection, profiles: allProfiles });
+  // Scope (shared/domain/ownership): the chat answers for the USER and for
+  // whoever the words name — never for whichever dashboard happens to be open
+  // (owner, 2026-12-01; shared/profile-attribution.ts). The UI selection the
+  // client still sends (`profileFilterIds`) is deliberately not read: a
+  // question that NAMES someone narrows to them, one that asks for Everyone
+  // widens, and anything else sees the account as the user does.
+  const requestedScope = resolveRequestedScope({ message: userMessage, selectedProfileIds: [], profiles: allProfiles });
+  // WHO each part of this message belongs to — the one reading every AI
+  // write below is checked against (shared/profile-attribution.ts).
+  const attribution: AttributionPlan = planAttribution({ message: userMessage, profiles: allProfiles as any[], history: conversationHistory || [] });
+  // The person a tool call would file its record under: the user when it
+  // names nobody (or "me"); null for a thing (an asset, a vehicle) or a name
+  // that does not resolve to one person — other gates own those.
+  const writeOwnerFor = (input: Record<string, any> | null | undefined): WriteOwner | null => {
+    const selfP = (allProfiles as any[]).find((p: any) => p?.type === "self");
+    const raw = String(input?.forProfile ?? input?.profileName ?? "").trim();
+    if (!raw || /^(?:me|myself|self|i|mine|my|user|you)$/i.test(raw)) return selfP ? { id: selfP.id, name: selfP.name, isSelf: true } : null;
+    let m: any;
+    try { m = matchProfileByName(allProfiles as any[], raw); } catch { return null; }
+    if (!m || !["self", "person", "pet"].includes(String(m.type))) return null;
+    return { id: m.id, name: m.name, isSelf: m.type === "self" };
+  };
   const profileFilterIds = requestedScope.profileIds;
   if (profileFilterIds.length > 0) {
     // The link tables feed both the entity rule (co-ownership widens the
@@ -18987,7 +19209,9 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
   // cannabis, shower, bathroom, chores, meds, …) routes to the two-phase
   // bulk path: one extraction call, then every operation executed
   // independently. Falls through to the normal agentic loop on any failure.
-  if (shouldUseBulkPath(userMessage)) {
+  // A recap about other people too goes through the loop, where each write is
+  // checked against who the message says it belongs to (profile-attribution).
+  if (shouldUseBulkPath(userMessage) && !attribution.involvesOthers) {
     try {
       const bulk = await runBulkLogPath(userMessage, userId, chatModel, {
         trackerNames: (trackers || []).map((t: any) => String(t.name)).filter(Boolean),
@@ -19086,7 +19310,9 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
       resolveReferent(userMessage, conversationHistory || [], referentCandidates),
     );
 
-    const directives = [contentDirective, journalReadDirective, referentDirective].filter(Boolean).join("\n\n");
+    // WHO each part of the message belongs to (shared/profile-attribution.ts).
+    const whoDirective = attributionDirective(attribution);
+    const directives = [contentDirective, journalReadDirective, referentDirective, whoDirective].filter(Boolean).join("\n\n");
     const userTurnText = directives ? `${userMessage}\n\n${directives}` : userMessage;
 
     const lastCarried = messages[messages.length - 1];
@@ -19118,6 +19344,10 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     // recap (QA 2026-09-18 BUG-04: a recap that saw one round under-counted).
     const turnRecapOps: RecapOp[] = [];
     const trackerWritesThisTurn: FanoutWrite[] = [];
+    // Every owned write that landed, with whose it is (shared/profile-attribution.ts).
+    const attributedWrites: AttributedWrite[] = [];
+    // One more round when a person the message names got nothing.
+    let attributionRetried = false;
     const richCharts: ChartSpec[] = [];
     const richTables: TableSpec[] = [];
     let richReport: ReportSpec | undefined;
@@ -19367,6 +19597,20 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           textReply = "";
           continue;
         }
+        // "Jane and I ate pizza, she played golf": a person the message names
+        // got NO record while the turn recorded other things. One more round,
+        // told exactly which parts and for whom (shared/profile-attribution.ts).
+        if (toolUses.length === 0 && !attributionRetried && turnScope.allowedMutations !== "none") {
+          const gaps = missingAttribution(attribution, attributedWrites, allProfiles as any[]);
+          if (gaps.length > 0) {
+            attributionRetried = true;
+            logger.warn("ai", `[turn ${turnId.slice(0, 8)}] nothing recorded for ${gaps.length} attributed part(s) — one more round`);
+            messages.push({ role: "assistant", content: response.content as any });
+            messages.push({ role: "user", content: missingAttributionInstruction(attribution, gaps, allProfiles as any[]) });
+            textReply = "";
+            continue;
+          }
+        }
         // The retry instruction is ours, not the person's. A model that
         // answers IT ("I didn't claim the request was done… no tool call is
         // needed… I can try `delete_budget`") is not answering them.
@@ -19508,6 +19752,24 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
                   detail: { tool: toolUse.name, label, why },
                 });
                 return notReportedViolation(toolUse.name, why);
+              }
+            }
+            // ── WHOSE IS IT? ─────────────────────────────────────────────
+            // The owner the call names must be the one the message gives
+            // (shared/profile-attribution.ts): never a person the words do
+            // not identify (the open dashboard), never the wrong half of
+            // "she played golf, and I ran", and a "she" that could be two
+            // people is asked about, not saved.
+            if (OWNED_WRITE_TOOLS.has(toolUse.name)) {
+              const who = checkWriteAttribution(attribution, toolUse.name, input, writeOwnerFor(input), allProfiles as any[]);
+              if (who) {
+                logIntegrity({
+                  kind: "ai_wrong_owner",
+                  message: `model called ${toolUse.name} for an owner the message does not give (${who.code}) — refused before execution`,
+                  userId, turnId, requestId: options?.requestId,
+                  detail: { tool: toolUse.name, label, code: who.code, expected: who.expected },
+                });
+                return attributionViolation(toolUse.name, who.error);
               }
             }
             // ── A NEW STATEMENT DOES NOT MOVE WHAT EXISTS ────────────────
@@ -19854,6 +20116,9 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
                 ...(sourceMessageId ? { _sourceMessageId: sourceMessageId } : {}),
               },
             };
+            if (OWNED_WRITE_TOOLS.has(toolUse.name)) {
+              attributedWrites.push({ tool: toolUse.name, ownerId: ownerInfo?.id || selfProfileId, descriptor: writeDescriptor(inp) });
+            }
             // Every tracker entry this turn wrote, for the shared-activity
             // fan-out after the loop. Recorded under the name the tool was
             // ASKED for, which is what the fan-out matches clauses against.
@@ -20092,7 +20357,11 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           && allOperations.every((o) => o.status === "ok" || o.status === "deduped")
           && roundOps.filter((o) => o.status === "ok").length >= Math.max(1, countActionClauses(userMessage))
           && [...roundMeta.values()].every((m) => !(m.result as any)?.categoryNote)
-          && !/\?/.test(roundText);
+          && !/\?/.test(roundText)
+          // Other people in the message: the model's own reply says who got
+          // what (the [WHO] directive asks it to), and the confirmation below
+          // adds anything the fan-out wrote after it.
+          && !attribution.involvesOthers;
         if (eligible) {
           const recapOps: RecapOp[] = turnRecapOps.slice();
           textReply = buildTurnRecap(recapOps);
@@ -20102,6 +20371,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
       }
     }
 
+    let fanoutWrote = false;
     // ── SHARED ACTIVITY FAN-OUT (2026-09-02) ──────────────────────────────
     // "Sarah and I both played soccer" is TWO entries. Telling the model that
     // was not enough — the user reported the same single entry again — so the
@@ -20112,18 +20382,17 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     // profile's own weight, height and history recompute it (see
     // shared/shared-activity.ts).
     try {
-      const selfP = (profiles || []).find((p: any) => p?.type === "self");
+      // (fanoutWrote is read by the confirmation below.)
+      // The clauses and their owners are the turn's attribution plan
+      // (shared/profile-attribution.ts) — the same reading the model was given.
       const fanout = planSharedActivityFanout({
-        userMessage,
+        plan: attribution,
         writes: trackerWritesThisTurn,
-        resolveName: (name) => {
-          // Two people with this name: no fan-out target (the tool path asks).
-          let m: any;
-          try { m = matchProfileByName((profiles || []) as any[], name); }
-          catch (e) { if (!(e instanceof AmbiguousProfileError)) throw e; return null; }
+        participant: (id) => {
+          const m: any = (allProfiles as any[]).find((p: any) => p?.id === id);
           return m ? { id: m.id, name: m.name, weightKg: profileWeightKg(m) } : null;
         },
-        selfProfile: selfP ? { id: selfP.id, name: selfP.name, weightKg: profileWeightKg(selfP) } : null,
+        profiles: allProfiles as any[],
       });
       for (const plan of fanout) {
         logger.info("ai", `[turn ${turnId.slice(0, 8)}] shared-activity fan-out: ${plan.trackerName} for ${plan.forProfile}`);
@@ -20169,11 +20438,14 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
             ...(raw?.trackerId ? { _trackerId: raw.trackerId } : {}),
             _ownerName: plan.forProfile,
             _ownerProfileId: plan.participantId,
+            _ownerIsSelf: plan.participantId === selfProfileId,
+            _tool: "log_tracker_entry",
             _turnId: turnId,
             ...(sourceMessageId ? { _sourceMessageId: sourceMessageId } : {}),
           },
         } as ParsedAction);
         allResults.push(fanResult);
+        fanoutWrote = true;
         allOperations.push({
           index: allOperations.length,
           raw: `log_tracker_entry ${plan.trackerName} (${plan.forProfile})`,
@@ -20191,6 +20463,28 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     } catch (e: any) {
       logger.warn("ai", `Shared-activity fan-out failed (non-fatal): ${e?.message || e}`);
     }
+
+    // ── FOR WHOM ──────────────────────────────────────────────────────────
+    // "Confirm what was recorded and for whom" (owner, 2026-12-01). When this
+    // turn wrote anything for someone other than the user, the reply names
+    // each person and what landed for them — from the stored writes, not
+    // the model's sentence (shared/profile-attribution.ts).
+    try {
+      const receipt = attributionReceipt(
+        textReply,
+        allActions
+          .filter((a: any) => OWNED_WRITE_TOOLS.has(String(a?.data?._tool || "")))
+          .map((a: any) => ({
+            ownerId: a.data?._ownerProfileId ?? null,
+            ownerName: a.data?._ownerName ?? null,
+            label: String(a.data?.item || a.data?.values?.item || a.data?.food || a.data?.values?.food || a.data?.trackerName || a.data?.title || a.data?.description || a.data?.name || "").trim(),
+          })),
+        attribution.self,
+        // The server wrote entries the model's reply never saw: always say so.
+        { force: fanoutWrote },
+      );
+      if (receipt) textReply = textReply ? `${textReply.trim()}\n\n${receipt}` : receipt;
+    } catch { /* the confirmation never breaks a turn */ }
 
     // Bug #48: track tool-level failures from this entire chat turn so we can
     // (a) avoid an over-confident "Done" summary when some calls failed and

@@ -20,6 +20,42 @@ const ENDPOINT: Record<keyof WidgetData, string> = {
   events: "/api/calendar/timeline",
 };
 
+/**
+ * The query for ONE list a card reads. The Customize dialog's "From your
+ * records" offers use the same function, so an offer and the card it becomes
+ * share one request and one cache slot.
+ */
+export function widgetListQuery(k: keyof WidgetData, mode: string, ids: string[], todayISO: string, enabled = true) {
+  const param = mode === "selected" && ids.length > 0 ? `?profileIds=${ids.join(",")}` : "";
+  if (k === "events") {
+    return {
+      enabled,
+      // The same window and key the Executive tab's own Timeline card reads,
+      // so the two share one request and can never disagree.
+      queryKey: timelineQueryKey(canonicalTimelineWindow(todayISO), mode, ids),
+      queryFn: async () => {
+        const data = await apiRequest("GET", timelineUrl(canonicalTimelineWindow(todayISO), mode, ids)).then((r) => r.json());
+        if (!Array.isArray(data)) throw new Error("Unexpected response");
+        return data as any[];
+      },
+      staleTime: 60_000,
+    };
+  }
+  return {
+    enabled,
+    // Its own cache slot (the trailing "widget"), still under the endpoint's
+    // key so the cache bus invalidates it with the domain: another reader of
+    // the same endpoint may keep a different shape in its slot.
+    queryKey: [ENDPOINT[k], mode, ...ids, "widget"],
+    queryFn: async () => {
+      const data = await apiRequest("GET", `${ENDPOINT[k]}${param}`).then((r) => r.json());
+      if (!Array.isArray(data)) throw new Error("Unexpected response");
+      return data as any[];
+    },
+    staleTime: 60_000,
+  };
+}
+
 export function ExecWidgetBody({ widget, mode = "everyone", ids = [], todayISO, accent, preview = false, size = "medium" }: {
   widget: ExecWidget;
   /** The card's size: a small card is its headline and first two rows; a
@@ -34,31 +70,7 @@ export function ExecWidgetBody({ widget, mode = "everyone", ids = [], todayISO, 
 }) {
   const [, navigate] = useLocation();
   const needs = widgetNeeds(widget);
-  const param = mode === "selected" && ids.length > 0 ? `?profileIds=${ids.join(",")}` : "";
-  const results = useQueries({
-    queries: needs.map((k) => (k === "events" ? {
-      // The same window and key the Executive tab's own Timeline card reads,
-      // so the two share one request and can never disagree.
-      queryKey: timelineQueryKey(canonicalTimelineWindow(todayISO), mode, ids),
-      queryFn: async () => {
-        const data = await apiRequest("GET", timelineUrl(canonicalTimelineWindow(todayISO), mode, ids)).then((r) => r.json());
-        if (!Array.isArray(data)) throw new Error("Unexpected response");
-        return data as any[];
-      },
-      staleTime: 60_000,
-    } : {
-      // Its own cache slot (the trailing "widget"), still under the endpoint's
-      // key so the cache bus invalidates it with the domain: another reader of
-      // the same endpoint may keep a different shape in its slot.
-      queryKey: [ENDPOINT[k], mode, ...ids, "widget"],
-      queryFn: async () => {
-        const data = await apiRequest("GET", `${ENDPOINT[k]}${param}`).then((r) => r.json());
-        if (!Array.isArray(data)) throw new Error("Unexpected response");
-        return data as any[];
-      },
-      staleTime: 60_000,
-    })),
-  });
+  const results = useQueries({ queries: needs.map((k) => widgetListQuery(k, mode, ids, todayISO)) });
   const failed = results.some((r) => r.isError && r.data === undefined);
   const loading = !failed && results.some((r) => r.data === undefined);
   if (failed) {

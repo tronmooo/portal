@@ -15,7 +15,8 @@
 //   • a blood pressure summary is both numbers.
 import { describe, it, expect } from "vitest";
 import { impliedMirrorValues } from "../server/habit-completion";
-import { isPersonalRecordTracker, planSharedActivityFanout } from "@shared/shared-activity";
+import { isBodyMeasurementTracker, planSharedActivityFanout } from "@shared/shared-activity";
+import { planAttribution } from "@shared/profile-attribution";
 import { activityHistory } from "@shared/wellness-readout";
 import { computeMissedDoses, hasDoseEvidence } from "@shared/medication-doses";
 import { summarizeTrackerToday } from "@shared/tracker-summary";
@@ -42,22 +43,25 @@ describe("habit → tracker mirror carries the measurement", () => {
 });
 
 describe("shared-activity fan-out skips personal records", () => {
-  it("knows a weigh-in, a glass of water or a meal is one person's", () => {
-    for (const n of ["Weight", "Hydration", "Water", "Nutrition", "Blood Pressure", "Vitamin D", "Sleep"]) expect(isPersonalRecordTracker(n)).toBe(true);
-    for (const n of ["Soccer", "Running", "Hiking", "Tennis"]) expect(isPersonalRecordTracker(n)).toBe(false);
+  // Owner, 2026-12-01: "Jane and I both ate pizza … We both drank a bottle of
+  // water" is a pizza and a bottle EACH — so food and water are copied when
+  // the clause itself says both. What stays one person's: a body measurement,
+  // and anything in a clause that is only the user's (this test's sentence).
+  it("knows a weigh-in or a blood pressure is one body's", () => {
+    for (const n of ["Weight", "Blood Pressure", "Glucose", "Heart Rate"]) expect(isBodyMeasurementTracker(n)).toBe(true);
+    for (const n of ["Soccer", "Running", "Hiking", "Tennis", "Nutrition", "Hydration"]) expect(isBodyMeasurementTracker(n)).toBe(false);
   });
   it("does not copy the Weight / Hydration rows onto Sarah", () => {
-    const self = { id: "self", name: "Me" };
-    const sarah = { id: "sarah", name: "Sarah Miller" };
+    const profiles = [{ id: "self", name: "Me", type: "self" }, { id: "sarah", name: "Sarah Miller", type: "person" }];
     const planned = planSharedActivityFanout({
-      userMessage: "Sarah and I had breakfast together, I drank 20 oz of water and weighed 175",
+      plan: planAttribution({ message: "Sarah and I had breakfast together, I drank 20 oz of water and weighed 175", profiles }),
       writes: [
         { trackerName: "Hydration", profileId: null, values: { ounces: 20 } },
         { trackerName: "Weight", profileId: null, values: { weight: 175 } },
         { trackerName: "Nutrition", profileId: null, values: { calories: 500 } },
       ],
-      resolveName: (n) => (/sarah/i.test(n) ? sarah : null),
-      selfProfile: self,
+      participant: (id) => profiles.find((p) => p.id === id) || null,
+      profiles,
     });
     expect(planned).toEqual([]);
   });

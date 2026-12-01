@@ -19,6 +19,7 @@
 //   GET /api/obligation-occurrences (live status panel)
 //   GET /api/profiles, /api/documents (for link pickers)
 
+import { openTasksPage } from "@/lib/open-tasks";
 import { useState, useMemo } from "react";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -998,7 +999,8 @@ function ManageList({ filter, onClose }: { filter: string; onClose: () => void }
             setLocation(`/dashboard/obligations?edit=${it.id}`);
             onClose();
           } else {
-            setLocation(`/dashboard/tasks?edit=${it.id}`);
+            // The one Tasks screen, landing on this task (lib/open-tasks).
+            openTasksPage(it.id);
             onClose();
           }
         };

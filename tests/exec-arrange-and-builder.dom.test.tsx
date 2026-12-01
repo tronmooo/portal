@@ -116,7 +116,7 @@ async function openDialogAi() {
     </QueryClientProvider>,
   );
   await screen.findByTestId("exec-customize-list");
-  fireEvent.click(within(screen.getByTestId("exec-customize-tabs")).getByText("AI Builder"));
+  // The box for describing a card in your own words is the first panel: always open, no tab.
   await screen.findByTestId("exec-customize-panel-ai");
 }
 

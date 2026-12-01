@@ -74,12 +74,15 @@ worth `computeNetWorth` / `netWorthFromTotals` (`shared/net-worth.ts` — the
 finance snapshot, household view, AI chat, chat's per-person figure and net
 worth over time all draw the same lines; until 2026-12-01 there were three
 engines with different link defaults); net worth over time
-`shared/net-worth-history.ts`; liability facts `shared/liability-fields.ts`;
+`shared/net-worth-history.ts`; what the bills cost a month
+`monthlyObligationsTotal` (`shared/obligation-windows.ts`; 2026-12-01 there
+were six, chat's summing raw amounts with paused bills in it); liability facts `shared/liability-fields.ts`;
 spending `shared/expense-ledger.ts`.
 
 **Guard.** `tests/architecture-guards.test.ts` (AG2: the assets − liabilities
 subtraction, in any spelling, exists only in `shared/net-worth.ts`; an
-ownership share is applied only there),
+ownership share is applied only there; AG5: the cadence table exists only in
+`shared/obligation-windows.ts`), `tests/monthly-bills-agreement.test.ts`,
 `tests/sync-rules-guards.test.ts`, `tests/no-inline-liability-field-chains.test.ts`.
 
 ### R3. Surfaces that should agree, checked one at a time
@@ -134,10 +137,17 @@ tasks (2026-11-09).
 **Root cause.** Lists and totals each re-implemented "does this row belong to
 the selected people".
 
-**Safeguard.** One scoping rule, `shared/profile-filter.ts`; one owner writer,
+**Seen again.** 2026-12-01: chat's summaries, tables, charts and reports
+filtered "for Sam" with `linkedProfiles.includes(id)`, so a bill on Sam's car
+was not Sam's and unowned records were nobody's; a failed owner-link read was
+taken as "no owners".
+
+**Safeguard.** One scoping rule, `shared/profile-filter.ts`, for screens and
+chat alike (`chatScopeFor` in `server/ai-engine.ts`); one owner writer,
 `server/ownership-writer.ts`; owner defaults through `shared/owner-resolution.ts`.
 
-**Guard.** `tests/profile-filter.test.ts`, `tests/owner-resolution.test.ts`,
+**Guard.** `tests/architecture-guards.test.ts` (AG4), `tests/chat-scope-agreement.test.ts`,
+`tests/profile-filter.test.ts`, `tests/owner-resolution.test.ts`,
 `tests/sync-rules-filters.test.ts`.
 
 ### R7. A stale or partial write over newer data
@@ -227,6 +237,29 @@ prompt says a wrong check-in is taken back (`uncomplete_habit`) before acting on
 the record meant.
 
 **Guard.** `tests/chat-pet-my-dog-task-not-habit.test.ts`.
+
+### R13. An entry's details depend on which door logged it
+
+**Seen.** 2026-12-01, "Walk the Dog": the first walk, logged with details,
+stored Count 1, Distance 0.5, Activity Type walk, Calories Burned 43; the next,
+a "+10 min" quick-log chip, stored "10 min" and nothing else. The chat filled
+details from its own reading of the message, the form only what was typed, the
+chips only the amount.
+
+**Root cause.** What an entry holds beyond what was typed was decided per door
+(the chat's estimation lane, the form's derivation for walk/run/ride names
+only), so the same walk logged two ways was two different records.
+
+**Safeguard.** One rule at the one write, `logEntry` in both storages:
+`fillEntryDefaults` (`shared/entry-defaults.ts`) fills what the caller left
+blank from the owner's last entry on that tracker (descriptors and counts
+carried, calories / distance / steps scaled by the primary amount), records
+what it filled in `computed.defaults`, and `rescaleDefaultsOnEdit` keeps a
+filled figure following an edited amount until the person changes it. No door
+fills values on its own.
+
+**Guard.** `tests/entry-defaults.test.ts` (the rule, the edit, and a scan that
+both storages' `logEntry` call it).
 
 ---
 

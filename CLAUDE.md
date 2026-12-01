@@ -275,11 +275,20 @@ test rows too (`findTrackerIdByOwnerAndName`).
    (whenever the briefing is on the page), never from the tab itself; there
    is no Quick Actions row** (owner, 2026-11-23; 2026-11-22: "at the bottom, the customization shouldn't be
    there"). It is the `ExecCustomizeDialog` (`components/dashboard/ExecCustomize.tsx`),
-   built to the owner's design: tabs (Cards & Widgets, My Custom, AI Builder,
-   Layout), Quiet Mode, a row per card (drag handle, size, switch, details),
-   Widget Ideas, Hidden Cards, and Reset / Cancel / Save. It edits a DRAFT:
-   opening writes nothing (Rule 3), Save Changes writes the one preference row,
-   Cancel drops it; Reset to Default keeps the cards the user built.
+   built to the owner's design, which since 2026-12-01 is the Customize Wellness
+   layout ("make Executive look exactly like Wellness, with Executive's own
+   content"): no tabs, one scroll — the box to describe a card in your own words
+   (always open), the dashboards, **Visible Sections** (drag to reorder, switch,
+   chevron for size and details), **Available Sections** (the built-in cards
+   that are off: tap to add), **Build Your Own** (offers "From your records" —
+   a card is offered only for a list that has records, `suggestExecWidgets`,
+   `shared/exec-widgets.ts`, and a list that failed to load is named with a
+   retry, never "you have none" — Rule 7; Widget Ideas; a manual builder),
+   **Display Options** (Quiet Mode), and Reset / Cancel / Save. It edits a
+   DRAFT: opening writes nothing (Rule 3), Save Changes writes the one
+   preference row, Cancel drops it; Reset to Default keeps the cards the user
+   built. A card switched off moves to Available; a custom card is removed from
+   its details (two taps, Rule 8). At most `MAX_EXEC_WIDGETS` (20) custom cards.
    **A custom card stores no data.** A widget (`shared/exec-widgets.ts`) is a
    typed description — a source, a filter, a row count — rendered from the
    same lists every screen reads (`ExecWidgetBody`; Rule 1), with an error and
@@ -363,6 +372,19 @@ test rows too (`findTrackerIdByOwnerAndName`).
     mph" in its history row while the card said 9:20.)
     *Guard:* `tests/tracker-entry-rederive.test.ts`.
 
+11c. **A quick log carries the details of the last entry.** What a new
+    entry leaves blank is filled at the one write (`logEntry`, both storages)
+    by `fillEntryDefaults` (`shared/entry-defaults.ts`) from the OWNER's last
+    entry on that tracker: a descriptor ("walk") and a count are carried,
+    calories / distance / steps are scaled by the primary amount (0.5 mi and
+    43 cal in 10 min → 1 mi and 86 cal in 20 min); a reading, free text, a
+    food and a habit's mirrored tick never are. What was filled is
+    `computed.defaults`; editing the amount rescales a filled figure the person
+    left alone (`rescaleDefaultsOnEdit`). No door (chips, form, chat, MCP)
+    fills values on its own. (Owner, 2026-12-01: "+10 min" on Walk the Dog
+    stored only the minutes.)
+    *Guard:* `tests/entry-defaults.test.ts`.
+
 11a. **One food = one entry.** Every separate food or drink the user reports
     is its own Nutrition entry with its own numbers ("a banana and a
     doughnut" = two). The chat prompt asks the model for one log per food,
@@ -402,6 +424,36 @@ test rows too (`findTrackerIdByOwnerAndName`).
     (2026-11-12: "Bob's birthday…" created a person named Bob.)
     *Guards:* `tests/profile-creation-rules.test.ts`,
     `tests/profile-suggestion-card.dom.test.tsx`.
+
+14. **The words decide whose it is; the open dashboard never does.** (Owner,
+    2026-12-01: "Log Yoga" typed while Jane's dashboard was open was saved as
+    "Logged yoga for Jane QA".) Every AI door — the chat, a scanned label —
+    runs with NO dashboard scope (`isAiAttributionPath` in the auth
+    middleware, `runWithoutDashboardScope` around the turn), so what the words
+    do not give to someone is the user's (`aiDefaultOwner` is self). Who each
+    clause belongs to is ONE reading, `planAttribution`
+    (`shared/profile-attribution.ts`): "I/me" is the user; a name or a known
+    relation ("my wife", from the profile's `relationship`) is that person;
+    "she/he/they" is the one person identified in the message, else in the
+    last user turn that named anyone (a recorded gender may narrow it, a name
+    never does); "we/both" is the user and everyone identified; anything else
+    is ambiguous and ASKED about, never saved. Everything that decides an
+    owner reads that plan: the [WHO] directive to the model, the check before
+    each owned write (`checkWriteAttribution` → `attribution` violation: a
+    person the words do not name, the wrong half of "she played golf, and I
+    ran", an unclear "she"; money may always stay with the user — who paid is
+    not who it was about), the shared-activity fan-out (a clause with two
+    owners gets one entry EACH, food and water included unless it was
+    "split"; never a body measurement — `planSharedActivityFanout`), one more
+    round when someone the message names got nothing (`missingAttribution`),
+    the quick paths (they step aside when `involvesOthers`), and the reply's
+    "Recorded for you: … For Jane QA: …" (`attributionReceipt`). Never add a
+    second subject/pronoun parser or read the selected scope in an AI path.
+    Manual forms keep the scope default (their owner is on screen).
+    *Guards:* `tests/profile-attribution.test.ts`, `tests/chat-profile-attribution.test.ts`,
+    `tests/shared-activity-fanout.test.ts`, `tests/shared-activity-routing.test.ts`.
+    *Live check (production, smoke account, real model, a person's dashboard
+    selected):* `npx tsx tests/live-profile-attribution-check.ts`.
 
 ## Net worth history (one rebuilt series; bookkeeping is never a change)
 
@@ -445,6 +497,42 @@ the figure (Rule 7): `financeSnapshot.netWorthChange = { status: "error" }`
 the dashboard and today's totals still load; the history route answers 500.
 *Guards:* `tests/net-worth-history.test.ts`, `tests/net-worth-history-route.test.ts`,
 `tests/net-worth-history.dom.test.tsx`.
+
+## Income source rules (one stream, its own page, paused or ended without losing history)
+
+Owner, 2026-12-01: "a dedicated Income Sources section … create, view, edit,
+pause, and delete income streams … its own detailed page". An income source is
+an `incomes` row; its pay terms and lifecycle are tags read only through
+`shared/income-status.ts` (`income-stop:paused|ended:<day>`,
+`income-annual:<$>`, `income-hourly:<rate>x<hours>`, `income-variable`,
+`income-kind:<kind>`). **IS1.** Every income total honours a pause or end in
+`shared/obligation-windows.ts` (`incomeOccurrenceDaysInMonth`,
+`sumMonthlyIncomeForMonth`, `sumMonthlyIncome`): never filter stopped sources
+on a screen. **IS2.** `amount` is ONE payment; a yearly salary or an hourly
+rate is cut into it from the schedule (`perPaymentAmount`) and the statement
+is kept. **IS3.** A source's page (`#/finance/income/:id`) is
+`buildIncomeSourceView` (`shared/income-sources.ts`): past pay days are
+Received (a confirmed paycheck whose `source` is the source's name) or
+Assumed (A2's rule applied to income). **IS4.** Pause / end / terms /
+received are `POST /api/incomes/:id/status|terms|received`
+(`server/income-sources.ts`), applied to the stored row; chat's `log_income`,
+`update_income` and `confirm_paycheck_received` call the same functions. A
+recurring source stated again under the same name and owner is updated, never
+duplicated; a payment already recorded for that day and amount is answered,
+not booked twice. *Guards:* `tests/income-sources.test.ts`,
+`tests/chat-income-sources.test.ts`.
+**IS5. The month is expected against expected** (owner, 2026-12-01: "cash
+flow and income should not be zeros because there's an income source").
+Every cash-flow, monthly-income and savings-rate figure — the Finance cards
+and popups, the header chip, the Executive Money card, the dashboard — is
+`monthCashFlow(financeSnapshot)` (`shared/month-cash-flow.ts`): IN is the
+month's expected income (`projectedIncome`, received included), OUT is spent
+plus bills still due, the savings rate is net ÷ IN. What has arrived so far is
+its own labelled figure ("$0 received · $9,750 still expected"), never the
+headline. Never subtract a projected OUT from a received-only IN on a screen.
+*Guard:* `tests/month-cash-flow.dom.test.tsx`.
+*Not built (2026-12-01):* income linked to assets; an "irregular" schedule (a variable source is an
+estimate on a fixed schedule).
 
 ## Liability rules (a debt reads the same everywhere, and a confirmed change is a stored change)
 
@@ -643,6 +731,23 @@ term from today (a 36-month loan eight months in showed "36 payments left").
 The AI summary of a debt is written from its payments and is stale when the
 balance or last payment date changes (`shared/profile-summary-fingerprint.ts`).
 *Guard:* `tests/liability-term-and-status.test.ts`.
+
+**L9. A variable bill's unrecorded month is projected from its real bills.**
+(Owner, 2026-12-01: "estimated amounts, actual billed amounts, historical
+averages, and upcoming payment projections"; "My electricity bill varies
+between $80 and $150".) For `billingModel: "variable"`, a month with nothing of
+its own costs `variableBillProjection` (`shared/liability-billing.ts`): the
+average of its last six ACTUAL bills (an Auto Pay `assumed` payment is not
+one, A2), else the middle of its stated range (`fields.amountLow` /
+`amountHigh`), else its amount. Every caller of `resolveOccurrenceAmount`
+passes `periodBaseAmount` — the schedule, the calendar series, the bills list
+(`getObligations`) and payment — so they agree; a month's own estimate or
+actual still wins and recorded months never move. The schedule response
+carries `projection`, which the bill page shows (Typical month, Based on,
+Usually). Chat: `create_obligation` / `update_obligation` take `amountLow` +
+`amountHigh` (a range makes the bill variable; a backwards range is refused);
+one month's actual is `set_liability_amount`.
+*Guard:* `tests/variable-bill-projection.test.ts`.
 
 ## Journal and Notes rules (what was written stays written, and chat can read it back)
 
@@ -1514,6 +1619,31 @@ and links back to the one date (`onEditOnly`). (QA, 2026-11-24: December 8
 was tapped and Edit opened a form dated December 1, with nothing for the 8th.)
 **O5. History is derived** (`shared/occurrence-history.ts`) from the marks
 and rows the series already has (Rule 5). No stored outcome table.
+**O7. A repeating task is a routine; one Done is one date** (owner,
+2026-12-01: "I literally pressed it and it's still there" — one tap completed
+Dec 1, next week's row took its place unticked, and two more taps completed
+Dec 8 and Dec 15). The Tasks page lists repeating tasks in their own Routines
+section (`RoutinesSection`, `client/src/components/tasks/RoutinesSection.tsx`),
+never among one-time tasks: the rule, the date "Done" counts for (the open
+row's scheduled date — the nearest one), when it was last done, and Done /
+Skip. A Done names the date and the next one (`routineCompletionMessage`,
+`shared/routine-completion.ts`) and the card has no button until the next
+date has loaded. The storage layer refuses to complete an occurrence a
+completion created moments ago before its date has come
+(`checkRoutineCompletion`, 409 `ROUTINE_JUST_COMPLETED`, both storages), so
+the page, a swipe, chat and MCP all hold it. Chat's `complete_task` answers a
+routine with `routine` (completedFor, nextDate, message) and the model
+confirms with that message, never its own date math.
+**There is ONE Tasks screen** (owner, 2026-12-01: "Why is there two different
+versions here? There should only be one version"): the Tasks page
+(`pages/tasks.tsx`). The dashboard's Tasks popup (a second task manager with its
+own tabs and completion) is gone; every Tasks tile, card row, "View all tasks"
+and the calendar's task link open the page through `openTasksPage`
+(`client/src/lib/open-tasks.ts`), landing on one task with
+`?highlight=task:<id>`. The page carries the popup's "I want to…" quick add
+(`QuickAddTask`). Never add a second task list or editor beside it.
+*Guards:* `tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
+`tests/tasks-routines.dom.test.tsx`, `tests/one-tasks-screen.test.ts`.
 **O6. Edit happens where the schedule lives** (`editsInPlace`): an event and
 a task are edited in the sheet; a bill, a profile's birthday and a document
 date open their source. The edit form has a Save button (owner's design); it

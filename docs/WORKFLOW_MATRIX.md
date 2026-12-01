@@ -9,14 +9,14 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 | | Total | No test at all | Not exercised on the deployed app |
 |---|---:|---:|---:|
-| API write routes | 222 | 0 | 58 |
-| API read routes | 124 | 0 | 43 |
+| API write routes | 225 | 0 | 60 |
+| API read routes | 124 | 0 | 42 |
 | Chat tools that write | 111 | 0 | 0 |
 | Chat tools that read | 42 | 0 | 0 |
 
-Screens: 32 pages (51 routes). 0 are opened by no live browser check, 0 by none in a touch (phone) context.
-Write routes no screen calls: 55 (chat-only, script-only or dead).
-Test files read: 821. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Screens: 33 pages (52 routes). 1 are opened by no live browser check, 1 by none in a touch (phone) context.
+Write routes no screen calls: 58 (chat-only, script-only or dead).
+Test files read: 848. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -29,7 +29,7 @@ Test files read: 821. Test files no config runs: 2 (`tests/critical-flows.test.t
 | Liabilities | 21 | 0 | 1 | 6 | 16 | 0 |
 | Auto Pay | 2 | 0 | 0 | 0 | 0 | 0 |
 | Bills & obligations | 8 | 0 | 3 | 3 | 4 | 0 |
-| Finance | 28 | 0 | 5 | 21 | 23 | 0 |
+| Finance | 31 | 0 | 8 | 21 | 23 | 0 |
 | Tasks | 6 | 0 | 0 | 2 | 7 | 0 |
 | Calendar | 8 | 0 | 2 | 7 | 7 | 0 |
 | Habits | 6 | 0 | 0 | 2 | 6 | 0 |
@@ -41,7 +41,7 @@ Test files read: 821. Test files no config runs: 2 (`tests/critical-flows.test.t
 | Workspaces | 32 | 0 | 13 | 7 | 0 | 0 |
 | Journal & notes | 9 | 0 | 3 | 4 | 9 | 0 |
 | Record details | 6 | 0 | 2 | 4 | 3 | 0 |
-| AI chat | 11 | 0 | 5 | 6 | 22 | 0 |
+| AI chat | 11 | 0 | 4 | 6 | 22 | 0 |
 | System (not a user workflow) | 9 | 0 | 9 | 11 | 0 | 0 |
 
 ## Screens
@@ -56,13 +56,14 @@ reached only by clicking through is not detected).
 | ChatPage | `/chat` | 8 | 6 | **0** |
 | DashboardPage | `/dashboard` `/dashboard/executive` `/dashboard/daily` | 4 | 1 | **0** |
 | DetailsPage | `/details` | 1 | 1 | **0** |
-| DocumentDetailPage | `/documents/:id` | 2 | 2 | 2 |
+| DocumentDetailPage | `/documents/:id` | 3 | 3 | 2 |
 | DocumentReviewPage | `/documents/:id/review` | 1 | 1 | 1 |
 | EditorPage | `/editor/new/:type` `/editor/:id` | 4 | 3 | 3 |
 | FillWorkspacePage | `/workspace/fill` | 2 | 2 | **0** |
 | FinancePage | `/dashboard/finance` `/finance` | 2 | 1 | 1 |
 | GoalsPage | `/goals` `/dashboard/goals` | 1 | 1 | **0** |
 | HabitsPage | `/dashboard/habits` `/habits` | 1 | 1 | 1 |
+| IncomeDetailPage | `/finance/income/:id` | **0** | **0** | **0** |
 | InsightsPage | `/insights` | 1 | 1 | **0** |
 | JournalPage | `/dashboard/journal` `/journal` | 1 | 1 | 1 |
 | JournalWorkspacePage | `/workspace/journal` | 2 | 3 | 4 |
@@ -107,12 +108,12 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/auth/signout` | yes | 1 | **0** |
 | `POST /api/auth/signup` | yes | **0** | 1 |
 | `GET /api/connected-apps` | yes | 4 | 3 |
-| `DELETE /api/connected-apps/:id` | yes | 2 | 3 |
+| `DELETE /api/connected-apps/:id` | yes | 2 | 4 |
 | `PATCH /api/connected-apps/:id` | yes | 3 | 1 |
 | `GET /api/connected-apps/activity` | yes | 2 | 2 |
-| `POST /api/connected-apps/keys` | yes | 4 | 2 |
+| `POST /api/connected-apps/keys` | yes | 4 | 3 |
 | `DELETE /api/data/all` | yes | 2 | 3 |
-| `GET /api/export` | yes | 3 | 3 |
+| `GET /api/export` | yes | 3 | 4 |
 | `POST /api/import` | yes | 3 | 1 |
 | `POST /api/import/bank-csv` | yes | 1 | **0** |
 | `POST /api/oauth/approve` | yes | 3 | 1 |
@@ -122,7 +123,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/oauth/token` | **no** | 1 | **0** |
 | `GET /api/onboarding-status` | **no** | **0** | 2 |
 | `POST /api/onboarding/complete` | **no** | **0** | 3 |
-| `GET /api/preferences/:key` | yes | 12 | 8 |
+| `GET /api/preferences/:key` | yes | 13 | 8 |
 | `PUT /api/preferences/:key` | yes | 6 | 10 |
 | `GET /api/public/artifacts/:token` | yes | 1 | 1 |
 
@@ -137,7 +138,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/profile-bootstrap/:id` | yes | 5 | **0** |
 | `GET /api/profile-types` | yes | 1 | **0** |
 | `GET /api/profile-types/:typeKey` | **no** | 1 | **0** |
-| `GET /api/profiles` | yes | 55 | 23 |
+| `GET /api/profiles` | yes | 57 | 23 |
 | `POST /api/profiles` | yes | 6 | 52 |
 | `DELETE /api/profiles/:id` | yes | 4 | 55 |
 | `GET /api/profiles/:id` | yes | 6 | 9 |
@@ -154,7 +155,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `PUT /api/profiles/:id/owners` | yes | 3 | 7 |
 | `DELETE /api/profiles/:id/photo` | **no** | **0** | 1 |
 | `POST /api/profiles/:id/photo` | yes | **0** | 1 |
-| `GET /api/profiles/:id/tree` | yes | **0** | 2 |
+| `GET /api/profiles/:id/tree` | yes | 1 | 2 |
 | `POST /api/profiles/:id/unlink` | yes | 2 | 2 |
 | `GET /api/profiles/lite` | yes | 10 | 7 |
 | `GET /api/relationships/graph/:id` | yes | 1 | **0** |
@@ -210,11 +211,11 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `DELETE /api/accounts/:id` | yes | **0** | 5 |
 | `PATCH /api/accounts/:id` | yes | 1 | 2 |
 | `POST /api/accounts/:id/adjust` | yes | 1 | **0** |
-| `GET /api/net-worth/history` | yes | 4 | **0** |
+| `GET /api/net-worth/history` | yes | 7 | **0** |
 
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `query_net_worth_history` | read | **0** | 1 |
+| `query_net_worth_history` | read | 1 | 1 |
 | `create_account` | write | **0** | 1 |
 | `update_account_balance` | write | **0** | 1 |
 | `get_accounts` | read | 1 | 1 |
@@ -313,7 +314,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/budgets/copy` | yes | 1 | 2 |
 | `GET /api/cashflow` | yes | 3 | 2 |
 | `POST /api/cashflow` | yes | 1 | 1 |
-| `GET /api/expenses` | yes | 14 | 26 |
+| `GET /api/expenses` | yes | 16 | 26 |
 | `POST /api/expenses` | yes | 10 | 30 |
 | `DELETE /api/expenses/:id` | yes | 2 | 39 |
 | `GET /api/expenses/:id` | **no** | **0** | 3 |
@@ -346,9 +347,12 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/finance/transfers` | **no** | **0** | 1 |
 | `POST /api/finance/transfers/:id` | **no** | **0** | 1 |
 | `GET /api/incomes` | yes | 6 | 6 |
-| `POST /api/incomes` | yes | 5 | 9 |
+| `POST /api/incomes` | yes | 5 | 8 |
 | `DELETE /api/incomes/:id` | yes | 1 | 8 |
-| `PATCH /api/incomes/:id` | yes | 2 | 3 |
+| `PATCH /api/incomes/:id` | yes | 3 | 3 |
+| `POST /api/incomes/:id/received` | **no** | 1 | **0** |
+| `POST /api/incomes/:id/status` | **no** | 1 | **0** |
+| `POST /api/incomes/:id/terms` | **no** | 1 | **0** |
 | `GET /api/paychecks` | yes | **0** | 3 |
 | `POST /api/paychecks` | yes | **0** | 3 |
 | `DELETE /api/paychecks/:id` | yes | 1 | 5 |
@@ -358,19 +362,19 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
 | `set_budget` | write | 2 | 1 |
-| `delete_budget` | write | 3 | 1 |
+| `delete_budget` | write | 4 | 1 |
 | `get_budget_summary` | read | 2 | 1 |
 | `log_expected_paycheck` | write | **0** | 1 |
-| `confirm_paycheck_received` | write | 2 | 2 |
+| `confirm_paycheck_received` | write | 3 | 2 |
 | `delete_paycheck` | write | **0** | 2 |
 | `get_cashflow` | read | **0** | 1 |
-| `create_expense` | write | 22 | 7 |
+| `create_expense` | write | 24 | 7 |
 | `delete_expense` | write | 3 | 2 |
 | `update_expense` | write | 5 | 1 |
 | `query_expenses` | read | **0** | 1 |
 | `spending_analytics` | write | **0** | 1 |
-| `log_income` | write | 7 | 2 |
-| `update_income` | write | **0** | 2 |
+| `log_income` | write | 8 | 2 |
+| `update_income` | write | 1 | 2 |
 | `delete_income` | write | **0** | 2 |
 | `create_budget` | write | 1 | 1 |
 | `update_budget` | write | 3 | 1 |
@@ -396,9 +400,9 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `create_task` | write | 23 | 9 |
+| `create_task` | write | 25 | 9 |
 | `restore_task` | write | 3 | 2 |
-| `complete_task` | write | 8 | 1 |
+| `complete_task` | write | 9 | 1 |
 | `delete_task` | write | 5 | 3 |
 | `update_task` | write | 3 | 4 |
 | `bulk_complete_tasks` | write | 2 | 1 |
@@ -450,8 +454,8 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
 | `restore_habit` | write | 2 | 2 |
-| `create_habit` | write | 7 | 4 |
-| `checkin_habit` | write | 11 | 1 |
+| `create_habit` | write | 8 | 4 |
+| `checkin_habit` | write | 12 | 1 |
 | `update_habit` | write | 4 | 1 |
 | `delete_habit` | write | 2 | 1 |
 | `uncomplete_habit` | write | 3 | 1 |
@@ -498,11 +502,11 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `log_medication_dose` | write | 5 | 2 |
+| `log_medication_dose` | write | 6 | 2 |
 | `skip_medication_dose` | write | 1 | 3 |
 | `get_missed_doses` | read | **0** | 2 |
 | `get_dose_history` | read | **0** | 1 |
-| `log_tracker_entry` | write | 26 | 4 |
+| `log_tracker_entry` | write | 30 | 4 |
 | `create_tracker` | write | 3 | 3 |
 | `delete_tracker` | write | 2 | 1 |
 | `update_tracker` | write | **0** | 2 |
@@ -524,9 +528,9 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/activity` | **no** | 1 | **0** |
 | `GET /api/ai-digest` | yes | 1 | **0** |
 | `GET /api/dashboard-bootstrap` | yes | 12 | 5 |
-| `GET /api/dashboard-enhanced` | yes | 15 | 29 |
+| `GET /api/dashboard-enhanced` | yes | 16 | 29 |
 | `GET /api/dashboard/ai-suggestions` | yes | 2 | **0** |
-| `GET /api/exec-widgets/suggest` | yes | 2 | 1 |
+| `GET /api/exec-widgets/suggest` | yes | 3 | 1 |
 | `GET /api/insights` | yes | 3 | **0** |
 | `GET /api/notifications` | yes | 9 | 9 |
 | `POST /api/notifications/dismiss` | yes | 5 | 4 |
@@ -563,8 +567,8 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/chat-artifacts` | yes | 1 | **0** |
 | `DELETE /api/chat-artifacts/:id` | **no** | 1 | **0** |
 | `GET /api/documents` | yes | 13 | 6 |
-| `POST /api/documents` | **no** | 3 | 12 |
-| `DELETE /api/documents/:id` | yes | 5 | 12 |
+| `POST /api/documents` | **no** | 3 | 14 |
+| `DELETE /api/documents/:id` | yes | 5 | 14 |
 | `GET /api/documents/:id` | yes | 4 | 2 |
 | `PATCH /api/documents/:id` | yes | 2 | 2 |
 | `GET /api/documents/:id/delete-impact` | yes | **0** | 1 |
@@ -701,8 +705,8 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/chat/warmup` | yes | 1 | **0** |
 | `POST /api/enrich/:target/:id` | yes | 1 | **0** |
 | `DELETE /api/mcp` | **no** | 1 | **0** |
-| `GET /api/mcp` | yes | 5 | **0** |
-| `POST /api/mcp` | **no** | 4 | **0** |
+| `GET /api/mcp` | yes | 5 | 1 |
+| `POST /api/mcp` | **no** | 4 | 1 |
 | `GET /api/memories` | yes | 4 | 2 |
 | `POST /api/memories` | **no** | **0** | 5 |
 | `DELETE /api/memories/:id` | yes | **0** | 4 |
@@ -714,7 +718,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
 | `search` | read | 14 | 9 |
-| `get_summary` | read | 3 | 1 |
+| `get_summary` | read | 5 | 1 |
 | `recall_memory` | read | 3 | 1 |
 | `save_memory` | write | 2 | 1 |
 | `navigate` | read | 6 | 7 |
@@ -758,5 +762,5 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/diagnostics/ownership-consistency` | **no** | **0** | 1 |
 | `GET /api/diagnostics/schema` | **no** | 1 | 3 |
 | `POST /api/finance/webhook` | **no** | 1 | **0** |
-| `GET /api/version` | **no** | 1 | 28 |
+| `GET /api/version` | **no** | 1 | 29 |
 | `GET /api/warmup` | yes | 2 | **0** |

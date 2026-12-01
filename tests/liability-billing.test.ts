@@ -186,8 +186,11 @@ describe("the schedule prices each period independently", () => {
     expect(byDate["2026-01-05"]).toBe(72);
     expect(byDate["2026-02-05"]).toBe(91);
     expect(byDate["2026-03-05"]).toBe(84);
-    // A month with nothing of its own falls back to the definition.
-    expect(byDate["2026-04-05"]).toBe(80);
+    // A month with nothing of its own costs the AVERAGE of the real bills
+    // before it (owner, 2026-12-01: "historical averages, and upcoming payment
+    // projections" — replaces "falls back to the definition"; see
+    // tests/variable-bill-projection.test.ts).
+    expect(byDate["2026-04-05"]).toBe(82.33);
   });
 
   it("adding August usage leaves July and September untouched", () => {
@@ -290,7 +293,10 @@ describe("calendar integration", () => {
         "2026-09-05": { estimatedAmount: 120 },
       }),
     ]);
-    expect(series.amount).toBe(80);                 // the series is untouched
+    // The series amount of a variable bill is its projection: the one real
+    // bill on file (owner, 2026-12-01, historical averages — this asserted the
+    // definition's $80 before). The months keep their own amounts below.
+    expect(series.amount).toBe(143.82);
     expect(series.amountByDate).toEqual({ "2026-08-05": 143.82, "2026-09-05": 120 });
     expect(series.estimatedDates).toEqual(["2026-09-05"]);
     expect(series.billingModel).toBe("variable");
@@ -303,8 +309,9 @@ describe("calendar integration", () => {
     expect(byDate["2026-08-05"].amountIsEstimate).toBeUndefined();
     expect(byDate["2026-09-05"].amount).toBe(120);
     expect(byDate["2026-09-05"].amountIsEstimate).toBe(true);
-    // A month that said nothing of its own still shows the series amount.
-    expect(byDate["2026-10-05"].amount).toBe(80);
+    // A month that said nothing of its own still shows the series amount —
+    // now the projection from the real bill (owner, 2026-12-01).
+    expect(byDate["2026-10-05"].amount).toBe(143.82);
   });
 
   it("surfaces paid, skipped and moved months on the calendar", () => {

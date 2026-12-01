@@ -93,6 +93,7 @@ import { validateEntityIntegrity, resolveCanonicalFields } from "../shared/entit
 import { logIntegrity } from "./integrity-log";
 import { resolveProfileTypeForCreate } from "../shared/domain";
 import { nextRecurringTaskSpawn, rollForwardRecurringTask } from "../shared/recurrence";
+import { checkRoutineCompletion, RoutineJustCompletedError } from "../shared/routine-completion";
 import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/legacy-reminder-tasks";
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
 import { trackerIdentityKey } from "../shared/tracker-identity";
@@ -121,7 +122,7 @@ import { isRecurringBill, isRecurringBillProfile, normalizeLiabilityName, billsS
 import { withEffectiveCategories, debtPaymentLiabilityIds } from "../shared/expense-effective-category";
 import {
   addCharge, removeCharge, setEstimate, setActual, normalizeBillingModel,
-  resolveBillingModel, resolveOccurrenceAmount, billingModelMeta,
+  resolveBillingModel, resolveOccurrenceAmount, periodBaseAmount, variableBillProjection, billingModelMeta,
 } from "../shared/liability-billing";
 import {
   accountViews, accountKindMeta, applyBalanceAdjustment, balanceFieldsFor,
@@ -142,7 +143,7 @@ import { formatLoggedValues } from "../shared/tracker-units";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
-import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
+import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, monthlyObligationsTotal, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
 import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "../shared/bills-timeline";
 import { isAutoPayOn, autoPayRemindersOn, withAutoPaySince } from "../shared/autopay";
 
@@ -190,6 +191,7 @@ import {
 import { type IStorage, computeSecondaryData } from "./storage";
 import { calorieContextForOwner, caloriesForStoredEntry, type CalorieContext } from "@shared/fitness-metrics";
 import { rederiveEditedEntry, deriveNewEntry } from "@shared/entry-rederive";
+import { fillEntryDefaults, rescaleDefaultsOnEdit } from "@shared/entry-defaults";
 import { derivePersonalMetrics, parseHeightToCm } from "@shared/estimation-engine";
 import { encryptField, decryptField, shouldEncryptMemory, ENCRYPTED_PREFIX } from "./crypto-util";
 import { setOwners } from "./ownership-writer";
@@ -758,6 +760,16 @@ export function scheduledPaymentAmount(row: Record<string, any> | null | undefin
 
 /** Owner-set locks the current async call chain already holds (re-entrancy). */
 const ownerSetLocksHeld = new AsyncLocalStorage<Set<string>>();
+
+/** A bill's stated range, for its fields: both ends, or a null to clear them. */
+function amountRangeFields(data: any): Record<string, number | null> {
+  if (!data || (data.amountLow === undefined && data.amountHigh === undefined)) return {};
+  const n = (v: any) => (v === null || v === "" ? null : Number(v));
+  const lo = n(data.amountLow), hi = n(data.amountHigh);
+  if (lo === null && hi === null) return { amountLow: null, amountHigh: null };
+  if (lo == null || hi == null || !Number.isFinite(lo) || !Number.isFinite(hi) || lo < 0 || hi <= 0 || lo > hi) return {};
+  return { amountLow: Math.round(lo * 100) / 100, amountHigh: Math.round(hi * 100) / 100 };
+}
 
 export class SupabaseStorage implements IStorage {
   private supabase: SupabaseClient;
@@ -3729,6 +3741,21 @@ export class SupabaseStorage implements IStorage {
       if (derived) { values = derived.values; derivedEnrichment = derived.enrichment; }
     }
 
+    // The details the person did not type (activity type, count, calories and
+    // distance scaled to this amount) from their own last entry — one rule for
+    // every door (shared/entry-defaults). Not for a habit's mirrored tick.
+    let entryDefaults: any = null;
+    if ((data as any).__skipDedupe !== true) {
+      const filled = fillEntryDefaults({
+        tracker: tracker as any,
+        values,
+        history: (tracker.entries || []) as any,
+        ownerId: (data as any).profileId || (tracker.linkedProfiles || [])[0] || null,
+      });
+      values = filled.values;
+      entryDefaults = filled.defaults;
+    }
+
     // W4-4: honor an explicit entry timestamp when the caller supplies one
     // (already parsed to ISO upstream); otherwise stamp NOW().
     const ts = data.timestamp || new Date().toISOString();
@@ -3799,6 +3826,7 @@ export class SupabaseStorage implements IStorage {
       ),
       validated,
       ...(derivedEnrichment ? { enrichment: derivedEnrichment } : {}),
+      ...(entryDefaults ? { defaults: entryDefaults } : {}),
     };
     const id = randomUUID();
     // AUTHORITATIVE WRITE + READ-BACK (production audit 2026-07-29, blocker #2).
@@ -3911,7 +3939,7 @@ export class SupabaseStorage implements IStorage {
     let patchValues = patch.values;
     if (patchValues && typeof patchValues === "object" && tracker) {
       const normalized = normalizeTrackerEntry(tracker as any, patchValues).values;
-      const guard = sanitizeTrackerEntryValues(tracker.fields, normalized, { name: tracker.name, category: tracker.category, unit: (tracker as any).unit });
+      const guard = sanitizeTrackerEntryValues(tracker.fields, normalized, { name: tracker.name, category: tracker.category, unit: (tracker as any).unit }, { allowEmpty: true });
       if (guard.error) throw new Error(guard.error);
       patchValues = guard.values;
     }
@@ -3974,11 +4002,21 @@ export class SupabaseStorage implements IStorage {
           },
         })
       : null;
-    const mergedValues = rederived ? rederived.values : mergeAndApplyDeletes(
+    let mergedValues = rederived ? rederived.values : mergeAndApplyDeletes(
       row.entry_values || {},
       patchValues,
       patch.valuesToDelete
     );
+    // A figure filled from the last entry follows an edited amount until the
+    // person changes it (shared/entry-defaults).
+    const rescaled = rescaleDefaultsOnEdit({
+      storedValues: row.entry_values || {},
+      mergedValues,
+      patchValues,
+      valuesToDelete: patch.valuesToDelete,
+      defaults: row.computed?.defaults,
+    });
+    if (rescaled) mergedValues = rescaled.values;
     const update: any = { entry_values: mergedValues };
     if (patch.notes !== undefined) update.notes = patch.notes;
     if (patch.mood !== undefined) update.mood = patch.mood;
@@ -3996,6 +4034,7 @@ export class SupabaseStorage implements IStorage {
       if (row.computed && row.computed[k] !== undefined) carried[k] = row.computed[k];
     }
     if (rederived) carried.enrichment = rederived.enrichment;
+    if (rescaled) carried.defaults = rescaled.defaults;
     const extra = { ...carried, ...(patch.computed || {}) };
     try {
       if (tracker) {
@@ -4152,6 +4191,13 @@ export class SupabaseStorage implements IStorage {
   async updateTask(id: string, data: Partial<Task>): Promise<Task | undefined> {
     const existing = await this.getTask(id);
     if (!existing) return undefined;
+    // One tap, one date (shared/routine-completion): completing the
+    // occurrence a completion created moments ago, before its date, is a
+    // second tap landing on next week — refused at every door.
+    if (data.status === "done" && existing.status !== "done") {
+      const check = checkRoutineCompletion(existing, getUserToday(this._timezone));
+      if (!check.ok) throw new RoutineJustCompletedError(check.message);
+    }
     // [P0.2] Optimistic concurrency: compare against the trigger-maintained
     // updated_at column (fetched only when the caller sent expectedUpdatedAt).
     const taskVersion = await this.assertNoWriteConflictFor("tasks", id, data as Record<string, any>);
@@ -6240,7 +6286,7 @@ export class SupabaseStorage implements IStorage {
     // agreement instead of each surface picking a different number.
     const billingModel = resolveBillingModel(p as any);
     const money = resolveOccurrenceAmount(
-      baseAmount,
+      periodBaseAmount(baseAmount, f, billingModel, nextDueDate || null),
       (f.occurrences && typeof f.occurrences === "object") ? f.occurrences[nextDueDate] : null,
       billingModel,
     );
@@ -6414,6 +6460,8 @@ export class SupabaseStorage implements IStorage {
       ...((data as any).count != null ? { count: Math.max(1, parseInt(String((data as any).count), 10) || 0) } : {}),
       ...((data as any).reminderLeadDays != null ? { reminderLeadDays: Math.max(0, parseInt(String((data as any).reminderLeadDays), 10) || 0) } : {}),
       ...((data as any).recurrenceEnd ? { recurrenceEnd: String((data as any).recurrenceEnd).slice(0, 10) } : {}),
+      // A stated range ("varies between $80 and $150") — shared/liability-billing.
+      ...amountRangeFields(data),
       ...(data.notes ? { notes: data.notes } : {}),
     };
 
@@ -6498,6 +6546,11 @@ export class SupabaseStorage implements IStorage {
     if ((data as any).category !== undefined) fieldsPatch.category = canonicalObligationCategory((data as any).category);
     if (data.status !== undefined) fieldsPatch.status = data.status;
     if (data.notes !== undefined) fieldsPatch.notes = data.notes;
+    Object.assign(fieldsPatch, amountRangeFields(data));
+    if ((data as any).billingModel !== undefined) {
+      const bm = normalizeBillingModel((data as any).billingModel);
+      if (bm) fieldsPatch.billingModel = bm;
+    }
     // Ownership reassignment: an obligation is a liability profile whose
     // canonical owner is both its parentProfileId and its OWNER-role junction
     // row. Keep those representations synchronized. Moving only the parent left
@@ -6679,6 +6732,9 @@ export class SupabaseStorage implements IStorage {
       family: liabilityFamily(typeKey),
       billingModel,
       billingModelMeta: billingModelMeta(billingModel),
+      // What an unrecorded month of a variable bill is expected to cost, and
+      // why: the average of its real bills, its stated range, or its amount.
+      ...(billingModel === "variable" ? { projection: variableBillProjection(f, Number(amount) || 0, todayISO) } : {}),
       isRecurring: isBill,
       amount,
       frequency: liabilityFrequency({ id: p.id, fields: f }),
@@ -8138,10 +8194,7 @@ export class SupabaseStorage implements IStorage {
     // matches the Finance page and dashboard-enhanced.
     // Same status rule as getDashboardEnhanced (a paused bill costs nothing
     // this month) — the tile and the popup used to disagree by the paused amount.
-    const monthlyObTotal = obligations.reduce(
-      (s, o) => isActiveObligation(o) ? s + toMonthlyAmount(o.amount, o.frequency) : s,
-      0,
-    );
+    const monthlyObTotal = monthlyObligationsTotal(obligations);
 
     // Journal streak: walk backwards from today in the user's timezone.
     // Bug #23: even with parseLocalDate(today), the inner setDate/-i +
@@ -8532,10 +8585,7 @@ export class SupabaseStorage implements IStorage {
     // Skip paused/cancelled so this matches the Cash Flow popup's recurring-out
     // (the hero tile now renders Out from this same number — user report: tile
     // said "Out $0" while the popup said "Out $1,020").
-    const monthlyObligationTotal = allObligations.reduce(
-      (s, o) => isActiveObligation(o) ? s + toMonthlyAmount(o.amount, o.frequency) : s,
-      0,
-    );
+    const monthlyObligationTotal = monthlyObligationsTotal(allObligations);
 
     // ── The cash-flow terms, computed HERE so every surface shows one number ─
     //
@@ -9323,8 +9373,11 @@ export class SupabaseStorage implements IStorage {
     return data;
   }
 
-  async confirmPaycheck(id: string, actual_amount?: number): Promise<any> {
-    const update: any = { confirmed: true, received_date: getUserToday(this._timezone) };
+  async confirmPaycheck(id: string, actual_amount?: number, received_date?: string): Promise<any> {
+    // A backdated payment ("I was paid on the 15th") is received on ITS day,
+    // or the month totals would count it beside the pay day it covers.
+    const day = typeof received_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(received_date) ? received_date : getUserToday(this._timezone);
+    const update: any = { confirmed: true, received_date: day };
     if (actual_amount != null) update.actual_amount = actual_amount;
     const { data, error } = await this.supabase.from('paychecks').update(update)
       .eq('id', id).eq('user_id', this.userId).select().single();
