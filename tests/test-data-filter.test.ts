@@ -1,93 +1,62 @@
+// Rule 27 — test data is STRUCTURAL (owner mandate, 2026-12-01): a row is
+// test data when it is flagged (`is_test` / `isTest`), never because of its
+// name. Pinned here; the "no name matching anywhere" half is
+// tests/architecture-guards.test.ts.
 import { describe, it, expect } from "vitest";
-import { isTestDataRow, isTestEntity, excludeTestData } from "../shared/test-data";
+import * as testData from "../shared/test-data";
+import { isTestEntity, excludeTestData, TEST_FLAG_COLUMN } from "../shared/test-data";
+import { dataEnvironmentOf, forEnvironment } from "../shared/domain";
 import { financialSnapshot } from "../server/ai-financial-snapshot";
 
-describe("isTestDataRow", () => {
-  it("matches the synthetic patterns that polluted the real account", () => {
-    for (const s of [
-      "AUDIT4C9B25_Bob_exp",
-      "AUDIT24F7D7_Self_obl",
-      "QAMULTI389053_asset_bob_kayak",
-      "W2_1780532176_Hsub",
-      "SMOKE_Spouse",
-      "QA_TEST_Coffee",
-      "QA Test Expense EDITED",
-      "EMPTYPROBE_QA",
-      "__qa_e2e__ shared expense",
-      "__qa_cascade_test__ sole expense",
-      "__aichat_audit_cfd4d673__ weekly groceries",
-      "Test Expense QA",
-      "Internet bill_QA",
-      // Executive-tab leak report (2026-07-29): rows visible despite matching
-      // the AUDIT/QA naming conventions.
-      "AUDIT TEST TASK — please delete",
-      "Buy printer paper QA778",
-      "Test QA Task",
-      "Test Habit QA",
-      "QA Test Daily Habit",
-      "QA Test Subscription",
-      "QAMULTI389053_habit_self_read",
-    ]) {
-      expect(isTestDataRow(s), s).toBe(true);
+describe("isTestEntity reads the flag, never the name", () => {
+  it("a flagged row is test data under either spelling", () => {
+    expect(TEST_FLAG_COLUMN).toBe("is_test");
+    expect(isTestEntity({ is_test: true })).toBe(true);
+    expect(isTestEntity({ isTest: true })).toBe(true);
+  });
+
+  it("a test-looking NAME is not test data (the old pattern list is gone)", () => {
+    for (const name of ["AUDIT4C9B25_Bob_exp", "QA_TEST_Coffee", "__qa_e2e__ shared expense", "Test Habit QA", "QA Manager salary"]) {
+      expect(isTestEntity({ name, description: name } as any), name).toBe(false);
+      expect(dataEnvironmentOf({ name, title: name, tags: ["qa"] } as any), name).toBe("production");
     }
+    expect((testData as any).isTestDataRow).toBeUndefined();
   });
 
-  it("does NOT match real, user-entered names", () => {
-    for (const s of [
-      "Groceries",
-      "Drugs - Bob",
-      "Mike's House",
-      "Ford F150 2025",
-      "Quarterly taxes",
-      "Coffee",
-      "Rent",
-      "QA Manager salary", // 'QA' as a real word, not the QA_/QA Test prefix
-      "Quarterly Audit fees",
-      "Audit the garage",       // AUDIT as a verb, not the AUDIT-TEST prefix
-      "Test drive the new car", // starts with Test but doesn't end in QA
-      "Room QA1 inspection",    // QA+digits needs 3+ digits
-    ]) {
-      expect(isTestDataRow(s), s).toBe(false);
-    }
-  });
-
-  it("is null/undefined safe", () => {
-    expect(isTestDataRow(null)).toBe(false);
-    expect(isTestDataRow(undefined)).toBe(false);
-    expect(isTestDataRow("")).toBe(false);
-  });
-
-  it("isTestEntity checks name OR description", () => {
-    expect(isTestEntity({ name: "AUDIT24F7D7_Self_obl" })).toBe(true);
-    expect(isTestEntity({ description: "__qa_e2e__ x" })).toBe(true);
-    expect(isTestEntity({ name: "Bob", description: "Groceries" })).toBe(false);
+  it("is null/undefined safe and false for an unflagged row", () => {
     expect(isTestEntity(null)).toBe(false);
+    expect(isTestEntity(undefined)).toBe(false);
+    expect(isTestEntity({ is_test: false })).toBe(false);
+    expect(isTestEntity({})).toBe(false);
   });
 });
 
-// ─── Rule 27: test rows never enter a total unless the caller opted in ───────
-describe("excludeTestData", () => {
+describe("excludeTestData / forEnvironment drop flagged rows only", () => {
   const rows = [
     { id: "a", description: "Groceries", amount: 40 },
     { id: "b", description: "QA_TEST_Coffee", amount: 5 },
-    { id: "c", name: "AUDIT4C9B25_Bob_exp", amount: 9 },
+    { id: "c", description: "Lunch", amount: 9, is_test: true },
   ];
-
-  it("drops test-patterned rows by default", () => {
-    expect(excludeTestData(rows).map((r) => r.id)).toEqual(["a"]);
-    expect(excludeTestData(rows, false).map((r) => r.id)).toEqual(["a"]);
+  it("keeps a test-named row and drops the flagged one", () => {
+    expect(excludeTestData(rows).map((r) => r.id)).toEqual(["a", "b"]);
+    expect(forEnvironment(rows as any).map((r: any) => r.id)).toEqual(["a", "b"]);
+    expect(forEnvironment(rows as any, { includeTest: true }).map((r: any) => r.id)).toEqual(["a", "b", "c"]);
   });
-
-  it("keeps them only when includeTestData is on, and is safe on nothing", () => {
-    expect(excludeTestData(rows, true)).toBe(rows as any);
+  it("returns the same array when nothing is flagged, and [] for nothing", () => {
+    const clean = rows.slice(0, 2);
+    expect(excludeTestData(clean)).toBe(clean);
     expect(excludeTestData(null)).toEqual([]);
-    expect(excludeTestData(undefined, true)).toEqual([]);
   });
+});
 
-  it("keeps the AI's financial snapshot free of test rows", () => {
+describe("the AI's financial snapshot counts what every screen counts", () => {
+  it("a test-NAMED subscription and expense are real until flagged; the net worth matches the profiles it was given", () => {
     const ym = new Date().toISOString().slice(0, 7);
-    const input = {
-      allProfiles: [{ id: "self", type: "self", name: "Me", fields: {} }],
+    const snap = financialSnapshot({
+      allProfiles: [
+        { id: "self", type: "self", name: "Me", fields: {} },
+        { id: "bike", type: "asset", name: "QA0918 Commuter Bicycle", fields: { currentValue: 500 }, linkedProfiles: ["self"] },
+      ],
       obligations: [
         { name: "Netflix", amount: 12, frequency: "monthly", status: "active" },
         { name: "QA Test Subscription", amount: 100, frequency: "monthly", status: "active" },
@@ -97,12 +66,9 @@ describe("excludeTestData", () => {
         { description: "__qa_e2e__ shared expense", amount: 500, date: `${ym}-03` },
       ],
       timezone: "UTC",
-    };
-    const clean = financialSnapshot(input);
-    expect(clean.monthlySubs).toBe(12);
-    expect(clean.thisMonthSpend).toBe(40);
-    const withTest = financialSnapshot({ ...input, includeTestData: true });
-    expect(withTest.monthlySubs).toBe(112);
-    expect(withTest.thisMonthSpend).toBe(540);
+    } as any);
+    expect(snap.monthlySubs).toBe(112);
+    expect(snap.thisMonthSpend).toBe(540);
+    expect(snap.assets).toBe(500);
   });
 });

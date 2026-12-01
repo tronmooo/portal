@@ -91,7 +91,7 @@ import { readMonthlyPayment, stampRateUnit } from "../shared/liability-fields";
 import { sumExpenses } from "../shared/expense-ledger";
 import { validateEntityIntegrity, resolveCanonicalFields } from "../shared/entity-integrity";
 import { logIntegrity } from "./integrity-log";
-import { resolveProfileTypeForCreate, forEnvironment } from "../shared/domain";
+import { resolveProfileTypeForCreate } from "../shared/domain";
 import { nextRecurringTaskSpawn, rollForwardRecurringTask } from "../shared/recurrence";
 import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/legacy-reminder-tasks";
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
@@ -141,7 +141,6 @@ import { formatLoggedValues } from "../shared/tracker-units";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
-import { isTestEntity } from "../shared/test-data";
 import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
 import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "../shared/bills-timeline";
 import { isAutoPayOn, autoPayRemindersOn, withAutoPaySince } from "../shared/autopay";
@@ -1645,7 +1644,7 @@ export class SupabaseStorage implements IStorage {
   // ============================================================
   async getProfiles(): Promise<Profile[]> {
     return this.memo("getProfiles", async () => {
-      const { data, error } = await this.supabase.from("profiles").select("*").eq("user_id", this.userId).is("deleted_at", null);
+      const { data, error } = await this.supabase.from("profiles").select("*").eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false);
       if (error) throw error;
       return this.healOwnerPrefixedProfileNames((data || []).map(r => this.rowToProfile(r)));
     });
@@ -1690,7 +1689,7 @@ export class SupabaseStorage implements IStorage {
       .from("profiles")
       .select("id, type, type_key, name, avatar, parent_profile_id, created_at, updated_at")
       .eq("user_id", this.userId)
-      .is("deleted_at", null);
+      .is("deleted_at", null).eq("is_test", false);
     if (error) throw error;
     return (data || []).map((r: any): Profile => ({
       id: r.id,
@@ -1713,7 +1712,7 @@ export class SupabaseStorage implements IStorage {
   }
 
   async getProfile(id: string): Promise<Profile | undefined> {
-    const { data, error } = await this.supabase.from("profiles").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).single();
+    const { data, error } = await this.supabase.from("profiles").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).single();
     if (error || !data) return undefined;
     return this.rowToProfile(data);
   }
@@ -1757,20 +1756,20 @@ export class SupabaseStorage implements IStorage {
       // profile detail page showed 0 linked items. Use raw `.filter('cs', '[uuid]')`
       // with explicit JSON array syntax instead.
       this.supabase.from("trackers").select("*")
-        .eq("user_id", this.userId).is("deleted_at", null).contains("linked_profiles", JSON.stringify([id]))
+        .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).contains("linked_profiles", JSON.stringify([id]))
         .then(rowsOrThrow),
       this.supabase.from("expenses").select("*")
-        .eq("user_id", this.userId).is("deleted_at", null).contains("linked_profiles", JSON.stringify([id]))
+        .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).contains("linked_profiles", JSON.stringify([id]))
         .then(rowsOrThrow),
       this.supabase.from("tasks").select("*")
-        .eq("user_id", this.userId).is("deleted_at", null).contains("linked_profiles", JSON.stringify([id]))
+        .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).contains("linked_profiles", JSON.stringify([id]))
         .then(rowsOrThrow),
       this.supabase.from("events").select("*")
-        .eq("user_id", this.userId).is("deleted_at", null).contains("linked_profiles", JSON.stringify([id]))
+        .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).contains("linked_profiles", JSON.stringify([id]))
         .then(rowsOrThrow),
       this.supabase.from("documents")
         .select("id, user_id, name, type, mime_type, extracted_data, linked_profiles, tags, created_at, updated_at")
-        .eq("user_id", this.userId).is("deleted_at", null).contains("linked_profiles", JSON.stringify([id]))
+        .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).contains("linked_profiles", JSON.stringify([id]))
         .then(rowsOrThrow),
       // Obligations retired — recurring bills are liability child profiles now,
       // so the profile timeline no longer needs a separate obligation feed.
@@ -1785,7 +1784,7 @@ export class SupabaseStorage implements IStorage {
         .then(rowsOrThrow),
       // habits.linked_profiles is JSONB → JSON containment form.
       this.supabase.from("habits").select("*")
-        .eq("user_id", this.userId).is("deleted_at", null).contains("linked_profiles", JSON.stringify([id]))
+        .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).contains("linked_profiles", JSON.stringify([id]))
         // Same stable ordering as getHabits — see the note there.
         .order("created_at", { ascending: true }).order("id", { ascending: true })
         .then(rowsOrThrow),
@@ -2786,7 +2785,7 @@ export class SupabaseStorage implements IStorage {
 
     // Build the set of valid profile ids once.
     const { data: profileRows } = await this.supabase
-      .from("profiles").select("id").eq("user_id", this.userId).is("deleted_at", null);
+      .from("profiles").select("id").eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false);
     const validIds = new Set<string>((profileRows || []).map((r: any) => r.id));
 
     let totalDisagree = 0;
@@ -2818,7 +2817,7 @@ export class SupabaseStorage implements IStorage {
       .from("profiles")
       .select("id, type, type_key, fields")
       .eq("user_id", this.userId)
-      .is("deleted_at", null);
+      .is("deleted_at", null).eq("is_test", false);
     const assetIds: string[] = [];
     const liaIds: string[] = [];
     const isAsset = (p: any) => ["asset", "vehicle", "property", "investment"].includes(p.type)
@@ -2979,7 +2978,7 @@ export class SupabaseStorage implements IStorage {
     ];
 
     const { data: profileRows } = await this.supabase
-      .from("profiles").select("id").eq("user_id", this.userId).is("deleted_at", null);
+      .from("profiles").select("id").eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false);
     const validIds = new Set<string>((profileRows || []).map((r: any) => r.id));
     const self = await this.getSelfProfile();
     const selfId = self?.id || this.userId; // unused by setOwners in defaultToSelf:false mode
@@ -3231,7 +3230,7 @@ export class SupabaseStorage implements IStorage {
     // memo() is cleared on every write (invalidateContextCache), so
     // read-after-write correctness matches getProfiles.
     return this.memo("getSelfProfile", async () => {
-      const { data, error } = await this.supabase.from("profiles").select("*").eq("user_id", this.userId).eq("type", "self").is("deleted_at", null).limit(1).single();
+      const { data, error } = await this.supabase.from("profiles").select("*").eq("user_id", this.userId).eq("type", "self").is("deleted_at", null).eq("is_test", false).limit(1).single();
       if (error || !data) return undefined;
       return this.rowToProfile(data);
     });
@@ -3305,7 +3304,7 @@ export class SupabaseStorage implements IStorage {
     // time, which is how the same scope produced two different wellness scores
     // (QA report 2026-08-05). Newest first, matching the other list reads.
     let trackersQuery = this.supabase.from("trackers").select("*").eq("user_id", this.userId)
-      .is("deleted_at", null)
+      .is("deleted_at", null).eq("is_test", false)
       .order("created_at", { ascending: false });
     trackersQuery = this._applyProfileFilter(trackersQuery, await this.pushdownIds(profileIds));
     const trackersResult = await trackersQuery;
@@ -3374,7 +3373,7 @@ export class SupabaseStorage implements IStorage {
 
   async getTracker(id: string): Promise<Tracker | undefined> {
     const [{ data, error }, entriesResult] = await Promise.all([
-      this.supabase.from("trackers").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).single(),
+      this.supabase.from("trackers").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).single(),
       this.supabase.from("tracker_entries").select("*").eq("tracker_id", id).eq("user_id", this.userId).is("deleted_at", null).order("timestamp", { ascending: true }),
     ]);
     if (error || !data) return undefined;
@@ -3399,7 +3398,9 @@ export class SupabaseStorage implements IStorage {
   /** The live tracker row the unique index idx_trackers_name_owner would
    * collide with: same account, same owner (linked_profiles[0], or none),
    * same lower(name). Mirrors the index exactly, so after a 23505 it always
-   * finds the row that blocked the insert. */
+   * finds the row that blocked the insert. It deliberately sees TEST rows
+   * too (no is_test filter): the index does, and a lookup that skipped them
+   * could never find the row that blocked the insert. */
   private async findTrackerIdByOwnerAndName(ownerId: string | null, name: string): Promise<string | null> {
     const { data, error } = await this.supabase.from("trackers")
       .select("id, name, linked_profiles")
@@ -4051,7 +4052,7 @@ export class SupabaseStorage implements IStorage {
    */
   private async freezeGoalProgress(column: "tracker_id" | "habit_id", sourceId: string): Promise<void> {
     const { data, error } = await this.supabase.from("goals").select("*")
-      .eq("user_id", this.userId).eq(column, sourceId).eq("status", "active").is("deleted_at", null);
+      .eq("user_id", this.userId).eq(column, sourceId).eq("status", "active").is("deleted_at", null).eq("is_test", false);
     if (error || !data || data.length === 0) return;
     for (const row of data) {
       const goal = this.rowToGoal(row);
@@ -4094,7 +4095,7 @@ export class SupabaseStorage implements IStorage {
       // FIX 4 Phase 2: linked_profiles JSONB is the sole source of truth.
       // PERF (durable-fix-phase1): DB pushdown via idx_tasks_linked_profiles_gin.
       let q = this.supabase
-        .from("tasks").select("*").eq("user_id", this.userId).is("deleted_at", null);
+        .from("tasks").select("*").eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false);
       q = this._applyProfileFilter(q, await this.pushdownIds(profileIds));
       const { data, error } = await q.order("created_at", { ascending: false });
       if (error) throw error;
@@ -4104,7 +4105,7 @@ export class SupabaseStorage implements IStorage {
 
   async getTask(id: string): Promise<Task | undefined> {
     const { data, error } = await this.supabase
-      .from("tasks").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).single();
+      .from("tasks").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).single();
     if (error || !data) return undefined;
     return this.rowToTask(data);
   }
@@ -4224,7 +4225,7 @@ export class SupabaseStorage implements IStorage {
     const ownersKey = (ids: unknown) => (Array.isArray(ids) ? ids.map(String) : []).sort().join(",");
     const { data: siblings, error: sibErr } = await this.supabase.from("tasks")
       .select("id, title, linked_profiles")
-      .eq("user_id", this.userId).is("deleted_at", null)
+      .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false)
       .eq("due_date", next.dueDate);
     if (sibErr) throw sibErr;
     const alreadySpawned = (siblings || []).some((r: any) =>
@@ -4352,7 +4353,7 @@ export class SupabaseStorage implements IStorage {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) return { advanced: 0, ended: 0 };
     const { data, error } = await this.supabase.from("tasks")
       .select("id, status, due_date, tags")
-      .eq("user_id", this.userId).is("deleted_at", null)
+      .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false)
       .neq("status", "done").lt("due_date", today);
     if (error) throw error;
     let advanced = 0, ended = 0;
@@ -4381,7 +4382,7 @@ export class SupabaseStorage implements IStorage {
   async removeLegacyReminderTasks(): Promise<number> {
     const { data, error } = await this.supabase.from("tasks")
       .select("id, title, status, due_date, tags, source")
-      .eq("user_id", this.userId).is("deleted_at", null)
+      .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false)
       .eq("source", LEGACY_REMINDER_TASK_SOURCE).is("due_date", null);
     if (error) throw error;
     let removed = 0;
@@ -4405,7 +4406,7 @@ export class SupabaseStorage implements IStorage {
   async getDeletedTasks(limit = 25): Promise<Task[]> {
     const { data, error } = await this.supabase
       .from("tasks").select("*").eq("user_id", this.userId)
-      .not("deleted_at", "is", null)
+      .not("deleted_at", "is", null).eq("is_test", false)
       .order("deleted_at", { ascending: false }).limit(limit);
     if (error) throw error;
     return (data || []).map(r => this.rowToTask(r));
@@ -4419,7 +4420,7 @@ export class SupabaseStorage implements IStorage {
       // FIX 4 Phase 2: linked_profiles JSONB is the sole source of truth.
       // PERF (durable-fix-phase1): DB pushdown via idx_expenses_linked_profiles_gin.
       let q = this.supabase
-        .from("expenses").select("*").eq("user_id", this.userId).is("deleted_at", null);
+        .from("expenses").select("*").eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false);
       q = this._applyProfileFilter(q, await this.pushdownIds(profileIds));
       const { data, error } = await q.order("date", { ascending: false });
       if (error) throw error;
@@ -4429,7 +4430,7 @@ export class SupabaseStorage implements IStorage {
 
   async getExpense(id: string): Promise<Expense | undefined> {
     const { data, error } = await this.supabase
-      .from("expenses").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).single();
+      .from("expenses").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).single();
     if (error || !data) return undefined;
     return this.rowToExpense(data);
   }
@@ -4528,7 +4529,7 @@ export class SupabaseStorage implements IStorage {
       // PERF (durable-fix-phase1): DB pushdown via idx_incomes_linked_profiles_gin.
       // incomes.linked_profiles is a PG ARRAY (text[]), not jsonb — see
       // _applyProfileFilter doc for the syntax difference.
-      let q = this.supabase.from("incomes").select("*").eq("user_id", this.userId).is("deleted_at", null);
+      let q = this.supabase.from("incomes").select("*").eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false);
       q = this._applyProfileFilter(q, await this.pushdownIds(profileIds), "array");
       const { data, error } = await q;
       if (error) throw error;
@@ -4604,7 +4605,7 @@ export class SupabaseStorage implements IStorage {
     // it still held the PRE-update rows and the client patched its list with
     // the stale values the tool had just replaced.
     const { data: row, error: readErr } = await this.supabase.from("incomes").select("*")
-      .eq("id", id).eq("user_id", this.userId).is("deleted_at", null).maybeSingle();
+      .eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).maybeSingle();
     if (readErr || !row) return undefined;
     return this.rowToIncome(row);
   }
@@ -4624,7 +4625,7 @@ export class SupabaseStorage implements IStorage {
       // FIX 4 Phase 2: linked_profiles JSONB is the sole source of truth.
       // PERF (durable-fix-phase1): DB pushdown via idx_events_linked_profiles_gin.
       let q = this.supabase
-        .from("events").select("*").eq("user_id", this.userId).is("deleted_at", null);
+        .from("events").select("*").eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false);
       q = this._applyProfileFilter(q, await this.pushdownIds(profileIds));
       const { data, error } = await q.order("date", { ascending: false });
       if (error) throw error;
@@ -4634,7 +4635,7 @@ export class SupabaseStorage implements IStorage {
 
   async getEvent(id: string): Promise<CalendarEvent | undefined> {
     const { data, error } = await this.supabase
-      .from("events").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).single();
+      .from("events").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).single();
     if (error || !data) return undefined;
     return this.rowToEvent(data);
   }
@@ -5211,7 +5212,7 @@ export class SupabaseStorage implements IStorage {
       let q = this.supabase.from("documents")
         .select(DOCUMENT_LIST_COLUMNS)
         .eq("user_id", this.userId)
-        .is("deleted_at", null);
+        .is("deleted_at", null).eq("is_test", false);
       q = this._applyProfileFilter(q, await this.pushdownIds(profileIds));
       const { data, error } = await q.order("created_at", { ascending: false });
       if (error) throw error;
@@ -5244,7 +5245,7 @@ export class SupabaseStorage implements IStorage {
     let q = this.supabase.from("documents")
       .select(DOCUMENT_LIST_COLUMNS, { count: "exact" })
       .eq("user_id", this.userId)
-      .is("deleted_at", null);
+      .is("deleted_at", null).eq("is_test", false);
     q = this._applyProfileFilter(q, await this.pushdownIds(opts?.profileIds));
     let ranged: any = q.order("created_at", { ascending: false });
     const offset = Math.max(opts?.offset ?? 0, 0);
@@ -5263,7 +5264,7 @@ export class SupabaseStorage implements IStorage {
 
   async getDocument(id: string): Promise<Document | undefined> {
     if (!this.userId) throw new Error('Unauthorized: storage context missing userId');
-    const { data, error } = await this.supabase.from("documents").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).single();
+    const { data, error } = await this.supabase.from("documents").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).single();
     if (error || !data) return undefined;
     const doc = this.rowToDocument(data);
 
@@ -5308,7 +5309,7 @@ export class SupabaseStorage implements IStorage {
     if (!this.userId) throw new Error('Unauthorized: storage context missing userId');
     const { data, error } = await this.supabase.from("documents")
       .select(DOCUMENT_META_COLUMNS)
-      .eq("id", id).eq("user_id", this.userId).is("deleted_at", null)
+      .eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false)
       .maybeSingle();
     if (error || !data) return undefined;
     const { fileData, ...meta } = this.rowToDocument({ ...(data as any), file_data: "" });
@@ -5319,7 +5320,7 @@ export class SupabaseStorage implements IStorage {
       // the projection is a single uuid, so no file bytes cross the wire.
       const { data: probe } = await this.supabase.from("documents")
         .select("id")
-        .eq("id", id).eq("user_id", this.userId).is("deleted_at", null)
+        .eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false)
         .not("file_data", "is", null).neq("file_data", "")
         .maybeSingle();
       hasFile = !!probe;
@@ -5349,7 +5350,7 @@ export class SupabaseStorage implements IStorage {
     if (process.env.DOC_FILE_PROXY !== "1") {
       const { data, error } = await this.supabase.from("documents")
         .select("id, user_id, name, mime_type, storage_path, updated_at, created_at")
-        .eq("id", id).eq("user_id", this.userId).is("deleted_at", null)
+        .eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false)
         .maybeSingle();
       if (error || !data) return undefined;
       const row = data as any;
@@ -5463,7 +5464,7 @@ export class SupabaseStorage implements IStorage {
     if (!this.userId) throw new Error('Unauthorized: storage context missing userId');
     const { data, error } = await this.supabase.from("documents")
       .select("id, user_id, name, mime_type, storage_path, file_data, updated_at, created_at")
-      .eq("id", id).eq("user_id", this.userId).is("deleted_at", null)
+      .eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false)
       .maybeSingle();
     if (error || !data) return undefined;
     const row = data as any;
@@ -5811,7 +5812,7 @@ export class SupabaseStorage implements IStorage {
       // check-in (which UPDATEs the habits row) moved that habit to the end
       // of the list — past the dashboard card's cut-off, so "Bathroom" (1 of
       // 3 done) vanished from the card the moment it was checked in.
-      let habitsQuery = this.supabase.from("habits").select("*").eq("user_id", this.userId).is("deleted_at", null);
+      let habitsQuery = this.supabase.from("habits").select("*").eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false);
       habitsQuery = this._applyProfileFilter(habitsQuery, await this.pushdownIds(profileIds));
       // ORDER IS NOT OPTIONAL (bug 2026-09-17: "I checked my habit off and it
       // vanished"). An unordered SELECT returns rows in whatever order the heap
@@ -5871,7 +5872,7 @@ export class SupabaseStorage implements IStorage {
   }
 
   async getHabit(id: string): Promise<Habit | undefined> {
-    const { data, error } = await this.supabase.from("habits").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).single();
+    const { data, error } = await this.supabase.from("habits").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).single();
     if (error || !data) return undefined;
     const { data: checkins } = await this.supabase.from("habit_checkins").select("*").eq("habit_id", id).eq("user_id", this.userId).order("date", { ascending: true });
     return this.rowToHabit(data, (checkins || []).map(c => this.rowToHabitCheckin(c)), { checkinsLoaded: true });
@@ -6158,7 +6159,7 @@ export class SupabaseStorage implements IStorage {
   async getDeletedHabits(limit = 25): Promise<Habit[]> {
     const { data, error } = await this.supabase
       .from("habits").select("*").eq("user_id", this.userId)
-      .not("deleted_at", "is", null)
+      .not("deleted_at", "is", null).eq("is_test", false)
       .order("deleted_at", { ascending: false }).limit(limit);
     if (error) throw error;
     return (data || []).map(r => this.rowToHabit(r, []));
@@ -7516,7 +7517,7 @@ export class SupabaseStorage implements IStorage {
   }
   private async _getGoalsImpl(profileIds?: string[]): Promise<Goal[]> {
     // PERF (durable-fix-phase1): DB pushdown via idx_goals_linked_profiles.
-    let q = this.supabase.from("goals").select("*").eq("user_id", this.userId).is("deleted_at", null);
+    let q = this.supabase.from("goals").select("*").eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false);
     q = this._applyProfileFilter(q, await this.pushdownIds(profileIds));
     const { data, error } = await q.order("created_at", { ascending: false });
     if (error) throw error;
@@ -7545,7 +7546,7 @@ export class SupabaseStorage implements IStorage {
   }
 
   async getGoal(id: string): Promise<Goal | undefined> {
-    const { data, error } = await this.supabase.from("goals").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).single();
+    const { data, error } = await this.supabase.from("goals").select("*").eq("id", id).eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false).single();
     if (error || !data) return undefined;
     const goal = this.rowToGoal(data);
     if (goal.status === "active") {
@@ -7936,7 +7937,7 @@ export class SupabaseStorage implements IStorage {
   // ============================================================
   // DASHBOARD
   // ============================================================
-  async getStats(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean; includeTestData?: boolean }): Promise<DashboardStats> {
+  async getStats(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean }): Promise<DashboardStats> {
     // PERF (2026-05-28): single Promise.all wave — was two serial waves
     // (one before computing streaks/habits, then another for
     // profiles/events/artifacts/memories). The streak/habit math is pure JS
@@ -8004,7 +8005,7 @@ export class SupabaseStorage implements IStorage {
     const filterCtxStats = { selectedIds: fpIds || [], allProfiles, assetPartyLinks: statsAssetLinks as any[], liabilityProfileLinks: statsLiabLinks as any[] };
     const matchesProfile = (linkedProfiles: string[]) =>
       passesProfileFilter(linkedProfiles, filterCtxStats);
-    const tasks = allTasks.filter(t => matchesProfile(t.linkedProfiles) && (opts?.includeTestData || !isTestEntity(t)));
+    const tasks = allTasks.filter(t => matchesProfile(t.linkedProfiles));
     // COST OF OWNERSHIP in the person-scoped dashboard: an expense linked to an
     // asset ("$50 gas for my truck") must count in the OWNER's monthly spend /
     // cash flow, not just under the asset. Widen the expense scope to include
@@ -8027,15 +8028,12 @@ export class SupabaseStorage implements IStorage {
     // round trip; the JS filter below applies the widened ctx either way.
     const expenseSource = (fpIds && ownedAssetSet.size > 0 && !opts?.sharedFetches)
       ? await this.getExpenses(expenseScopeIds) : allExpenses;
-    // Rule 27 + shared/domain/data-environment: test-patterned rows never
-    // enter a total unless opted in (the same `includeTestData` switch
-    // getDashboardEnhanced takes); the environment gate applies on top.
-    const includeTestRows = !!opts?.includeTestData;
-    const keepRow = (row: any) => includeTestRows || !isTestEntity(row);
-    const expenses = forEnvironment(expenseSource.filter(e => passesProfileFilter(e.linkedProfiles, filterCtxExpense) && keepRow(e)), { includeTest: includeTestRows });
-    const trackers = forEnvironment(allTrackers.filter(t => matchesProfile(t.linkedProfiles)), { includeTest: includeTestRows });
+    // Rule 27: test rows never reach here — every list read excludes
+    // `is_test` rows (shared/test-data.ts), so no total filters again.
+    const expenses = expenseSource.filter(e => passesProfileFilter(e.linkedProfiles, filterCtxExpense));
+    const trackers = allTrackers.filter(t => matchesProfile(t.linkedProfiles));
     const habits = allHabits.filter(h => matchesProfile(h.linkedProfiles || []));
-    const obligations = allObligations.filter(o => matchesProfile(o.linkedProfiles) && keepRow(o));
+    const obligations = allObligations.filter(o => matchesProfile(o.linkedProfiles));
     // Phase-fix: journal entries were the one entity not run through the
     // unified filter, so brand-new profiles (e.g. EMPTYPROBE_QA) saw the
     // global journalStreak/currentMood and a phantom "1 entry" badge on
@@ -8273,7 +8271,7 @@ export class SupabaseStorage implements IStorage {
   // ============================================================
   // ENHANCED DASHBOARD
   // ============================================================
-  async getDashboardEnhanced(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean; includeTestData?: boolean }): Promise<any> {
+  async getDashboardEnhanced(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean }): Promise<any> {
     const now = new Date();
     // Use user's timezone for 'today' — toISOString() is UTC and causes
     // events to disappear after ~5pm PST when UTC rolls to the next day
@@ -8365,12 +8363,9 @@ export class SupabaseStorage implements IStorage {
     // table (superset of the widened scope) — skip the extra fetch.
     const expenseSourceEnh = (fpIds && ownedAssetSetEnh.size > 0 && !opts?.sharedFetches)
       ? await this.getExpenses(expenseScopeIdsEnh) : rawExpenses;
-    // Synthetic QA rows (shared/test-data) are hidden from every list by
-    // default, but this snapshot counted them: an expense named to match the
-    // test patterns raised Spend while never appearing in the list. The same
-    // predicate, the same default, and the same opt-in the lists honour.
-    const allExpenses = expenseSourceEnh.filter(e => passesProfileFilter(e.linkedProfiles, filterCtxExpenseEnh)
-      && (opts?.includeTestData || !isTestEntity(e)));
+    // Test rows never reach here (Rule 27: the storage reads exclude
+    // `is_test`), so the snapshot and every list read the same rows.
+    const allExpenses = expenseSourceEnh.filter(e => passesProfileFilter(e.linkedProfiles, filterCtxExpenseEnh));
     const allObligations = rawObligations.filter(o => matchesProfileEnhanced(o.linkedProfiles));
     // Same canonical scope rule the /api/incomes and /api/paychecks routes
     // apply, so the snapshot's income total equals the lists the Finance tab

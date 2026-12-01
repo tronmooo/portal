@@ -446,6 +446,14 @@
   "rows": [
    {
     "priority": "P0",
+    "kind": "Reliability",
+    "title": "Architectural integrity: one implementation per rule",
+    "why": "Owner mandate 2026-12-01: recurring defects are one architectural weakness (logic implemented several times, string-matched test data). Audit found net worth computed ~19 ways, spreadsheet NETWORTH/BUDGET/GOAL returning 0, budgets seed key never landing.",
+    "evidence": "docs/INTEGRITY_REGISTER.md (in review); Architectural integrity table in section 2",
+    "next_step": "Merge the register + CI ratchet; then one category per release (test-data isolation, net worth, dates, period totals, counts, cache keys), each lowering its baseline"
+   },
+   {
+    "priority": "P0",
     "kind": "Bug",
     "title": "Net worth history: graph and % from one series rebuilt from the records",
     "why": "Stored snapshot rows record what was entered each day, so comparing them mixes real change with bookkeeping; the graph read rows while the % read a corrected baseline",
@@ -562,6 +570,20 @@
  },
  "memory_log": {
   "rows": [
+   {
+    "date": "2026-12-01",
+    "kind": "Decision",
+    "title": "System-wide consistency is a permanent architectural requirement",
+    "detail": "Every concept gets one implementation, a register row and a CI ratchet guard (fails on any new copy). A reviewer's recurring finding becomes a register row, never only a regression test.",
+    "ref": "docs/INTEGRITY_REGISTER.md"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Decision",
+    "title": "PR 138 superseded: test data is an account, not a name",
+    "detail": "PR 138 (name-pattern filter, approved on the 5th review) is not merged. Read-only production audit: ~6,800 pattern rows in the smoke account, ~107 in an old test account, 5 in 3 real accounts. Replacement: account_environments + per-row data_environment via migration, one storage-layer filter, harness refuses non-test accounts.",
+    "ref": "PR 138"
+   },
    {
     "date": "2026-12-01",
     "kind": "Deployment",
@@ -827,76 +849,6 @@
     "title": "Release 03bdcfd reverted",
     "detail": "Revert of the 11-29 release (1454e9e), then account deletion and cached AI summaries reverted (e4523b0, a96f8c4). 60-second function timeouts stop after 17:10 UTC",
     "ref": ""
-   },
-   {
-    "date": "2026-11-29",
-    "kind": "Fix",
-    "title": "Gate lock retries a transient gateway error",
-    "detail": "c4e4106 / 65f168e, test gate-lock-transient-5xx.test.ts",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-29",
-    "kind": "Fix",
-    "title": "Cross-device sync loop stopped",
-    "detail": "b34427e bounds what one account can send",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-29",
-    "kind": "Regression test",
-    "title": "A read after a write in one request sees the write",
-    "detail": "57d11e9, read-after-write-in-one-request.test.ts",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-29",
-    "kind": "Fix",
-    "title": "Yearless birthdays go on the Calendar",
-    "detail": "ea4195e, ccee809, yearless-birthday-on-calendar.test.ts",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-27",
-    "kind": "Test run",
-    "title": "Integrity run: 51 of 51 scenarios pass on preview 3ef5ff1",
-    "detail": "Before the fixes, production 374c77a had 5 failing scenarios and 6 failed checks",
-    "ref": "docs/INTEGRITY_REPORT.md"
-   },
-   {
-    "date": "2026-11-27",
-    "kind": "Fix",
-    "title": "Loan-typed profile counted as asset and debt",
-    "detail": "Net worth overstated by the balance; guarded in integrity-run-fixes-2026-11-27.test.ts",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-27",
-    "kind": "Fix",
-    "title": "Deleting a profile left its characteristic values",
-    "detail": "records.details now passes",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-27",
-    "kind": "Fix",
-    "title": "Blank event names and list amounts accepted",
-    "detail": "hardening.refused-input-writes-nothing now passes",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-27",
-    "kind": "Fix",
-    "title": "Two simultaneous occurrence marks lost one",
-    "detail": "hardening.simultaneous-edits now passes",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-27",
-    "kind": "Open question",
-    "title": "Same-priced purchase twice in a day asks first (Rule 35)",
-    "detail": "5 chat-variation failures depend on the owner's answer",
-    "ref": "tests/integrity/known.ts"
    }
   ],
   "meta": [
@@ -3039,6 +2991,171 @@
    {
     "label": "Read with",
     "value": "gh api repos/tronmooo/portal/pulls, 2026-11-30T01:35:00Z"
+   }
+  ]
+ },
+ "architecture": {
+  "_about": "Concepts that must have ONE implementation (docs/INTEGRITY_REGISTER.md). The CI ratchet's baseline overrides violations/guard/status per concept once merged; these rows carry the work in flight and the next step.",
+  "rows": [
+   {
+    "concept": "net-worth",
+    "canonical": "server/net-worth-history.ts#balanceSheetLines (served as financeSnapshot)",
+    "guard": "",
+    "violations": 19,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Queued after the test-data PR",
+    "next_step": "Delete the client walks (dashboard hero, FinanceWidget, household, NetWorthStrip, popup fallback); getProfileAssetValue, finance-routes, get_asset_rollup, get_liability_summary and AI modes call balanceSheetLines; fix the spreadsheet NETWORTH/ASSETS/LIABILITIES (return 0 today)"
+   },
+   {
+    "concept": "asset-value",
+    "canonical": "shared/asset-value.ts#resolveAssetValue / resolveLiabilityBalance; shared/liability-fields.ts",
+    "guard": "",
+    "violations": 25,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Register PR adds the guard",
+    "next_step": "Replace private value, payment and balance chains in trackers.tsx, profile-detail.tsx, finance.tsx, supabase-storage resolveMonthlyPayment, asset-rollup"
+   },
+   {
+    "concept": "test-data",
+    "canonical": "account_environments + row data_environment (structural)",
+    "guard": "",
+    "violations": 43,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Structural isolation PR in progress",
+    "next_step": "Delete name patterns and client toggles; one storage-layer filter; harness refuses non-test accounts"
+   },
+   {
+    "concept": "profile-scope",
+    "canonical": "shared/profile-filter.ts + shared/scope.ts",
+    "guard": "",
+    "violations": 20,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Register PR adds the guard",
+    "next_step": "Replace bare linkedProfiles.includes and parent-only scope in dashboard, getStats, insights, chat summary/charts, profile-detail"
+   },
+   {
+    "concept": "dates-and-today",
+    "canonical": "shared/bills-timeline.ts, shared/task-occurrences.ts, shared/timezone.ts, shared/date-rules.ts",
+    "guard": "",
+    "violations": 40,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Register PR adds the guard",
+    "next_step": "Stored nextDueDate reads, UTC 'today' in AI modes and workspace AI, status-only task done, warranty math outside date-rules"
+   },
+   {
+    "concept": "counts",
+    "canonical": "shared/task-counts.ts (and server counts)",
+    "guard": "",
+    "violations": 12,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Register PR adds the guard",
+    "next_step": "One open/overdue task count; stats.activeTasks, ExecutiveBriefing, TaskHabitPopups, chat get_summary and query_tasks read it; 3 document counts become 1"
+   },
+   {
+    "concept": "period-totals",
+    "canonical": "server financeSnapshot (expense-ledger, toMonthlyAmount)",
+    "guard": "",
+    "violations": 30,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Register PR adds the guard",
+    "next_step": "Server serves cashFlow and budgetSummary; chat budget, spending, charts, insights, AI briefing and spreadsheet read them; future-dated rows excluded everywhere"
+   },
+   {
+    "concept": "cache-keys",
+    "canonical": "client/src/lib/cache-bus.ts + shared/query-keys.ts scopedKey",
+    "guard": "",
+    "violations": 15,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Register PR adds the guard",
+    "next_step": "Budgets seed key never lands; liability parties/assets keys in two shapes; assets/liabilities id keys miss invalidation; spreadsheet bypasses React Query"
+   },
+   {
+    "concept": "ai-parity",
+    "canonical": "the shared function each screen uses",
+    "guard": "",
+    "violations": 20,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Register PR adds the guard",
+    "next_step": "Every chat, MCP, AI-mode and spreadsheet read computes through the screens' function"
+   },
+   {
+    "concept": "type-sets",
+    "canonical": "shared/profile-types (isAssetTabProfile, isNetWorthLiabilityProfile, isRecurringBillProfile)",
+    "guard": "",
+    "violations": 45,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Register PR adds the guard",
+    "next_step": "Replace literal type sets across client, server and shared"
+   },
+   {
+    "concept": "storage-engines",
+    "canonical": "server/supabase-storage.ts (MemStorage re-implements dashboards)",
+    "guard": "",
+    "violations": 2,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "",
+    "next_step": "Make the in-memory test storage call the same shared aggregation, or retire it from aggregate tests"
+   },
+   {
+    "concept": "unused-domain-layer",
+    "canonical": "shared/domain/* (most modules never called by the product)",
+    "guard": "",
+    "violations": 14,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Register PR adds the import-graph check",
+    "next_step": "Wire in or delete each unused module; consistency tests that certify unused code move to the real callers"
+   },
+   {
+    "concept": "mutation-propagation",
+    "canonical": "write manifest + cache-bus domains",
+    "guard": "",
+    "violations": 0,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Audit running",
+    "next_step": "Matrix of every write door x every derived consumer; guard that each derived payload declares its source domains"
+   },
+   {
+    "concept": "deletion",
+    "canonical": "delete cascades + trash semantics",
+    "guard": "",
+    "violations": 0,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Audit running",
+    "next_step": "Per-entity reference table; guard that every reference kind is cascaded, kept with a tag, or listed"
+   },
+   {
+    "concept": "ownership-change",
+    "canonical": "server/ownership-writer.ts",
+    "guard": "",
+    "violations": 0,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Audit running",
+    "next_step": "Every reader recomputes from stored ownership; no second copy that can disagree"
+   },
+   {
+    "concept": "navigation",
+    "canonical": "client route table (App.tsx, route-metadata)",
+    "guard": "",
+    "violations": 0,
+    "status": "unguarded",
+    "source": "audit",
+    "work": "Audit running",
+    "next_step": "Guard that every literal navigation target resolves to a route, tab and parameter that exist"
    }
   ]
  }

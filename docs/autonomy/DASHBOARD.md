@@ -81,6 +81,7 @@ rebuilds it (section 4) whenever a table below changed in the run.
 |---|---|---|---|---|
 | 1 | Live application status | `vercel_deploys`, `prod_deploy`, `main_head`, `sb_project` | Live | None to write. After a release, the run checks the same deployment the page will show (`/api/version` sha = the newest READY production deploy). |
 | 2 | Application integrity | `db_health`, `db_integrity`, `db_migration_objects`, `sb_migrations` | Live | During an audit the run runs `db_integrity`'s and `db_migration_objects`' own SQL and records the counts in its run row; a non-zero orphan/duplicate/RLS count becomes a request (and an `OPEN_ISSUES.md` line). |
+| 2 | Application integrity → Architectural integrity | `s_arch` | Snapshot | Derived on every rebuild: per concept, the violation count and guard come from the CI ratchet's baseline (`tests/fixtures/single-implementation-baseline.json`, status `enforced` at 0, `ratcheting` above 0); a concept the baseline does not cover yet is `unguarded` with the audit's count. `curated.json` `architecture` rows carry only the work in flight and the next step; a run that fixes violations lowers the baseline in the same change, so the page follows. |
 | 3 | Intelligent bug detection | `vercel_errors`, `error_summary`, `bug_categories` | Live | Discovery (README step 5) reads `vercel_errors`' same call for "since the last run"; a new error group becomes a request. |
 | 4 | Feature verification (top table) | `verifications` | Store | One row per behavior the **verifier** checked: `{feature, area, status: verified|failed|partial|assumed, method: [...], evidence, verified_sha, verified_at, run}`. A row is shown "outdated" once production moves past `verified_at`; an audit re-verifies outdated rows for the features its workflows touched. |
 | 4 | Feature verification (inventory) | `s_features` (counted by `feature_counts`) | Snapshot | After a verified change or an audit, set the feature's `status` from evidence (the status rule is in the table's meta) and its `evidence` / `open_issue`. Never raise a status because code exists. |
@@ -114,9 +115,9 @@ the run:
 3. Uploads it to the dashboard: Artifact tool, `action: publish`,
    `url` = the dashboard, `file_path` = the file, `asset: true`. The result
    gives a `/_blob/<id>` url.
-4. One `ArtifactData batch` of 12 `update`s, one per dataset `s_features`,
+4. One `ArtifactData batch` of 13 `update`s, one per dataset `s_features`,
    `s_sync`, `s_queue`, `s_memory`, `s_ci`, `s_prs`, `s_evidence`,
-   `s_scenarios`, `s_deps`, `s_cov_domains`, `s_cov_screens`, `s_untested`:
+   `s_scenarios`, `s_deps`, `s_cov_domains`, `s_cov_screens`, `s_untested`, `s_arch`:
    `{source: {url: "<new /_blob url>"}, updated: {at: <now>, by: "hourly run <id>"}}`,
    each pinned with the version it was read at. Use `update`, never `set`: a
    set drops fields the page owns.

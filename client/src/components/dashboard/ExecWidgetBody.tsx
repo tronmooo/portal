@@ -8,6 +8,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import { buildWidgetView, widgetNeeds, type ExecWidget, type WidgetData } from "@shared/exec-widgets";
+import type { ExecCardSize } from "@shared/exec-card-prefs";
 import { canonicalTimelineWindow, timelineQueryKey, timelineUrl } from "@shared/calendar-window";
 
 const ENDPOINT: Record<keyof WidgetData, string> = {
@@ -19,8 +20,11 @@ const ENDPOINT: Record<keyof WidgetData, string> = {
   events: "/api/calendar/timeline",
 };
 
-export function ExecWidgetBody({ widget, mode = "everyone", ids = [], todayISO, accent, preview = false }: {
+export function ExecWidgetBody({ widget, mode = "everyone", ids = [], todayISO, accent, preview = false, size = "medium" }: {
   widget: ExecWidget;
+  /** The card's size: a small card is its headline and first two rows; a
+   *  large one lays its rows out in two columns from a tablet up. */
+  size?: ExecCardSize;
   /** The profile scope, exactly as the Executive tab passes it to its own lists. */
   mode?: string; ids?: string[];
   todayISO: string;
@@ -70,42 +74,53 @@ export function ExecWidgetBody({ widget, mode = "everyone", ids = [], todayISO, 
   const data: WidgetData = {};
   needs.forEach((k, i) => { data[k] = results[i].data as any[]; });
   const view = buildWidgetView(widget, data, todayISO);
+  const shown = size === "small" ? view.rows.slice(0, 2) : view.rows;
+  const more = view.total - shown.length;
   return (
-    <div data-testid={`exec-widget-body-${widget.id}`}>
+    <div data-testid={`exec-widget-body-${widget.id}`} data-size={size}>
       {view.headline && (
-        <div className="bubble-row px-2 py-1 mb-1.5 inline-flex items-baseline gap-2" style={{ ["--accent-hsl" as any]: accent }}>
-          <span className="micro-label text-muted-foreground">{view.headline.label}</span>
-          <span className="text-[13px] font-bold tabular-nums">{view.headline.value}</span>
+        // The card's figure, drawn as its headline (what makes a card more
+        // than a list): big number first, its label under it.
+        <div className="mb-2 rounded-xl px-3 py-2" style={{ background: `hsl(${accent} / 0.12)`, boxShadow: `inset 0 0 0 1px hsl(${accent} / 0.25)` }}
+          data-testid={`exec-widget-headline-${widget.id}`}>
+          <p className={`${size === "small" ? "text-[18px]" : "text-[22px]"} font-extrabold leading-none tabular-nums`} style={{ color: `hsl(${accent})` }}>{view.headline.value}</p>
+          <p className="micro-label text-muted-foreground mt-1">{view.headline.label}</p>
         </div>
       )}
-      {view.rows.length === 0 ? (
+      {shown.length === 0 ? (
         <p className="text-[12px] text-muted-foreground" data-testid={`exec-widget-empty-${widget.id}`}>
           Nothing to show for this card yet{mode === "selected" && ids.length > 0 ? " — a profile filter is on, so other people's items are hidden, not deleted" : ""}.
         </p>
       ) : (
-        <div className="space-y-1">
-          {view.rows.map((r) => (
+        <div className={`grid gap-1 ${size === "large" ? "md:grid-cols-2" : ""}`}>
+          {shown.map((r) => (
             <div key={r.key}
               role={preview ? undefined : "button"} tabIndex={preview ? undefined : 0}
               onClick={preview || !r.href ? undefined : () => navigate(r.href!)}
               onKeyDown={preview || !r.href ? undefined : (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate(r.href!); } }}
-              className={`bubble-row flex items-center gap-2 px-2 py-1.5 min-w-0 ${preview ? "" : "cursor-pointer"}`}
-              style={{ ["--accent-hsl" as any]: accent }}
+              className={`bubble-row px-2 py-1.5 min-w-0 ${preview ? "" : "cursor-pointer"}`}
+              style={{ ["--accent-hsl" as any]: r.alert ? "0 80% 60%" : accent }}
               data-testid={`exec-widget-row-${r.key}`}>
-              <div className="flex-1 min-w-0">
-                <p className="text-[13px] font-semibold leading-tight truncate">{r.title}</p>
-                {r.sub && <p className="text-[11px] text-muted-foreground leading-tight truncate mt-0.5">{r.sub}</p>}
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: `hsl(${r.alert ? "0 80% 60%" : accent})` }} aria-hidden="true" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-[13px] font-semibold leading-tight truncate">{r.title}</p>
+                  {r.sub && <p className={`text-[11px] leading-tight truncate mt-0.5 ${r.alert ? "text-red-500" : "text-muted-foreground"}`}>{r.sub}</p>}
+                </div>
+                {r.right && <span className="shrink-0 text-[13px] font-bold tabular-nums">{r.right}</span>}
               </div>
-              {r.right && <span className="shrink-0 text-[13px] font-bold tabular-nums">{r.right}</span>}
+              {r.bar != null && (
+                <div className="mt-1 h-1.5 rounded-full bg-muted overflow-hidden" aria-hidden="true">
+                  <div className="h-full rounded-full" style={{ width: `${Math.round(Math.max(0, Math.min(1, r.bar)) * 100)}%`, background: `hsl(${accent})` }} />
+                </div>
+              )}
             </div>
           ))}
-          {view.total > view.rows.length && (
-            <p className="text-[11px] text-muted-foreground px-1">+{view.total - view.rows.length} more</p>
+          {more > 0 && (
+            <p className="text-[11px] text-muted-foreground px-1">+{more} more</p>
           )}
         </div>
       )}
     </div>
   );
 }
-
-export default ExecWidgetBody;

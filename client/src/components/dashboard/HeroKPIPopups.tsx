@@ -36,8 +36,6 @@ import {
   CreditCard, Building2, Car, Banknote, RefreshCw, Receipt, ChevronRight, Loader2,
   ArrowDownToLine, ArrowUpFromLine, ExternalLink,
 } from "lucide-react";
-import { isTestEntity } from "@shared/test-data";
-import { useShowTestData } from "@/lib/showTestData";
 import { netWorthView } from "@/lib/net-worth-view";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TimeRangeSelector } from "@/components/ui/time-range";
@@ -294,14 +292,13 @@ export function NetWorthPopup({
   }, [allProfiles, filterMode, filterIds.join(",")]);
 
   const snap = enhancedRes?.financeSnapshot;
-  const showTestData = useShowTestData();
   // ONE derivation, shared with the Hero KPI tile (client/src/lib/net-worth-view).
   // Totals are the sum of the rows rendered below — including after the
   // synthetic-test-data filter removes rows — so the headline can never drift
   // from the list the way it did in the $150 KPI-vs-popup report.
   const sheet = useMemo(
-    () => netWorthView(snap, showTestData, fallback),
-    [snap, showTestData, fallback],
+    () => netWorthView(snap, fallback),
+    [snap, fallback],
   );
   const { assets, liabilities, totalAssets: displayTotalA, totalLiabilities: displayTotalL, netWorth } = sheet;
 
