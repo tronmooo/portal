@@ -12,6 +12,8 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/db-migration-safety.test.ts',
+      'tests/profile-tree-deleted-root.test.ts',
+      'tests/bill-owes-no-cycle-before-it-existed.test.ts',
       'tests/chat-bill-next-date.test.ts',
       'tests/profile-alerts-section.dom.test.tsx',
       'tests/chat-pr59-rebuilt.test.ts',
@@ -567,6 +569,7 @@ export default defineConfig({
       'tests/qa-2026-09-18-profiles.test.ts',
       // QA 2026-09-18: money — net worth change baseline, income MTD, paychecks, expenses, formatting.
       'tests/qa-2026-09-18-money-networth.test.ts',
+      'tests/net-worth-monthly-baseline.test.ts',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent
       // valuationMode always means auto; manual gathers nothing anywhere.
