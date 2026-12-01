@@ -1187,3 +1187,6 @@ export function splitComponentPhrases(text: string): string[] {
   }
   return merged;
 }
+
+/** Appended to a chat reply whose food figures are still being looked up. */
+export const NUTRITION_FIRST_ESTIMATE_NOTE = "These figures are a first estimate. I'm checking the food database now; the card below shows what is stored.";

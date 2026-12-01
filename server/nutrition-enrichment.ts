@@ -225,7 +225,7 @@ export async function learnAlias(storage: IStorage, phrase: string, target: Lear
 
 /**
  * Is a database component believable beside the calories already on the
- * entry? Only a gross disagreement (under 40% or over 250%) rejects it, and
+ * entry? Only a gross disagreement (under half or over double) rejects it, and
  * only when the entry is this one food: within that band the database wins,
  * because the entry's own figure is the less reliable of the two.
  */
@@ -234,7 +234,7 @@ function plausibleAgainst(c: NutritionComponent, baseCalories: number | undefine
   if (foods !== 1 || !baseCalories || !(baseCalories > 20) || typeof db !== "number" || !(db > 0)) return true;
   if (c.sourceType === "product_database" && c.confidence === "exact") return true; // a barcode match
   const ratio = db / baseCalories;
-  return ratio >= 0.4 && ratio <= 2.5;
+  return ratio >= 0.5 && ratio <= 2;
 }
 
 export interface EnrichmentDeps {

@@ -205,4 +205,8 @@ describe("which record a food's words mean, with no model to choose", () => {
     expect(best("cooked whole wheat spaghetti", [ref("spinach", "Spaghetti, spinach, cooked")])).toBeNull();
     expect(best("cooked brown rice", [ref("ub", "Rice, brown, parboiled, cooked, UNCLE BENS"), ref("plain", "Rice, brown, long-grain, cooked")])).toBe("plain");
   });
+
+  it("a cooked record covers 'cooked' however it names the method", () => {
+    expect(best("cooked 93% lean ground turkey", [ref("raw", "Turkey, ground, 93% lean, 7% fat, raw"), ref("pan", "Turkey, ground, 93% lean, 7% fat, pan-broiled crumbles")])).toBe("pan");
+  });
 });
