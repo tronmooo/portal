@@ -12,7 +12,7 @@ import { CalendarClock, CheckCircle2, SkipForward, Pause, Play, Pencil, Clock, C
 import { BILL_STATUS_META, type BillStatus } from "@shared/liability-status";
 import {
   billingModelMeta, CHARGE_KINDS,
-  type BillingModel, type OccurrenceCharge,
+  type BillingModel, type OccurrenceCharge, type VariableBillProjection,
 } from "@shared/liability-billing";
 import { formatFullDate, formatMoneyCents, parseLocalDate } from "@/lib/format";
 import type { OccurrencePaymentStatus } from "@shared/autopay";
@@ -47,6 +47,8 @@ interface Schedule {
   gracePeriodDays: number | null; lateFee: number | null; reminderLeadDays: number | null;
   totalPayments: number | null; paidCount: number; remainingPayments: number | null; recurrenceEnd: string | null;
   annualTotal: number; calendarSynced: boolean; occurrences: Occ[];
+  /** A variable bill's expected month (shared/liability-billing variableBillProjection). */
+  projection?: VariableBillProjection;
   payments: { id: string; amount: number; date: string }[];
 }
 
@@ -155,7 +157,13 @@ export function BillScheduleSection({ liabilityId }: { liabilityId: string }) {
   // `null` values are dropped rather than rendered as an em-dash: a tile that
   // says "—" costs a full tile of screen to communicate nothing.
   const paidCount = data.payments?.length ?? 0;
+  // A variable bill's expected month and what it rests on (server-computed:
+  // variableBillProjection) — every list and total uses the same figure.
+  const proj = data.projection;
   const facts = ([
+    { label: "Typical month", value: proj && proj.expected > 0 ? usd(proj.expected) : null },
+    { label: "Based on", value: proj ? (proj.basis === "history" ? `Average of ${proj.history.length} bill${proj.history.length === 1 ? "" : "s"}` : proj.basis === "range" ? "Middle of your range" : "The amount you set") : null },
+    { label: "Usually", value: proj && proj.low != null && proj.high != null ? `${usd(proj.low)}–${usd(proj.high)}` : null },
     { label: "Payments made", value: paidCount > 0 ? String(paidCount) : null },
     { label: "Last paid", value: data.lastPaid ? dt(data.lastPaid) : null },
     { label: "First payment", value: data.firstPayment ? dt(data.firstPayment) : null },

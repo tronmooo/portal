@@ -13,6 +13,7 @@
 // 7/30 day constants are bugs.
 
 import { getUserCurrentMonth, getUserToday } from "./timezone";
+import { incomeRunsInMonth, incomeStopDay } from "./income-status";
 
 export const UPCOMING_BILL_WINDOW_DAYS = 30;
 export const MS_PER_DAY = 86_400_000;
@@ -203,9 +204,15 @@ export function canonicalIncomeFrequency(raw: unknown): IncomeFrequency | null {
  * toMonthlyAmount — a $2,600 biweekly paycheck read as $2,600 on one tile and
  * $5,633 on the next, and the two cash-flow figures on one screen disagreed.
  */
-export function sumMonthlyIncome(incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null }> | null | undefined): number {
+export function sumMonthlyIncome(incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; tags?: ReadonlyArray<unknown> | null }> | null | undefined): number {
   let total = 0;
-  for (const i of incomes || []) total += toMonthlyAmount(Number(i?.amount) || 0, i?.frequency);
+  const today = new Date().toISOString().slice(0, 10);
+  for (const i of incomes || []) {
+    // A paused or ended source pays nothing any more (shared/income-status).
+    const stop = incomeStopDay(i);
+    if (stop && stop <= today) continue;
+    total += toMonthlyAmount(Number(i?.amount) || 0, i?.frequency);
+  }
   return total;
 }
 
@@ -218,7 +225,7 @@ export function sumMonthlyIncome(incomes: ReadonlyArray<{ amount?: number | stri
  * Cash Flow Trend (which reads per month) left it out.
  */
 export function sumMonthlyIncomeNow(
-  incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; date?: string | null }> | null | undefined,
+  incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; date?: string | null; tags?: ReadonlyArray<unknown> | null }> | null | undefined,
   timezone: string,
 ): number {
   return sumMonthlyIncomeForMonth(incomes, getUserCurrentMonth(timezone), getUserToday(timezone));
@@ -232,7 +239,7 @@ export function sumMonthlyIncomeNow(
  * six months, so the months before a job started showed a full paycheck.
  */
 export function sumMonthlyIncomeForMonth(
-  incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; date?: string | null }> | null | undefined,
+  incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; date?: string | null; tags?: ReadonlyArray<unknown> | null }> | null | undefined,
   ym: string,
   /**
    * Month-TO-DATE cut (YYYY-MM-DD): income whose (first) pay day is after this
@@ -245,6 +252,8 @@ export function sumMonthlyIncomeForMonth(
   let total = 0;
   const cut = typeof throughDay === "string" && /^\d{4}-\d{2}-\d{2}$/.test(throughDay) ? throughDay : null;
   for (const i of incomes || []) {
+    // Paused or ended before this month began: nothing from it this month.
+    if (!incomeRunsInMonth(i, ym)) continue;
     const startDay = typeof i?.date === "string" && /^\d{4}-\d{2}-\d{2}/.test(i.date) ? i.date.slice(0, 10) : null;
     const start = typeof i?.date === "string" && /^\d{4}-\d{2}/.test(i.date) ? i.date.slice(0, 7) : null;
     // Not received yet: its pay day is still ahead of the cut.
@@ -390,7 +399,7 @@ export function sumReceivedPaychecksForMonth(
  * is the projection half only.
  */
 export function sumMonthIncome(
-  incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; date?: string | null }> | null | undefined,
+  incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; date?: string | null; tags?: ReadonlyArray<unknown> | null }> | null | undefined,
   paychecks: ReadonlyArray<ReceivedPaycheckInput> | null | undefined,
   ym: string,
   /** Month-to-date cut (YYYY-MM-DD) — see `sumMonthlyIncomeForMonth`. */
@@ -401,7 +410,7 @@ export function sumMonthIncome(
 
 /** `sumMonthIncome` for the user's current month, to date. */
 export function sumMonthIncomeNow(
-  incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; date?: string | null }> | null | undefined,
+  incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; date?: string | null; tags?: ReadonlyArray<unknown> | null }> | null | undefined,
   paychecks: ReadonlyArray<ReceivedPaycheckInput> | null | undefined,
   timezone: string,
 ): number {
@@ -430,6 +439,8 @@ export interface IncomeStreamInput {
   /** First pay day (YYYY-MM-DD). */
   date?: string | null;
   description?: string | null;
+  /** A pause or end lives here (shared/income-status). */
+  tags?: ReadonlyArray<unknown> | null;
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}/;
@@ -480,8 +491,16 @@ export function incomeOccurrenceDaysInMonth(
   if (!/^\d{4}-\d{2}$/.test(ym)) return [];
   const monthStart = `${ym}-01`;
   const end = monthEndDay(ym);
-  const last = throughDay && DAY_RE.test(throughDay) && throughDay.slice(0, 10) < end ? throughDay.slice(0, 10) : end;
-  if (anchor > last) return [];
+  let last = throughDay && DAY_RE.test(throughDay) && throughDay.slice(0, 10) < end ? throughDay.slice(0, 10) : end;
+  // A paused or ended source pays nothing on or after its stop day.
+  const stop = incomeStopDay(income);
+  if (stop) {
+    const d = new Date(`${stop}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    const lastPaying = d.toISOString().slice(0, 10);
+    if (lastPaying < last) last = lastPaying;
+  }
+  if (anchor > last || last < monthStart) return [];
   const freq = canonicalIncomeFrequency(income?.frequency) ?? "monthly";
   if (freq === "once") return anchor >= monthStart && anchor <= last ? [anchor] : [];
 
@@ -534,6 +553,7 @@ export function sumMonthlyIncomeToDate(
     if (!amount) continue;
     const hasDay = typeof i?.date === "string" && DAY_RE.test(i.date);
     if (!hasDay) {
+      if (!incomeRunsInMonth(i, ym)) continue;
       const start = typeof i?.date === "string" && /^\d{4}-\d{2}/.test(i.date) ? i.date.slice(0, 7) : null;
       if (canonicalIncomeFrequency(i?.frequency) === "once") {
         if (start === ym && ym <= throughDay.slice(0, 7)) total += amount;

@@ -12,8 +12,8 @@ evidence there is that the door works — and it separates a test that *names* a
 ## Summary
 
 - 27 data types, 10 operations, 3 doors (the app's screens, the API, AI Chat).
-- 136 data type × operation rows have at least one door.
-- API and AI Chat: 215 doors. **0** are verified: a scenario covering them PASSED in the last recorded run (the action, the stored row and the dependent figures). **212** have a scenario that has not passed yet (failed, or not run). **3** more are only named by an existing test (evidence, not proof — see docs/WORKFLOW_MATRIX.md); **0** have no test at all.
+- 137 data type × operation rows have at least one door.
+- API and AI Chat: 216 doors. **0** are verified: a scenario covering them PASSED in the last recorded run (the action, the stored row and the dependent figures). **212** have a scenario that has not passed yet (failed, or not run). **4** more are only named by an existing test (evidence, not proof — see docs/WORKFLOW_MATRIX.md); **0** have no test at all.
 - Runs counted: none recorded on this machine — every scenario shows as S until `npm run integrity` has run.
 - Screens: 109 operations are offered by a screen; **0** are driven by an integrity browser scenario that passed (desktop mouse and phone touch). The rest are covered per screen by the live browser checks listed in docs/WORKFLOW_MATRIX.md, not by a database-verified scenario.
 - 145 integrity scenarios; 52 drive a browser, 40 drive AI Chat.
@@ -253,9 +253,10 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /cashflow`<br>`POST /incomes`<br>`POST /paychecks` | `log_expected_paycheck`<br>`log_income` | `pages/finance.tsx` |
+| create | `POST /cashflow`<br>`POST /incomes`<br>`POST /incomes/:id/received`<br>`POST /incomes/:id/terms`<br>`POST /paychecks` | `log_expected_paycheck`<br>`log_income` | `pages/finance.tsx` |
 | edit | `PATCH /incomes/:id` | `update_income` | `pages/finance.tsx` |
-| delete | `DELETE /incomes/:id`<br>`DELETE /paychecks/:id` | `delete_paycheck`<br>`delete_income` | `pages/chat.tsx`<br>`pages/finance.tsx` |
+| delete | `DELETE /incomes/:id`<br>`DELETE /paychecks/:id` | `delete_paycheck`<br>`delete_income` | `pages/chat.tsx`<br>`pages/finance.tsx`<br>`pages/income-detail.tsx` |
+| cancel | `POST /incomes/:id/status` | — |  |
 | complete | `PATCH /paychecks/:id/confirm` | `confirm_paycheck_received` | `pages/finance.tsx` |
 
 **Feeds (a write must move each of these):**
@@ -304,10 +305,10 @@ evidence there is that the door works — and it separates a test that *names* a
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
 | create | `POST /tasks` | `create_task` | `components/CalendarManagerPanel.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>`components/modes/ModeParts.tsx`<br>`pages/liability-detail.tsx`<br>+3 more |
-| edit | `PATCH /tasks/:id` | `update_task` | `components/CalendarView.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx`<br>`components/dashboard/ExecutiveBriefing.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>+4 more |
+| edit | `PATCH /tasks/:id` | `update_task` | `components/CalendarView.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx`<br>`components/dashboard/ExecutiveBriefing.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>+5 more |
 | delete | `DELETE /tasks/:id` | `delete_task` | `components/CalendarManagerPanel.tsx`<br>`components/CalendarView.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>+4 more |
 | restore | `PATCH /tasks/:id/restore` | `restore_task` | `pages/tasks.tsx` |
-| reschedule | `POST /tasks/:id/occurrence`<br>`POST /tasks/:id/schedule` | — | `lib/calendar-mutations.ts`<br>`components/calendar/detail/EditSeriesScreen.tsx` |
+| reschedule | `POST /tasks/:id/occurrence`<br>`POST /tasks/:id/schedule` | — | `components/tasks/RoutinesSection.tsx`<br>`lib/calendar-mutations.ts`<br>`components/calendar/detail/EditSeriesScreen.tsx` |
 | transfer | — | — |  |
 | cancel | — | — |  |
 | complete | — | `complete_task`<br>`bulk_complete_tasks` |  |
@@ -842,6 +843,7 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 | Income, paychecks and cash flow | create | **S** `ui-money.income` | **S** `hardening.refused-input-writes-nothing` `sweep.income-and-budget-copy` `equivalence.income` | **S** `chat.money-records` `equivalence.income` |
 | Income, paychecks and cash flow | edit | **S** `ui-money.income` | **S** `sweep.income-and-budget-copy` | **S** `chat.money-records` |
 | Income, paychecks and cash flow | delete | **S** `ui-money.income` | **S** `sweep.income-and-budget-copy` | **S** `chat.money-records` |
+| Income, paychecks and cash flow | cancel | — | t1 | — |
 | Income, paychecks and cash flow | complete | **S** `ui-money.income` | **S** `sweep.income-and-budget-copy` | **S** `chat-tools.records` |
 | Budget | create | **S** `ui-money.budget` | **S** `money.budget` `equivalence.budget` | **S** `chat.money-records` `equivalence.budget` |
 | Budget | edit | **S** `ui-money.budget` | **S** `money.budget` `equivalence.budget` | **S** `chat.money-records` `equivalence.budget` |
@@ -954,9 +956,9 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 ### Doors with no test at all (0)
 
 
-### Doors a test names but no integrity scenario verifies (3)
+### Doors a test names but no integrity scenario verifies (4)
 
-MCP server, connected apps & activity log · create · API; MCP server, connected apps & activity log · edit · API; MCP server, connected apps & activity log · delete · API.
+Income, paychecks and cash flow · cancel · API; MCP server, connected apps & activity log · create · API; MCP server, connected apps & activity log · edit · API; MCP server, connected apps & activity log · delete · API.
 
 ### Operations a screen offers that no integrity browser scenario drives (101)
 

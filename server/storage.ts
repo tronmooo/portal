@@ -10,6 +10,7 @@ import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { rederiveEditedEntry, deriveNewEntry } from "@shared/entry-rederive";
+import { fillEntryDefaults, rescaleDefaultsOnEdit } from "@shared/entry-defaults";
 import { derivePersonalMetrics, parseHeightToCm } from "@shared/estimation-engine";
 import { analyzeFitnessEntry, calorieContextForOwner, caloriesForStoredEntry, type CalorieContext } from "@shared/fitness-metrics";
 import { addMonthsClamped, addYearsClamped } from "@shared/date-math";
@@ -80,6 +81,7 @@ import {
   MOOD_SCORES,
 } from "@shared/schema";
 import { randomUUID } from "crypto";
+import { checkRoutineCompletion, RoutineJustCompletedError } from "../shared/routine-completion";
 
 // NOTE: the `Reminder` entity was retired on 2026-08-09. Portol models
 // scheduled life with EVENTS (things that happen) and TASKS (things you do),
@@ -405,7 +407,7 @@ export interface IStorage {
   // Paychecks
   getPaychecks(): Promise<any[]>;
   createPaycheck(paycheck: { source: string; amount: number; expected_date: string; notes?: string }): Promise<any>;
-  confirmPaycheck(id: string, actual_amount?: number): Promise<any>;
+  confirmPaycheck(id: string, actual_amount?: number, received_date?: string): Promise<any>;
   deletePaycheck(id: string): Promise<boolean>;
 
   // Loan Amortization
@@ -1481,7 +1483,15 @@ export class MemStorage implements IStorage {
       });
       if (derived) { values = derived.values; derivedEnrichment = derived.enrichment; }
     }
-    const computed = { ...computeSecondaryData(tracker.name, tracker.category, values, ownerCtx, tracker.fields, derivedEnrichment as any), ...(derivedEnrichment ? { enrichment: derivedEnrichment } : {}) } as any;
+    // Parity with SupabaseStorage: the details left blank come from the
+    // owner's last entry (shared/entry-defaults).
+    let entryDefaults: any = null;
+    if ((data as any).__skipDedupe !== true) {
+      const filled = fillEntryDefaults({ tracker: tracker as any, values, history: (tracker.entries || []) as any, ownerId: ownerId || null });
+      values = filled.values;
+      entryDefaults = filled.defaults;
+    }
+    const computed = { ...computeSecondaryData(tracker.name, tracker.category, values, ownerCtx, tracker.fields, derivedEnrichment as any), ...(derivedEnrichment ? { enrichment: derivedEnrichment } : {}), ...(entryDefaults ? { defaults: entryDefaults } : {}) } as any;
     const entry: TrackerEntry = { id: randomUUID(), values, computed, notes: data.notes, mood: data.mood as any, tags: data.tags, timestamp: data.timestamp || new Date().toISOString() };
     tracker.entries.push(entry);
     let desc = `Logged ${tracker.name}: ${JSON.stringify(data.values)}`;
@@ -1542,18 +1552,26 @@ export class MemStorage implements IStorage {
       valuesToDelete: (patch as any).valuesToDelete,
       ctx: { category: tracker.category, fields: tracker.fields as any },
     });
+    const mergedBase = (() => {
+      if (rederived) return rederived.values;
+      const merged = patch.values ? { ...existing.values, ...patch.values } : { ...existing.values };
+      // Parity with SupabaseStorage: `valuesToDelete` names keys to drop.
+      for (const k of ((patch as any).valuesToDelete || [])) delete (merged as any)[k];
+      return merged;
+    })();
+    const rescaled = rescaleDefaultsOnEdit({
+      storedValues: existing.values || {},
+      mergedValues: mergedBase,
+      patchValues: patch.values,
+      valuesToDelete: (patch as any).valuesToDelete,
+      defaults: (existing.computed as any)?.defaults,
+    });
     const updated: TrackerEntry = {
       ...existing,
       // Parity with SupabaseStorage: provenance written by the enrichment
       // layers merges into computed and survives the edit.
-      computed: { ...(existing.computed || {}), ...(rederived ? { enrichment: rederived.enrichment } : {}), ...(patch.computed || {}) } as any,
-      values: (() => {
-        if (rederived) return rederived.values;
-        const merged = patch.values ? { ...existing.values, ...patch.values } : { ...existing.values };
-        // Parity with SupabaseStorage: `valuesToDelete` names keys to drop.
-        for (const k of ((patch as any).valuesToDelete || [])) delete (merged as any)[k];
-        return merged;
-      })(),
+      computed: { ...(existing.computed || {}), ...(rederived ? { enrichment: rederived.enrichment } : {}), ...(rescaled ? { defaults: rescaled.defaults } : {}), ...(patch.computed || {}) } as any,
+      values: rescaled ? rescaled.values : mergedBase,
       notes: patch.notes !== undefined ? patch.notes : existing.notes,
       mood: patch.mood !== undefined ? patch.mood : existing.mood,
       tags: patch.tags !== undefined ? patch.tags : existing.tags,
@@ -1610,6 +1628,10 @@ export class MemStorage implements IStorage {
   async updateTask(id: string, data: Partial<Task>) {
     const t = this.tasks.get(id);
     if (!t) return undefined;
+    if (data.status === "done" && t.status !== "done") {
+      const check = checkRoutineCompletion(t, getUserToday(DEFAULT_TIMEZONE));
+      if (!check.ok) throw new RoutineJustCompletedError(check.message);
+    }
     const updated = { ...t, ...data, updatedAt: new Date().toISOString() };
     this.tasks.set(id, updated);
     if (data.status === "done") this.logActivity("task", `Completed: ${taskOccurrenceLabel(t)}`);
@@ -3247,10 +3269,18 @@ export class MemStorage implements IStorage {
   }
 
   // Paycheck stubs
-  async getPaychecks() { return []; }
-  async createPaycheck(p: any) { return { id: crypto.randomUUID(), ...p }; }
-  async confirmPaycheck(id: string, _actual_amount?: number) { return { id, confirmed: true }; }
-  async deletePaycheck(_id: string) { return false; } // MemStorage keeps no paychecks (its create is a stub), so nothing is ever removed
+  // Kept in memory so income sources' "received" payments can be tested
+  // against the real routes (shared/income-sources).
+  private paychecks = new Map<string, any>();
+  async getPaychecks() { return Array.from(this.paychecks.values()); }
+  async createPaycheck(p: any) { const row = { id: crypto.randomUUID(), confirmed: false, ...p }; this.paychecks.set(row.id, row); return row; }
+  async confirmPaycheck(id: string, actual_amount?: number, received_date?: string) {
+    const row = this.paychecks.get(id);
+    if (!row) return { id, confirmed: true };
+    Object.assign(row, { confirmed: true, received_date: received_date || new Date().toISOString().slice(0, 10) }, actual_amount != null ? { actual_amount } : {});
+    return row;
+  }
+  async deletePaycheck(id: string) { return this.paychecks.delete(id); }
 
   // Loan stubs
   async getLoanSchedule(_loanId: string) { return []; }

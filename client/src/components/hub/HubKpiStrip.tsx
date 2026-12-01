@@ -12,6 +12,7 @@
 // /api/trackers (not bootstrap-seeded): the HEALTH chip shows "—" until it
 // lands, and its key/URL match the trackers page exactly so the cache is
 // shared with the Trackers tab.
+import { monthCashFlow } from "@shared/month-cash-flow";
 import { sumMonthIncomeNow } from "@shared/obligation-windows";
 import { BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { useState, useMemo, useRef, useCallback, useEffect, lazy, Suspense } from "react";
@@ -190,8 +191,9 @@ export function HubKpiStrip() {
     ? Number(snap.monthlyIncome) || 0
     : sumMonthIncomeNow(incomes, null, BROWSER_TIMEZONE);
   const monthlySpend = snap?.totalMonthlySpend ?? stats?.monthlySpend;
+  // The month's expected income against its whole outflow (shared/month-cash-flow).
   const cashFlow = monthlySpend != null
-    ? monthlyIncome - (monthlySpend + Number(snap?.unpaidBillsThisMonth ?? snap?.monthlyObligationTotal ?? 0))
+    ? (snap ? monthCashFlow(snap).net : monthlyIncome - monthlySpend)
     : null;
 
   // WELLNESS — the SAME score the Wellness tab shows, computed by the same

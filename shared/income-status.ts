@@ -1,0 +1,194 @@
+// An income source's lifecycle and its pay terms, stored in its own `tags`
+// (owner, 2026-12-01: "create, view, edit, pause, and delete income streams";
+// "I make $85,000 a year and get paid every two weeks"; "I no longer work at
+// that company"). No new columns: every reader of an income — the totals in
+// shared/obligation-windows.ts, the Finance screens, chat — reads the same
+// tags through this module, and the server writes them on the STORED row
+// (POST /api/incomes/:id/status, Rule 6).
+//
+// Tags:
+//   income-stop:paused:YYYY-MM-DD   paused from that day (no pay on or after)
+//   income-stop:ended:YYYY-MM-DD    ended on that day (no pay after it)
+//   income-annual:<dollars>         a salary stated per year (amount = per pay)
+//   income-hourly:<rate>x<hours>    hourly pay: rate and hours per week
+//   income-variable                 the amount is an estimate; it varies
+//   income-kind:<kind>              what sort of income it is (INCOME_KINDS)
+//
+// This file imports nothing so obligation-windows can depend on it.
+
+export type IncomeStatus = "active" | "paused" | "ended";
+
+export const INCOME_KINDS = [
+  "salary", "hourly", "variable", "gig", "self-employment", "rental",
+  "investment", "pension", "one-time", "other",
+] as const;
+export type IncomeKind = typeof INCOME_KINDS[number];
+
+export const INCOME_KIND_LABELS: Record<IncomeKind, string> = {
+  salary: "Salary",
+  hourly: "Hourly wages",
+  variable: "Variable income",
+  gig: "Gig / delivery",
+  "self-employment": "Self-employment",
+  rental: "Rental income",
+  investment: "Investment income",
+  pension: "Pension / retirement",
+  "one-time": "One-time income",
+  other: "Other income",
+};
+
+const STOP_RE = /^income-stop:(paused|ended):(\d{4}-\d{2}-\d{2})$/;
+const ANNUAL_RE = /^income-annual:(\d+(?:\.\d+)?)$/;
+const HOURLY_RE = /^income-hourly:(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/;
+const KIND_RE = /^income-kind:([a-z-]+)$/;
+export const VARIABLE_TAG = "income-variable";
+
+/** Every tag this module owns — the rest of an income's tags are the user's. */
+export function isIncomeTermsTag(t: unknown): boolean {
+  const s = String(t ?? "");
+  return STOP_RE.test(s) || ANNUAL_RE.test(s) || HOURLY_RE.test(s) || KIND_RE.test(s) || s === VARIABLE_TAG;
+}
+
+type Tagged = { tags?: ReadonlyArray<unknown> | null } | null | undefined;
+const tagsOf = (i: Tagged): string[] => (Array.isArray(i?.tags) ? i!.tags!.map(String) : []);
+
+/** The pause / end on record, if any. */
+export function incomeStop(i: Tagged): { status: Exclude<IncomeStatus, "active">; day: string } | null {
+  for (const t of tagsOf(i)) {
+    const m = STOP_RE.exec(t);
+    if (m) return { status: m[1] as "paused" | "ended", day: m[2] };
+  }
+  return null;
+}
+
+/**
+ * The first day this stream pays NOTHING on: a pause starts on its day, an
+ * end takes effect the day after it ("I worked there through the 15th").
+ * Null for an active stream.
+ */
+export function incomeStopDay(i: Tagged): string | null {
+  const stop = incomeStop(i);
+  if (!stop) return null;
+  if (stop.status === "paused") return stop.day;
+  const d = new Date(`${stop.day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Active, paused or ended as of `today` (a stop dated later is not in force yet). */
+export function incomeStatus(i: Tagged, today: string): IncomeStatus {
+  const stop = incomeStop(i);
+  const day = incomeStopDay(i);
+  if (!stop || !day) return "active";
+  return day <= today ? stop.status : "active";
+}
+
+/** Does the stream pay on `day`? Only its stop decides here; the schedule is the caller's. */
+export function incomePaysOn(i: Tagged, day: string): boolean {
+  const stop = incomeStopDay(i);
+  return !stop || day < stop;
+}
+
+/** Does any of month `ym` fall before the stream stopped? */
+export function incomeRunsInMonth(i: Tagged, ym: string): boolean {
+  const stop = incomeStopDay(i);
+  return !stop || `${ym}-01` < stop;
+}
+
+export function annualSalaryOf(i: Tagged): number | null {
+  for (const t of tagsOf(i)) { const m = ANNUAL_RE.exec(t); if (m) return Number(m[1]); }
+  return null;
+}
+
+export function hourlyTermsOf(i: Tagged): { rate: number; hoursPerWeek: number } | null {
+  for (const t of tagsOf(i)) { const m = HOURLY_RE.exec(t); if (m) return { rate: Number(m[1]), hoursPerWeek: Number(m[2]) }; }
+  return null;
+}
+
+export function isVariableIncome(i: Tagged): boolean {
+  return tagsOf(i).includes(VARIABLE_TAG);
+}
+
+export function incomeKindOf(i: (Tagged & { category?: string | null; frequency?: string | null }) | null | undefined): IncomeKind {
+  for (const t of tagsOf(i)) {
+    const m = KIND_RE.exec(t);
+    if (m && (INCOME_KINDS as readonly string[]).includes(m[1])) return m[1] as IncomeKind;
+  }
+  if (String(i?.frequency || "").toLowerCase() === "once") return "one-time";
+  if (hourlyTermsOf(i)) return "hourly";
+  if (isVariableIncome(i)) return "variable";
+  switch (String(i?.category || "").toLowerCase()) {
+    case "salary": return "salary";
+    case "freelance": case "business": return "self-employment";
+    case "rental": return "rental";
+    case "investment": return "investment";
+    default: return "other";
+  }
+}
+
+/** `tags` with the terms replaced: the user's own tags are kept as they are. */
+export function withIncomeTerms(
+  tags: ReadonlyArray<unknown> | null | undefined,
+  terms: {
+    stop?: { status: "paused" | "ended"; day: string } | null;
+    annual?: number | null;
+    hourly?: { rate: number; hoursPerWeek: number } | null;
+    variable?: boolean;
+    kind?: IncomeKind | null;
+  },
+): string[] {
+  const keep = (tags || []).map(String).filter((t) => {
+    if ("stop" in terms && STOP_RE.test(t)) return false;
+    if ("annual" in terms && ANNUAL_RE.test(t)) return false;
+    if ("hourly" in terms && HOURLY_RE.test(t)) return false;
+    if ("variable" in terms && t === VARIABLE_TAG) return false;
+    if ("kind" in terms && KIND_RE.test(t)) return false;
+    return true;
+  });
+  if (terms.stop) keep.push(`income-stop:${terms.stop.status}:${terms.stop.day}`);
+  if (terms.annual != null && terms.annual > 0) keep.push(`income-annual:${round2(terms.annual)}`);
+  if (terms.hourly && terms.hourly.rate > 0 && terms.hourly.hoursPerWeek > 0) {
+    keep.push(`income-hourly:${round2(terms.hourly.rate)}x${round2(terms.hourly.hoursPerWeek)}`);
+  }
+  if (terms.variable) keep.push(VARIABLE_TAG);
+  if (terms.kind) keep.push(`income-kind:${terms.kind}`);
+  return keep;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Pay periods in a year for a schedule (null: not a fixed schedule). */
+export function paysPerYear(frequency: unknown): number | null {
+  switch (String(frequency ?? "").toLowerCase()) {
+    case "daily": return 365;
+    case "weekly": return 52;
+    case "biweekly": return 26;
+    case "semimonthly": return 24;
+    case "monthly": return 12;
+    case "bimonthly": return 6;
+    case "quarterly": return 4;
+    case "semiannual": return 2;
+    case "yearly": return 1;
+    default: return null;
+  }
+}
+
+/**
+ * The amount of ONE payment, from how the person stated their pay:
+ * "$85,000 a year, every two weeks" → 85000 / 26; "$25 an hour, 40 hours,
+ * paid weekly" → 25 × 40 × 52 / 52. Cents, rounded half up.
+ */
+export function perPaymentAmount(
+  frequency: unknown,
+  stated: { annual?: number | null; hourlyRate?: number | null; hoursPerWeek?: number | null },
+): number | null {
+  const n = paysPerYear(frequency);
+  if (!n) return null;
+  let yearly: number | null = null;
+  if (stated.annual != null && stated.annual > 0) yearly = stated.annual;
+  else if (stated.hourlyRate != null && stated.hourlyRate > 0 && stated.hoursPerWeek != null && stated.hoursPerWeek > 0) {
+    yearly = stated.hourlyRate * stated.hoursPerWeek * 52;
+  }
+  if (yearly == null) return null;
+  return Math.round((yearly / n) * 100 + Number.EPSILON * 100) / 100;
+}

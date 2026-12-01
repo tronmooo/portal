@@ -92,7 +92,9 @@ async function openEditor(id: string) {
       <Router hook={(() => ["/tasks", () => {}]) as any}><TasksPage /></Router>
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByTestId(`task-edit-trigger-${id}`));
+  // A repeating task is a routine card (Routines section, 2026-12-01) with
+  // its own edit button; a one-time task keeps the row's trigger.
+  fireEvent.click(await screen.findByTestId(new RegExp(`^(task-edit-trigger|routine-edit)-${id}$`)));
   return screen.findByTestId("dialog-edit-task");
 }
 const timeInput = (dlg: HTMLElement) => within(dlg).getByLabelText("Due Time") as HTMLInputElement;

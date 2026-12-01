@@ -150,6 +150,9 @@ export function MoneyOverview(props: {
   spendMtd: number;
   spendTrendPct?: number | null;  // spend vs last month %
   incomeMtd?: number;
+  /** The month's savings rate from shared/month-cash-flow (null: no income). When
+   *  given, it is THE figure; otherwise (income − spend) ÷ income. */
+  savingsRatePct?: number | null;
   /** "recurring $X · one-time $Y · paychecks $Z" — what the Income figure is
    *  made of, so a number nobody can find the source of never appears alone. */
   incomeParts?: string;
@@ -190,7 +193,7 @@ export function MoneyOverview(props: {
 }) {
   const {
     netWorth, assets, liabilities, momPct, nwInsufficient = false, nwChangeFailed = false, nwSeries, cashIn, cashOut, spendMtd,
-    spendTrendPct, incomeMtd = 0, incomeParts, budgets, budgetsStatus = "ready", onRetryBudgets, spendByCategory = {}, alerts = [],
+    spendTrendPct, incomeMtd = 0, incomeParts, savingsRatePct: savingsRateGiven, budgets, budgetsStatus = "ready", onRetryBudgets, spendByCategory = {}, alerts = [],
     assetBreakdown, liabilityBreakdown, monthLabel,
     cashTrend = [], spendSeries, incomeSeries, billsSeries,
     onOpenNetWorth, onOpenCashFlow, onOpenBudget, onCategoryClick,
@@ -215,7 +218,7 @@ export function MoneyOverview(props: {
   const worstPct = worstBudget ? Math.round((worstBudget.spent / (worstBudget.limit || 1)) * 100) : 0;
   // ONE savings-rate definition (shared/expense-ledger) — the Finance tab
   // used the same formula with a different numerator; now both call this.
-  const savingsRate = savingsRatePct(incomeMtd, spendMtd);
+  const savingsRate = savingsRateGiven !== undefined ? savingsRateGiven : savingsRatePct(incomeMtd, spendMtd);
   // A move that rounds to 0.0% is flat, not a fall: net worth off by four
   // cents used to draw a red ▼ beside "0.0% mo".
   const nwTrend = (() => {
@@ -261,7 +264,7 @@ export function MoneyOverview(props: {
           sub={[worstBudget ? `${worstBudget.category} ${worstPct}%` : null, "manual ledger"].filter(Boolean).join(" · ")}
           series={spendSeries} chartKind="bars"
           onClick={() => (onOpenSpend ? onOpenSpend() : onCategoryClick?.("all"))} testId="money-spend" />
-        <KpiCard label="Income · MTD" icon={TrendingUp} value={money(incomeMtd)} tone="pos"
+        <KpiCard label={`Income · ${monthLabel}`} icon={TrendingUp} value={money(incomeMtd)} tone="pos"
           sub={incomeParts ?? "this month"}
           series={incomeSeries} chartKind="bars"
           onClick={() => (onOpenIncome ?? onOpenCashFlow)?.()} testId="money-income" />
@@ -270,7 +273,7 @@ export function MoneyOverview(props: {
           onClick={() => (onOpenBills ?? onOpenCashFlow)?.()} testId="money-bills-kpi" />
         <KpiCard label="Savings Rate" icon={PiggyBank} value={savingsRate != null ? `${savingsRate}%` : "—"}
           tone={savingsRate != null && savingsRate >= 15 ? "pos" : savingsRate != null && savingsRate < 0 ? "neg" : "neutral"}
-          sub="income − spend" onClick={() => (onOpenSavings ?? onOpenCashFlow)?.()} testId="money-savings" />
+          sub={savingsRateGiven !== undefined ? "kept of this month's income" : "income − spend"} onClick={() => (onOpenSavings ?? onOpenCashFlow)?.()} testId="money-savings" />
       </div>
 
       {/* Cash Flow Overview + Spending by Category */}

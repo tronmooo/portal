@@ -22,7 +22,7 @@ import { liabilityBillStatus, type BillStatus } from "./liability-status";
 import { liabilityFamily } from "./liability-types";
 import { occurrencePaymentStatus, type OccurrencePaymentStatus } from "./autopay";
 import {
-  resolveBillingModel, resolveOccurrenceAmount,
+  resolveBillingModel, resolveOccurrenceAmount, periodBaseAmount,
   type BillingModel, type OccurrenceCharge, type OccurrenceOverride,
 } from "./liability-billing";
 
@@ -312,7 +312,7 @@ export function generateSchedule(
       : liabilityBillStatus(effectiveDate, today, isPaid);
     // The per-occurrence money model. `amount` is whatever THIS period costs —
     // the definition's amount is only the starting point, never the answer.
-    const money = resolveOccurrenceAmount(baseAmount, ov as OccurrenceOverride | null, billingModel);
+    const money = resolveOccurrenceAmount(periodBaseAmount(baseAmount, f, billingModel, cur), ov as OccurrenceOverride | null, billingModel);
     out.push({
       date: cur,
       effectiveDate,

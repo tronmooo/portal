@@ -17,7 +17,7 @@ import { allocatePayment, roundCents, interestChargedInMonth, resolveAnnualRate 
 import { isRecurringBill, isRecurringBillProfile, normalizeLiabilityName } from "@shared/liability-types";
 import { advanceLiabilityDueDate, advanceLiabilityDueDatePatch, readDueDate, resolveOccurrenceKey, lastSeriesOccurrence } from "@shared/liability-recurrence";
 import { resolveLiabilityBalance } from "@shared/asset-value";
-import { resolveBillingModel, resolveOccurrenceAmount } from "@shared/liability-billing";
+import { resolveBillingModel, resolveOccurrenceAmount, periodBaseAmount } from "@shared/liability-billing";
 import { deriveScheduleFields, liabilityAmount } from "@shared/liability-schedule";
 import { isAccountProfile, isDebtAccount } from "@shared/finance-accounts";
 import { billPaymentExpenseCategory } from "@shared/category-canon";
@@ -956,7 +956,7 @@ export async function payBillOccurrence(
   const defFields = deriveScheduleFields(f, typeKey, todayISO);
   const definitionAmount = liabilityAmount({ id: liability.id, fields: defFields });
   const override = (f.occurrences && typeof f.occurrences === "object") ? f.occurrences[occurrenceDate] : null;
-  const money = resolveOccurrenceAmount(definitionAmount, override, resolveBillingModel(liability));
+  const money = resolveOccurrenceAmount(periodBaseAmount(definitionAmount, f, resolveBillingModel(liability), occurrenceDate), override, resolveBillingModel(liability));
   const amount = input.amount != null ? Number(input.amount) : money.current;
 
   // A finite plan has no occurrence past its last instalment. Paying one
