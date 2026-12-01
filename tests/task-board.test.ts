@@ -95,10 +95,37 @@ describe("a tick never makes a row vanish under the finger", () => {
     const lawnDone = { ...T.lawn, status: "done", completedAt: NOW, updatedAt: NOW };
     const next = { ...T.lawn, id: "lawn-2", dueDate: add(19) };
     const tasks = [lawnDone, next];
+    // One row per routine: today's, Completed, naming the next date; the
+    // next row waits for its day (it is not a second, tickable "Lawn Mowing").
     const kept = buildBoard({ tasks, profilesById: P, today: TODAY, timezone: "UTC", keep: new Set(["lawn"]) });
-    expect(kept.items.recurring.map((i) => [i.id, i.badge.label])).toEqual([["lawn-2", "Dec 20"], ["lawn", "Completed"]]);
+    expect(kept.items.recurring.map((i) => [i.id, i.badge.label, i.detail])).toEqual([["lawn", "Completed", "Every 2 weeks · next Sun, Dec 20"]]);
+    expect(kept.items.today.map((i) => i.id)).toEqual(["lawn"]);
+    expect(kept.counts.recurring).toBe(0);
+    // Reopened later the same day: Today still shows the done row alone; the
+    // Recurring list (no done row there) shows the open next date.
     const fresh = buildBoard({ tasks, profilesById: P, today: TODAY, timezone: "UTC" });
+    expect(fresh.items.today.map((i) => i.id)).toEqual(["lawn"]);
     expect(fresh.items.recurring.map((i) => i.id)).toEqual(["lawn-2"]);
+  });
+
+  it("a daily task ticked today: tomorrow's row is not on Today beside it (2026-12-01, \"Pet my dog\")", () => {
+    const dogDone = { id: "dog", title: "Pet my dog", status: "done", dueDate: TODAY, tags: ["recur:daily", "rdone:1"], linkedProfiles: [], completedAt: NOW, updatedAt: NOW };
+    const dogNext = { id: "dog-2", title: "Pet my dog", status: "todo", dueDate: add(1), tags: ["recur:daily", "rdone:1"], linkedProfiles: [] };
+    const board = buildBoard({ tasks: [dogDone, dogNext], profilesById: P, today: TODAY, timezone: "UTC", keep: new Set(["dog"]) });
+    expect(board.items.today.map((i) => [i.id, i.done, i.detail])).toEqual([["dog", true, "Daily · next Wed, Dec 2"]]);
+    expect(board.items.soon.map((i) => i.id)).toEqual([]);
+    expect(board.counts.today).toBe(0);
+    expect(board.ring).toEqual({ done: 1, total: 1 });
+    // Tomorrow it is the day's row, open and tickable.
+    const tomorrow = buildBoard({ tasks: [dogDone, dogNext], profilesById: P, today: add(1), timezone: "UTC" });
+    expect(tomorrow.items.today.map((i) => [i.id, i.done])).toEqual([["dog-2", false]]);
+  });
+
+  it("a routine's date that is already due still has its own row", () => {
+    const a = { id: "a", title: "Water plants", status: "done", dueDate: add(-1), tags: ["recur:daily"], linkedProfiles: [], completedAt: NOW, updatedAt: NOW };
+    const b = { id: "b", title: "Water plants", status: "todo", dueDate: TODAY, tags: ["recur:daily"], linkedProfiles: [] };
+    const board = buildBoard({ tasks: [a, b], profilesById: P, today: TODAY, timezone: "UTC", keep: new Set(["a"]) });
+    expect(board.items.today.map((i) => i.id)).toEqual(["b", "a"]);
   });
 });
 
