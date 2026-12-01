@@ -233,7 +233,7 @@ host to open the link. One fixed page, no data, no network
 | Verified how | What |
 |---|---|
 | **Simulated host** — Chromium, sandboxed frame, the spec's default content policy, phone and desktop width (`npx tsx tests/mcp-document-view-browser-check.ts`) | handshake, photo, PDF paging, gallery, full screen, link, hostile input |
-| **Production API** (`tests/live-mcp-check.ts`, smoke account) | the tool's answers, PDF pages drawn on the deployed function, the view resource |
+| **Production API** (smoke account, 2026-12-01, build 47d2a1f): `tests/live-mcp-check.ts`, `live-mcp-profiles-check.ts`, `live-mcp-hostile-pdf-check.ts` | the tool's answers, PDF pages drawn on the deployed function, the view resource, the profile limit, hostile PDFs stopped in ~13 s with the app responsive |
 | **A real client (Claude, ChatGPT, Cursor, VS Code)** | **not verified** |
 
 Claude's documentation says MCP Apps render on web, desktop and mobile and
