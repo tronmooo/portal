@@ -21,7 +21,7 @@ import {
 } from "./mcp-connections";
 import { listMcpActivity, recordMcpActivity } from "./mcp-activity";
 import { bodyInitializes, buildMcpCatalog, handleMcpBody, type McpTool } from "./mcp-server";
-import { registerOAuthRoutes, mcpResourceUrl, protectedResourceMetadataUrl } from "./mcp-oauth";
+import { registerOAuthRoutes, mcpResourceUrl, protectedResourceMetadataUrl, publicBaseUrl } from "./mcp-oauth";
 import { MAX_MCP_CONNECTIONS, parseMcpToken, redactMcpTokens } from "@shared/mcp-connections";
 import { describeGrant, grantHasWrites, uniformGrant, type McpGrant } from "@shared/mcp-permissions";
 import { operationIdFor } from "@shared/ai-operation-ids";
@@ -201,13 +201,17 @@ export function registerMcpRoutes(
         // and a record it adds without naming an owner is filed under them.
         runWithActiveScope(profileIds, () =>
           runWithMcpAccess({ connectionId, readOnly: readOnly || !grantHasWrites(grant), profileIds, grant }, () =>
-            engine.runToolDirect(chatTool, args, userId || undefined, "mcp", ids, readOnly)));
+            engine.runToolDirect(chatTool, args, userId || undefined, "mcp", ids, readOnly,
+              // An outside app has no Portol screen to show a document on: the
+              // document tool hands it the picture itself.
+              { includeDocumentFile: true })));
 
       const answer = await handleMcpBody(req.body, {
         grant,
         allTools: String(req.query.tools || "") === "all",
         catalog,
         sessionId,
+        baseUrl: publicBaseUrl(req),
         // The SAME matcher update_profile resolves a name with, so the
         // category the call is held to is the category of the profile it
         // will change. (An "includes" test here once missed "the <name>".)

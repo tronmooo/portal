@@ -2503,6 +2503,25 @@ sent outside.
 **M9. Say only what was verified.** `docs/MCP_SERVER.md` lists each client as
 verified (it was run) or not verified. Do not move a client to verified from
 its documentation.
+**M10. An app asked to show a document is handed its picture** (owner,
+2026-12-01: "when I asked for my drivers license it just extracted the data.
+It didn't actually pull up the photo"). `portol_retrieve_document` (listed;
+`documentId` takes the exact one `search_documents` found) answers with the
+details as text, the stored picture as an MCP `image` block and a link that
+opens the original in Portol (`documentResult`, `server/mcp-server.ts`). The
+picture is the chat tool's own read (`retrieve_document` with the SERVER-side
+option `includeDocumentFile` of `runToolDirect` — never an argument: a
+caller's `__` keys are dropped first), through `storage.getDocumentFile`, so
+the grant's Documents permission and the storage guard decide (M4). It is
+sized for a model (`imageForModel`, `server/document-image.ts`: upright, at
+most 1568 px, JPEG, under `MODEL_IMAGE_MAX_BYTES`), never inside the text
+(M8 would cut it), and a file that is not a picture, is missing or cannot be
+read is SAID with the link — never an empty or broken image (Rule 7). Chat is
+unchanged: its screen fetches the file itself.
+*Guard:* `tests/mcp-document-picture.test.ts`; live: `tests/live-mcp-check.ts`.
+*Not built (2026-12-01):* a PDF's pages as pictures; several pictures in one
+answer; whether a given client DISPLAYS a tool's image to the person is that
+client's (the model sees it either way).
 *Not built (2026-11-30):* Client ID Metadata Documents and confidential
 clients; MCP resources and prompts; server-sent notifications; file upload;
 profile limits for account-wide data; Claude, ChatGPT, Cursor and VS Code were
