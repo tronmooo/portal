@@ -747,14 +747,31 @@ scenario({
       await goto(s, "/settings", "card-data");
       const profilesInDb = await ctx.db.rows("profiles", "deleted_at=is.null&select=id");
       let file: any = null;
+      // What the press led to, so a missing file says WHY (CI, 2026-12-01: three
+      // runs waited 30 s for a "download" on the desktop pass and said nothing
+      // more): the export request's answer, and what the screen said.
+      const exportAnswer = s.page.waitForResponse((r: any) => new URL(r.url()).pathname === "/api/export", { timeout: 30000 }).catch(() => null);
+      let downloaded = true;
       const writes = await writesDuring(s, async () => {
-        const [dl] = await Promise.all([s.page.waitForEvent("download", { timeout: 30000 }), press(s, t("button-export"))]);
+        const [dl] = await Promise.all([
+          s.page.waitForEvent("download", { timeout: 30000 }).catch(() => null),
+          press(s, t("button-export")),
+        ]);
+        if (!dl) {
+          downloaded = false;
+          const answer = await exportAnswer;
+          const said = (await s.page.locator('[role="status"], [data-sonner-toast], li[data-state="open"]').allInnerTexts().catch(() => [] as string[])).join(" | ").replace(/\s+/g, " ").slice(0, 200);
+          const why = answer ? `GET /api/export answered ${answer.status()}${answer.ok() ? "" : `: ${(await answer.text().catch(() => "")).slice(0, 120)}`}` : "no GET /api/export was sent";
+          ctx.check("action", false, L("pressing Export downloads a backup file"), `no download in 30 s; ${why}; the screen said: ${said || "(nothing)"}`);
+          return;
+        }
         const p = await dl.path();
         ctx.check("action", /^portol-backup-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()), L(`a backup file is downloaded (${dl.suggestedFilename()})`));
         ctx.check("action", dl.suggestedFilename().includes(ctx.today), L("named for today in the user's zone"), dl.suggestedFilename());
         file = JSON.parse(fs.readFileSync(p, "utf8"));
       });
       ctx.check("action", writes.length === 0, L("exporting sends no write"), writes.join(", "));
+      if (!downloaded) { endSurface(ctx, s, L, reloads, await s.overflow()); continue; }
       const text = JSON.stringify(file);
       ctx.check("db", Array.isArray(file?.profiles) && file.profiles.some((p: any) => p.id === person.id) && file.profiles.some((p: any) => p.id === asset.id), L("the file holds the person and the asset"));
       ctx.check("db", Array.isArray(file?.tasks) && file.tasks.some((x: any) => x.id === task.id), L("and the task"));

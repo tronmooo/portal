@@ -80,6 +80,14 @@ SUPABASE_ANON_KEY=$ISOLATED_ANON_KEY
 SMOKE_API_BASE=http://127.0.0.1:5199/api
 SMOKE_UI_BASE=http://127.0.0.1:5199
 WRITE_RATE_LIMIT_PER_MIN=100000
+# One test account drives two browser tabs AND the run's own API calls: a
+# scenario that writes a lot (asset ownership: ~940 reads in one minute,
+# measured 2026-12-01) put the account over the 900-a-minute read limit, the
+# next screen's reads came back 429, the tab's read breaker paused every read
+# for 20 s, and a LATER scenario's Settings -> Export failed with no file.
+# Like the write limit above, the per-account read limit is not what these
+# runs measure (tests/read-rate-limit.test.ts does).
+READ_RATE_LIMIT_PER_MIN=100000
 INTEGRITY_NO_AI=1
 INTEGRITY_ISOLATED=1
 ISOLATED_SERVICE_KEY=$ISOLATED_SERVICE_KEY
