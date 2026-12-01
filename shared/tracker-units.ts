@@ -136,6 +136,9 @@ function primaryFieldName(t: UnitTrackerLike): string | null {
  *
  * @param fieldName  which field's unit to resolve; omitted → the primary field.
  */
+/** A field that counts how many times something happened — its unit is the
+ *  occurrence itself, never a measurement guessed from the tracker's name. */
+const OCCURRENCE_COUNT_FIELD = /^(count|times|occurrences?|completions?|sessions?|tally)$/;
 const MG_NUTRIENT_FIELD = /^(sodium|cholesterol|caffeine)$/;
 
 export function resolveTrackerUnit(t: UnitTrackerLike, fieldName?: string): string {
@@ -163,8 +166,10 @@ export function resolveTrackerUnit(t: UnitTrackerLike, fieldName?: string): stri
   const byField = unitByFieldName(targetName);
   if (byField) return byField;
 
-  // 5. Primary metric: last-resort name fallback.
-  if (isPrimary) {
+  // 5. Primary metric: last-resort name fallback — never for a field that
+  // counts occurrences. "Walk the Dog" logged { count: 1 } and read "1 steps":
+  // one walk is not one step (owner, 2026-12-01).
+  if (isPrimary && !OCCURRENCE_COUNT_FIELD.test(norm(targetName))) {
     const byName = unitByTrackerName(t.name || "");
     if (byName) return byName;
     if (trackerUnit) return trackerUnit;

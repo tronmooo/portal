@@ -98,6 +98,7 @@ import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date
 import { trackerIdentityKey } from "../shared/tracker-identity";
 import { seriesFromEvents, seriesFromIncomes } from "../shared/calendar-adapters";
 import { balanceSheetLines, netWorthChangeForSnapshot } from "./net-worth-history";
+import { netWorthFromTotals } from "../shared/net-worth";
 import { rulesFromAll, seriesFromDateRules, daysBetweenISO, normalizeEntityDateFields, EXPIRY_RULE_TYPES, isDocumentAttentionRule, documentExpirationDate } from "../shared/date-rules";
 import { deleteProfileFields, mergeFieldWrite } from "../shared/profile-field-identity";
 import { generateSeriesOccurrences } from "../shared/calendar-occurrences";
@@ -141,7 +142,7 @@ import { formatLoggedValues } from "../shared/tracker-units";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
-import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
+import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, monthlyObligationsTotal, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
 import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "../shared/bills-timeline";
 import { isAutoPayOn, autoPayRemindersOn, withAutoPaySince } from "../shared/autopay";
 
@@ -3927,7 +3928,7 @@ export class SupabaseStorage implements IStorage {
     let patchValues = patch.values;
     if (patchValues && typeof patchValues === "object" && tracker) {
       const normalized = normalizeTrackerEntry(tracker as any, patchValues).values;
-      const guard = sanitizeTrackerEntryValues(tracker.fields, normalized, { name: tracker.name, category: tracker.category, unit: (tracker as any).unit });
+      const guard = sanitizeTrackerEntryValues(tracker.fields, normalized, { name: tracker.name, category: tracker.category, unit: (tracker as any).unit }, { allowEmpty: true });
       if (guard.error) throw new Error(guard.error);
       patchValues = guard.values;
     }
@@ -8165,10 +8166,7 @@ export class SupabaseStorage implements IStorage {
     // matches the Finance page and dashboard-enhanced.
     // Same status rule as getDashboardEnhanced (a paused bill costs nothing
     // this month) — the tile and the popup used to disagree by the paused amount.
-    const monthlyObTotal = obligations.reduce(
-      (s, o) => isActiveObligation(o) ? s + toMonthlyAmount(o.amount, o.frequency) : s,
-      0,
-    );
+    const monthlyObTotal = monthlyObligationsTotal(obligations);
 
     // Journal streak: walk backwards from today in the user's timezone.
     // Bug #23: even with parseLocalDate(today), the inner setDate/-i +
@@ -8559,10 +8557,7 @@ export class SupabaseStorage implements IStorage {
     // Skip paused/cancelled so this matches the Cash Flow popup's recurring-out
     // (the hero tile now renders Out from this same number — user report: tile
     // said "Out $0" while the popup said "Out $1,020").
-    const monthlyObligationTotal = allObligations.reduce(
-      (s, o) => isActiveObligation(o) ? s + toMonthlyAmount(o.amount, o.frequency) : s,
-      0,
-    );
+    const monthlyObligationTotal = monthlyObligationsTotal(allObligations);
 
     // ── The cash-flow terms, computed HERE so every surface shows one number ─
     //
@@ -8765,7 +8760,7 @@ export class SupabaseStorage implements IStorage {
       const fin = (enhanced && (enhanced as any).financeSnapshot) || {};
       const assetsTotal = Number(fin.totalAssetValue || 0);
       const liabilitiesTotal = Number(fin.totalLiabilities || 0);
-      const netWorth = assetsTotal - liabilitiesTotal;
+      const netWorth = netWorthFromTotals(assetsTotal, liabilitiesTotal);
       // Expression unique index (COALESCE(profile_id, sentinel)) can't be named
       // in onConflict, so resolve the existing row by hand then update/insert.
       let q = this.supabase.from("net_worth_snapshots")
@@ -10109,60 +10104,22 @@ export class SupabaseStorage implements IStorage {
     assets: Array<{ id: string; name: string; type: string; grossValue: number; share: number; value: number }>;
     liabilities: Array<{ id: string; name: string; type: string; grossValue: number; share: number; value: number }>;
   }> {
+    // Rule 7: a failed link read throws — read as "no owners" it would hand a
+    // co-owned house wholly to Self.
     const [allProfiles, allAssetLinks, allLiabLinks] = await Promise.all([
       this.getProfiles(),
-      this.getAssetPartyLinks().catch(() => [] as any[]),
-      this.getLiabilityProfileLinks().catch(() => [] as any[]),
+      this.getAssetPartyLinks(),
+      this.getLiabilityProfileLinks(),
     ]);
-    // Explicit ownership links keyed by the item (asset/liability) id, in the
-    // shape the shared ownership-model consumes. Single source of truth:
-    // explicit owners win; with none, Self owns 100% (nesting is NOT ownership).
-    const selfId = allProfiles.find(p => p.type === 'self')?.id || null;
-    const assetLinksByAsset = new Map<string, OwnershipLink[]>();
-    for (const l of (allAssetLinks as any[]) || []) {
-      const aid = (l as any).assetProfileId; const pid = (l as any).partyProfileId;
-      if (!aid || !pid) continue;
-      if (!assetLinksByAsset.has(aid)) assetLinksByAsset.set(aid, []);
-      assetLinksByAsset.get(aid)!.push({ partyProfileId: pid, ownershipPercentage: Number((l as any).ownershipPercentage ?? 100), role: (l as any).role });
-    }
-    const liabLinksByLiability = new Map<string, OwnershipLink[]>();
-    for (const l of (allLiabLinks as any[]) || []) {
-      const lid = (l as any).liabilityProfileId; const pid = (l as any).partyProfileId;
-      if (!lid || !pid) continue;
-      if (!liabLinksByLiability.has(lid)) liabLinksByLiability.set(lid, []);
-      liabLinksByLiability.get(lid)!.push({ partyProfileId: pid, ownershipPercentage: Number((l as any).ownershipPercentage ?? 100), role: (l as any).role });
-    }
-    // Source of truth: shared/asset-value.ts. Do NOT inline a local copy of
-    // these type sets — drift here silently desyncs dashboard net worth.
-    // This profile's ownership share of an item: the item itself = 100%; else
-    // the profile's explicit ownership %, or 100% if it's Self and the item has
-    // no explicit owners.
-    const shareForItem = (p: any, links: Map<string, OwnershipLink[]>): number => {
-      if (p.id === profileId) return 100;
-      return shareForParties([profileId], links.get(p.id), selfId);
-    };
-    const assets: Array<{ id: string; name: string; type: string; grossValue: number; share: number; value: number }> = [];
-    for (const p of allProfiles) {
-      if (!isAssetProfile(p)) continue;
-      const gross = resolveAssetValue(p);
-      if (gross <= 0) continue;
-      const share = shareForItem(p, assetLinksByAsset);
-      if (share <= 0) continue;
-      assets.push({ id: p.id, name: p.name, type: p.type, grossValue: gross, share, value: Math.round(gross * share) / 100 });
-    }
-    const liabilities: Array<{ id: string; name: string; type: string; grossValue: number; share: number; value: number }> = [];
-    for (const p of allProfiles) {
-      // Recurring service bills are not balance-sheet debt — exclude from net worth.
-      if (!isNetWorthLiabilityProfile(p)) continue;
-      const gross = resolveLiabilityValue(p.fields);
-      if (gross <= 0) continue;
-      const share = shareForItem(p, liabLinksByLiability);
-      if (share <= 0) continue;
-      liabilities.push({ id: p.id, name: p.name, type: p.type, grossValue: gross, share, value: Math.round(gross * share) / 100 });
-    }
+    // The ONE balance sheet (shared/net-worth.ts), scoped to this profile: the
+    // same lines and shares the finance snapshot and the household view draw.
+    const sheet = balanceSheetLines(allProfiles, allAssetLinks as any[], allLiabLinks as any[], [profileId]);
+    const line = (l: any) => ({ id: l.id, name: l.name, type: l.type, grossValue: l.grossValue, share: l.share, value: l.value });
+    const assets = sheet.assets.filter((l) => l.share > 0).map(line);
+    const liabilities = sheet.liabilities.filter((l) => l.share > 0).map(line);
     const assetValue = Math.round(assets.reduce((s, a) => s + a.value, 0) * 100) / 100;
     const liabilityValue = Math.round(liabilities.reduce((s, l) => s + l.value, 0) * 100) / 100;
-    return { assetValue, liabilityValue, netValue: Math.round((assetValue - liabilityValue) * 100) / 100, assets, liabilities };
+    return { assetValue, liabilityValue, netValue: Math.round(netWorthFromTotals(assetValue, liabilityValue) * 100) / 100, assets, liabilities };
   }
 
   async createAssetPartyLink(data: InsertAssetPartyLink): Promise<AssetPartyLink> {

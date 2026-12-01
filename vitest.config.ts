@@ -201,6 +201,7 @@ export default defineConfig({
       'tests/tracker-identity.test.ts',
       'tests/tracker-shapes-domain.test.ts',
       'tests/tracker-units.test.ts',
+      'tests/chat-entry-card-stored-values.test.ts',
       // Fitness measurement semantics + the one calorie estimator (the
       // "Squats shows 3 lbs" defect).
       'tests/fitness-metrics.test.ts',
@@ -367,6 +368,10 @@ export default defineConfig({
       'tests/next-important.test.ts',
       'tests/exec-card-prefs.test.ts',
       'tests/exec-widgets.test.ts',
+      'tests/exec-widget-calories-burned.test.ts',
+      'tests/exec-layout-commands.test.ts',
+      'tests/exec-widget-builder-grounding.test.ts',
+      'tests/exec-arrange-and-builder.dom.test.tsx',
       'tests/exec-dashboards.test.ts',
       'tests/exec-customize-dialog.dom.test.tsx',
       // Wellness tab redesign (2026-11-23): the shared dashboard engine, period
@@ -581,6 +586,8 @@ export default defineConfig({
       'tests/net-worth-history-route.test.ts',
       'tests/net-worth-agreement.test.ts',
       'tests/architecture-guards.test.ts',
+    'tests/chat-scope-agreement.test.ts',
+    'tests/monthly-bills-agreement.test.ts',
       'tests/net-worth-history.dom.test.tsx',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent
@@ -727,6 +734,7 @@ export default defineConfig({
       'tests/task-create-failed-keeps-typing.dom.test.tsx',
       'tests/offline-save-not-claimed.dom.test.tsx',
       'tests/chat-exists-claim-other-name.test.ts',
+      'tests/chat-pet-my-dog-task-not-habit.test.ts',
       'tests/self-profile-before-first-answer.test.ts',
       'tests/same-time-different-events.test.ts',
       'tests/yearless-birthday-on-calendar.test.ts',

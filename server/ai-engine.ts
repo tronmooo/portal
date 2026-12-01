@@ -194,7 +194,7 @@ import {
 import { normalizeTrackerEntry, stripUnstatedSleepQuality } from "./tracker-normalize";
 import { buildNotifications, DISMISSED_NOTIFICATIONS_PREF, mergeDismissedNotifications } from "./notification-service";
 import { upcomingEventOccurrences } from "@shared/event-upcoming";
-import { rankByName } from "@shared/entity-resolution";
+import { rankByName, explicitKind } from "@shared/entity-resolution";
 import { journalFilingContent, parseJournalReadIntent, parseNoteFindIntent, rankNotesByTopic } from "@shared/journal-intent";
 import { answerJournalRead, answerNoteFind, journalContextBlock, journalEntriesFor, resolveJournalDay, moodLabel, longDay, dropFalseJournalRefusal } from "./journal-read";
 import { markOccurrence as markRecurringOccurrence, pruneOccurrenceTags as pruneRecurringOccurrenceTags } from "@shared/recurring-dates";
@@ -229,6 +229,9 @@ import { removeTrackerEntry } from "./tracker-entries";
 import { financialSnapshotLine } from "./ai-financial-snapshot";
 // One resolver for "does a thing by this name exist?" — see server/entity-resolver.ts.
 import { resolveActionable, ofKind, crossKindHint } from "./entity-resolver";
+import { taskNamedOverHabit } from "@shared/named-task-over-habit";
+import { activeTasksContextLine } from "@shared/active-tasks-context";
+import { shouldRetryUnlookedDenial, UNLOOKED_DENIAL_RETRY_INSTRUCTION } from "@shared/unlooked-denial";
 
 /**
  * The due date chat SAYS for a bill: its next date, the one every list shows
@@ -246,11 +249,29 @@ export function billDueForChat(o: any, todayISO: string): string {
 /** The co-ownership tables for a scoped rule (shared/profile-filter): a
  * habit on the car Self half-owns is Self's to check in. */
 async function ownershipLinksFor(storage: any): Promise<{ assetPartyLinks: any[]; liabilityProfileLinks: any[] }> {
+  // Rule 7: a failed read throws. Read as "no owners", it took every
+  // co-owned car and loan out of a person's scope and the answer said so.
   const [a, l] = await Promise.all([
-    Promise.resolve(storage?.getAssetPartyLinks?.()).catch(() => []),
-    Promise.resolve(storage?.getLiabilityProfileLinks?.()).catch(() => []),
+    Promise.resolve(storage?.getAssetPartyLinks?.()),
+    Promise.resolve(storage?.getLiabilityProfileLinks?.()),
   ]);
   return { assetPartyLinks: Array.isArray(a) ? a : [], liabilityProfileLinks: Array.isArray(l) ? l : [] };
+}
+
+/**
+ * Chat's "for <person>" filter: the SAME rule every screen's profile scope
+ * uses (`passesProfileFilter`, shared/profile-filter.ts) — a record with no
+ * owner is the account holder's, a bill on Sam's car is Sam's, a co-owned
+ * loan's payments are each co-owner's. (2026-12-01: chat's summaries,
+ * tables, charts and reports used `linkedProfiles.includes(id)`, so "my
+ * tasks" in chat left out every unassigned task the Tasks screen showed.)
+ * tests/architecture-guards.test.ts holds chat to it.
+ */
+async function chatScopeFor(profileId: string | undefined): Promise<(linkedProfiles: unknown) => boolean> {
+  if (!profileId) return () => true;
+  const [allProfiles, links] = await Promise.all([storage.getProfiles(), ownershipLinksFor(storage)]);
+  const ctx = { selectedIds: [profileId], allProfiles, ...links };
+  return (linkedProfiles) => passesProfileFilter(Array.isArray(linkedProfiles) ? linkedProfiles as string[] : [], ctx);
 }
 import { hasExplicitHabitCreateIntent, hasExplicitHabitCheckinIntent, parseCompletionCount, parseOccurrencePosition } from "@shared/habit-intent";
 import { parseTurnIntent, parseTurnPlan, parseDailyTarget, parseDurationDays, isActionable, type ParsedIntent, type TurnIntentPlan } from "@shared/ai-intent";
@@ -314,9 +335,10 @@ import {
 } from "@shared/estimation-engine";
 import { stripOwnerPossessivePrefix, stripLeadingDeterminer, extractOwnerPossessive, detectPossessiveOwner, looksLikeObjectPhrase, suggestObjectProfileType } from "@shared/entity-naming";
 import { resolveTrackerUnit } from "@shared/tracker-units";
+import { entryCardValues } from "@shared/entry-card-values";
 import { classifyFitnessActivity, isCalorieBearingActivity, calorieContextForOwner } from "@shared/fitness-metrics";
 import { isInScope, ownerCandidatesForProfile, selfIdsFrom } from "@shared/scope";
-import { toMonthlyAmount, sumMonthlyIncomeNow, findDuplicatePaycheck } from "@shared/obligation-windows";
+import { toMonthlyAmount, monthlyObligationsTotal, sumMonthlyIncomeNow, findDuplicatePaycheck } from "@shared/obligation-windows";
 import { guessExpenseCategory } from "@shared/expense-category-guess";
 import { DEFAULT_TIMEZONE, getUserCurrentMonth, todayAtTimeISO, addZonedDays, getZonedParts, zonedTimeToUTC, parseUserDateTime, normalizeClockTime, toLocalDateStr, toLocalTimeStr, getUserToday, addDays } from "@shared/timezone";
 import { setAutoPay, setOccurrenceStatus } from "./autopay";
@@ -6497,6 +6519,8 @@ ONLY ask for the value when the user has EXPLICITLY signaled an exact figure the
 - update: update_task(title, changes)
 - delete: delete_task(title, forProfile?)
 - If complete_task returns not-found: say "Task not found" — do NOT create_task as a fallback
+- NEVER say a task, habit or record "isn't there" / "I don't see it" from the EXISTING DATA lists alone: they can be cut short or scoped to the profiles selected in the app. Call complete_task / query_tasks (or the kind's own tool) first; only its answer may say something does not exist.
+- WRONG RECORD, CORRECTED: when the user says the thing you just acted on was the wrong one ("no, it was a task", "not that habit, the task", "wrong one") → in the SAME turn take the wrong write back (a habit check-in: uncomplete_habit(name:"<that habit>"), which removes that one completion; anything else: undo_last_action), then act on the record they mean (the name they used earlier in the conversation, e.g. complete_task(title:"Pet my dog")). Never leave the wrong check-in in place, and never ask them to re-type the name.
 - REPEATING TASKS WRITTEN AS SEVERAL ROWS: a schedule is sometimes stored as one task per occurrence ("Refill X - August", "Refill X - September", …) with no recurrence tag. Treat those as ONE repeating task, not several: describe it as "a monthly schedule with N occurrences", never as separate to-dos. delete_task removes the WHOLE series and reports seriesDeleted + count — say how many occurrences went and that it is gone from tasks, calendar and recurring dates. To drop a single occurrence the user must name its date ("delete the September refill").
 
 ━━━ HABIT CRUD ━━━
@@ -7951,7 +7975,14 @@ async function detailCandidates(kind: DetailEntityType): Promise<Array<{ id: str
 
 export async function executeTool(name: string, input: any, userId?: string): Promise<any> {
   try {
-    return await executeToolInner(name, input, userId);
+    const out = await executeToolInner(name, input, userId);
+    // The chat card shows (and its Edit form edits) the entry as STORED, not
+    // the model's input: shared/entry-card-values.
+    if (name === "log_tracker_entry" && out && typeof out === "object" && !(out as any)._displayData?.values) {
+      const stored = entryCardValues(out);
+      if (stored) (out as any)._displayData = { ...((out as any)._displayData || {}), values: stored };
+    }
+    return out;
   } catch (e: any) {
     if (e instanceof AmbiguousProfileError) return { error: e.message, candidates: e.matches.slice(0, 5).map((m: any) => ({ id: m.id, name: m.name, type: m.type })) };
     throw e;
@@ -8151,9 +8182,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         const profiles = await storage.getProfiles();
         summary.profiles = { count: profiles.length, items: profiles.map(p => ({ id: p.id, name: p.name, type: p.type })) };
       }
+      const inSummaryScope = await chatScopeFor(filterProfileId);
       if (entityType === "all" || entityType === "trackers") {
         const allTrackers = await storage.getTrackers();
-        const trackers = filterProfileId ? allTrackers.filter(t => t.linkedProfiles.includes(filterProfileId!)) : allTrackers;
+        const trackers = allTrackers.filter(t => inSummaryScope(t.linkedProfiles));
         summary.trackers = {
           count: trackers.length,
           items: trackers.map(t => ({ id: t.id, name: t.name, category: t.category, entryCount: t.entries.length })),
@@ -8161,13 +8193,13 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
       if (entityType === "all" || entityType === "tasks") {
         const allTasks = await storage.getTasks();
-        const tasks = filterProfileId ? allTasks.filter(t => t.linkedProfiles.includes(filterProfileId!)) : allTasks;
+        const tasks = allTasks.filter(t => inSummaryScope(t.linkedProfiles));
         const active = tasks.filter(t => t.status !== "done");
         summary.tasks = { total: tasks.length, active: active.length, done: tasks.length - active.length, items: active.map(t => ({ id: t.id, title: t.title, priority: t.priority, dueDate: t.dueDate })) };
       }
       if (entityType === "all" || entityType === "expenses" || entityType === "incomes" || entityType === "income" || entityType === "finances") {
-        const allIncomes = await storage.getIncomes().catch(() => [] as any[]);
-        const incomesForSummary = filterProfileId ? allIncomes.filter((i: any) => (i.linkedProfiles || []).includes(filterProfileId!)) : allIncomes;
+        const allIncomes = await storage.getIncomes();
+        const incomesForSummary = allIncomes.filter((i: any) => inSummaryScope(i.linkedProfiles));
         // The same figure the Income tile shows: this month's recurring
         // income in the user's zone, a job that starts next month left out.
         // (An inline sum here counted every income regardless of its first
@@ -8177,23 +8209,23 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
       if (entityType === "all" || entityType === "expenses") {
         const allExpenses = await storage.getExpenses();
-        const expenses = filterProfileId ? allExpenses.filter(e => e.linkedProfiles.includes(filterProfileId!)) : allExpenses;
+        const expenses = allExpenses.filter(e => inSummaryScope(e.linkedProfiles));
         const total = expenses.reduce((s, e) => s + e.amount, 0);
         summary.expenses = { count: expenses.length, totalAmount: total, recent: expenses.slice(-5).map(e => ({ amount: e.amount, description: e.description, date: e.date })) };
       }
       if (entityType === "all" || entityType === "events") {
         const allEvents = await storage.getEvents();
-        const events = filterProfileId ? allEvents.filter(e => e.linkedProfiles.includes(filterProfileId!)) : allEvents;
+        const events = allEvents.filter(e => inSummaryScope(e.linkedProfiles));
         summary.events = { count: events.length, items: events.slice(-5).map(e => ({ id: e.id, title: e.title, date: e.date, time: e.time })) };
       }
       if (entityType === "all" || entityType === "habits") {
-        const habits = await storage.getHabits();
+        const habits = (await storage.getHabits()).filter((h: any) => inSummaryScope(h.linkedProfiles));
         summary.habits = { count: habits.length, items: habits.map(h => ({ id: h.id, name: h.name, streak: h.currentStreak, frequency: h.frequency })) };
       }
       if (entityType === "all" || entityType === "obligations") {
         const allObligations = await storage.getObligations();
-        const obligations = filterProfileId ? allObligations.filter(o => o.linkedProfiles.includes(filterProfileId!)) : allObligations;
-        const monthlyTotal = obligations.reduce((s, o) => s + o.amount, 0);
+        const obligations = allObligations.filter(o => inSummaryScope(o.linkedProfiles));
+        const monthlyTotal = monthlyObligationsTotal(obligations);
         summary.obligations = { count: obligations.length, monthlyTotal, items: obligations.map(o => ({ id: o.id, name: o.name, amount: o.amount, nextDue: billDueForChat(o, getUserToday(aiUserTimezone())) })) };
       }
       if (entityType === "all" || entityType === "journal") {
@@ -10350,7 +10382,9 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const autoTrackerPayload = validateAiPayload(insertTrackerSchema, {
         name: trackerDisplayName,
         category: autoCategory,
-        fields: Object.keys(input.values || {}).filter(k => k !== '_notes').map(k => ({
+        // Reserved keys (`_notes`, `_enrichment`) are metadata, never a field:
+        // a new "Walk the Dog" tracker was born with an "_enrichment" field.
+        fields: Object.keys(input.values || {}).filter(k => !k.startsWith('_')).map(k => ({
           name: k,
           type: typeof input.values[k] === "number" ? "number" as const : "text" as const,
         })),
@@ -12696,6 +12730,43 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           code: "NOT_A_HABIT_CHECKIN",
         };
       }
+      // A task the person named word for word beats a habit named in part
+      // (shared/named-task-over-habit.ts): "Pet my dog" is the open task of
+      // that name, never the "Walk the Dog" habit (2026-12-01). An explicit
+      // "habit" in the message still keeps this on habits.
+      // The word "task" is a hard constraint (shared/entity-resolution.ts
+      // explicitKind): "Mark off the task that I petted my dog" checked in
+      // "Walk the Dog" 2 of 2 on production (2026-12-01). With it, no habit is
+      // touched here — the task is completed, or the reply says none matched.
+      const saidKind = explicitKind(checkinMsg);
+      if (saidKind !== "habit") {
+        const openTasks = (await storage.getTasks()).filter((t: any) => t.status !== "done");
+        const named = taskNamedOverHabit({
+          habitName: saidKind === "task" ? "" : (habit?.name ?? ""),
+          name: String(input.name || ""),
+          message: checkinMsg,
+          tasks: openTasks as any[],
+        }) ?? (saidKind === "task"
+          ? (() => {
+              const ranked = rankByName(openTasks as any[], String(input.name || ""), (t: any) => t.title || "");
+              return ranked.length === 1 ? ranked[0] : null;
+            })()
+          : null);
+        if (!named && saidKind === "task") {
+          return {
+            error: `The user said "task", so no habit was checked in. No single open task matched "${input.name || ""}" — call complete_task with the task's title (query_tasks lists them). Do NOT check in a habit and do NOT create anything.`,
+            code: "WRONG_ENTITY_KIND",
+          };
+        }
+        if (named) {
+          const done = await executeTool("complete_task", {
+            title: named.title,
+            __userMessage: `mark task ${named.title} done`,
+          }, userId);
+          return { resolvedAs: "task", taskTitle: named.title, ...(done || {}), _verify: { type: "task", id: named.id } };
+        }
+      }
+
       if (checkinMsg && !hasExplicitHabitCheckinIntent(checkinMsg)) {
         const inferDate = input.date || getUserToday(aiUserTimezone());
         const inferred = matchHabitForCompletionReport(eligible, checkinMsg, undefined, {
@@ -16093,12 +16164,13 @@ async function buildChartSpec(input: Record<string, any>): Promise<ChartSpec> {
   const { chartType, title, subtitle, dataSource, trackerName, dateRange, forProfile, groupBy, showLegend } = input;
   const since = dateRangeStart(dateRange);
   const profileId = await resolveProfileId(forProfile);
+  const inScope = await chatScopeFor(profileId);
 
   if (dataSource === "expenses") {
     const expenses = await storage.getExpenses();
     const filtered = expenses.filter(e => {
       if (new Date(e.date || e.createdAt) < since) return false;
-      if (profileId && !e.linkedProfiles?.includes(profileId)) return false;
+      if (!inScope(e.linkedProfiles)) return false;
       return true;
     });
     if (filtered.length === 0) throw new Error("No expense data found for the selected period.");
@@ -16142,7 +16214,7 @@ async function buildChartSpec(input: Record<string, any>): Promise<ChartSpec> {
 
   if (dataSource === "obligations") {
     const obligations = await storage.getObligations();
-    const active = obligations.filter((o:any) => o.status !== "cancelled" && (!profileId || o.linkedProfiles?.includes(profileId)));
+    const active = obligations.filter((o:any) => o.status !== "cancelled" && inScope(o.linkedProfiles));
     if (active.length === 0) throw new Error("No active bills/obligations found to chart.");
     // Normalize each to a monthly amount so a yearly bill doesn't dwarf rent.
     const monthly = (o:any) => toMonthlyAmount(Number(o.amount||0), o.frequency);
@@ -16327,6 +16399,7 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
   const { title, subtitle, dataSource, columns: inputColumns, filters={}, sortBy, sortDir="desc", limit=50, includeSummary } = input;
   const since = dateRangeStart(filters.dateRange);
   const profileId = await resolveProfileId(filters.forProfile);
+  const inScope = await chatScopeFor(profileId);
   let rows: Array<Record<string,any>> = [];
   let columns = inputColumns || [];
 
@@ -16337,7 +16410,7 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
       if (filters.category && e.category !== filters.category) return false;
       if (filters.minAmount && e.amount < filters.minAmount) return false;
       if (filters.maxAmount && e.amount > filters.maxAmount) return false;
-      if (profileId && !e.linkedProfiles?.includes(profileId)) return false;
+      if (!inScope(e.linkedProfiles)) return false;
       return true;
     }).map(e => ({ date:e.date, description:e.description, category:e.category, amount:e.amount, vendor:e.vendor||"", id:e.id }));
     if (!inputColumns?.length) columns = [
@@ -16360,7 +16433,7 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
       if (want === "inprogress") return st === "in_progress";
       return st === want;
     };
-    rows = all.filter(t => statusOk(String(t.status || "todo")) && (!profileId || (t.linkedProfiles || []).includes(profileId)))
+    rows = all.filter(t => statusOk(String(t.status || "todo")) && inScope(t.linkedProfiles))
       .map(t=>({title:t.title,status:t.status,priority:t.priority,dueDate:t.dueDate||"",id:t.id}));
     if (!inputColumns?.length) columns = [{key:"title",label:"Task",align:"left"},{key:"priority",label:"Priority"},{key:"status",label:"Status"},{key:"dueDate",label:"Due",format:"date"}];
   } else if (dataSource === "habits") {
@@ -16372,25 +16445,25 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
   // failed with "No <source> data found." (2026-11-09 sweep of every chat tool).
   } else if (dataSource === "obligations") {
     const all = await storage.getObligations();
-    rows = all.filter((o: any) => o.status !== "cancelled" && (!profileId || (o.linkedProfiles || []).includes(profileId)))
+    rows = all.filter((o: any) => o.status !== "cancelled" && inScope(o.linkedProfiles))
       .map((o: any) => ({ name:o.name, amount:Number(o.amount)||0, frequency:o.frequency||"", nextDueDate:billDueForChat(o, getUserToday(aiUserTimezone()))||"", category:o.category||"", autopay:o.autopay ? "Yes" : "No", id:o.id }));
     if (!inputColumns?.length) columns = [{key:"name",label:"Bill",align:"left"},{key:"amount",label:"Amount",format:"currency",align:"right"},{key:"frequency",label:"Frequency"},{key:"nextDueDate",label:"Next due",format:"date"}];
   } else if (dataSource === "goals") {
     const all = await storage.getGoals();
-    rows = all.filter((g: any) => (!filters.status || g.status === filters.status) && (!profileId || (g.linkedProfiles || []).includes(profileId)))
+    rows = all.filter((g: any) => (!filters.status || g.status === filters.status) && inScope(g.linkedProfiles))
       .map((g: any) => ({ title:g.title, current:Number(g.current)||0, target:Number(g.target)||0, unit:g.unit||"", progress:g.target ? Math.min(100, Math.round((Number(g.current)||0) / Number(g.target) * 100)) : 0, deadline:g.deadline||"", status:g.status||"", id:g.id }));
     if (!inputColumns?.length) columns = [{key:"title",label:"Goal",align:"left"},{key:"current",label:"Current",format:"number",align:"right"},{key:"target",label:"Target",format:"number",align:"right"},{key:"unit",label:"Unit"},{key:"progress",label:"Progress",format:"percent",align:"right"}];
   } else if (dataSource === "events") {
     const all = await storage.getEvents();
     rows = all.filter((e: any) => {
-      if (profileId && !(e.linkedProfiles || []).includes(profileId)) return false;
+      if (!inScope(e.linkedProfiles)) return false;
       // No date range asked for → every event; otherwise from the range start on.
       return !filters.dateRange || new Date(e.date || e.createdAt) >= since;
     }).map((e: any) => ({ title:e.title, date:e.date||"", time:e.time||"", location:e.location||"", category:e.category||"", id:e.id }));
     if (!inputColumns?.length) columns = [{key:"title",label:"Event",align:"left"},{key:"date",label:"Date",format:"date"},{key:"time",label:"Time"},{key:"location",label:"Location",align:"left"}];
   } else if (dataSource === "trackers") {
     const all = await storage.getTrackers();
-    rows = all.filter((t: any) => !profileId || (t.linkedProfiles || []).includes(profileId)).map((t: any) => {
+    rows = all.filter((t: any) => inScope(t.linkedProfiles)).map((t: any) => {
       const entries = Array.isArray(t.entries) ? t.entries : [];
       const last = entries[entries.length - 1];
       return { name:t.name, category:t.category||"", unit:t.unit||"", entries:entries.length, lastLogged:last?.timestamp ? String(last.timestamp).slice(0, 10) : "", id:t.id };
@@ -16399,7 +16472,7 @@ async function buildTableSpec(input: Record<string, any>): Promise<TableSpec> {
   } else if (dataSource === "journal") {
     const all = await storage.getJournalEntries();
     rows = all.filter((j: any) => {
-      if (profileId && !(j.linkedProfiles || []).includes(profileId)) return false;
+      if (!inScope(j.linkedProfiles)) return false;
       return !filters.dateRange || new Date(j.date || j.createdAt) >= since;
     }).map((j: any) => ({ date:j.date||"", mood:j.mood||"", content:String(j.content||"").replace(/\s+/g, " ").slice(0, 160), id:j.id }));
     if (!inputColumns?.length) columns = [{key:"date",label:"Date",format:"date"},{key:"mood",label:"Mood"},{key:"content",label:"Entry",align:"left"}];
@@ -16445,11 +16518,12 @@ async function buildReportSpec(input: Record<string, any>): Promise<ReportSpec> 
   const now = new Date();
   const since = dateRangeStart(dateRange);
   const profileId = await resolveProfileId(forProfile);
+  const inScope = await chatScopeFor(profileId);
   const sections: ReportSection[] = [];
 
   if (reportType === "financial") {
     const expenses = await storage.getExpenses();
-    const filtered = expenses.filter(e => new Date(e.date||e.createdAt) >= since && (!profileId || e.linkedProfiles?.includes(profileId)));
+    const filtered = expenses.filter(e => new Date(e.date||e.createdAt) >= since && inScope(e.linkedProfiles));
     const total = filtered.reduce((s,e)=>s+e.amount,0);
     const byCategory = spendByCategory(filtered);
     const topCategory = Object.entries(byCategory).sort((a,b)=>b[1]-a[1])[0]?.[0] || "\u2014";
@@ -18592,7 +18666,11 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
       const ownerNames = (t.linkedProfiles || []).map((pid: string) => profiles.find((p: any) => p.id === pid)?.name || pid.slice(0,8)).join(",");
       return `${t.name} (${t.category}, owner:${ownerNames || "unlinked"}, ${t.entries.length} entries${last ? `, latest: ${JSON.stringify(last.values).slice(0,60)}` : ""})`;
     }).join("; ") || "none"}`,
-    `Active Tasks: ${tasks.filter(t => t.status !== "done").slice(0, 15).map(t => `${t.title}${t.dueDate ? ` (due: ${t.dueDate})` : ""}`).join("; ") || "none"}`,
+    // EVERY open task's title, due ones first (2026-12-01: "Pet my dog" sat
+    // past a 15-row cut, and the reply was "I don't see a task called 'Pet my
+    // dog'" with no lookup run). The list is cut to the UI scope; the task
+    // tools search the whole account, so absence here is never proof.
+    activeTasksContextLine(tasks, profileFilterIds.length > 0),
     // Recently completed tasks ride along so "actually I haven't done that
     // yet, reopen it" can find the record. With only active tasks listed the
     // model concluded the task did not exist and offered to create a new one.
@@ -19083,6 +19161,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     let unbackedWriteRetried = false;
     // One more round when the model asked to confirm a delete the user asked for outright (shared/delete-confirm-ask.ts).
     let deleteConfirmRetried = false;
+    let unlookedDenialRetried = false;
     // Envelope verification context — one per chat turn; memoizes the user's
     // profile-id set across all tool calls in the turn (see server/ai-envelope).
     const turnVerifyCtx = buildTurnVerifyContext(storage);
@@ -19254,6 +19333,21 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           logger.warn("ai", `[turn ${turnId.slice(0, 8)}] reply claimed a write with zero tool calls — retrying with a tool instruction. msg="${(userMessage || "").slice(0, 80)}"`);
           messages.push({ role: "assistant", content: response.content as any });
           messages.push({ role: "user", content: UNBACKED_WRITE_RETRY_INSTRUCTION });
+          textReply = "";
+          continue;
+        }
+        // "I don't see a task called X" with nothing looked up: the context
+        // lists are cut and scoped, the tools are not (shared/unlooked-denial.ts).
+        if (
+          toolUses.length === 0 &&
+          !unlookedDenialRetried &&
+          !unbackedWriteRetried &&
+          shouldRetryUnlookedDenial({ reply: textReply, toolCallsSoFar: totalToolCalls })
+        ) {
+          unlookedDenialRetried = true;
+          logger.warn("ai", `[turn ${turnId.slice(0, 8)}] reply denied a record exists without a lookup — retrying with a lookup instruction. msg="${(userMessage || "").slice(0, 80)}"`);
+          messages.push({ role: "assistant", content: response.content as any });
+          messages.push({ role: "user", content: UNLOOKED_DENIAL_RETRY_INSTRUCTION });
           textReply = "";
           continue;
         }

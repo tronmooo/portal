@@ -116,6 +116,14 @@ export function matchHabitByName<T extends HabitLike>(
       for (const t of nTokens) if (qTokens.has(t)) overlap++;
       if (overlap === 0) continue;
       const coverage = overlap / nTokens.length; // 1.0 = every name word matched
+      // One incidental shared word is not a match: "Pet my dog" shares only
+      // "dog" with "Walk the Dog", and checking that habit in recorded a walk
+      // nobody reported (2026-12-01). One word is enough when it is (most of)
+      // the whole name ("pooped" → "POOP"), or when it is ALL the query said
+      // ("stretching" → "Stretch Every Morning") — not when each side has a
+      // word the other lacks ("pet" vs "walk").
+      const queryHasOtherWords = [...qTokens].some(t => !nTokens.includes(t));
+      if (coverage < 0.6 && overlap < 2 && queryHasOtherWords) continue;
       const score = overlap * 10 + coverage * 6 - nTokens.length * 0.1;
       if (score > bestScore) { bestScore = score; best = h; }
     }
