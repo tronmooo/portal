@@ -55,6 +55,9 @@ const RELATION_SUBJECT = new RegExp(
   "i",
 );
 
+/** The speaker is a subject somewhere in the message ("…, and I ran 3 miles", "we both…"). */
+const SPEAKER_REPORTS = /(?:^|[.!?;,]\s*|\b(?:and|but|while|then|so)\s+)(?:i|we|me\s+and\b|both\s+of\s+us)\b|\band\s+i\b/i;
+
 /** True when the tool call names somebody other than the speaker as its owner. */
 function namesAnotherOwner(input: Record<string, any> | null | undefined): boolean {
   const who = String(input?.forProfile ?? input?.profileName ?? input?.owner ?? "").trim().toLowerCase();
@@ -74,6 +77,9 @@ export function whyNotReported(message: unknown, toolInput?: Record<string, any>
   const m = String(message ?? "").trim();
   if (!m || QUESTION.test(m)) return null;
   if (DENIAL.test(m) && !SECOND_CLAUSE.test(m)) return "denied";
-  if (!namesAnotherOwner(toolInput) && (RELATION_SUBJECT.test(m) || hasThirdPersonSubject(m))) return "someone_else";
+  // "She played golf, and I ran 3 miles": the speaker reports something too,
+  // so the message is not ONLY about someone else. Whose each part is, is
+  // the attribution check's job (shared/profile-attribution.ts).
+  if (!namesAnotherOwner(toolInput) && !SPEAKER_REPORTS.test(m) && (RELATION_SUBJECT.test(m) || hasThirdPersonSubject(m))) return "someone_else";
   return null;
 }

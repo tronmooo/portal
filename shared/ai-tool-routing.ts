@@ -155,7 +155,9 @@ export type RoutingMismatch =
   /** The sentence said it did NOT happen, or that it happened to someone else. */
   | "not_reported"
   /** A statement of something new tried to re-date a record that exists. */
-  | "new_statement_moved_existing";
+  | "new_statement_moved_existing"
+  /** The record was filed under someone the message does not attribute it to (shared/profile-attribution.ts). */
+  | "attribution";
 
 export interface RoutingViolation {
   mismatchType: RoutingMismatch;
@@ -558,6 +560,25 @@ export function duplicateCreateViolation(toolName: string, label: string, prior:
  * did NOT happen, or it happened to someone else. Nothing is written; the
  * model is told why and answers the user in its own words.
  */
+/**
+ * The write names an owner the message does not give it — the open dashboard,
+ * the wrong half of "she played golf, I ran", or a "she" that could be two
+ * people. The directive is shared/profile-attribution's own words.
+ */
+export function attributionViolation(toolName: string, directive: string): RoutingViolation {
+  const entity = TOOL_INTENT_ENTITY[toolName] ?? "unknown";
+  return {
+    mismatchType: "attribution",
+    tool: toolName,
+    expectedEntity: entity,
+    actualEntity: entity,
+    expectedOperation: toolOperation(toolName),
+    actualOperation: toolOperation(toolName),
+    modelDirective: directive,
+    userMessage: "",
+  };
+}
+
 export function notReportedViolation(toolName: string, reason: "denied" | "someone_else"): RoutingViolation {
   const entity = TOOL_INTENT_ENTITY[toolName] ?? "unknown";
   return {
