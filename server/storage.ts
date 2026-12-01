@@ -10,6 +10,7 @@ import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { rederiveEditedEntry, deriveNewEntry } from "@shared/entry-rederive";
+import { fillEntryDefaults, rescaleDefaultsOnEdit } from "@shared/entry-defaults";
 import { derivePersonalMetrics, parseHeightToCm } from "@shared/estimation-engine";
 import { analyzeFitnessEntry, calorieContextForOwner, caloriesForStoredEntry, type CalorieContext } from "@shared/fitness-metrics";
 import { addMonthsClamped, addYearsClamped } from "@shared/date-math";
@@ -1481,7 +1482,15 @@ export class MemStorage implements IStorage {
       });
       if (derived) { values = derived.values; derivedEnrichment = derived.enrichment; }
     }
-    const computed = { ...computeSecondaryData(tracker.name, tracker.category, values, ownerCtx, tracker.fields, derivedEnrichment as any), ...(derivedEnrichment ? { enrichment: derivedEnrichment } : {}) } as any;
+    // Parity with SupabaseStorage: the details left blank come from the
+    // owner's last entry (shared/entry-defaults).
+    let entryDefaults: any = null;
+    if ((data as any).__skipDedupe !== true) {
+      const filled = fillEntryDefaults({ tracker: tracker as any, values, history: (tracker.entries || []) as any, ownerId: ownerId || null });
+      values = filled.values;
+      entryDefaults = filled.defaults;
+    }
+    const computed = { ...computeSecondaryData(tracker.name, tracker.category, values, ownerCtx, tracker.fields, derivedEnrichment as any), ...(derivedEnrichment ? { enrichment: derivedEnrichment } : {}), ...(entryDefaults ? { defaults: entryDefaults } : {}) } as any;
     const entry: TrackerEntry = { id: randomUUID(), values, computed, notes: data.notes, mood: data.mood as any, tags: data.tags, timestamp: data.timestamp || new Date().toISOString() };
     tracker.entries.push(entry);
     let desc = `Logged ${tracker.name}: ${JSON.stringify(data.values)}`;
@@ -1542,18 +1551,26 @@ export class MemStorage implements IStorage {
       valuesToDelete: (patch as any).valuesToDelete,
       ctx: { category: tracker.category, fields: tracker.fields as any },
     });
+    const mergedBase = (() => {
+      if (rederived) return rederived.values;
+      const merged = patch.values ? { ...existing.values, ...patch.values } : { ...existing.values };
+      // Parity with SupabaseStorage: `valuesToDelete` names keys to drop.
+      for (const k of ((patch as any).valuesToDelete || [])) delete (merged as any)[k];
+      return merged;
+    })();
+    const rescaled = rescaleDefaultsOnEdit({
+      storedValues: existing.values || {},
+      mergedValues: mergedBase,
+      patchValues: patch.values,
+      valuesToDelete: (patch as any).valuesToDelete,
+      defaults: (existing.computed as any)?.defaults,
+    });
     const updated: TrackerEntry = {
       ...existing,
       // Parity with SupabaseStorage: provenance written by the enrichment
       // layers merges into computed and survives the edit.
-      computed: { ...(existing.computed || {}), ...(rederived ? { enrichment: rederived.enrichment } : {}), ...(patch.computed || {}) } as any,
-      values: (() => {
-        if (rederived) return rederived.values;
-        const merged = patch.values ? { ...existing.values, ...patch.values } : { ...existing.values };
-        // Parity with SupabaseStorage: `valuesToDelete` names keys to drop.
-        for (const k of ((patch as any).valuesToDelete || [])) delete (merged as any)[k];
-        return merged;
-      })(),
+      computed: { ...(existing.computed || {}), ...(rederived ? { enrichment: rederived.enrichment } : {}), ...(rescaled ? { defaults: rescaled.defaults } : {}), ...(patch.computed || {}) } as any,
+      values: rescaled ? rescaled.values : mergedBase,
       notes: patch.notes !== undefined ? patch.notes : existing.notes,
       mood: patch.mood !== undefined ? patch.mood : existing.mood,
       tags: patch.tags !== undefined ? patch.tags : existing.tags,

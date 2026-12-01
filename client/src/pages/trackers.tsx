@@ -1656,7 +1656,7 @@ export function AddEntryDialog({
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">One tap to log · or fill the form below for details.</p>
+              <p className="text-[11px] text-muted-foreground mt-1">One tap logs it with the details of your last entry · or fill the form below.</p>
             </div>
           )}
           {tracker.fields.map((f) => {

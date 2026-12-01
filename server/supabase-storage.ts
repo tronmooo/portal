@@ -189,6 +189,7 @@ import {
 import { type IStorage, computeSecondaryData } from "./storage";
 import { calorieContextForOwner, caloriesForStoredEntry, type CalorieContext } from "@shared/fitness-metrics";
 import { rederiveEditedEntry, deriveNewEntry } from "@shared/entry-rederive";
+import { fillEntryDefaults, rescaleDefaultsOnEdit } from "@shared/entry-defaults";
 import { derivePersonalMetrics, parseHeightToCm } from "@shared/estimation-engine";
 import { encryptField, decryptField, shouldEncryptMemory, ENCRYPTED_PREFIX } from "./crypto-util";
 import { setOwners } from "./ownership-writer";
@@ -3728,6 +3729,21 @@ export class SupabaseStorage implements IStorage {
       if (derived) { values = derived.values; derivedEnrichment = derived.enrichment; }
     }
 
+    // The details the person did not type (activity type, count, calories and
+    // distance scaled to this amount) from their own last entry — one rule for
+    // every door (shared/entry-defaults). Not for a habit's mirrored tick.
+    let entryDefaults: any = null;
+    if ((data as any).__skipDedupe !== true) {
+      const filled = fillEntryDefaults({
+        tracker: tracker as any,
+        values,
+        history: (tracker.entries || []) as any,
+        ownerId: (data as any).profileId || (tracker.linkedProfiles || [])[0] || null,
+      });
+      values = filled.values;
+      entryDefaults = filled.defaults;
+    }
+
     // W4-4: honor an explicit entry timestamp when the caller supplies one
     // (already parsed to ISO upstream); otherwise stamp NOW().
     const ts = data.timestamp || new Date().toISOString();
@@ -3798,6 +3814,7 @@ export class SupabaseStorage implements IStorage {
       ),
       validated,
       ...(derivedEnrichment ? { enrichment: derivedEnrichment } : {}),
+      ...(entryDefaults ? { defaults: entryDefaults } : {}),
     };
     const id = randomUUID();
     // AUTHORITATIVE WRITE + READ-BACK (production audit 2026-07-29, blocker #2).
@@ -3973,11 +3990,21 @@ export class SupabaseStorage implements IStorage {
           },
         })
       : null;
-    const mergedValues = rederived ? rederived.values : mergeAndApplyDeletes(
+    let mergedValues = rederived ? rederived.values : mergeAndApplyDeletes(
       row.entry_values || {},
       patchValues,
       patch.valuesToDelete
     );
+    // A figure filled from the last entry follows an edited amount until the
+    // person changes it (shared/entry-defaults).
+    const rescaled = rescaleDefaultsOnEdit({
+      storedValues: row.entry_values || {},
+      mergedValues,
+      patchValues,
+      valuesToDelete: patch.valuesToDelete,
+      defaults: row.computed?.defaults,
+    });
+    if (rescaled) mergedValues = rescaled.values;
     const update: any = { entry_values: mergedValues };
     if (patch.notes !== undefined) update.notes = patch.notes;
     if (patch.mood !== undefined) update.mood = patch.mood;
@@ -3995,6 +4022,7 @@ export class SupabaseStorage implements IStorage {
       if (row.computed && row.computed[k] !== undefined) carried[k] = row.computed[k];
     }
     if (rederived) carried.enrichment = rederived.enrichment;
+    if (rescaled) carried.defaults = rescaled.defaults;
     const extra = { ...carried, ...(patch.computed || {}) };
     try {
       if (tracker) {
