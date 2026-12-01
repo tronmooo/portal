@@ -37,10 +37,11 @@ describe("11. Future scheduled expenses appear only in forecast totals", () => {
 });
 
 describe("18. QA/test records are excluded from production totals", () => {
-  it("flagged, tagged and name-pattern test rows all resolve to the test environment", () => {
-    expect(dataEnvironmentOf({ name: "QA Phone Bill" })).toBe("test");
-    expect(dataEnvironmentOf({ name: "Phone Bill", isTestData: true })).toBe("test");
-    expect(dataEnvironmentOf({ name: "Phone Bill", tags: ["env:test"] })).toBe("test");
+  it("flagged rows resolve to the test environment; a name or a tag never does (Rule 27, structural)", () => {
+    expect(dataEnvironmentOf({ name: "QA Phone Bill" } as any)).toBe("production");
+    expect(dataEnvironmentOf({ name: "Phone Bill", tags: ["env:test"] } as any)).toBe("production");
+    expect(dataEnvironmentOf({ name: "Phone Bill", is_test: true } as any)).toBe("test");
+    expect(dataEnvironmentOf({ name: "Phone Bill", isTestData: true } as any)).toBe("test");
     expect(dataEnvironmentOf({ name: "Phone Bill", environment: "demo" })).toBe("demo");
     expect(dataEnvironmentOf({ name: "Phone Bill" })).toBe("production");
     expect(isTestRecord(markAsTestData({ name: "Phone Bill" }))).toBe(true);

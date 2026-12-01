@@ -26,8 +26,6 @@ import { hashNavigate } from "@/lib/hashNavigate";
 import { useProfileScope } from "@/hooks/useProfileScope";
 import { useDismissedAlertIds } from "@/hooks/useDismissedAlerts";
 import { useDocSnoozeMap } from "@/lib/docSnooze";
-import { useShowTestData } from "@/lib/showTestData";
-import { isTestDataRow } from "@shared/test-data";
 import { isDateRowDismissed } from "@shared/alert-ids";
 import { groupDocumentDates } from "@shared/document-dates";
 import { canonicalTimelineWindow, timelineQueryKey, timelineUrl } from "@shared/calendar-window";
@@ -90,7 +88,6 @@ export function useChatHome(enabled: boolean): { home: ChatHomeData; name: strin
   const { mode, selectedIds: ids } = useProfileScope();
   const param = mode === "selected" && ids.length > 0 ? `?profileIds=${ids.join(",")}` : "";
   const todayISO = getUserToday(BROWSER_TIMEZONE);
-  const showTestData = useShowTestData();
 
   const list = <T,>(endpoint: string) => async (): Promise<T> => {
     const data = await apiRequest("GET", `${endpoint}${param}`).then((r) => r.json());
@@ -138,16 +135,15 @@ export function useChatHome(enabled: boolean): { home: ChatHomeData; name: strin
   );
 
   const home = useMemo(() => {
-    const visible = (title: unknown, description?: unknown) => showTestData || (!isTestDataRow(title as any) && !isTestDataRow(description as any));
-    const tasks = Array.isArray(tasksQ.data) ? tasksQ.data.filter((t: any) => visible(t?.title, t?.description)) : undefined;
+    const tasks = Array.isArray(tasksQ.data) ? tasksQ.data : undefined;
     const timeline = Array.isArray(timelineQ.data) ? timelineQ.data : undefined;
     const eventsToday = timeline
-      ?.filter((it: any) => it?.type === "event" && String(it?.date || "").slice(0, 10) === todayISO && visible(it?.title))
+      ?.filter((it: any) => it?.type === "event" && String(it?.date || "").slice(0, 10) === todayISO)
       .sort((a: any, b: any) => String(a.time || "99:99").localeCompare(String(b.time || "99:99")));
     const enhanced = enhancedQ.data;
     const expiring = enhanced
       ? groupDocumentDates((enhanced.expiringDocuments || []).filter((d: any) =>
-        visible(d?.documentName) && !docSnoozeMap[d?.ruleId] && !docSnoozeMap[d?.documentId] && !isDateRowDismissed(d, dismissed)))
+        !docSnoozeMap[d?.ruleId] && !docSnoozeMap[d?.documentId] && !isDateRowDismissed(d, dismissed)))
       : undefined;
     const failed = new Set<HomeList>();
     const mark = (k: HomeList, q: { isError: boolean; data: unknown }) => { if (q.isError && q.data === undefined) failed.add(k); };
@@ -158,7 +154,7 @@ export function useChatHome(enabled: boolean): { home: ChatHomeData; name: strin
       tasks, eventsToday, expiring, journal: myJournal, failed,
     });
   }, [tasksQ.data, tasksQ.isError, timelineQ.data, timelineQ.isError, enhancedQ.data, enhancedQ.isError, trackersQ.isError,
-    journalQ.isError, metrics, myTrackers, myJournal, docSnoozeMap, dismissed, showTestData, todayISO]);
+    journalQ.isError, metrics, myTrackers, myJournal, docSnoozeMap, dismissed, todayISO]);
 
   // Whoever holds the account, by first name. Chat is not scoped to a
   // profile, so this is never the selected person.

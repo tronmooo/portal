@@ -11,7 +11,7 @@ const tasks = [
   { id: "2", title: "B", status: "todo", dueDate: "2026-09-22", linkedProfiles: [BOB] },
   { id: "3", title: "C", status: "done", dueDate: "2026-09-22", linkedProfiles: [BOB] },
   { id: "4", title: "D", status: "todo", dueDate: "2026-09-30", linkedProfiles: [JANE] },
-  { id: "5", title: "QA Test Task", status: "todo", linkedProfiles: [BOB] },
+  { id: "5", title: "Fixture task", status: "todo", linkedProfiles: [BOB], isTest: true },
 ];
 
 describe("17. Dashboard and Settings counts agree when given the same scope", () => {
