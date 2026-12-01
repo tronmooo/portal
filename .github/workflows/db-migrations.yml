@@ -55,8 +55,8 @@ jobs:
     steps:
       - name: Reserve the stack's ports
         run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=5199,54321-54326
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -100,9 +100,9 @@ jobs:
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         if: steps.config.outputs.configured == 'true'
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         if: steps.config.outputs.configured == 'true'
         with:
           node-version-file: '.nvmrc'
@@ -123,7 +123,7 @@ jobs:
     permissions:
       issues: write
     steps:
-      - uses: actions/github-script@v8
+      - uses: actions/github-script@v9
         with:
           script: |
             const title = "Database migrations need attention";
@@ -147,8 +147,8 @@ jobs:
       waiting: ${{ steps.apply.outputs.waiting }}
       applied: ${{ steps.apply.outputs.applied }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -159,7 +159,7 @@ jobs:
         run: npx tsx scripts/db/migrate.ts apply --lane routine
       - name: Ask the owner for approval (an issue; GitHub also notifies the environment's reviewer)
         if: steps.apply.outputs.waiting != ''
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           WAITING: ${{ steps.apply.outputs.waiting }}
         with:
@@ -187,8 +187,8 @@ jobs:
     # secret, until they press "Approve and deploy" on this run.
     environment: production-db-approval
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -221,10 +221,10 @@ jobs:
       contents: write
       issues: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: main
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
@@ -263,7 +263,7 @@ jobs:
           exit 1
       - name: Close the attention issue when everything is applied, or say what failed
         if: always()
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           WAITING: ${{ needs.apply-routine.outputs.waiting }}
           APPROVED_RESULT: ${{ needs.apply-approved.result }}
