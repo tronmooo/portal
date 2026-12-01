@@ -7962,6 +7962,12 @@ export async function executeTool(name: string, input: any, userId?: string): Pr
  * may do (shared/mcp-permissions `grantAllows`) BEFORE calling. Keys starting with
  * `__` are chat's own context and are never accepted from outside.
  */
+/**
+ * Marks a retrieve_document call that should also read the file. A SYMBOL, so
+ * no JSON — an outside caller's arguments or a model's tool input — can set it.
+ */
+const INCLUDE_DOCUMENT_FILE = Symbol("includeDocumentFile");
+
 export async function runToolDirect(
   name: string,
   rawInput: Record<string, any> | null | undefined,
@@ -8000,7 +8006,7 @@ export async function runToolDirect(
       continue;
     }
     const input = validation.normalized;
-    if (extras?.includeDocumentFile && name === "retrieve_document") (input as any).__includeFile = true;
+    if (extras?.includeDocumentFile && name === "retrieve_document") (input as any)[INCLUDE_DOCUMENT_FILE] = true;
     const beforeRows = readOnly ? null : await captureBeforeRows(name, verifyCtx);
     const raw = await executeTool(name, input, userId);
     if (readOnly) { outcomes.push(raw); continue; }
@@ -15112,7 +15118,12 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const profiles = await storage.getProfiles();
       let candidates = [...allDocs];
       // A document already found (search_documents gives its id) is that one.
-      if (typeof input.documentId === "string" && input.documentId.trim()) {
+      // An id that was sent but is not one (a number, an object, blank) names
+      // no document: it is never ignored in favour of whichever matches best.
+      if (input.documentId !== undefined && input.documentId !== null && !(typeof input.documentId === "string" && input.documentId.trim())) {
+        return { found: false, message: "documentId must be the document's id as text (search_documents returns it)." };
+      }
+      if (typeof input.documentId === "string") {
         const wanted = input.documentId.trim();
         candidates = candidates.filter((d: any) => d.id === wanted);
         if (candidates.length === 0) return { found: false, message: "No document has that id." };
@@ -15162,6 +15173,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
 
       if (candidates.length === 0) return { found: false, message: "No matching documents found." };
+      // Nothing to go by (no words, no id, no owner, no type): not "the newest document".
+      if (!input.documentId && !safeLC(input.query || "").trim() && !input.profileName && !input.documentType) {
+        return { found: false, message: "Say which document: a few words about it, or its documentId." };
+      }
 
       // Return top match — use __LAZY_LOAD__ so client fetches file on-demand
       // (avoids embedding multi-MB base64 in the AI JSON response which can blow up Vercel limits)
@@ -15190,7 +15205,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // caller) gets the document's own picture, sized for a model. The bytes
       // are read through storage like every other read, so the connection's
       // grant decides (Documents). A failed read is said, never an empty file.
-      if ((input as any).__includeFile === true) {
+      if ((input as any)[INCLUDE_DOCUMENT_FILE] === true) {
         try {
           const file = await storage.getDocumentFile(doc.id);
           if (!file || !file.buffer || file.buffer.length === 0) {

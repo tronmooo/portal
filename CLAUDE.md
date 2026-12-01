@@ -2510,14 +2510,22 @@ It didn't actually pull up the photo"). `portol_retrieve_document` (listed;
 details as text, the stored picture as an MCP `image` block and a link that
 opens the original in Portol (`documentResult`, `server/mcp-server.ts`). The
 picture is the chat tool's own read (`retrieve_document` with the SERVER-side
-option `includeDocumentFile` of `runToolDirect` — never an argument: a
-caller's `__` keys are dropped first), through `storage.getDocumentFile`, so
+option `includeDocumentFile` of `runToolDirect`, carried as a Symbol on the
+input — no JSON an outside caller or a model sends can set it), through
+`storage.getDocumentFile`, so
 the grant's Documents permission and the storage guard decide (M4). It is
 sized for a model (`imageForModel`, `server/document-image.ts`: upright, at
 most 1568 px, JPEG, under `MODEL_IMAGE_MAX_BYTES`), never inside the text
 (M8 would cut it), and a file that is not a picture, is missing or cannot be
-read is SAID with the link — never an empty or broken image (Rule 7). Chat is
-unchanged: its screen fetches the file itself.
+read is SAID with the link — never an empty or broken image (Rule 7). Only
+what the decoder DECODES is a picture: bytes that are not an image under an
+image label (HTML, a PDF, SVG markup) are refused, never forwarded; the
+dimensions are read first and anything over `MODEL_IMAGE_MAX_PIXELS` is
+refused undecoded (a 2 MB "16383×16383" file took 2.5 GB to decode). A
+`documentId` that is sent but is not an id names no document — never "the best
+match instead". An entry's text is cleaned for the database (`loggableText`):
+a NUL in an argument once made the call vanish from the activity log (M5).
+Chat is unchanged: its screen fetches the file itself.
 *Guard:* `tests/mcp-document-picture.test.ts`; live: `tests/live-mcp-check.ts`.
 *Not built (2026-12-01):* a PDF's pages as pictures; several pictures in one
 answer; whether a given client DISPLAYS a tool's image to the person is that

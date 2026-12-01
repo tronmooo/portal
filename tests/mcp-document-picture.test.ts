@@ -6,7 +6,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import sharp from "sharp";
 import { startHarness, type Harness } from "./helpers/route-harness";
-import { MODEL_IMAGE_MAX_BYTES, MODEL_IMAGE_MAX_DIM, imageForModel } from "../server/document-image";
+import { MODEL_IMAGE_MAX_BYTES, MODEL_IMAGE_MAX_DIM, MODEL_IMAGE_MAX_PIXELS, imageForModel } from "../server/document-image";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -91,17 +91,60 @@ describe("portol_retrieve_document hands over the picture", () => {
     expect(details.openInPortol).toContain(pdf.id);
   });
 
-  it("only the server-side option adds the file: a caller's argument cannot, and chat never asks", () => {
+  it("only the server-side option adds the file: no JSON a caller or a model sends can", () => {
     const engine = readFileSync(join(__dirname, "../server/ai-engine.ts"), "utf8");
-    // Set in exactly one place, from the option runToolDirect's caller passes…
-    expect(engine.match(/__includeFile = true/g) || []).toHaveLength(1);
-    expect(engine).toMatch(/if \(extras\?\.includeDocumentFile && name === "retrieve_document"\) \(input as any\)\.__includeFile = true;/);
-    // …after the caller's own `__` keys were dropped.
-    const direct = engine.slice(engine.indexOf("export async function runToolDirect"), engine.indexOf("async function executeToolInner"));
-    expect(direct.indexOf('if (!k.startsWith("__")) cleaned[k] = v;')).toBeGreaterThan(-1);
-    expect(direct.indexOf('if (!k.startsWith("__")) cleaned[k] = v;')).toBeLessThan(direct.indexOf("__includeFile = true"));
-    // The MCP door is the one that passes it.
+    // The mark is a Symbol (JSON has no symbol keys), set in exactly one place…
+    expect(engine).toMatch(/const INCLUDE_DOCUMENT_FILE = Symbol\(/);
+    expect(engine.match(/\[INCLUDE_DOCUMENT_FILE\] = true/g) || []).toHaveLength(1);
+    expect(engine).toMatch(/if \(extras\?\.includeDocumentFile && name === "retrieve_document"\) \(input as any\)\[INCLUDE_DOCUMENT_FILE\] = true;/);
+    // …and no string key stands in for it.
+    expect(engine).not.toMatch(/__includeFile/);
     expect(readFileSync(join(__dirname, "../server/mcp-routes.ts"), "utf8")).toMatch(/includeDocumentFile: true/);
+  });
+
+  it("an argument named like the private keys changes nothing", async () => {
+    h = await startHarness();
+    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: "#0033cc" } }).png().toBuffer();
+    await addDocument(h, { name: "Passport", type: "passport", mimeType: "image/png", fileData: png.toString("base64") });
+    const r = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "passport", __includeFile: false, __file: { ok: true, data: "AAAA", mimeType: "image/png" } }));
+    const blocks = r.data.result.content;
+    expect(blocks.map((c: any) => c.type)).toEqual(["text", "image"]);
+    expect(blocks[1].data).not.toBe("AAAA");
+    expect(blocks[0].text).not.toContain("__file");
+  });
+
+  it("an id that is not an id names no document (never 'the best match instead')", async () => {
+    h = await startHarness();
+    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: "#0033cc" } }).png().toBuffer();
+    await addDocument(h, { name: "Older doc", type: "other", mimeType: "image/png", fileData: png.toString("base64") });
+    await addDocument(h, { name: "Newer doc", type: "other", mimeType: "image/png", fileData: png.toString("base64") });
+    for (const bad of [12345, { id: "x" }, ["x"], "", "   "]) {
+      const r = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "doc", documentId: bad }));
+      expect(r.data.result.content, JSON.stringify(bad)).toHaveLength(1);
+      expect(JSON.parse(r.data.result.content[0].text).found, JSON.stringify(bad)).toBe(false);
+    }
+    // And with nothing to go by at all, nothing is picked.
+    const empty = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "" }));
+    expect(empty.data.result.content).toHaveLength(1);
+    expect(empty.data.result.content[0].text).not.toMatch(/"found": true/);
+  });
+
+  it("bytes that are not a picture are never sent as one, whatever the stored type says", async () => {
+    h = await startHarness();
+    const cases: Array<[string, string, Buffer]> = [
+      ["Fake html", "image/jpeg", Buffer.from("<html><script>alert(1)</script>SECRET-TEXT-PAYLOAD</html>")],
+      ["Fake pdf", "image/jpeg", Buffer.from("%PDF-1.4 fake")],
+      ["Fake svg", "image/png", Buffer.from('<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"><script>x</script>')],
+      ["One byte", "image/png", Buffer.from("x")],
+    ];
+    for (const [name, mimeType, bytes] of cases) {
+      const d = await addDocument(h, { name, type: "other", mimeType, fileData: bytes.toString("base64") });
+      const r = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: name, documentId: d.id }));
+      expect(r.data.result.content.map((c: any) => c.type), name).toEqual(["text"]);
+      const info = JSON.parse(r.data.result.content[0].text);
+      expect(info.picture.attached, name).toBe(false);
+      expect(r.data.result.content[0].text).not.toContain("SECRET-TEXT-PAYLOAD");
+    }
   });
 });
 
@@ -111,5 +154,51 @@ describe("imageForModel", () => {
     expect((await imageForModel(Buffer.alloc(0), "image/png")).ok).toBe(false);
     const broken = await imageForModel(Buffer.from("not an image at all"), "image/heic");
     expect(broken.ok).toBe(false);
+  });
+
+  it("refuses a picture whose dimensions are a memory bomb, quickly, without decoding it", async () => {
+    // 16383 × 16383 one-colour PNG: a few KB on disk, 268 MP to decode.
+    const bomb = await sharp({ create: { width: 16383, height: 16383, channels: 3, background: "#000000" } }).png({ compressionLevel: 9 }).toBuffer();
+    expect(bomb.length).toBeLessThan(2_000_000);
+    const t0 = Date.now();
+    const r = await imageForModel(bomb, "image/png");
+    expect(r.ok).toBe(false);
+    expect((r as any).reason).toMatch(/too large|cannot be read|can be read/);
+    expect(Date.now() - t0).toBeLessThan(1500);
+    expect(16383 * 16383).toBeGreaterThan(MODEL_IMAGE_MAX_PIXELS);
+  }, 60_000);
+
+  it("reads a type written with parameters or capitals, and turns a GIF into a still JPEG", async () => {
+    const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: "#22aa55" } }).png().toBuffer();
+    const r = await imageForModel(png, "IMAGE/PNG; charset=x");
+    expect(r.ok).toBe(true);
+    const gif = await sharp({ create: { width: 30, height: 30, channels: 3, background: "#aa2255" } }).gif().toBuffer();
+    const g = await imageForModel(gif, "image/gif");
+    expect(g.ok && g.mimeType).toBe("image/jpeg");
+  });
+});
+
+describe("the activity log holds a call whatever its arguments carry", () => {
+  it("a NUL or a lone surrogate in an argument is dropped from the entry, not the entry from the log", async () => {
+    const { summarizeArgs, loggableText } = await import("../shared/mcp-activity");
+    const out = summarizeArgs({ profileName: "x\u0000y", ["k\u0000"]: "\ud800tail", nested: { a: "b\u0000" } });
+    const json = JSON.stringify(out);
+    expect(json).not.toMatch(/\\u0000/);
+    expect(out.profileName).toBe("xy");
+    expect(Object.keys(out)).toContain("k");
+    expect(loggableText("a\u0000b\u0007c\nd")).toBe("abc\nd");
+  });
+
+  it("the call is in the connection's activity", async () => {
+    h = await startHarness();
+    const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: "#0033cc" } }).png().toBuffer();
+    const d = await addDocument(h, { name: "Logged doc", type: "other", mimeType: "image/png", fileData: png.toString("base64") });
+    const r = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "logged", documentId: d.id, profileName: "x\u0000y" }));
+    expect(r.data.result.isError).toBe(false);
+    const rows = (h.db as any).auditLog as any[];
+    expect(Array.isArray(rows)).toBe(true);
+    const mine = rows.filter((x) => x.source === "mcp" && x.details?.tool === "portol_retrieve_document");
+    expect(mine).toHaveLength(1);
+    expect(JSON.stringify(mine[0])).not.toMatch(/\\u0000/);
   });
 });

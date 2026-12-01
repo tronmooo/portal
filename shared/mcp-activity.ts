@@ -55,6 +55,17 @@ const ARG_KEYS_MAX = 12;
 const LONG_TEXT_KEY = /^(content|text|body|entry|notes?|description|html|markdown|summary)$/i;
 
 /** Arguments shortened for the log. */
+/**
+ * Text a log row can hold. Postgres refuses a NUL in JSON ("unsupported
+ * Unicode escape sequence") and a lone surrogate, and a refused row is a call
+ * missing from the log: one NUL in any argument made a read vanish from it
+ * (verifier, 2026-12-01). Control characters are dropped, never the entry.
+ */
+export function loggableText(text: string): string {
+  const s = String(text).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+  return typeof (s as any).toWellFormed === "function" ? (s as any).toWellFormed() : s.replace(/[\uD800-\uDFFF]/g, "\uFFFD");
+}
+
 export function summarizeArgs(args: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!args || typeof args !== "object" || Array.isArray(args)) return out;
@@ -64,8 +75,9 @@ export function summarizeArgs(args: unknown): Record<string, string> {
     let text: string;
     if (typeof v === "string") text = LONG_TEXT_KEY.test(k) && v.length > 60 ? `${v.slice(0, 40)}… (${v.length} characters)` : v;
     else if (typeof v === "number" || typeof v === "boolean") text = String(v);
-    else { try { text = JSON.stringify(v); } catch { text = "[…]"; } }
-    out[k.slice(0, 40)] = text.length > ARG_VALUE_MAX ? `${text.slice(0, ARG_VALUE_MAX)}…` : text;
+    else { try { text = JSON.stringify(v).replace(/\\u00[01][0-9a-f]/gi, ""); } catch { text = "[…]"; } }
+    text = loggableText(text);
+    out[loggableText(k).slice(0, 40) || "(key)"] = text.length > ARG_VALUE_MAX ? `${text.slice(0, ARG_VALUE_MAX)}…` : text;
   }
   return out;
 }
