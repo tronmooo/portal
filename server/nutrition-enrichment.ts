@@ -503,6 +503,8 @@ interface Phrase {
    * judged against the user's words. Undefined when no message is available.
    */
   userQuantityStated?: boolean;
+  /** Something added TO the one food the user named ("with cheese and lettuce"), not a food of its own. */
+  addition?: boolean;
 }
 
 const hasQuantity = (q: ReturnType<typeof normalizeQuantity>) =>
@@ -625,16 +627,34 @@ export function componentPhrases(item: string, message: string): Phrase[] {
   // TO it ("with …", "+", "and") still makes a second component.
   const saidFoods = splitSeparateFoods(String(message || "").trim().replace(/[.!?]+$/, "").replace(/[,;]?\s*\(?\b(?:barcode|upc|ean)\b[\s:#]*[\d -]{8,}\)?/gi, " ")).length;
   const oneFood = String(message || "").trim().length > 0 && saidFoods < 2;
-  const itemParts = splitComponentPhrases(oneFood ? flattenName(item) : item);
-  const msgParts = splitComponentPhrases(message);
-  const parts = itemParts.length > 0 ? itemParts : msgParts;
+  // One food with nothing added to it is ONE component, whatever word joins
+  // its name: "Dave's Killer Bread 21 Whole Grains and Seeds" was priced as
+  // the bread plus an estimate for "Seeds" (production, 2026-11-30: 400 kcal
+  // for a 240 kcal label), "mac and cheese" as mac plus cheese.
+  const whole = oneFood && !!String(item || "").trim() && !/\swith\s|\+/i.test(item);
+  const itemParts = whole ? [flattenName(item)] : splitComponentPhrases(oneFood ? flattenName(item) : item);
+  const cut = splitComponentPhrases(message);
+  const msgParts = !whole ? cut : cut.length === 1 ? cut : [String(message).trim().replace(/^(?:for (?:breakfast|lunch|dinner|a snack),?\s*)?i\s+(?:just\s+|also\s+)?(?:ate|had|drank|eat|have|consumed|finished)\s+/i, "").replace(/[.!?]+$/, "")];
+  const rawParts = itemParts.length > 0 ? itemParts : msgParts;
+  // What was added to the one food: the entry's "(2)" counts the food, never
+  // the lettuce on it, and the food's own words are not the addition's amount.
+  const additionAt = (i: number) => oneFood && !whole && i > 0;
+  const parts = rawParts.map((t, i) => (additionAt(i) ? t.replace(/\s*\([^)]*\)\s*$/, "").trim() || t : t));
+  const baseTok = new Set(tokens(parts[0] || ""));
   const haveMessage = String(message || "").trim().length > 0;
-  return parts.map((text) => {
+  return parts.map((text, index): Phrase => {
     const tk = new Set(tokens(text));
     let best: { seg: string; overlap: number } | null = null;
     for (const seg of msgParts) {
       const overlap = tokens(seg).filter((t) => tk.has(t)).length;
       if (overlap > 0 && (!best || overlap > best.overlap)) best = { seg, overlap };
+    }
+    if (additionAt(index)) {
+      const segTok = best ? tokens(best.seg) : [];
+      const isBaseSegment = baseTok.size > 0 && segTok.filter((t) => baseTok.has(t)).length * 2 >= baseTok.size;
+      const words = best && !isBaseSegment ? best.seg : text;
+      const stated = hasQuantity(normalizeQuantity(words));
+      return { text, quantityText: words, userQuantityStated: haveMessage ? stated : undefined, addition: true };
     }
     // The user's words for this food: the segment that shares its tokens, or
     // the whole message when it is a single-item log.
@@ -892,7 +912,9 @@ export async function lookupComponents(
 
   // 2b. the food databases, for every phrase still open (generic or branded)
   if (deps.sourceLookup) {
-    const idx = components.map((c, i) => (c ? -1 : i)).filter((i) => i >= 0);
+    // Something added with no amount of its own is not asked of a database:
+    // a record's first measure for "lettuce" is a whole head.
+    const idx = components.map((c, i) => (c || (phrases[i].addition && !hasQuantity(normalizeQuantity(phrases[i].quantityText))) ? -1 : i)).filter((i) => i >= 0);
     const left = deadline - Date.now();
     if (idx.length > 0 && left > 1500) {
       try {
@@ -915,7 +937,7 @@ export async function lookupComponents(
           // the figure already on the entry. When they are far apart the record
           // is the wrong one (a taco dish matched to raw ground beef, cod
           // matched to a breaded fillet): it is dropped and the estimate stands.
-          if (!plausibleAgainst(c, deps.baseCalories, phrases.length)) return;
+          if (!plausibleAgainst(c, deps.baseCalories, phrases.filter((p) => !p.addition).length)) return;
           components[i] = phrases[i].userQuantityStated === false ? { ...c, servingAssumed: true } : c;
           usedNetwork = true;
         });
@@ -923,8 +945,21 @@ export async function lookupComponents(
     }
   }
 
+  // What the food's own record already contains is not priced again: the
+  // reference "taco with beef, cheese and lettuce" has its lettuce.
+  const contained = new Set<number>();
+  const base = components[0];
+  if (base && !phrases[0].addition) {
+    const baseWords = new Set(tokens(`${base.sourceItem || ""} ${base.name || ""}`));
+    phrases.forEach((ph, i) => {
+      if (!ph.addition || components[i] || hasQuantity(normalizeQuantity(ph.quantityText))) return;
+      const tk = tokens(ph.text);
+      if (tk.length > 0 && tk.every((t) => baseWords.has(t))) contained.add(i);
+    });
+  }
+
   // 3. one model call for everything still open
-  const openIdx = components.map((c, i) => (c ? -1 : i)).filter((i) => i >= 0);
+  const openIdx = components.map((c, i) => (c || contained.has(i) ? -1 : i)).filter((i) => i >= 0);
   if (openIdx.length > 0 && deps.modelEstimate && Date.now() < deadline) {
     try {
       const ests = await deps.modelEstimate({ item, message, phrases: openIdx.map((i) => phrases[i].quantityText || phrases[i].text) });
@@ -939,9 +974,9 @@ export async function lookupComponents(
   }
 
   // 4. the generic row, for a branded phrase no product source could answer
-  phrases.forEach((_, i) => { if (!components[i] && fallback[i]) components[i] = fallback[i]; });
+  phrases.forEach((_, i) => { if (!components[i] && fallback[i] && !contained.has(i)) components[i] = fallback[i]; });
 
-  const unresolved = phrases.filter((_, i) => !components[i]).map((p) => p.text);
+  const unresolved = phrases.filter((_, i) => !components[i] && !contained.has(i)).map((p) => p.text);
   return { components: components.filter((c): c is NutritionComponent => !!c), unresolved, usedNetwork };
 }
 

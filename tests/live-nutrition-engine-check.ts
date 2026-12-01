@@ -122,6 +122,12 @@ async function runCase(c: Case): Promise<void> {
     const data = c.image ? await upload(c.image, c.say) : await chat(c.say);
     reply = String(data?.reply || "");
     rows = (await allEntries()).filter((r) => !before.has(r.entry.id));
+    // A list read right after the write can come from an instance a moment
+    // behind it (I9): nothing new yet is asked for again before it is believed.
+    for (let i = 0; i < 4 && rows.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 2500));
+      rows = (await allEntries()).filter((r) => !before.has(r.entry.id));
+    }
     const food = rows.filter((r) => r.nutrition);
     const why: string[] = [];
     const got: Record<string, number> = {};

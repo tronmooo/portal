@@ -428,6 +428,36 @@ describe("10. The chat model is not asked for reference facts", () => {
     expect(v).toMatchObject({ calories: 162.2, protein: 1.62, carbs: 17.84, fat: 8.92 });
   });
 
+  // Production, 2026-11-30 (real model): 2 tacos "with cheese and lettuce"
+  // were stored as the tacos plus two whole heads of lettuce (463 kcal for
+  // 312); a bread named "... Whole Grains and Seeds" as the bread plus seeds.
+  it("one food is one priced component; what its record already contains is not priced again", async () => {
+    const asked: any[] = [];
+    const lookup = async (asks: any[]) => { asked.push(...asks); return asks.map((a) => /taco|bread/i.test(a.phrase) ? ({
+      name: a.phrase, userQuantity: a.quantityText, normalizedQuantity: { original: a.quantityText, amount: 2, unit: null, grams: 138, ml: null, count: 2, confidence: "high" as const },
+      servings: 1.38, matchedServing: { amount: 100, unit: "g", grams: 100, ml: null, label: "100 g" },
+      sourceType: "nutrition_database" as const, source: "USDA FoodData Central SR Legacy #170689", sourceItem: "Fast foods, taco with beef, cheese and lettuce, hard shell", confidence: "medium" as const,
+      perServing: { calories: 226 }, nutrients: { calories: { value: 311.9, source: "USDA", sourceType: "nutrition_database", confidence: "medium", enrichedAt: NOW } },
+      isBeverage: false,
+    }) : null); };
+    const estimates: string[][] = [];
+    const deps = { now: () => NOW, sourceLookup: lookup as any, modelEstimate: async (x: any) => { estimates.push(x.phrases); return null; } } as any;
+
+    const tacos = await storage.logEntry({ trackerId, values: { item: "Hard Shell Beef Tacos with Cheese and Lettuce (2)", calories: 380, protein: 20, carbs: 36, fat: 18 } });
+    await enrichNutritionEntry(storage, { entryId: tacos!.id, trackerId, message: "I ate 2 hard shell beef tacos with cheese and lettuce.", mode: "auto", deps });
+    const t = (await storage.getTrackerEntry(tacos!.id)) as any;
+    expect(asked.map((a) => a.phrase)).toEqual(["Hard Shell Beef Tacos with Cheese"]); // lettuce was never asked of a database
+    expect(estimates).toEqual([]);                                                       // nor estimated: the record has it
+    expect(t.computed.nutrition.components).toHaveLength(1);
+    expect(t.values.calories).toBe(311.9);
+
+    asked.length = 0;
+    const bread = await storage.logEntry({ trackerId, values: { item: "Dave's Killer Bread 21 Whole Grains and Seeds (2 slices)", calories: 220, protein: 10, carbs: 42, fat: 3 } });
+    await enrichNutritionEntry(storage, { entryId: bread!.id, trackerId, message: "I ate 2 slices of Dave's Killer Bread 21 Whole Grains and Seeds.", mode: "auto", deps });
+    expect(asked.map((a) => a.phrase)).toEqual(["Dave's Killer Bread 21 Whole Grains and Seeds (2 slices)"]);
+    expect(((await storage.getTrackerEntry(bread!.id)) as any).computed.nutrition.components).toHaveLength(1);
+  });
+
   it("a database record far from the figure on the entry is the wrong record: the estimate stands", async () => {
     const wrong = (kcal: number) => async (asks: any[]) => asks.map((a) => ({
       name: a.phrase, userQuantity: a.quantityText, normalizedQuantity: { original: a.quantityText, amount: 2, unit: "item", grams: 50, ml: null, count: 2, confidence: "estimated" as const },

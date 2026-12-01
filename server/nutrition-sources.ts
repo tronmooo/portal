@@ -778,7 +778,9 @@ export async function resolveFromSources(asks: SourceAsk[], deps: SourceDeps = {
     // matched to a retail fillet with a different fat content).
     const all = lists.flat();
     const isReference = (c: SourceCandidate) => c.provider === "fdc" && c.dataType !== "Branded";
-    const pool = ask.maybeBranded && all.some((c) => isReference(c) && scoreCandidate(ask.phrase, c) >= 0.45) ? all.filter(isReference) : all;
+    // "Fits" means the record accounts for every food word: "Stacy's Simply
+    // Naked pita chips" is not the reference set's plain pita chips.
+    const pool = ask.maybeBranded && all.some((c) => isReference(c) && coversEveryWord(ask.phrase, c) && scoreCandidate(ask.phrase, c) >= 0.45) ? all.filter(isReference) : all;
     const candidates = pool
       .map((c) => ({ c, s: scoreCandidate(ask.phrase, c) }))
       .sort((a, b) => b.s - a.s || rank(a.c) - rank(b.c))
