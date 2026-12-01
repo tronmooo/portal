@@ -69,13 +69,17 @@ through ad-hoc `currentValue || value` chains.
 calling the module that owns them.
 
 **Safeguard.** One owner per figure: an asset's value `resolveAssetValue`
-(`shared/asset-value.ts`); net worth `computeNetWorth` and
-`netWorthFromTotals` (`shared/net-worth.ts`); net worth over time
+(`shared/asset-value.ts`); the balance sheet `balanceSheetLines` and net
+worth `computeNetWorth` / `netWorthFromTotals` (`shared/net-worth.ts` — the
+finance snapshot, household view, AI chat, chat's per-person figure and net
+worth over time all draw the same lines; until 2026-12-01 there were three
+engines with different link defaults); net worth over time
 `shared/net-worth-history.ts`; liability facts `shared/liability-fields.ts`;
 spending `shared/expense-ledger.ts`.
 
 **Guard.** `tests/architecture-guards.test.ts` (AG2: the assets − liabilities
-subtraction exists only in `shared/net-worth.ts`),
+subtraction, in any spelling, exists only in `shared/net-worth.ts`; an
+ownership share is applied only there),
 `tests/sync-rules-guards.test.ts`, `tests/no-inline-liability-field-chains.test.ts`.
 
 ### R3. Surfaces that should agree, checked one at a time
@@ -203,13 +207,13 @@ code.
 Recorded so they are not rediscovered as bugs. Each closes by moving to the
 categories above with a guard.
 
-- **Two balance-sheet engines.** The server's finance snapshot uses
-  `balanceSheetLines` (server/net-worth-history.ts) and the household view and
-  AI chat use `computeNetWorth` (shared/net-worth.ts). They agree on every case
-  in the agreement test, but they are two implementations; merge them into one.
-- **Test accounts beyond the smoke account.** `test_accounts` holds only the
-  smoke account. Other QA accounts (isolated workers, `*.example.com`
-  sign-ups) should be registered so operational reporting can exclude them.
+- **Test accounts at real mail providers.** Every sign-up at a reserved test
+  domain is registered (`migrations/20261201_register_reserved_domain_test_accounts.sql`).
+  Accounts such as `test…@aol.com` or `…@test.com` look like QA but are at
+  real providers; they are registered only when the owner names them, never
+  from how the address looks.
+- **`test_accounts` is a registry, not yet a gate.** Nothing reads it at
+  runtime; operational reporting (counts of users, usage) should exclude it.
 - **Static guards are pattern scans.** AG1/AG2 read source text; a new alias
   for a banned construct needs a new pattern. The agreement tests are the
   backstop.

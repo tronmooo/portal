@@ -90,7 +90,11 @@ describe("AG1 — test data is structural, never a name (Rule 27)", () => {
 
 describe("AG2 — one net worth (Rule 1)", () => {
   it("the assets − liabilities subtraction is written once, in shared/net-worth.ts", () => {
-    const re = /\b\w*(?:assets?|Assets?|AssetValue)\b\s*-\s*\w*(?:[lL]iabilit\w*|[dD]ebt)\b/;
+    // Any spelling: assets, assetValue, assetsTotal, totalAssets … minus
+    // liabilities, liabilitiesTotal, debt … (2026-12-01: `assetValue -
+    // liabilities` in Finance and `assetsTotal - liabilitiesTotal` in the
+    // snapshot writer slipped past the first, narrower pattern).
+    const re = /\b\w*[aA]ssets?\w*\s*-\s*\w*(?:[lL]iabilit\w*|[dD]ebts?\w*)\b/;
     const owners = new Set(["shared/net-worth.ts"]);
     // Arithmetic only: string literals and JSX text ("assets - liabilities"
     // as a caption) are not a calculation.
@@ -99,6 +103,18 @@ describe("AG2 — one net worth (Rule 1)", () => {
       .replace(/>[^<>{}]*</g, "><");
     const hits = APP_FILES.filter((f) => !owners.has(f) && re.test(arithmetic(f)));
     expect(hits).toEqual([]);
+  });
+
+  it("only shared/net-worth.ts builds a balance sheet (one engine for every surface)", () => {
+    // An ownership share applied to an asset or debt value IS a balance
+    // sheet. 2026-12-01: there were three — the finance snapshot's
+    // (server/net-worth-history.ts), computeNetWorth's, and chat's per-profile
+    // one (getProfileAssetValue) — each with its own link defaults.
+    const owners = new Set(["shared/net-worth.ts", "shared/ownership-model.ts"]);
+    const hits = APP_FILES.filter((f) => !owners.has(f) && /\bshareForParties\s*\(/.test(code(f)));
+    expect(hits).toEqual([]);
+    expect(code("server/net-worth-history.ts")).toMatch(/from "\.\.\/shared\/net-worth"/);
+    expect(code("server/supabase-storage.ts")).toMatch(/balanceSheetLines\(allProfiles, allAssetLinks as any\[\], allLiabLinks as any\[\], \[profileId\]\)/);
   });
 
   it("screens draw net worth from the shared functions, not their own walk", () => {
