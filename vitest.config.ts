@@ -366,6 +366,10 @@ export default defineConfig({
       'tests/next-important.test.ts',
       'tests/exec-card-prefs.test.ts',
       'tests/exec-widgets.test.ts',
+      'tests/exec-widget-calories-burned.test.ts',
+      'tests/exec-layout-commands.test.ts',
+      'tests/exec-widget-builder-grounding.test.ts',
+      'tests/exec-arrange-and-builder.dom.test.tsx',
       'tests/exec-dashboards.test.ts',
       'tests/exec-customize-dialog.dom.test.tsx',
       // Wellness tab redesign (2026-11-23): the shared dashboard engine, period

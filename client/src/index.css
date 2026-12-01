@@ -1085,6 +1085,16 @@ button, a, [role="button"], .card-lift {
   .exec-half .exec-tile { padding-inline: 0; text-align: center; }
   .exec-half .exec-tile .micro-label { text-transform: none; letter-spacing: 0; }
 }
+/* A SMALL card (the user's size, Customize / Arrange) is the compact layout at
+   every width: what a half card can do without is dropped, and its short
+   title is used. A custom card also draws only its headline and first rows
+   (ExecWidgetBody). */
+.exec-small .exec-opt { display: none !important; }
+.exec-small .exec-long { display: none; }
+.exec-small .exec-short { display: inline; }
+.exec-small .exec-time { width: 3.25rem; font-size: 11px; }
+/* Arrange mode: a card's own content is not a control until Save / Cancel. */
+.exec-arranging .exec-card-body { pointer-events: none; user-select: none; opacity: 0.8; }
 
 /* The last card takes whatever is left of its row instead of leaving a blank
    cell beside it — at every column count the grid uses (2 from 768px, 3 from
