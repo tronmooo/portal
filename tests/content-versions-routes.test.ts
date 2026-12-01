@@ -118,6 +118,7 @@ describe("a note's versions", () => {
     expect(stored("note", "note-1")).toHaveLength(1);
     expect((await api("DELETE", "/api/notes/note-1")).status).toBe(200);
     expect(stored("note", "note-1")).toEqual([]);
+    expect(db.preferences).not.toHaveProperty(versionsKey("note", "note-1")); // the row itself is gone, not left as "[]"
     expect((await api("GET", "/api/workspace/versions/note/note-1")).status).toBe(404);
   });
 });
@@ -132,6 +133,7 @@ describe("an entry's and a document's versions", () => {
     expect(r.data.record).toMatchObject({ content: "morning words", mood: "good" }); // only the text went back
     await api("DELETE", "/api/journal/j-1");
     expect(stored("journal", "j-1")).toEqual([]);
+    expect(db.preferences).not.toHaveProperty(versionsKey("journal", "j-1")); // the row itself is gone, not left as "[]"
   });
 
   it("a document keeps its replaced text; the list is read as text, not markup", async () => {
@@ -143,6 +145,7 @@ describe("an entry's and a document's versions", () => {
     expect(r.data.record.content).toBe("<p>Dear Sam, first.</p>");
     await api("DELETE", "/api/artifacts/doc-1");
     expect(stored("document", "doc-1")).toEqual([]);
+    expect(db.preferences).not.toHaveProperty(versionsKey("document", "doc-1")); // the row itself is gone, not left as "[]"
   });
 
   it("a version belongs to its own kind of record, and a missing one is a 404", async () => {

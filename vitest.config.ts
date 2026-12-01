@@ -497,6 +497,8 @@ export default defineConfig({
       'tests/tracker-create-no-duplicates.test.ts',
       'tests/one-food-one-entry.test.ts',
       'tests/chat-one-food-one-entry.test.ts',
+      'tests/chat-each-purchase-two-expenses.test.ts',
+      'tests/chat-direct-delete-no-confirm.test.ts',
       'tests/live-gate-rate-limit.test.ts',
       'tests/live-gate-read-your-writes.test.ts',
       'tests/intent-plan-activity-reports.test.ts',
