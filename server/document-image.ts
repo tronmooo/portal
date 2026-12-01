@@ -202,23 +202,31 @@ async function pdfEnvironment() {
     const [fs, path, url, mod] = await Promise.all([import("node:fs"), import("node:path"), import("node:url"), import("node:module")]);
     const here = path.dirname(url.fileURLToPath(import.meta.url));
     const req = mod.createRequire(import.meta.url);
-    let pkgDir: string | null = null;
+    // 1. The folder the build places beside the function's chunks (and one a
+    //    test or an operator may name). 2. Wherever this code's own
+    //    node_modules has the package (development, the test stack).
+    const usable = (root: string | null) => !!root
+      && fs.existsSync(path.join(root, "node_modules/pdfjs-dist/legacy/build/pdf.mjs"))
+      && fs.existsSync(path.join(root, "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs"))
+      && fs.existsSync(path.join(root, "node_modules/@napi-rs/canvas"));
+    let resolved: string | null = null;
     for (const from of [undefined, process.cwd()]) {
-      try { pkgDir = path.dirname(from ? mod.createRequire(path.join(from, "package.json")).resolve("pdfjs-dist/package.json") : req.resolve("pdfjs-dist/package.json")); break; } catch { pkgDir = null; }
+      try { resolved = path.resolve(path.dirname(from ? mod.createRequire(path.join(from, "package.json")).resolve("pdfjs-dist/package.json") : req.resolve("pdfjs-dist/package.json")), "..", ".."); break; } catch { resolved = null; }
     }
-    if (!pkgDir || !fs.existsSync(path.join(pkgDir, "legacy/build/pdf.mjs"))) throw new Error("pdfjs-dist is not installed beside this code");
+    const tried = [process.env.PORTOL_PDF_RUNTIME || null, path.join(here, "pdf-runtime"), path.join(here, "chunks", "pdf-runtime"), resolved];
     // The folder that HOLDS node_modules: the drawing process resolves both packages from there.
-    const cwd = path.resolve(pkgDir, "..", "..");
-    if (!fs.existsSync(path.join(cwd, "node_modules", "@napi-rs", "canvas"))) throw new Error("@napi-rs/canvas is not installed beside this code");
+    const cwd = tried.find(usable) || null;
+    if (!cwd) throw new Error(`no PDF runtime (looked in ${tried.filter(Boolean).join(", ")})`);
+    const pkgDir = path.join(cwd, "node_modules/pdfjs-dist");
     const firstDir = (...dirs: Array<string | null>) => {
       for (const d of dirs) { if (d && fs.existsSync(d)) return d.endsWith(path.sep) ? d : d + path.sep; }
       return null;
     };
     // Beside the chunks in the deployed function; in the package everywhere else.
-    const fonts = firstDir(path.join(here, "pdf-fonts"), path.join(here, "chunks", "pdf-fonts"), path.join(pkgDir, "standard_fonts"));
+    const fonts = firstDir(path.join(here, "pdf-fonts"), path.join(here, "chunks", "pdf-fonts"), path.join(pkgDir, "standard_fonts"), resolved && path.join(resolved, "node_modules/pdfjs-dist/standard_fonts"));
     // Without the fonts, text a PDF does not embed would be left out of the page.
     if (!fonts) throw new Error("the PDF fonts are missing");
-    _pdfEnv = { cwd, fonts, cmaps: firstDir(path.join(here, "pdf-cmaps"), path.join(here, "chunks", "pdf-cmaps"), path.join(pkgDir, "cmaps")) };
+    _pdfEnv = { cwd, fonts, cmaps: firstDir(path.join(here, "pdf-cmaps"), path.join(here, "chunks", "pdf-cmaps"), path.join(pkgDir, "cmaps"), resolved && path.join(resolved, "node_modules/pdfjs-dist/cmaps")) };
   } catch (e: any) {
     console.error("[document-image] PDF previews unavailable:", e?.message || e);
     _pdfEnv = null;
