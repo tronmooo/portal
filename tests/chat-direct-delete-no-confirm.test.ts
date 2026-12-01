@@ -148,6 +148,13 @@ describe("the extra round is only for one named record", () => {
       expect(asksToConfirmRequestedDelete({ message, reply: "You have two coffee expenses today, $5 and $6. Want me to delete the $6 one?", destructiveToolRan: false }), message).toBe(false);
     }
   });
+  it("a reply that points at one of several ('another … this one') is left alone (third review, 2026-12-01)", () => {
+    for (const reply of ["There's another coffee expense too. Shall I delete this one?", "I see one more like it. Should I delete that one?"]) {
+      expect(asksToConfirmRequestedDelete({ message: "delete the coffee expense", reply, destructiveToolRan: false }), reply).toBe(false);
+    }
+    // a plain confirmation of the one named record still gets the extra round
+    expect(asksToConfirmRequestedDelete({ message: "delete the coffee expense", reply: "Shall I delete the coffee expense from today?", destructiveToolRan: false })).toBe(true);
+  });
   it("'Cancel my Netflix' answered with 'delete or end date?' is left alone", () => {
     expect(asksToConfirmRequestedDelete({ message: "Cancel my Netflix", reply: "Do you want me to delete the Netflix bill, or set an end date?", destructiveToolRan: false })).toBe(false);
   });

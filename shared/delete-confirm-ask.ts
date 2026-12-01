@@ -57,7 +57,7 @@ const CONFIRM_ASK_RE =
 const WHICH_RE = /\bwhich\b|\s(?:or|either)\s|^\s*(?:\d+[.)]|[-*•])\s+\S/im;
 /** A reply about several records ("I found 2 matches", "delete both?"). */
 const SEVERAL_REPLY_RE =
-  /\b(?:both|all\s+(?:of\s+)?(?:them|these|those|\d+)|these|those|several|multiple|others?|duplicates?|(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[\w$.'’-]+\s+){0,2}(?:matches|matching|entries|records|items|budgets|expenses|incomes|events|tasks|notes|trackers|bills|habits|goals|results|payments|transactions|readings|logs|of\s+them))\b|\bthe\s+\S+\s+one\b/i;
+  /\b(?:both|all\s+(?:of\s+)?(?:them|these|those|\d+)|these|those|several|multiple|others?|duplicates?|(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[\w$.'’-]+\s+){0,2}(?:matches|matching|entries|records|items|budgets|expenses|incomes|events|tasks|notes|trackers|bills|habits|goals|results|payments|transactions|readings|logs|of\s+them))\b|\bthe\s+\S+\s+one\b|\b(?:another|this\s+one|that\s+one|also\s+one)\b/i;
 const MONEY_G = /\$\s?\d[\d,]*(?:\.\d+)?/g;
 const DATE_G = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b(?:today|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
 const distinct = (text: string, re: RegExp) => new Set((text.match(re) || []).map((x) => x.toLowerCase().replace(/\s+/g, " "))).size;
