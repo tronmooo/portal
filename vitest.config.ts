@@ -569,6 +569,7 @@ export default defineConfig({
       'tests/qa-2026-09-18-profiles.test.ts',
       // QA 2026-09-18: money — net worth change baseline, income MTD, paychecks, expenses, formatting.
       'tests/qa-2026-09-18-money-networth.test.ts',
+      'tests/net-worth-monthly-baseline.test.ts',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent
       // valuationMode always means auto; manual gathers nothing anywhere.
