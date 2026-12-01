@@ -9,14 +9,14 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 | | Total | No test at all | Not exercised on the deployed app |
 |---|---:|---:|---:|
-| API write routes | 226 | 0 | 61 |
+| API write routes | 228 | 0 | 63 |
 | API read routes | 124 | 0 | 42 |
-| Chat tools that write | 111 | 0 | 0 |
+| Chat tools that write | 112 | 1 | 1 |
 | Chat tools that read | 42 | 0 | 0 |
 
 Screens: 33 pages (52 routes). 1 are opened by no live browser check, 1 by none in a touch (phone) context.
 Write routes no screen calls: 59 (chat-only, script-only or dead).
-Test files read: 858. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 866. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -29,7 +29,7 @@ Test files read: 858. Test files no config runs: 2 (`tests/critical-flows.test.t
 | Liabilities | 21 | 0 | 1 | 6 | 16 | 0 |
 | Auto Pay | 2 | 0 | 0 | 0 | 0 | 0 |
 | Bills & obligations | 8 | 0 | 3 | 3 | 4 | 0 |
-| Finance | 31 | 0 | 8 | 21 | 23 | 0 |
+| Finance | 33 | 0 | 10 | 21 | 24 | 1 |
 | Tasks | 6 | 0 | 0 | 2 | 7 | 0 |
 | Calendar | 8 | 0 | 2 | 7 | 7 | 0 |
 | Habits | 7 | 0 | 1 | 2 | 6 | 0 |
@@ -123,7 +123,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/oauth/token` | **no** | 1 | **0** |
 | `GET /api/onboarding-status` | **no** | **0** | 2 |
 | `POST /api/onboarding/complete` | **no** | **0** | 3 |
-| `GET /api/preferences/:key` | yes | 13 | 8 |
+| `GET /api/preferences/:key` | yes | 14 | 8 |
 | `PUT /api/preferences/:key` | yes | 6 | 10 |
 | `GET /api/public/artifacts/:token` | yes | 1 | 1 |
 
@@ -157,7 +157,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/profiles/:id/photo` | yes | **0** | 1 |
 | `GET /api/profiles/:id/tree` | yes | 1 | 2 |
 | `POST /api/profiles/:id/unlink` | yes | 2 | 2 |
-| `GET /api/profiles/lite` | yes | 11 | 7 |
+| `GET /api/profiles/lite` | yes | 12 | 7 |
 | `GET /api/relationships/graph/:id` | yes | 1 | **0** |
 | `POST /api/relationships/move-liability` | **no** | 1 | **0** |
 
@@ -314,7 +314,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/budgets/copy` | yes | 1 | 2 |
 | `GET /api/cashflow` | yes | 3 | 2 |
 | `POST /api/cashflow` | yes | 1 | 1 |
-| `GET /api/expenses` | yes | 16 | 26 |
+| `GET /api/expenses` | yes | 17 | 26 |
 | `POST /api/expenses` | yes | 10 | 30 |
 | `DELETE /api/expenses/:id` | yes | 2 | 39 |
 | `GET /api/expenses/:id` | **no** | **0** | 3 |
@@ -350,6 +350,8 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/incomes` | yes | 5 | 8 |
 | `DELETE /api/incomes/:id` | yes | 1 | 8 |
 | `PATCH /api/incomes/:id` | yes | 3 | 3 |
+| `POST /api/incomes/:id/links` | yes | 1 | **0** |
+| `POST /api/incomes/:id/payments/:day` | yes | 2 | **0** |
 | `POST /api/incomes/:id/received` | **no** | 1 | **0** |
 | `POST /api/incomes/:id/status` | **no** | 1 | **0** |
 | `POST /api/incomes/:id/terms` | **no** | 1 | **0** |
@@ -366,6 +368,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `get_budget_summary` | read | 2 | 1 |
 | `log_expected_paycheck` | write | **0** | 1 |
 | `confirm_paycheck_received` | write | 3 | 2 |
+| `set_income_payment` | write | **0** | **0** |
 | `delete_paycheck` | write | **0** | 2 |
 | `get_cashflow` | read | **0** | 1 |
 | `create_expense` | write | 24 | 7 |
@@ -389,11 +392,11 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | API route | A screen calls it | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `GET /api/tasks` | yes | 38 | 24 |
+| `GET /api/tasks` | yes | 37 | 24 |
 | `POST /api/tasks` | yes | 12 | 32 |
 | `DELETE /api/tasks/:id` | yes | 4 | 38 |
 | `GET /api/tasks/:id` | yes | 6 | **0** |
-| `PATCH /api/tasks/:id` | yes | 7 | 9 |
+| `PATCH /api/tasks/:id` | yes | 6 | 9 |
 | `POST /api/tasks/:id/occurrence` | yes | 4 | 3 |
 | `PATCH /api/tasks/:id/restore` | yes | 1 | 3 |
 | `POST /api/tasks/:id/schedule` | yes | 2 | 3 |
@@ -403,7 +406,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `create_task` | write | 25 | 9 |
 | `restore_task` | write | 3 | 2 |
 | `complete_task` | write | 10 | 1 |
-| `delete_task` | write | 5 | 3 |
+| `delete_task` | write | 6 | 3 |
 | `update_task` | write | 3 | 4 |
 | `bulk_complete_tasks` | write | 2 | 1 |
 | `query_tasks` | read | 2 | 1 |
@@ -442,7 +445,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | API route | A screen calls it | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `GET /api/habits` | yes | 4 | 14 |
+| `GET /api/habits` | yes | 5 | 14 |
 | `POST /api/habits` | yes | 1 | 12 |
 | `DELETE /api/habits/:id` | yes | 2 | 13 |
 | `GET /api/habits/:id` | **no** | **0** | 1 |

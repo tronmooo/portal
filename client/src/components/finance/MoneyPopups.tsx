@@ -36,6 +36,8 @@ import {
 } from "lucide-react";
 import { toMonthlyAmount, canonicalIncomeFrequency, isReceivedPaycheck, paycheckReceivedDay, paycheckAmount } from "@shared/obligation-windows";
 import { formatLocalDate } from "@/lib/dates";
+import { incomeTotals, INCOME_STATUS_LABELS, type IncomePayment } from "@shared/income-ledger";
+import { IncomePaymentRow } from "@/components/finance/IncomePayments";
 import type { BillsTimeline } from "@shared/bills-timeline";
 import { BillsTimelineView } from "@/components/finance/BillsTimelineView";
 
@@ -61,8 +63,10 @@ const ROSE = "350 80% 58%", VIOLET = "262 80% 66%", INDIGO = "234 85% 68%";
 
 export function CashFlowWaterfallPopup({
   open, onOpenChange, monthLabel, cashIn: receivedIn, spendMtd, recurringOut, incomes, spendByCategory, debtPrincipalPaid = 0,
-  expectedIn = null,
+  expectedIn = null, ledger,
 }: {
+  /** The month's income payments (financeSnapshot.incomeLedger): Money in lists them. */
+  ledger?: IncomePayment[] | null;
   open: boolean; onOpenChange: (o: boolean) => void; monthLabel: string;
   /** Income RECEIVED this month to date. */
   cashIn: number; spendMtd: number;
@@ -175,6 +179,19 @@ export function CashFlowWaterfallPopup({
                 : `received · ${monthLabel} to date`}
               icon={ArrowDownToLine} hs="155 65%" i={0} />
             <div className="px-1">
+              {Array.isArray(ledger) && ledger.length > 0 ? (
+                <>
+                  <p className="micro-label text-muted-foreground mb-1.5">Payments · {monthLabel}</p>
+                  <ul className="space-y-1.5" data-testid="cashflow-income-payments">
+                    {ledger.filter((r) => r.status !== "skipped").map((r) => (
+                      <li key={r.key} className="flex items-baseline justify-between gap-2 text-xs">
+                        <span className="truncate">{r.sourceName}{r.day ? ` · ${r.day.slice(8, 10).replace(/^0/, "")}` : ""} <span className="text-muted-foreground">{INCOME_STATUS_LABELS[r.status].toLowerCase()}</span></span>
+                        <span className="tabular-nums font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">{formatMoneyRound(r.actual ?? r.expected ?? 0)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : <>
               <p className="micro-label text-muted-foreground mb-1.5">Sources · per month</p>
               {topIncomes.length === 0 ? <p className="text-[11px] text-muted-foreground">No income sources</p> : (
                 <ul className="space-y-1.5">
@@ -186,6 +203,7 @@ export function CashFlowWaterfallPopup({
                   ))}
                 </ul>
               )}
+              </>}
             </div>
           </div>
           <div className="min-w-0 space-y-2">
@@ -386,7 +404,11 @@ const STREAM_COLORS = ["155 65% 45%", "173 60% 44%", "199 89% 60%", "262 80% 66%
 
 export function IncomePopup({
   open, onOpenChange, incomes, paychecks = [], monthlyIncome, receivedIncome, ym, onDeleteIncome, onDeletePaycheck, onEditIncome,
+  ledger, onOpenSource,
 }: {
+  /** The month's payments (financeSnapshot.incomeLedger) — the rows the figure is the sum of. */
+  ledger?: IncomePayment[] | null;
+  onOpenSource?: (sourceId: string) => void;
   open: boolean; onOpenChange: (o: boolean) => void;
   incomes: any[];
   /** Expected paychecks — the received ones are part of this month's income. */
@@ -525,6 +547,20 @@ export function IncomePopup({
           ))}
         </div>
 
+        {/* Exactly the payments the figure above is made of (shared/income-ledger). */}
+        {Array.isArray(ledger) && (
+          <div className="bubble p-3" data-testid="income-ledger">
+            <div className="flex items-baseline justify-between mb-1">
+              <p className="micro-label text-muted-foreground">Payments this month ({ledger.length})</p>
+              <p className="text-[11px] text-muted-foreground tabular-nums">
+                ${fmt(incomeTotals(ledger).received)} received · ${fmt(incomeTotals(ledger).expected)} expected
+              </p>
+            </div>
+            {ledger.length === 0
+              ? <p className="text-xs text-muted-foreground py-2">No payments are due this month.</p>
+              : <ul className="divide-y divide-border/30">{ledger.map((r) => <IncomePaymentRow key={r.key} row={r} showSource actions={false} onOpenSource={onOpenSource} />)}</ul>}
+          </div>
+        )}
         {all.length === 0 ? (
           <p className="text-xs text-muted-foreground text-center py-6">No income this month — add a recurring or one-time income from the Finance tab.</p>
         ) : (

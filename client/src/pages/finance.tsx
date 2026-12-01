@@ -18,10 +18,11 @@ import { formatMoney, formatListDate } from "@/lib/format";
 import { parseHighlight, stripHighlight, HIGHLIGHT_MS } from "@shared/record-highlight";
 import { EmptyState } from "@/components/ui/empty-state";
 import { resolveAssetValue } from "@shared/asset-value";
-import { incomeStatus, annualSalaryOf } from "@shared/income-status";
+import { incomeStatus, annualSalaryOf, perPaymentAmount } from "@shared/income-status";
 import { monthCashFlow } from "@shared/month-cash-flow";
 import { incomeScheduleLabel, nextIncomePayDay } from "@shared/income-sources";
-import { toMonthlyAmount, sumMonthIncomeToDateNow, canonicalIncomeFrequency, latePaychecks, reconcileExpectedPaychecks, paycheckStatus } from "@shared/obligation-windows";
+import { toMonthlyAmount, canonicalIncomeFrequency, latePaychecks, reconcileExpectedPaychecks, paycheckStatus } from "@shared/obligation-windows";
+import { incomeExpectedNow } from "@shared/income-ledger";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { dateInputState, isCommittableDay, UNFINISHED_DATE_MESSAGE } from "@/lib/date-input";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -381,7 +382,7 @@ export default function FinancePage() {
   // Bug #5: both dialogs now carry profileId so users can re-assign income
   // ownership without delete + recreate (matches Edit Expense at line ~831).
   const [addIncomeOpen, setAddIncomeOpen] = useState(false);
-  const [newIncome, setNewIncome] = useState({ description: "", amount: "", category: "salary", frequency: "monthly", date: "", profileId: "" });
+  const [newIncome, setNewIncome] = useState({ description: "", amount: "", category: "salary", frequency: "monthly", date: "", profileId: "", basis: "payment", hours: "", variable: false, accountId: "", linkId: "" });
   const [editingIncome, setEditingIncome] = useState<any | null>(null);
   const [editIncomeForm, setEditIncomeForm] = useState({ description: "", amount: "", category: "salary", frequency: "monthly", date: "", profileId: "" });
   // P2 undo: hold the FULL income row (not just id/description/amount) so the
@@ -410,9 +411,29 @@ export default function FinancePage() {
   // Command-center drill-down popups (the SAME dashboard popups — reused).
   // Every Money KPI card now opens its OWN bespoke popup (2026-07 redesign) —
   // previously spend/income/bills/savings all funneled into "cashflow".
+  // `?open=income|cashflow|savings|…` opens that breakdown on arrival — the
+  // Executive Money card's figures go to the payments behind them (owner,
+  // 2026-12-01: "I should never have to guess where a financial number came
+  // from"). Opening writes nothing (Rule 3); the parameter is removed.
   const [financePopup, setFinancePopup] = useState<
     "networth" | "cashflow" | "budget" | "spend" | "income" | "bills" | "savings" | "overview" | null
-  >(null);
+  >(() => {
+    try {
+      const hash = window.location.hash || "";
+      const q = hash.includes("?") ? new URLSearchParams(hash.split("?")[1]) : null;
+      const want = q?.get("open");
+      return want && ["networth", "cashflow", "budget", "spend", "income", "bills", "savings", "overview"].includes(want) ? want as any : null;
+    } catch { return null; }
+  });
+  useEffect(() => {
+    const hash = window.location.hash || "";
+    if (!/[?&]open=/.test(hash)) return;
+    const [path, query] = hash.split("?");
+    const q = new URLSearchParams(query || "");
+    q.delete("open");
+    const rest = q.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${path}${rest ? `?${rest}` : ""}`);
+  }, []);
 
   // ── Cashflow entry state ─────────────────────────────────────────────────
   const [addCashflowOpen, setAddCashflowOpen] = useState(false);
@@ -709,7 +730,11 @@ export default function FinancePage() {
   });
 
   // RACE FIX: payload passed as variables — see addExpenseMutation comment.
-  type NewIncomeVars = { description: string; amount: number; category: string; frequency: string; date?: string; profileId?: string };
+  type NewIncomeVars = {
+    description: string; amount: number; category: string; frequency: string; date?: string; profileId?: string;
+    /** How the amount was stated: one payment, a yearly salary or an hourly rate (shared/income-status). */
+    basis?: "payment" | "year" | "hour"; hours?: number; variable?: boolean; accountId?: string; linkId?: string;
+  };
   const addIncomeMut = useMutation<{ description: string; amount: number }, Error, NewIncomeVars, { prev: [readonly unknown[], unknown][]; tempId: string }>({
     mutationFn: async (vars) => {
       const amt = vars.amount;
@@ -728,6 +753,16 @@ export default function FinancePage() {
         date: vars.date || new Date().toLocaleDateString('en-CA', { timeZone: BROWSER_TIMEZONE }),
         tags: [],
         ...(chosenProfileId ? { linkedProfiles: [chosenProfileId] } : {}),
+        // The server cuts a yearly salary or an hourly rate into one payment
+        // from the schedule and keeps the statement (POST /api/incomes terms).
+        ...(vars.basis === "year" || vars.basis === "hour" || vars.variable
+          ? { terms: {
+              ...(vars.basis === "year" ? { annual: amt } : {}),
+              ...(vars.basis === "hour" ? { hourlyRate: amt, hoursPerWeek: vars.hours } : {}),
+              ...(vars.variable ? { variable: true } : {}),
+            } }
+          : {}),
+        ...(vars.accountId || vars.linkId ? { links: { accountId: vars.accountId || null, linkIds: vars.linkId ? [vars.linkId] : [] } } : {}),
       });
       return { description: desc, amount: amt };
     },
@@ -742,7 +777,10 @@ export default function FinancePage() {
       const temp: any = {
         id: tempId,
         description: desc,
-        amount: amt,
+        // One payment, as the server will store it (perPaymentAmount).
+        amount: vars.basis === "year" ? (perPaymentAmount(vars.frequency, { annual: amt }) ?? amt)
+          : vars.basis === "hour" ? (perPaymentAmount(vars.frequency, { hourlyRate: amt, hoursPerWeek: vars.hours }) ?? amt)
+          : amt,
         category: vars.category,
         frequency: vars.frequency,
         date: vars.date || new Date().toLocaleDateString('en-CA', { timeZone: BROWSER_TIMEZONE }),
@@ -1373,7 +1411,7 @@ export default function FinancePage() {
         // aside, never as the headline.
         const monthlyIncome = snap.monthlyIncome != null
           ? Number(snap.monthlyIncome) || 0
-          : sumMonthIncomeToDateNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
+          : incomeExpectedNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
         const projectedIncome = snap.projectedIncome != null ? Number(snap.projectedIncome) || 0 : null;
         // The one-off part of this month's income, so the card can say what
         // the figure is made of (the snapshot's recurringIncome includes it).
@@ -1488,7 +1526,7 @@ export default function FinancePage() {
         const snap = enhanced?.financeSnapshot || {};
         const monthlyIncome = snap.monthlyIncome != null
           ? Number(snap.monthlyIncome) || 0
-          : sumMonthIncomeToDateNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
+          : incomeExpectedNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
         const spendMtd = Number(snap.totalMonthlySpend || 0);
         // The popups plot the same OUT the cards do — bills still owed, not the
         // monthly-equivalent of bills already paid (see the Money overview).
@@ -1511,6 +1549,7 @@ export default function FinancePage() {
             <CashFlowWaterfallPopup open={financePopup === "cashflow"} onOpenChange={closer}
               monthLabel={monthLabel} cashIn={monthlyIncome} spendMtd={spendMtd} recurringOut={recurringOut}
               expectedIn={cfP.expectedIn}
+              ledger={Array.isArray((snap as any).incomeLedger) ? (snap as any).incomeLedger : null}
               debtPrincipalPaid={Number((snap as any).debtPrincipalPaidThisMonth) || 0}
               incomes={incomes || []} spendByCategory={spendByCat} />
             <SpendPopup open={financePopup === "spend"} onOpenChange={closer}
@@ -1519,6 +1558,8 @@ export default function FinancePage() {
               spendByCategory={spendByCat} monthExpenses={monthExpenses} />
             <IncomePopup open={financePopup === "income"} onOpenChange={closer}
               incomes={incomes || []} paychecks={paychecks || []} monthlyIncome={cfP.expectedIn} receivedIncome={cfP.receivedIn} ym={ymNow}
+              ledger={Array.isArray((snap as any).incomeLedger) ? (snap as any).incomeLedger : null}
+              onOpenSource={(sid) => { setFinancePopup(null); navigate(`/finance/income/${sid}`); }}
               onEditIncome={(inc) => { setFinancePopup(null); setEditingIncome(inc); }}
               onDeleteIncome={(inc) => { setFinancePopup(null); setIncomeToDelete(inc); }}
               onDeletePaycheck={(pc) => { setFinancePopup(null); setPaycheckToDelete(pc); }} />
@@ -2226,7 +2267,7 @@ export default function FinancePage() {
       </div>
 
       {/* Add Income Dialog */}
-      <Dialog open={addIncomeOpen} onOpenChange={(open) => { if (!open) setNewIncome({ description: "", amount: "", category: "salary", frequency: "monthly", date: "", profileId: "" }); setAddIncomeOpen(open); }}>
+      <Dialog open={addIncomeOpen} onOpenChange={(open) => { if (!open) setNewIncome({ description: "", amount: "", category: "salary", frequency: "monthly", date: "", profileId: "", basis: "payment", hours: "", variable: false, accountId: "", linkId: "" }); setAddIncomeOpen(open); }}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle>Add Income</DialogTitle>
@@ -2240,7 +2281,7 @@ export default function FinancePage() {
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label className="text-xs">Amount ($) <span className="text-destructive">*</span></Label>
+                <Label className="text-xs">{newIncome.basis === "year" ? "Salary per year ($)" : newIncome.basis === "hour" ? "Rate per hour ($)" : "Amount per payment ($)"} <span className="text-destructive">*</span></Label>
                 <Input type="number" inputMode="decimal" step="0.01" min="0" max="999999999" placeholder="0.00"
                   value={newIncome.amount}
                   onChange={e => setNewIncome(p => ({ ...p, amount: e.target.value }))}
@@ -2275,11 +2316,63 @@ export default function FinancePage() {
                   <SelectTrigger data-testid="select-income-frequency"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="one_time">One-time</SelectItem>
+                    <SelectItem value="daily">Daily</SelectItem>
                     <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="biweekly">Biweekly</SelectItem>
+                    <SelectItem value="biweekly">Every 2 weeks</SelectItem>
+                    <SelectItem value="semimonthly">Twice a month</SelectItem>
                     <SelectItem value="monthly">Monthly</SelectItem>
                     <SelectItem value="quarterly">Quarterly</SelectItem>
                     <SelectItem value="yearly">Yearly</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            {/* How the amount is stated, whether it varies, where it lands and
+                what it comes from (owner, 2026-12-01: "Allow me to add income
+                manually"). The same terms and links the source's page edits. */}
+            <div className="space-y-1">
+              <Label className="text-xs">The amount above is</Label>
+              <div className="grid grid-cols-3 gap-1" data-testid="income-basis">
+                {([["payment", "Per payment"], ["year", "Per year"], ["hour", "Per hour"]] as const).map(([k, l]) => (
+                  <Button key={k} type="button" size="sm" variant={newIncome.basis === k ? "default" : "outline"} className="h-7 text-xs"
+                    onClick={() => setNewIncome(p => ({ ...p, basis: k, ...(k !== "payment" && p.frequency === "one_time" ? { frequency: k === "hour" ? "weekly" : "biweekly" } : {}) }))}
+                    data-testid={`income-basis-${k}`}>{l}</Button>
+                ))}
+              </div>
+              {newIncome.basis === "hour" && (
+                <Input inputMode="decimal" placeholder="Hours per week" value={newIncome.hours}
+                  onChange={e => setNewIncome(p => ({ ...p, hours: e.target.value }))} data-testid="input-income-hours" />
+              )}
+              {newIncome.basis !== "payment" && (
+                <p className="text-[11px] text-muted-foreground">Each payment is worked out from the schedule (e.g. $85,000 a year paid every 2 weeks = $3,269.23).</p>
+              )}
+              <label className="flex items-center gap-2 text-xs pt-1">
+                <input type="checkbox" checked={newIncome.variable} onChange={e => setNewIncome(p => ({ ...p, variable: e.target.checked }))} data-testid="input-income-variable" />
+                The amount varies (it is an estimate)
+              </label>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-xs">Paid into</Label>
+                <Select value={newIncome.accountId || "none"} onValueChange={v => setNewIncome(p => ({ ...p, accountId: v === "none" ? "" : v }))}>
+                  <SelectTrigger data-testid="select-income-account"><SelectValue placeholder="No account" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No account</SelectItem>
+                    {(profiles || []).filter((p: any) => p.type === "account").map((p: any) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs">Comes from</Label>
+                <Select value={newIncome.linkId || "none"} onValueChange={v => setNewIncome(p => ({ ...p, linkId: v === "none" ? "" : v }))}>
+                  <SelectTrigger data-testid="select-income-link"><SelectValue placeholder="Nothing linked" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Nothing linked</SelectItem>
+                    {(profiles || []).filter((p: any) => !["account", "self", "person", "pet"].includes(p.type)).map((p: any) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -2310,11 +2403,19 @@ export default function FinancePage() {
                   frequency: newIncome.frequency,
                   date: newIncome.date || undefined,
                   profileId: newIncome.profileId || undefined,
+                  basis: newIncome.basis as "payment" | "year" | "hour",
+                  hours: newIncome.basis === "hour" ? parseFloat(newIncome.hours) : undefined,
+                  variable: newIncome.variable,
+                  accountId: newIncome.accountId || undefined,
+                  linkId: newIncome.linkId || undefined,
                 });
                 setAddIncomeOpen(false);
-                setNewIncome({ description: "", amount: "", category: "salary", frequency: "monthly", date: "", profileId: "" });
+                setNewIncome({ description: "", amount: "", category: "salary", frequency: "monthly", date: "", profileId: "", basis: "payment", hours: "", variable: false, accountId: "", linkId: "" });
               }}
-              disabled={!newIncome.description.trim() || !newIncome.amount || parseFloat(newIncome.amount) <= 0 || addIncomeMut.isPending}
+              disabled={!newIncome.description.trim() || !newIncome.amount || parseFloat(newIncome.amount) <= 0
+                || (newIncome.basis === "hour" && !(parseFloat(newIncome.hours) > 0))
+                || (newIncome.basis !== "payment" && newIncome.frequency === "one_time")
+                || addIncomeMut.isPending}
               data-testid="button-save-income"
             >
               {addIncomeMut.isPending ? "Saving..." : "Add Income"}

@@ -138,6 +138,11 @@ export function useCalendarOccurrences(
     queryKey: [...scopedKey("/api/incomes", mode, kIds)],
     queryFn: () => get(withFullLimit(`/api/incomes${profileParam}`)),
   });
+  // Paychecks mark which income pay days arrived (and for how much).
+  const paychecks = useQuery<any[]>({
+    queryKey: [...scopedKey("/api/paychecks", mode, kIds)],
+    queryFn: () => get(`/api/paychecks${profileParam}`),
+  });
 
   // Stable empty fallbacks: a fresh [] per render defeated every useMemo
   // downstream (allSeries, scopedSeries, ...) and regenerated years of
@@ -161,10 +166,11 @@ export function useCalendarOccurrences(
         tasks: Array.isArray(tasks.data) ? tasks.data : [],
         documents: Array.isArray(documents.data) ? documents.data : [],
         incomes: Array.isArray(incomes.data) ? incomes.data : [],
+        paychecks: Array.isArray(paychecks.data) ? paychecks.data : [],
         lifecycles: Array.isArray(lifecycles.data?.rows) ? lifecycles.data!.rows : [],
         today: todayISO,
       }),
-    [profileList, eventList, obligations.data, tasks.data, documents.data, incomes.data, lifecycles.data, todayISO],
+    [profileList, eventList, obligations.data, tasks.data, documents.data, incomes.data, paychecks.data, lifecycles.data, todayISO],
   );
 
   // Self ids drive the soft-orphan rule: an unassigned record belongs to the

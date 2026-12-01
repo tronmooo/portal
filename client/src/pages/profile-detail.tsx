@@ -1,4 +1,5 @@
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
+import { AssetIncomeSection } from "@/components/asset/AssetIncomeSection";
 import { linkableTrackers } from "@/lib/linkable-trackers";
 import { leaveDeletedRecord } from "@/lib/leave-deleted";
 import { DetailValueCells } from "@/components/details/DetailValueCells";
@@ -13872,6 +13873,11 @@ export default function ProfileDetailPage() {
                     mode="financials"
                   />
                   <RebuildFinancials profile={profile as any} treeData={pageTreeData as any} />
+                  {/* Income the asset brings in, and its net after its costs
+                      (owner, 2026-12-01; shared/income-ledger). */}
+                  {["asset","vehicle","property","investment","business"].includes(profile.type) && (
+                    <AssetIncomeSection assetId={profile.id} assetName={profile.name} expenses={profile.relatedExpenses || []} />
+                  )}
                   {/* Liabilities also surface on Financials — they're a core
                       component of the rollup. Same component as Contained so the
                       user can link/unlink from either tab. */}

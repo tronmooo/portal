@@ -106,7 +106,10 @@ describe("chat: income sources", () => {
     await executeTool("log_income", { source: "Acme Corp", annualAmount: 85000, frequency: "biweekly", date: "2026-11-06" }, "u1");
     const r = await executeTool("confirm_paycheck_received", {}, "u1");
     expect(r.error).toBeUndefined();
-    expect(r.saved).toMatchObject({ source: "Acme Corp", amount: 3269.23, day: "2026-12-01" });
+    // Arrived today; it confirms the pay day still due (Nov 20, two weeks
+    // after Nov 6) rather than inventing a payment for today (owner,
+    // 2026-12-01: payments are matched to their scheduled dates).
+    expect(r.saved).toMatchObject({ source: "Acme Corp", amount: 3269.23, day: "2026-12-01", forPayDay: "2026-11-20" });
     const again = await executeTool("confirm_paycheck_received", {}, "u1");
     expect(again.already).toBe(true);
     expect(h.db.paychecks).toHaveLength(1);

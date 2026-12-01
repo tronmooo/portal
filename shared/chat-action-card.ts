@@ -30,6 +30,7 @@ const LABEL_OVERRIDES: Record<string, string> = {
   copy_budgets_previous_month: "Copy last month's budgets",
   log_expected_paycheck: "Expected paycheck",
   confirm_paycheck_received: "Paycheck received",
+  set_income_payment: "Income payment",
   convert_expense_to_asset: "Convert expense to asset",
   toggle_artifact_item: "Check off item",
   repair_relations: "Repair links",

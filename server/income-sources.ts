@@ -10,11 +10,16 @@ import {
 } from "@shared/obligation-windows";
 import {
   INCOME_KINDS,
+  incomeStatus,
+  isVariableIncome,
   perPaymentAmount,
+  skippedIncomeDays,
+  withIncomeLinks,
   withIncomeTerms,
+  withSkippedDay,
   type IncomeKind,
 } from "@shared/income-status";
-import { paychecksForSource } from "@shared/income-sources";
+import { incomeLedgerForMonth, paycheckBelongsTo } from "@shared/income-ledger";
 import { writeFromStoredRow } from "./stored-row-write";
 
 type IncomeStorage = {
@@ -138,28 +143,184 @@ export async function setIncomeTerms(storage: IncomeStorage, id: string, input: 
 }
 
 /**
- * "I received my paycheck": a confirmed paycheck under the source's name, so
- * the source's page lists it as Received and every income total counts it
- * once (`sumMonthIncomeToDate` folds a confirmed paycheck into the pay day it
- * covers). A second report for the same pay day and amount answers the one
- * already on file (`already: true`) — the same deposit is not booked twice.
+ * Which pay day "I received my paycheck" means when no day was named: the
+ * most recent one that is due and not yet received (overdue, or today), else
+ * the next one within three days, else today (money that came with no
+ * schedule).
+ */
+function payDayToConfirm(income: Income, paychecks: any[], today: string): string {
+  const ym = today.slice(0, 7);
+  const prev = (() => { const d = new Date(`${ym}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
+  const rows = [...incomeLedgerForMonth([income as any], paychecks, prev, today), ...incomeLedgerForMonth([income as any], paychecks, ym, today)]
+    .filter((r) => r.sourceId === income.id && r.kind === "scheduled" && r.day);
+  const due = rows.filter((r) => r.status === "overdue" || (r.status === "expected" && r.day === today));
+  if (due.length) return due[due.length - 1].day!;
+  const soon = rows.find((r) => r.status === "expected" && r.day! > today && daysBetween(today, r.day!) <= 3);
+  return soon?.day ?? today;
+}
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
+/**
+ * A payment from this source arrived. It CONFIRMS the pay day it covers — a
+ * paycheck under the source (`notes: income:<id>`), received on the day it
+ * landed — so the source's page lists that day as Received and every income
+ * total counts it once (shared/income-ledger matches it to the pay day). The
+ * same pay day reported again with the same amount answers the one on file
+ * (`already`); with another amount it is an EDIT of that payment (`edited`),
+ * never a second one. An expected paycheck someone typed for that day is the
+ * one confirmed. A skipped day that turns out to have been paid is unskipped.
  */
 export async function recordIncomeReceived(
   storage: IncomeStorage,
   id: string,
-  input: { day?: unknown; amount?: unknown },
+  input: { day?: unknown; amount?: unknown; receivedDay?: unknown; note?: string },
   today: string,
-): Promise<OpResult<{ paycheck: any; already: boolean; income: Income }>> {
+): Promise<OpResult<{ paycheck: any; already: boolean; edited?: boolean; day: string; income: Income }>> {
   const income = await readIncome(storage, id);
   if (!income) return { ok: false, status: 404, error: "Income source not found" };
-  const day = input.day == null || input.day === "" ? today : String(input.day);
+  const paychecks = await storage.getPaychecks();
+  const day = input.day == null || input.day === "" ? payDayToConfirm(income, paychecks, today) : String(input.day);
   if (!DAY.test(day)) return { ok: false, status: 400, error: "day must be YYYY-MM-DD" };
+  const got = input.receivedDay == null || input.receivedDay === "" ? (day <= today ? day : today) : String(input.receivedDay);
+  if (!DAY.test(got)) return { ok: false, status: 400, error: "receivedDay must be YYYY-MM-DD" };
   const amount = input.amount == null || input.amount === "" ? Number(income.amount) : Number(input.amount);
   if (!Number.isFinite(amount) || amount <= 0) return { ok: false, status: 400, error: "amount must be a positive number" };
-  const existing = paychecksForSource(income, await storage.getPaychecks())
-    .find((p) => String(p.expected_date || "").slice(0, 10) === day && Math.abs(Number(p.actual_amount ?? p.amount) - amount) < 0.005);
-  if (existing) return { ok: true, row: { paycheck: existing, already: true, income } };
-  const created = await storage.createPaycheck({ source: income.description, amount, expected_date: day, notes: `income:${income.id}` });
-  const confirmed = await storage.confirmPaycheck(created.id, amount, day);
-  return { ok: true, row: { paycheck: confirmed, already: false, income } };
+  const forDay = paychecks.filter((p) => paycheckBelongsTo(p, income) && String(p.expected_date || "").slice(0, 10) === day);
+  const confirmed = forDay.find((p) => p.confirmed === true);
+  if (skippedIncomeDays(income).has(day)) await setIncomePaymentMark(storage, id, day, false);
+  if (confirmed) {
+    const same = Math.abs(Number(confirmed.actual_amount ?? confirmed.amount) - amount) < 0.005;
+    if (same && String(confirmed.received_date || "").slice(0, 10) === got) return { ok: true, row: { paycheck: confirmed, already: true, day, income } };
+    const edited = await storage.confirmPaycheck(confirmed.id, amount, got);
+    return { ok: true, row: { paycheck: edited, already: false, edited: true, day, income } };
+  }
+  const waiting = forDay.find((p) => p.confirmed !== true);
+  const row = waiting ?? await storage.createPaycheck({ source: income.description, amount: Number(income.amount) || amount, expected_date: day, notes: [`income:${income.id}`, input.note].filter(Boolean).join(" ") });
+  const done = await storage.confirmPaycheck(row.id, amount, got);
+  return { ok: true, row: { paycheck: done, already: false, day, income } };
+}
+
+/** Skip one pay day (or take the skip back). The source is not touched. */
+async function setIncomePaymentMark(storage: IncomeStorage, id: string, day: string, skipped: boolean): Promise<OpResult<Income>> {
+  return writeFromStoredRow<Income, Partial<Income>>({
+    read: () => readIncome(storage, id),
+    compute: (row) => ({ patch: { tags: withSkippedDay(row.tags, day, skipped) } }),
+    write: (patch) => storage.updateIncome(id, { tags: patch.tags }),
+  });
+}
+
+/**
+ * One payment's own action, never the source's schedule (owner, 2026-12-01:
+ * "record, edit, skip, or confirm individual payments without modifying the
+ * entire recurring income source"):
+ *   received  — confirm / record / edit it (amount, the day it arrived)
+ *   skip      — that pay day will not come (nothing is counted for it)
+ *   unskip    — it will after all
+ *   reopen    — take a confirmation back (the paycheck that confirmed it is removed)
+ */
+export async function setIncomePayment(
+  storage: IncomeStorage & { deletePaycheck(id: string): Promise<boolean> },
+  id: string,
+  day: string,
+  input: { action?: unknown; amount?: unknown; receivedDay?: unknown },
+  today: string,
+): Promise<OpResult<any>> {
+  if (!DAY.test(day)) return { ok: false, status: 400, error: "day must be YYYY-MM-DD" };
+  const action = String(input.action || "");
+  if (action === "received") return recordIncomeReceived(storage, id, { day, amount: input.amount, receivedDay: input.receivedDay }, today);
+  const income = await readIncome(storage, id);
+  if (!income) return { ok: false, status: 404, error: "Income source not found" };
+  const confirmed = (await storage.getPaychecks()).filter((p) => p.confirmed === true && paycheckBelongsTo(p, income) && String(p.expected_date || "").slice(0, 10) === day);
+  if (action === "skip") {
+    if (confirmed.length) return { ok: false, status: 409, error: "That payment was received. Reopen it first if it did not come." };
+    return setIncomePaymentMark(storage, id, day, true);
+  }
+  if (action === "unskip") return setIncomePaymentMark(storage, id, day, false);
+  if (action === "reopen") {
+    if (!confirmed.length) return { ok: false, status: 404, error: "No received payment on that day to reopen." };
+    for (const p of confirmed) await storage.deletePaycheck(p.id);
+    return { ok: true, row: { reopened: confirmed.length, day } };
+  }
+  return { ok: false, status: 400, error: 'action must be "received", "skip", "unskip" or "reopen"' };
+}
+
+/** Where the pay lands, and the assets / employers / businesses it comes from. */
+export async function setIncomeLinks(
+  storage: IncomeStorage & { getProfiles(): Promise<any[]> },
+  id: string,
+  input: { accountId?: unknown; linkIds?: unknown },
+): Promise<OpResult<Income>> {
+  const profiles = await storage.getProfiles();
+  const known = new Set(profiles.map((p: any) => p.id));
+  let accountId: string | null | undefined;
+  if (input.accountId !== undefined) {
+    if (input.accountId === null || input.accountId === "") accountId = null;
+    else {
+      const acct = profiles.find((p: any) => p.id === String(input.accountId));
+      if (!acct || acct.type !== "account") return { ok: false, status: 400, error: "accountId must be one of your accounts" };
+      accountId = acct.id;
+    }
+  }
+  let linkIds: string[] | undefined;
+  if (input.linkIds !== undefined) {
+    if (!Array.isArray(input.linkIds)) return { ok: false, status: 400, error: "linkIds must be a list" };
+    linkIds = input.linkIds.map(String);
+    const missing = linkIds.filter((l) => !known.has(l));
+    if (missing.length) return { ok: false, status: 400, error: "linkIds must name your own records" };
+  }
+  return writeFromStoredRow<Income, Partial<Income>>({
+    read: () => readIncome(storage, id),
+    compute: (row) => ({ patch: { tags: withIncomeLinks(row.tags, { accountId, linkIds }) } }),
+    write: (patch) => storage.updateIncome(id, { tags: patch.tags }),
+  });
+}
+
+/**
+ * A bank deposit being imported: is it a payment of a source already on the
+ * books? It is when ONE active recurring source's name is in the deposit's
+ * description (or the other way round), and one of its pay days within five
+ * days of the deposit is not yet received or skipped, for an amount within
+ * 15% of what was due (any amount for a variable source). Then that pay day
+ * is CONFIRMED at the bank's amount and no new income is written (owner,
+ * 2026-12-01: "Prevent duplicate income when a scheduled payment is
+ * confirmed, manually recorded, or imported through a bank transaction").
+ */
+export async function matchIncomeDeposit(
+  storage: IncomeStorage,
+  txn: { id: string; amount: number; date: string; description: string },
+  today: string,
+): Promise<{ matched: boolean; sourceName?: string; day?: string }> {
+  const desc = String(txn.description || "").toLowerCase();
+  if (!desc || !(txn.amount > 0) || !DAY.test(txn.date)) return { matched: false };
+  const incomes = (await storage.getIncomes()).filter((i) => canonicalIncomeFrequency(i.frequency) !== "once" && incomeStatus(i, txn.date) === "active");
+  const named = incomes.filter((i) => {
+    const n = String(i.description || "").toLowerCase().trim();
+    if (n.length < 3) return false;
+    if (desc.includes(n) || n.includes(desc)) return true;
+    const word = n.split(/\s+/)[0];
+    return word.length >= 4 && desc.includes(word);
+  });
+  if (named.length !== 1) return { matched: false };
+  const income = named[0];
+  const paychecks = await storage.getPaychecks();
+  // Already this deposit (the same import uid): nothing new.
+  if (paychecks.some((p) => String(p.notes || "").includes(`import-uid:${txn.id}`))) return { matched: true, sourceName: income.description };
+  const months = [txn.date.slice(0, 7), shiftYm(txn.date.slice(0, 7), -1), shiftYm(txn.date.slice(0, 7), 1)];
+  const rows = months.flatMap((ym) => incomeLedgerForMonth([income as any], paychecks, ym, today))
+    .filter((r) => r.kind === "scheduled" && r.day && (r.status === "overdue" || r.status === "expected") && Math.abs(daysBetween(txn.date, r.day)) <= 5);
+  const due = Number(income.amount) || 0;
+  const fits = rows.filter((r) => isVariableIncome(income) || (due > 0 && Math.abs(txn.amount - due) <= due * 0.15));
+  if (!fits.length) return { matched: false };
+  fits.sort((a, b) => Math.abs(daysBetween(txn.date, a.day!)) - Math.abs(daysBetween(txn.date, b.day!)));
+  const r = await recordIncomeReceived(storage, income.id, { day: fits[0].day, amount: txn.amount, receivedDay: txn.date, note: `import-uid:${txn.id}` }, today);
+  return r.ok ? { matched: true, sourceName: income.description, day: fits[0].day! } : { matched: false };
+}
+
+function shiftYm(ym: string, n: number): string {
+  const d = new Date(`${ym}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 7);
 }

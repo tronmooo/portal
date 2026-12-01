@@ -15,6 +15,8 @@
 //
 // Pure, dependency-free. Pinned by tests/calendar-adapters.test.ts.
 
+import { incomeStopDay, skippedIncomeDays } from "./income-status";
+import { paycheckBelongsTo } from "./income-ledger";
 import {
   type CalendarSeries,
   type OccurrenceKind,
@@ -769,11 +771,27 @@ export function seriesFromTasks(tasks: readonly any[]): CalendarSeries[] {
  * cash-flow identity space that is about money going OUT, and a paycheck
  * landing in it would be netted against a bill of the same size.
  */
-export function seriesFromIncomes(incomes: readonly any[]): CalendarSeries[] {
+export function seriesFromIncomes(incomes: readonly any[], paychecks: readonly any[] = []): CalendarSeries[] {
   const out: CalendarSeries[] = [];
   for (const i of incomes || []) {
     if (!i?.id || i.deletedAt) continue;
     if (!isISO(i.date)) continue;
+    // The payments ledger's own marks (shared/income-ledger): a skipped pay
+    // day is skipped, a confirmed one is done at the amount that arrived, and
+    // a paused or ended source draws nothing past its stop.
+    const stop = incomeStopDay(i);
+    const lastPaying = stop ? (() => { const d = new Date(`${stop}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })() : undefined;
+    const mine = (paychecks || []).filter((p: any) => p && p.confirmed === true && paycheckBelongsTo(p, i));
+    const completedDates: string[] = [];
+    const amountByDate: Record<string, number> = {};
+    for (const p of mine) {
+      const d = clip(p.expected_date ?? p.expectedDate);
+      if (!isISO(d)) continue;
+      completedDates.push(d);
+      const got = Number(p.actual_amount ?? p.actualAmount ?? p.amount);
+      if (Number.isFinite(got)) amountByDate[d] = got;
+    }
+    const skipped = Array.from(skippedIncomeDays(i));
     const profileId = Array.isArray(i.linkedProfiles) ? i.linkedProfiles[0] : undefined;
     out.push({
       id: `income:${i.id}`,
@@ -794,6 +812,10 @@ export function seriesFromIncomes(incomes: readonly any[]): CalendarSeries[] {
       // A numeric string (an import, a DB numeric column) is still an amount;
       // dropping it left the calendar detail for a $105,000/yr salary blank.
       amount: i.amount !== null && i.amount !== "" && Number.isFinite(Number(i.amount)) ? Number(i.amount) : undefined,
+      ...(lastPaying ? { recurrenceEnd: lastPaying } : {}),
+      ...(completedDates.length ? { completedDates } : {}),
+      ...(skipped.length ? { skippedDates: skipped } : {}),
+      ...(Object.keys(amountByDate).length ? { amountByDate } : {}),
     });
   }
   return out;
@@ -840,6 +862,8 @@ export interface CalendarInputs {
   tasks?: readonly any[];
   documents?: readonly any[];
   incomes?: readonly any[];
+  /** Paychecks: an income pay day confirmed or skipped shows as such (shared/income-ledger). */
+  paychecks?: readonly any[];
   /** GET /api/assets/lifecycle rows, with today's date (YYYY-MM-DD). */
   lifecycles?: readonly any[];
   today?: string;
@@ -881,7 +905,7 @@ export function seriesFromAll(input: CalendarInputs): CalendarSeries[] {
     ...seriesFromEvents(input.events || [], { knownBirthdayProfiles, knownAnniversaryProfiles, ruledDocumentDates, ruledProfileDates }),
     ...seriesFromObligations(input.obligations || []),
     ...seriesFromTasks(input.tasks || []),
-    ...seriesFromIncomes(input.incomes || []),
+    ...seriesFromIncomes(input.incomes || [], input.paychecks || []),
     ...(input.lifecycles?.length ? seriesFromLifecycles(input.lifecycles as any[], input.today || new Date().toISOString().slice(0, 10)) : []),
   ];
 }

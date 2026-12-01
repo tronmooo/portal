@@ -313,6 +313,11 @@ export function makeFakeStorage(db: FakeDb) {
       Object.assign(row, { confirmed: true, received_date: receivedDate || new Date().toISOString().slice(0, 10) }, actual != null ? { actual_amount: actual } : {});
       return { ...row };
     },
+    deletePaycheck: async (rid: string) => {
+      const n = (db.paychecks ||= []).length;
+      db.paychecks = db.paychecks.filter(p => p.id !== rid);
+      return db.paychecks.length < n;
+    },
 
     getObligations: async () => db.obligations,
     getObligation: async (rid: string) => db.obligations.find(o => o.id === rid),

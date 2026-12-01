@@ -354,9 +354,10 @@ import { entryCardValues } from "@shared/entry-card-values";
 import { classifyFitnessActivity, isCalorieBearingActivity, calorieContextForOwner } from "@shared/fitness-metrics";
 import { isInScope, ownerCandidatesForProfile, selfIdsFrom } from "@shared/scope";
 import { toMonthlyAmount, monthlyObligationsTotal, sumMonthlyIncomeNow, findDuplicatePaycheck, canonicalIncomeFrequency } from "@shared/obligation-windows";
-import { perPaymentAmount, withIncomeTerms, incomeStatus, INCOME_KINDS } from "@shared/income-status";
+import { perPaymentAmount, withIncomeTerms, incomeStatus, incomeLinkIds, INCOME_KINDS } from "@shared/income-status";
 import { buildIncomeSourceView } from "@shared/income-sources";
-import { setIncomeStatus, setIncomeTerms, recordIncomeReceived } from "./income-sources";
+import { monthIncome, incomeLedgerForMonth, paycheckBelongsTo } from "@shared/income-ledger";
+import { setIncomeStatus, setIncomeTerms, recordIncomeReceived, setIncomePayment, setIncomeLinks } from "./income-sources";
 import { guessExpenseCategory } from "@shared/expense-category-guess";
 import { DEFAULT_TIMEZONE, getUserCurrentMonth, todayAtTimeISO, addZonedDays, getZonedParts, zonedTimeToUTC, parseUserDateTime, normalizeClockTime, toLocalDateStr, toLocalTimeStr, getUserToday, addDays } from "@shared/timezone";
 import { routineCompletionSummary, routineCompletionMessage, occurrenceDateOf, ROUTINE_JUST_COMPLETED } from "@shared/routine-completion";
@@ -4526,6 +4527,21 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
     }
   },
   {
+    name: "set_income_payment",
+    description: "Act on ONE payment of an income source, never its schedule: 'skip this month's rent from the tenant' (action:'skip'), 'my paycheck on the 15th didn't come' (action:'reopen' when it was marked received, else 'skip'), 'the Acme paycheck on Nov 14 was actually $3,100' (action:'received', amount:3100), 'I got the freelance payment for the 1st on the 3rd' (action:'received', receivedDay). To record today's paycheck with no day named, use confirm_paycheck_received. Never change the source's amount (update_income) to record one payment.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        source: { type: "string", description: "The income source (partial name match)." },
+        day: { type: "string", description: "The pay day (YYYY-MM-DD) the payment was scheduled for." },
+        action: { type: "string", enum: ["received", "skip", "unskip", "reopen"], description: "received = confirm / record / correct it; skip = it will not come; unskip = it will after all; reopen = take a confirmation back." },
+        amount: { type: "number", description: "With received: what actually arrived (default: the amount due)." },
+        receivedDay: { type: "string", description: "With received: the day it arrived (YYYY-MM-DD), when not the pay day." },
+      },
+      required: ["source", "day", "action"],
+    },
+  },
+  {
     name: "delete_paycheck",
     description: "Delete an expected paycheck entry. Find it by source (partial match) and optionally its expected date. Use for 'delete the Acme paycheck', 'remove that expected paycheck on the 15th'. Do NOT use for income entries (delete_income).",
     input_schema: {
@@ -6011,6 +6027,8 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
         hourlyRate: { type: "number", description: "Hourly pay ('$25 an hour'). Needs hoursPerWeek." },
         hoursPerWeek: { type: "number", description: "Hours worked per week, with hourlyRate." },
         variable: { type: "boolean", description: "true when the amount varies and is an estimate ('around $200 a day, but it varies', gig / delivery / tips)." },
+        linkTo: { type: "array", items: { type: "string" }, description: "Names of EXISTING assets, businesses or employers this income comes from: 'I use my Honda CR-V for deliveries' → ['Honda CR-V']; 'my rental property generates $2,500 a month' → ['Rental Property']. Never invent one; a name that is not on file is reported back, not created." },
+        paidInto: { type: "string", description: "The EXISTING account the pay lands in ('paid into my Chase checking' → 'Chase checking')." },
         kind: { type: "string", enum: ["salary", "hourly", "variable", "gig", "self-employment", "rental", "investment", "pension", "one-time", "other"], description: "What sort of income it is." },
         source: { type: "string", description: "Income source (employer, client, freelance, etc.)" },
         date: { type: "string", description: "Date received, or the first/next payment date for recurring income (YYYY-MM-DD). Defaults to today." },
@@ -6029,7 +6047,7 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
       type: "object" as const,
       properties: {
         description: { type: "string", description: "Description/source of the income to update (partial match, e.g. 'freelance')" },
-        changes: { type: "object", description: "Fields to update — any of 'description', 'amount' (number, per payment), 'frequency' (once|daily|weekly|biweekly|semimonthly|monthly|quarterly|yearly), 'category', 'date' (YYYY-MM-DD, first pay day), 'annualAmount' (yearly salary — each payment is re-cut from the schedule), 'hourlyRate' + 'hoursPerWeek', 'variable' (boolean), 'status' ('active'|'paused'|'ended'), 'statusDate' (YYYY-MM-DD the pause or end takes effect; default today)" },
+        changes: { type: "object", description: "Fields to update — any of 'description', 'amount' (number, per payment), 'frequency' (once|daily|weekly|biweekly|semimonthly|monthly|quarterly|yearly), 'category', 'date' (YYYY-MM-DD, first pay day), 'annualAmount' (yearly salary — each payment is re-cut from the schedule), 'hourlyRate' + 'hoursPerWeek', 'variable' (boolean), 'status' ('active'|'paused'|'ended'), 'statusDate' (YYYY-MM-DD the pause or end takes effect; default today), 'linkTo' (names of existing assets/businesses/employers to link — added to the ones already linked), 'paidInto' (an existing account's name)" },
       },
       required: ["description", "changes"],
     },
@@ -7717,6 +7735,36 @@ export function validateToolInput(toolName: string, input: Record<string, any>):
  * one active recurring salary. Null when no single source is meant (the
  * caller then answers as before). Same operation as the income page.
  */
+/**
+ * "Link my Honda to the delivery income", "it's paid into Chase checking":
+ * resolve the names to EXISTING records (never create one — Rule 13) and set
+ * them on the source through the same operation as its page. Answers which
+ * names were linked and which are not on file.
+ */
+async function applyIncomeLinksFromChat(incomeId: string, linkTo: unknown, paidInto: unknown): Promise<{ linked: string[]; account?: string; notFound: string[] }> {
+  const names = Array.isArray(linkTo) ? linkTo.map(String).filter(Boolean) : typeof linkTo === "string" && linkTo ? [linkTo] : [];
+  const out = { linked: [] as string[], account: undefined as string | undefined, notFound: [] as string[] };
+  if (!names.length && !paidInto) return out;
+  const profiles = await storage.getProfiles();
+  const ids: string[] = [];
+  for (const n of names) {
+    const p = matchProfileByName(profiles.filter((x: any) => x.type !== "account" && x.type !== "self"), n);
+    if (p) { ids.push(p.id); out.linked.push(p.name); } else out.notFound.push(n);
+  }
+  let accountId: string | undefined;
+  if (paidInto) {
+    const a = matchProfileByName(profiles.filter((x: any) => x.type === "account"), String(paidInto));
+    if (a) { accountId = a.id; out.account = a.name; } else out.notFound.push(String(paidInto));
+  }
+  const current = (await storage.getIncomes()).find((i: any) => i.id === incomeId);
+  const r = await setIncomeLinks(storage as any, incomeId, {
+    ...(ids.length ? { linkIds: Array.from(new Set([...incomeLinkIds(current), ...ids])) } : {}),
+    ...(accountId ? { accountId } : {}),
+  });
+  if (!r.ok) { out.notFound.push(...out.linked); out.linked = []; }
+  return out;
+}
+
 async function receivedFromIncomeSource(input: any, needle: string): Promise<any | null> {
   const today = getUserToday(aiUserTimezone());
   const recurring = (await storage.getIncomes()).filter((i: any) =>
@@ -7731,16 +7779,33 @@ async function receivedFromIncomeSource(input: any, needle: string): Promise<any
     return null;
   }
   const source = pool[0];
-  const r = await recordIncomeReceived(storage as any, source.id, { day: input.received_date, amount: input.actual_amount }, today);
+  // The same report again ("I received my paycheck today", sent twice): a
+  // payment from this source that already ARRIVED that day for that amount is
+  // the one meant, so nothing new is written (the model's double call, or a retry).
+  {
+    const arrived = String(input.received_date || today).slice(0, 10);
+    const amt = input.actual_amount != null ? Number(input.actual_amount) : Number(source.amount);
+    const dup = (await storage.getPaychecks()).find((p: any) => p.confirmed === true && paycheckBelongsTo(p, source)
+      && String(p.received_date || "").slice(0, 10) === arrived && Math.abs(Number(p.actual_amount ?? p.amount) - amt) < 0.005);
+    if (dup) return {
+      success: true, result: dup, already: true,
+      saved: { source: source.description, amount: amt, day: arrived, forPayDay: String(dup.expected_date || arrived).slice(0, 10) },
+      message: "That " + source.description + " payment ($" + amt + " on " + arrived + ") was already recorded; nothing new was added. Say so.",
+    };
+  }
+  // The pay day it covers is the one still due (recordIncomeReceived picks
+  // it); the day it ARRIVED is the one the person named, else today.
+  const r = await recordIncomeReceived(storage as any, source.id, { amount: input.actual_amount, receivedDay: input.received_date || today }, today);
   if (!r.ok) return { error: r.error };
   const p = r.row.paycheck;
   const amount = Number(p.actual_amount ?? p.amount);
   const day = String(p.received_date || p.expected_date || today).slice(0, 10);
+  const forDay = String(p.expected_date || day).slice(0, 10);
   return {
     success: true,
     result: p,
     already: r.row.already,
-    saved: { source: source.description, amount, day },
+    saved: { source: source.description, amount, day, forPayDay: forDay },
     message: r.row.already
       ? "That " + source.description + " payment ($" + amount + " on " + day + ") was already recorded; nothing new was added. Say so."
       : "Recorded $" + amount + " received from " + source.description + " on " + day + ".",
@@ -8258,7 +8323,14 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         // (An inline sum here counted every income regardless of its first
         // pay day, so the AI and the tile disagreed.)
         const monthlyRecurring = sumMonthlyIncomeNow(incomesForSummary, aiUserTimezone());
-        summary.incomes = { count: incomesForSummary.length, monthlyRecurring, items: incomesForSummary.slice(-10).map((i: any) => ({ id: i.id, source: i.source || i.description, amount: i.amount, frequency: i.frequency || "once", date: i.date })) };
+        // This month's payments from the ledger every screen reads
+        // (shared/income-ledger): expected vs received, payment by payment.
+        const ledger = monthIncome(incomesForSummary as any[], await storage.getPaychecks().catch(() => [] as any[]),
+          getUserCurrentMonth(aiUserTimezone()), getUserToday(aiUserTimezone()));
+        summary.incomes = { count: incomesForSummary.length, monthlyRecurring,
+          thisMonth: { expected: ledger.totals.expected, received: ledger.totals.received, overdue: ledger.totals.overdue,
+            payments: ledger.rows.slice(0, 30).map((r) => ({ source: r.sourceName, day: r.day, expected: r.expected, received: r.actual, status: r.status })) },
+          items: incomesForSummary.slice(-10).map((i: any) => ({ id: i.id, source: i.source || i.description, amount: i.amount, frequency: i.frequency || "once", date: i.date })) };
       }
       if (entityType === "all" || entityType === "expenses") {
         const allExpenses = await storage.getExpenses();
@@ -10848,6 +10920,23 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
       const r = await storage.confirmPaycheck(paycheckId, input.actual_amount, typeof input.received_date === "string" ? input.received_date : undefined);
       return { result: r, actions: [{ type: "update", category: "paycheck", data: r }] };
+    }
+    case "set_income_payment": {
+      const all = await storage.getIncomes();
+      const m = safeMatchEntity(all, String(input.source || ""), (i: any) => i.description, { isDestructive: false });
+      if (!m.match) return { error: m.error || `No income source matches "${input.source}"`, candidates: (m.candidates || all.slice(0, 5).map((i: any) => ({ name: i.description }))) };
+      const matched = m.match;
+      const r = await setIncomePayment(storage as any, matched.id, String(input.day || ""), { action: input.action, amount: input.amount, receivedDay: input.receivedDay }, getUserToday(aiUserTimezone()));
+      if (!r.ok) return { error: r.error };
+      // Read back the payment as the ledger now has it.
+      const day = String(input.day).slice(0, 10);
+      const after = (await storage.getIncomes()).find((i: any) => i.id === matched.id);
+      const row = after ? incomeLedgerForMonth([after as any], await storage.getPaychecks(), day.slice(0, 7), getUserToday(aiUserTimezone())).find((x) => x.day === day && x.sourceId === after.id) : undefined;
+      return {
+        success: true,
+        saved: row ? { source: row.sourceName, day: row.day, status: row.status, expected: row.expected, received: row.actual, receivedDay: row.receivedDay } : { source: matched.description, day },
+        message: row ? `${row.sourceName} · ${row.day}: ${row.status}${row.actual != null ? ` ($${row.actual})` : ""}. Only that payment changed; the source's schedule did not.` : "Done.",
+      };
     }
     case "delete_paycheck": {
       const paychecks = await storage.getPaychecks();
@@ -15712,6 +15801,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       if (incomeProfileId) {
         await storage.linkProfileTo(incomeProfileId, "income", created.id).catch(() => { /* non-fatal */ });
       }
+      const incomeLinks = await applyIncomeLinksFromChat(created.id, input.linkTo, input.paidInto);
       const everyLabel: Record<string, string> = {
         daily: "every day", weekly: "every week", biweekly: "every other week", semimonthly: "twice a month", monthly: "every month",
         quarterly: "every quarter", yearly: "every year",
@@ -15722,6 +15812,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         income: created,
         frequency: incomeFrequency,
         forProfile: input.forProfile,
+        ...(incomeLinks.linked.length || incomeLinks.account ? { linkedTo: incomeLinks.linked, paidInto: incomeLinks.account } : {}),
+        ...(incomeLinks.notFound.length ? { notLinked: incomeLinks.notFound, note: `Not on file, so not linked: ${incomeLinks.notFound.join(", ")}. Say so; do not claim they were linked.` } : {}),
         message: recurLabel
           ? `Logged $${input.amount}${input.variable === true ? " (an estimate — it varies)" : ""} from ${input.source}${input.forProfile ? ` for ${input.forProfile}` : ""} — recurring ${recurLabel}${statedAnnual ? ` ($${statedAnnual.toLocaleString("en-US")} a year)` : statedRate && statedHours ? ` ($${statedRate}/hour × ${statedHours} h/week)` : ""}. Say it is recurring in your reply; do NOT tell the user recurring income is unsupported or that they must log each payment by hand.`
           : `Logged $${input.amount} income from ${input.source}${input.forProfile ? ` for ${input.forProfile}` : ""}`,
@@ -15745,7 +15837,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // is a read-back of it (`saved`).
       const wantsTerms = c.annualAmount !== undefined || c.hourlyRate !== undefined || c.hoursPerWeek !== undefined || c.variable !== undefined;
       const wantsStatus = c.status !== undefined;
-      if (wantsTerms || wantsStatus) {
+      const wantsLinks = c.linkTo !== undefined || c.paidInto !== undefined;
+      if (wantsTerms || wantsStatus || wantsLinks) {
         let row: any = match;
         const notApplied: string[] = [];
         if (wantsTerms || (c.frequency !== undefined && (wantsTerms || wantsStatus))) {
@@ -15761,11 +15854,16 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           if (!st.ok) return { error: st.error };
           row = st.row;
         }
+        if (wantsLinks) {
+          const l = await applyIncomeLinksFromChat(match.id, c.linkTo, c.paidInto);
+          notApplied.push(...l.notFound.map((n) => `link:${n}`));
+          row = (await storage.getIncomes()).find((i: any) => i.id === match.id) || row;
+        }
         const plain: Record<string, any> = {};
         for (const k of ["description", "category", "date"] as const) if (c[k] !== undefined) plain[k] = c[k];
         if (c.amount !== undefined && !wantsTerms) plain.amount = Number(c.amount);
         if (Object.keys(plain).length) row = (await storage.updateIncome(match.id, plain)) || row;
-        for (const k of Object.keys(c)) if (!["description", "category", "date", "amount", "frequency", "annualAmount", "hourlyRate", "hoursPerWeek", "variable", "status", "statusDate"].includes(k)) notApplied.push(k);
+        for (const k of Object.keys(c)) if (!["description", "category", "date", "amount", "frequency", "annualAmount", "hourlyRate", "hoursPerWeek", "variable", "status", "statusDate", "linkTo", "paidInto"].includes(k)) notApplied.push(k);
         const view = buildIncomeSourceView(row, await storage.getPaychecks().catch(() => []), todayInc);
         return {
           updated: true,
@@ -15773,6 +15871,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           saved: {
             name: view.name, status: view.status, stopDay: view.stopDay, perPayment: view.perPayment,
             schedule: view.scheduleLabel, yearly: view.yearly, annualSalary: view.annualSalary, variable: view.variable, nextPayDay: view.nextPayDay,
+            ...(wantsLinks ? { linkIds: view.linkIds, accountId: view.accountId } : {}),
           },
           ...(notApplied.length ? { notApplied } : {}),
           message: `Income "${view.name}" now reads: ${view.status}${view.stopDay ? ` (from ${view.stopDay})` : ""}, $${view.perPayment} ${view.scheduleLabel.toLowerCase()}${view.yearly ? `, $${Math.round(view.yearly).toLocaleString("en-US")} a year` : ""}. Payments already received are kept.`,
@@ -21155,6 +21254,7 @@ export const TOOL_ACTION_MAP: Record<string, ParsedAction["type"]> = {
   delete_income: "delete_entity",
   log_expected_paycheck: "log_paycheck",
   confirm_paycheck_received: "log_paycheck",
+  set_income_payment: "update_entity",
   delete_paycheck: "delete_entity",
   // Budgets
   create_budget: "set_budget",

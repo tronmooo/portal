@@ -21,7 +21,10 @@ import {
   toMonthlyAmount,
   type ReceivedPaycheckInput,
 } from "./obligation-windows";
+import { incomeLedgerForMonth, paycheckBelongsTo, type IncomePayment, type IncomePaymentStatus } from "./income-ledger";
 import {
+  incomeAccountId,
+  incomeLinkIds,
   annualSalaryOf,
   hourlyTermsOf,
   incomeKindOf,
@@ -50,16 +53,10 @@ export interface SourcePaycheck extends ReceivedPaycheckInput {
   source?: string | null;
 }
 
-export type PayDayState = "received" | "assumed" | "upcoming";
+export type PayDayState = IncomePaymentStatus;
 
-export interface PayDay {
-  day: string;
-  expected: number;
-  state: PayDayState;
-  /** The paycheck that confirms it, and what actually arrived. */
-  paycheckId?: string | null;
-  actual?: number | null;
-}
+/** One payment of the source, as the ledger reads it. */
+export type PayDay = IncomePayment;
 
 export interface IncomeSourceView {
   id: string;
@@ -78,11 +75,17 @@ export interface IncomeSourceView {
   startDay: string | null;
   stopDay: string | null;
   nextPayDay: string | null;
-  /** Pay days from the start (at most the last 24), newest first. */
+  accountId: string | null;
+  linkIds: string[];
+  /** Past and current payments, newest first (at most 36). */
   history: PayDay[];
-  /** Received this calendar year: confirmed and assumed, apart. */
+  /** The next payments still expected (at most 3). */
+  upcoming: PayDay[];
+  /** Money received from it — this month, this year, ever. */
+  received: { month: number; year: number; allTime: number };
+  /** Kept for older readers: received / not confirmed this year. */
   yearToDate: { received: number; assumed: number };
-  /** Payments confirmed against it that fell on no scheduled day (a bonus, an irregular pay). */
+  /** Payments confirmed against it that fell on no scheduled day. */
   extraPayments: { id?: string | null; day: string; amount: number }[];
 }
 
@@ -101,12 +104,10 @@ const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/\s+/g
 
 /** The received paychecks that belong to this source. */
 export function paychecksForSource(
-  income: Pick<IncomeSourceInput, "description">,
+  income: Pick<IncomeSourceInput, "description"> & { id?: string },
   paychecks: ReadonlyArray<SourcePaycheck> | null | undefined,
 ): SourcePaycheck[] {
-  const name = norm(income.description);
-  if (!name) return [];
-  return (paychecks || []).filter((p) => isReceivedPaycheck(p) && norm(p.source) === name);
+  return (paychecks || []).filter((p) => isReceivedPaycheck(p) && paycheckBelongsTo(p as any, { id: income.id, description: income.description }));
 }
 
 function ymOf(day: string) { return day.slice(0, 7); }
@@ -145,44 +146,38 @@ export function buildIncomeSourceView(
   const once = freq === "once";
   const startDay = typeof income.date === "string" && /^\d{4}-\d{2}-\d{2}/.test(income.date) ? income.date.slice(0, 10) : null;
   const stop = incomeStop(income);
-  const mine = paychecksForSource(income, paychecks);
-  const confirmedByDay = new Map<string, SourcePaycheck>();
-  for (const p of mine) {
-    const d = paycheckReceivedDay(p);
-    if (d && !confirmedByDay.has(d)) confirmedByDay.set(d, p);
-    const expected = typeof p.expected_date === "string" ? p.expected_date.slice(0, 10) : null;
-    if (expected && !confirmedByDay.has(expected)) confirmedByDay.set(expected, p);
+  // Only this source's paychecks: another source's payment never lands here.
+  const mine = (paychecks || []).filter((p) => paycheckBelongsTo(p as any, income));
+  const thisYm = ymOf(today);
+  // The ledger, month by month, from the first pay day to two months ahead.
+  const firstYm = startDay ? ymOf(startDay) : thisYm;
+  const rows: PayDay[] = [];
+  for (let ym = firstYm < addMonths(thisYm, -60) ? addMonths(thisYm, -60) : firstYm; ym <= addMonths(thisYm, 2); ym = addMonths(ym, 1)) {
+    for (const r of incomeLedgerForMonth([income], mine as any, ym, today)) {
+      if (r.sourceId === income.id || r.kind === "unscheduled") rows.push(r);
+    }
   }
-
-  const used = new Set<SourcePaycheck>();
-  let history: PayDay[] = [];
-  if (startDay) {
-    const days = payDaysBetween(income, ymOf(startDay), ymOf(today));
-    history = days.map((day) => {
-      const p = confirmedByDay.get(day);
-      if (p) used.add(p);
-      return {
-        day,
-        expected: perPayment,
-        state: day > today ? "upcoming" : p ? "received" : "assumed",
-        paycheckId: p?.id ?? null,
-        actual: p ? paycheckAmount(p) : null,
-      } as PayDay;
-    }).filter((d) => d.state !== "upcoming").reverse().slice(0, 24);
-  }
-  const extraPayments = mine.filter((p) => !used.has(p))
-    .map((p) => ({ id: p.id ?? null, day: paycheckReceivedDay(p) || "", amount: paycheckAmount(p) }))
-    .filter((p) => p.day)
+  const past = rows.filter((r) => r.status !== "expected" || r.lateFor);
+  const history = past.slice().reverse().slice(0, 36);
+  const upcoming = rows.filter((r) => r.status === "expected" && !r.undated).slice(0, 3);
+  const extraPayments = rows.filter((r) => r.kind === "unscheduled" && !r.lateFor)
+    .map((r) => ({ id: r.paycheckId, day: r.day || "", amount: r.actual ?? 0 }))
     .sort((a, b) => (a.day < b.day ? 1 : -1));
 
-  const year = today.slice(0, 4);
-  const yearToDate = { received: 0, assumed: 0 };
-  for (const d of history) {
-    if (!d.day.startsWith(year)) continue;
-    if (d.state === "received") yearToDate.received += d.actual ?? d.expected;
-    else if (d.state === "assumed") yearToDate.assumed += d.expected;
+  const received = { month: 0, year: 0, allTime: 0 };
+  let notConfirmedThisYear = 0;
+  for (const r of rows) {
+    if (r.status === "received" || r.status === "partial") {
+      const got = (r.receivedDay ?? r.day ?? "");
+      const amt = r.actual ?? 0;
+      received.allTime += amt;
+      if (got.startsWith(today.slice(0, 4))) received.year += amt;
+      if (got.slice(0, 7) === thisYm) received.month += amt;
+    } else if (r.status === "overdue" && (r.day ?? "").startsWith(today.slice(0, 4))) {
+      notConfirmedThisYear += r.expected ?? 0;
+    }
   }
-  for (const p of extraPayments) if (p.day.startsWith(year)) yearToDate.received += p.amount;
+  const round = (n: number) => Math.round(n * 100) / 100;
 
   const status = incomeStatus(income, today);
   const n = paysPerYear(freq);
@@ -202,9 +197,13 @@ export function buildIncomeSourceView(
     variable: isVariableIncome(income),
     startDay,
     stopDay: stop?.day ?? null,
-    nextPayDay: status === "active" && !once ? nextIncomePayDay(income, today) : (once && startDay && startDay >= today ? startDay : null),
+    nextPayDay: upcoming[0]?.day ?? (status === "active" && !once ? nextIncomePayDay(income, today) : null),
+    accountId: incomeAccountId(income),
+    linkIds: incomeLinkIds(income),
     history,
-    yearToDate,
+    upcoming,
+    received: { month: round(received.month), year: round(received.year), allTime: round(received.allTime) },
+    yearToDate: { received: round(received.year), assumed: round(notConfirmedThisYear) },
     extraPayments,
   };
 }
