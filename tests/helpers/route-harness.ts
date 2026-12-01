@@ -28,6 +28,8 @@ export interface FakeDb {
   liabilityPayments: any[];
   expenses: any[];
   incomes: any[];
+  /** Paychecks (received payments of an income source). Optional, like trackers. */
+  paychecks?: any[];
   obligations: any[];
   tasks: any[];
   events: any[];
@@ -296,6 +298,19 @@ export function makeFakeStorage(db: FakeDb) {
       const row = db.incomes.find(i => i.id === rid);
       if (!row) return undefined;
       Object.assign(row, patch);
+      return { ...row };
+    },
+
+    getPaychecks: async () => (db.paychecks ||= []),
+    createPaycheck: async (data: any) => {
+      const row = { id: id("pc"), confirmed: false, ...data };
+      (db.paychecks ||= []).push(row);
+      return row;
+    },
+    confirmPaycheck: async (rid: string, actual?: number, receivedDate?: string) => {
+      const row = (db.paychecks ||= []).find(p => p.id === rid);
+      if (!row) return undefined;
+      Object.assign(row, { confirmed: true, received_date: receivedDate || new Date().toISOString().slice(0, 10) }, actual != null ? { actual_amount: actual } : {});
       return { ...row };
     },
 

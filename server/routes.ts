@@ -60,6 +60,7 @@ import { registerMcpRoutes } from "./mcp-routes";
 import { MCP_CONNECTIONS_PREF } from "@shared/mcp-connections";
 import { forgetVersions, keepVersionBeforeWrite, readRecordText } from "./content-versions";
 import { writeFromStoredRow } from "./stored-row-write";
+import { setIncomeStatus, setIncomeTerms, recordIncomeReceived } from "./income-sources";
 import { paymentExpensesOf, withDeletedSourceTag } from "@shared/deleted-source";
 
 // 60 writes a minute per user. A test stack that is NOT production may raise
@@ -12025,6 +12026,41 @@ No emojis. No prose outside the JSON.`,
     // A failed delete has to fail loudly. Pinned by tests/crud-coverage.test.ts.
     if (!ok) return res.status(404).json({ error: "Income not found" });
     res.json({ success: true });
+  }));
+
+  // ---- Income sources (shared/income-status, server/income-sources) ----
+  // Pause from a day, resume, or end on a day. Applied to the stored row's
+  // tags (Rule 6); every income total reads the stop (obligation-windows).
+  app.post("/api/incomes/:id/status", asyncHandler(async (req, res) => {
+    const uid = (req as AuthenticatedRequest).userId || req.ip || "anon";
+    const r = await setIncomeStatus(storage as any, req.params.id, req.body?.status, req.body?.day, getUserToday(getTimezone(req)));
+    if (!r.ok) return res.status(r.status).json({ error: r.error });
+    bustIncomeCaches(uid);
+    res.json(r.row);
+  }));
+
+  // The pay terms as stated: an annual salary or an hourly rate sets each
+  // payment's amount from the schedule ("$85,000 a year, every 2 weeks").
+  app.post("/api/incomes/:id/terms", asyncHandler(async (req, res) => {
+    const uid = (req as AuthenticatedRequest).userId || req.ip || "anon";
+    const b = req.body && typeof req.body === "object" ? req.body : {};
+    const r = await setIncomeTerms(storage as any, req.params.id, {
+      annual: b.annual, hourlyRate: b.hourlyRate, hoursPerWeek: b.hoursPerWeek,
+      frequency: b.frequency, variable: b.variable, kind: b.kind,
+    });
+    if (!r.ok) return res.status(r.status).json({ error: r.error });
+    bustIncomeCaches(uid);
+    res.json(r.row);
+  }));
+
+  // A payment from this source arrived: a confirmed paycheck under its name.
+  app.post("/api/incomes/:id/received", asyncHandler(async (req, res) => {
+    const uid = (req as AuthenticatedRequest).userId || req.ip || "anon";
+    const r = await recordIncomeReceived(storage as any, req.params.id, { day: req.body?.day, amount: req.body?.amount }, getUserToday(getTimezone(req)));
+    if (!r.ok) return res.status(r.status).json({ error: r.error });
+    bustIncomeCaches(uid);
+    { const k = cacheUserKey(req as AuthenticatedRequest); bustCache(`paychecks:${k}`); bustCache(`stats:${k}`); bustCache(`cashflow:${k}`); }
+    res.status(r.row.already ? 200 : 201).json({ paycheck: r.row.paycheck, already: r.row.already });
   }));
 
   // ---- Audit Log ----

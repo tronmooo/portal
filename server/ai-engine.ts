@@ -352,9 +352,13 @@ import { resolveTrackerUnit } from "@shared/tracker-units";
 import { entryCardValues } from "@shared/entry-card-values";
 import { classifyFitnessActivity, isCalorieBearingActivity, calorieContextForOwner } from "@shared/fitness-metrics";
 import { isInScope, ownerCandidatesForProfile, selfIdsFrom } from "@shared/scope";
-import { toMonthlyAmount, monthlyObligationsTotal, sumMonthlyIncomeNow, findDuplicatePaycheck } from "@shared/obligation-windows";
+import { toMonthlyAmount, monthlyObligationsTotal, sumMonthlyIncomeNow, findDuplicatePaycheck, canonicalIncomeFrequency } from "@shared/obligation-windows";
+import { perPaymentAmount, withIncomeTerms, incomeStatus, INCOME_KINDS } from "@shared/income-status";
+import { buildIncomeSourceView } from "@shared/income-sources";
+import { setIncomeStatus, setIncomeTerms, recordIncomeReceived } from "./income-sources";
 import { guessExpenseCategory } from "@shared/expense-category-guess";
 import { DEFAULT_TIMEZONE, getUserCurrentMonth, todayAtTimeISO, addZonedDays, getZonedParts, zonedTimeToUTC, parseUserDateTime, normalizeClockTime, toLocalDateStr, toLocalTimeStr, getUserToday, addDays } from "@shared/timezone";
+import { routineCompletionSummary, routineCompletionMessage, occurrenceDateOf, ROUTINE_JUST_COMPLETED } from "@shared/routine-completion";
 import { setAutoPay, setOccurrenceStatus } from "./autopay";
 import { isAutoPayOn } from "@shared/autopay";
 import { resolveLiabilityBalance as autopayResolveBalance } from "@shared/asset-value";
@@ -862,7 +866,7 @@ async function perplexityValuation(
 // the person's profile.
 const VALUABLE_TYPES = new Set(["vehicle", "asset", "property", "investment"]);
 /** What update_obligation may write onto a recurring bill. */
-const OBLIGATION_EDITABLE_KEYS = ["name", "amount", "frequency", "nextDueDate", "category", "notes", "status", "recurrenceEnd"];
+const OBLIGATION_EDITABLE_KEYS = ["name", "amount", "frequency", "nextDueDate", "category", "notes", "status", "recurrenceEnd", "amountLow", "amountHigh", "billingModel"];
 
 /**
  * The field changes one update_obligation call carries, whichever way the
@@ -4351,7 +4355,7 @@ export const TOOL_DEFINITIONS: Anthropic.Messages.Tool[] = [
   },
   {
     name: "complete_task",
-    description: "Mark a task as DONE/COMPLETE. Use this when user says 'I completed X', 'mark X as done', 'finished X task', 'checked off X', 'did X', 'I did the X task'. Find by title. NEVER use create_task when the user is referring to completing an EXISTING task. If task is not found, say so — do NOT create a new one.",
+    description: "Mark a task as DONE/COMPLETE. Use this when user says 'I completed X', 'mark X as done', 'finished X task', 'checked off X', 'did X', 'I did the X task'. Find by title. NEVER use create_task when the user is referring to completing an EXISTING task. If task is not found, say so — do NOT create a new one. A REPEATING task is a routine: one call marks ONE date done (its nearest open date) and the routine moves on; call it once per thing the user did, never again for the next week. When the result has `routine`, confirm with `routine.message` (the date it counted for and the next date) — do not work out dates yourself. An error with code ROUTINE_JUST_COMPLETED means that date was already marked done: say so; nothing more was completed.",
     input_schema: {
       type: "object" as const,
       properties: {
@@ -4507,14 +4511,15 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
   },
   {
     name: "confirm_paycheck_received",
-    description: "Confirm an expected paycheck was received. Marks it as confirmed with the actual received date and amount. Find it by source (the employer/payer, partial match) and optionally its expected date — use for 'the Acme paycheck arrived', 'mark my paycheck received'.",
+    description: "Record that a paycheck / payment from an income source was received — 'I received my paycheck today', 'the Acme paycheck arrived', 'got paid by Northwind on the 15th'. Matches an expected paycheck first; otherwise records the payment against the INCOME SOURCE of that name (with no name: the user's only active salary). Pass received_date for a day other than today.",
     input_schema: {
       type: "object" as const,
       properties: {
         source: { type: "string", description: "Who the paycheck is from (partial match)" },
         expected_date: { type: "string", description: "Expected date (YYYY-MM-DD), only needed when several paychecks share a source" },
         paycheck_id: { type: "string", description: "ID of the paycheck, when already known from a tool result" },
-        actual_amount: { type: "number", description: "Actual amount received (if different from expected)" }
+        actual_amount: { type: "number", description: "Actual amount received (if different from expected)" },
+        received_date: { type: "string", description: "Day it arrived (YYYY-MM-DD) when not today" }
       },
       required: []
     }
@@ -4935,6 +4940,8 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
         reminderLeadDays: { type: "integer", description: "Days before each due date to remind the user, ONLY when they explicitly ask ('remind me 3 days before' → 3). NEVER invent this — omit it entirely if the user did not request a reminder." },
         category: { type: "string", description: "Category (rent, utilities, insurance, subscription, loan, phone, internet, etc.)" },
         autopay: { type: "boolean", description: "Whether this is on autopay" },
+        amountLow: { type: "number", description: "The LOW end of the range a variable bill moves in ('varies between $80 and $150' → 80). Set with amountHigh; the bill becomes variable, and `amount` (if omitted) is the middle of the range." },
+        amountHigh: { type: "number", description: "The HIGH end of that range (→ 150)." },
         billingModel: { type: "string", enum: ["fixed", "variable", "usage_based", "one_time", "installment"], description: "HOW the amount behaves each cycle — get this right, it decides whether history is preserved.\n\n'fixed' (default): the same amount every cycle. '$86.50 phone bill every month', 'Netflix $15.49/mo'.\n\n'variable': recurs on schedule but the amount CHANGES each cycle. Utilities are almost always this: electricity, gas, water, and any bill the user describes as 'it varies', 'depends on the month', or where they quote different amounts for different months. `amount` becomes the typical/expected figure and each month records its own actual.\n\n'usage_based': a base price PLUS charges accrued during the period. AI/API services, cloud hosting, prepaid credits, metered plans. 'ChatGPT $20/month plus credits', 'AWS', 'OpenAI API'. Pass the BASE price as `amount` — additional credits and usage are added later per month with add_liability_charge and must never be baked into `amount`.\n\n'one_time': a single bill owed once, no recurrence (also set frequency:'once').\n\n'installment': a loan-style balance paid down on a schedule — prefer create_liability for real debt." },
         forProfile: { type: "string", description: "Name of the person/pet this obligation belongs to (e.g. 'Max', 'Mom', 'Luna'). The auto-created subscription profile will be nested under this person/pet. ALWAYS set this when the user mentions a specific person or pet." },
       },
@@ -5378,7 +5385,7 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
       type: "object" as const,
       properties: {
         name: { type: "string", description: "Name of the obligation (partial match)" },
-        changes: { type: "object", description: "Fields to update — can include 'name', 'amount', 'frequency' (weekly|biweekly|monthly|quarterly|yearly), 'nextDueDate' (YYYY-MM-DD), 'dueDay' (1-31), 'category', 'autopay', 'notes', 'recurrenceEnd' (YYYY-MM-DD, the last date the bill recurs; null clears it). Send every change for one bill in ONE call. Confirm only what the result's `saved` shows; anything listed in `notApplied` was not changed." },
+        changes: { type: "object", description: "Fields to update — can include 'name', 'amount', 'frequency' (weekly|biweekly|monthly|quarterly|yearly), 'nextDueDate' (YYYY-MM-DD), 'dueDay' (1-31), 'category', 'autopay', 'notes', 'recurrenceEnd' (YYYY-MM-DD, the last date the bill recurs; null clears it), 'amountLow' + 'amountHigh' (the range it varies between — 'my electricity bill varies between $80 and $150' → amountLow:80, amountHigh:150; this also makes it a variable bill), 'billingModel' (fixed|variable|usage_based). Send every change for one bill in ONE call. Confirm only what the result's `saved` shows; anything listed in `notApplied` was not changed." },
         recurrenceEnd: { type: "string", description: "The date the bill stops recurring (YYYY-MM-DD). Resolve a spoken span to it: 'for the next two years' from 2026-11-29 → '2028-11-29'. Omit to leave the end as it is." },
         skip: { type: "string", description: "Skip one occurrence: 'next' for the next due one, or a YYYY-MM (month) / YYYY-MM-DD (exact) date." },
         pause: { type: "boolean", description: "Pause the recurring payments (stop generating occurrences)." },
@@ -5998,25 +6005,30 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
     input_schema: {
       type: "object" as const,
       properties: {
-        amount: { type: "number", description: "Income amount in dollars, per payment (not the annual total)." },
+        amount: { type: "number", description: "Income amount in dollars, per payment (not the annual total). Omit it when the user states a yearly salary (annualAmount) or an hourly rate (hourlyRate + hoursPerWeek): the server cuts each payment from the schedule." },
+        annualAmount: { type: "number", description: "A salary stated PER YEAR ('I make $85,000 a year'). Set frequency to how often they are PAID ('every two weeks' → biweekly); if they did not say, use biweekly for a salary." },
+        hourlyRate: { type: "number", description: "Hourly pay ('$25 an hour'). Needs hoursPerWeek." },
+        hoursPerWeek: { type: "number", description: "Hours worked per week, with hourlyRate." },
+        variable: { type: "boolean", description: "true when the amount varies and is an estimate ('around $200 a day, but it varies', gig / delivery / tips)." },
+        kind: { type: "string", enum: ["salary", "hourly", "variable", "gig", "self-employment", "rental", "investment", "pension", "one-time", "other"], description: "What sort of income it is." },
         source: { type: "string", description: "Income source (employer, client, freelance, etc.)" },
         date: { type: "string", description: "Date received, or the first/next payment date for recurring income (YYYY-MM-DD). Defaults to today." },
         category: { type: "string", enum: ["salary", "freelance", "business", "rental", "investment", "gift", "refund", "other"], description: "Category — the same list the Finance screen offers. Rent a tenant pays → rental; own company/side business → business." },
-        frequency: { type: "string", enum: ["once", "weekly", "biweekly", "monthly", "quarterly", "yearly"], description: "How often this income arrives. 'every Friday' → weekly; 'every other week' → biweekly; 'monthly'/'every month' → monthly. Defaults to 'once' (a single payment). Set it whenever the user states a cadence — recurring income is fully supported." },
+        frequency: { type: "string", enum: ["once", "daily", "weekly", "biweekly", "semimonthly", "monthly", "quarterly", "yearly"], description: "How often this income is PAID (not how the amount was stated: '$85k a year paid every two weeks' → biweekly with annualAmount). 'twice a month' / 'on the 1st and 15th' → semimonthly; 'every other week' → biweekly; 'a day' → daily. 'every Friday' → weekly; 'every other week' → biweekly; 'monthly'/'every month' → monthly. Defaults to 'once' (a single payment). Set it whenever the user states a cadence — recurring income is fully supported." },
         forProfile: { type: "string", description: "Name of the person this income belongs to (e.g. 'Sarah Miller'). ALWAYS set it when the user names whose money it is; without it the income is filed under the account owner and is invisible on that person's Finance screen." },
         notes: { type: "string", description: "Optional notes" },
       },
-      required: ["amount", "source"],
+      required: ["source"],
     },
   },
   {
     name: "update_income",
-    description: "Update an EXISTING income entry (amount, source/description, frequency, category, date). Find it by its description/source (partial match). Use for 'change my freelance income to $250', 'my paycheck income is actually monthly'. Do NOT use for paychecks (confirm_paycheck_received) or expenses (update_expense).",
+    description: "Update an EXISTING income source (amount, source/description, frequency, category, date, salary, hourly pay, whether it varies, or its status). Find it by its description/source (partial match). Use for 'change my freelance income to $250', 'my paycheck income is actually monthly', 'my salary increased to $95,000' (changes.annualAmount), 'I no longer work at Acme' (changes.status:'ended'), 'pause my rental income' (changes.status:'paused'), 'I'm back at work' (changes.status:'active'). Ending or pausing keeps every payment already received. Do NOT use for paychecks (confirm_paycheck_received) or expenses (update_expense).",
     input_schema: {
       type: "object" as const,
       properties: {
         description: { type: "string", description: "Description/source of the income to update (partial match, e.g. 'freelance')" },
-        changes: { type: "object", description: "Fields to update — any of 'description', 'amount' (number), 'frequency' (once|weekly|biweekly|monthly|yearly), 'category', 'date' (YYYY-MM-DD)" },
+        changes: { type: "object", description: "Fields to update — any of 'description', 'amount' (number, per payment), 'frequency' (once|daily|weekly|biweekly|semimonthly|monthly|quarterly|yearly), 'category', 'date' (YYYY-MM-DD, first pay day), 'annualAmount' (yearly salary — each payment is re-cut from the schedule), 'hourlyRate' + 'hoursPerWeek', 'variable' (boolean), 'status' ('active'|'paused'|'ended'), 'statusDate' (YYYY-MM-DD the pause or end takes effect; default today)" },
       },
       required: ["description", "changes"],
     },
@@ -7549,6 +7561,14 @@ export function validateToolInput(toolName: string, input: Record<string, any>):
     case "create_obligation": {
       if (!normalized.name?.trim()) errors.push("Obligation name is required");
       else normalized.name = normalized.name.trim();
+      // "It varies between $80 and $150" with no single figure: the middle of
+      // the range is the typical amount (variableBillProjection).
+      {
+        const lo = Number(normalized.amountLow), hi = Number(normalized.amountHigh);
+        if (!(Number(normalized.amount) > 0) && Number.isFinite(lo) && Number.isFinite(hi) && lo >= 0 && hi > 0 && lo <= hi) {
+          normalized.amount = Math.round(((lo + hi) / 2) * 100) / 100;
+        }
+      }
       const amt2 = Number(normalized.amount);
       if (!amt2 || amt2 <= 0) errors.push(`Invalid amount: ${normalized.amount}`);
       else normalized.amount = Math.round(amt2 * 100) / 100;
@@ -7690,6 +7710,43 @@ export function validateToolInput(toolName: string, input: Record<string, any>):
 // ============================================================
 
 /** Safe lowercase — returns "" for null/undefined/non-string values */
+/**
+ * "I received my paycheck" with no expected-paycheck row to confirm: record
+ * it against the income SOURCE of that name, or, with no name, the user's
+ * one active recurring salary. Null when no single source is meant (the
+ * caller then answers as before). Same operation as the income page.
+ */
+async function receivedFromIncomeSource(input: any, needle: string): Promise<any | null> {
+  const today = getUserToday(aiUserTimezone());
+  const recurring = (await storage.getIncomes()).filter((i: any) =>
+    canonicalIncomeFrequency(i.frequency) !== "once" && incomeStatus(i, today) === "active");
+  let pool = needle ? recurring.filter((i: any) => safeLC(i.description).includes(needle) || needle.includes(safeLC(i.description))) : recurring;
+  if (!needle && pool.length > 1) {
+    const salaries = pool.filter((i: any) => safeLC(i.category) === "salary");
+    if (salaries.length === 1) pool = salaries;
+  }
+  if (pool.length !== 1) {
+    if (pool.length > 1) return { error: "Which income was it? " + pool.map((i: any) => i.description).join(", "), candidates: pool.map((i: any) => i.description) };
+    return null;
+  }
+  const source = pool[0];
+  const r = await recordIncomeReceived(storage as any, source.id, { day: input.received_date, amount: input.actual_amount }, today);
+  if (!r.ok) return { error: r.error };
+  const p = r.row.paycheck;
+  const amount = Number(p.actual_amount ?? p.amount);
+  const day = String(p.received_date || p.expected_date || today).slice(0, 10);
+  return {
+    success: true,
+    result: p,
+    already: r.row.already,
+    saved: { source: source.description, amount, day },
+    message: r.row.already
+      ? "That " + source.description + " payment ($" + amount + " on " + day + ") was already recorded; nothing new was added. Say so."
+      : "Recorded $" + amount + " received from " + source.description + " on " + day + ".",
+    actions: [{ type: "create", category: "paycheck", data: p }],
+  };
+}
+
 function safeLC(val: any): string {
   return (typeof val === "string" ? val : "").toLowerCase();
 }
@@ -9573,7 +9630,31 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           checkedKinds: resolved.searched,
         };
       }
-      const doneTask = await storage.updateTask(result.match.id, { status: "done" });
+      // A repeating task is a routine: this marks ONE date done and the
+      // routine moves to its next date (shared/routine-completion). The
+      // reply is built from these facts, never the model's own date math.
+      const routineToday = getUserToday(aiUserTimezone());
+      const routine = routineCompletionSummary(result.match, routineToday);
+      let doneTask;
+      try {
+        doneTask = await storage.updateTask(result.match.id, { status: "done" });
+      } catch (e: any) {
+        if (e?.code === ROUTINE_JUST_COMPLETED) {
+          return { error: e.message, code: ROUTINE_JUST_COMPLETED, alreadyDoneFor: occurrenceDateOf(result.match) };
+        }
+        throw e;
+      }
+      if (routine && doneTask) {
+        return {
+          ...doneTask,
+          routine: {
+            completedFor: routine.completedFor,
+            nextDate: routine.nextDate,
+            ended: routine.ended,
+            message: routineCompletionMessage(result.match.title, routine, routineToday),
+          },
+        };
+      }
       // (Removed 2026-08-09: a pass that hunted down reminder rows whose title
       // contained the task's and deleted them plus their mirrored calendar
       // events. It existed because a reminder set FOR a task was a separate row
@@ -10723,7 +10804,12 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       let paycheckId = typeof input.paycheck_id === "string" && UUID.test(input.paycheck_id.trim()) ? input.paycheck_id.trim() : "";
       if (!paycheckId) {
         const needle = safeLC(input.source || input.paycheck_id);
-        if (!needle) return { error: "Which paycheck? Name its source (the employer or payer)." };
+        if (!needle) {
+          // "I received my paycheck today": the one active salary, if there is one.
+          const viaSource = await receivedFromIncomeSource(input, "");
+          if (viaSource) return viaSource;
+          return { error: "Which paycheck? Name its source (the employer or payer)." };
+        }
         const paychecks = await storage.getPaychecks();
         let matches = paychecks.filter((p: any) => !p.confirmed && safeLC(p.source).includes(needle));
         if (input.expected_date && matches.length > 1) {
@@ -10731,6 +10817,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           if (byDate.length > 0) matches = byDate;
         }
         if (matches.length === 0) {
+          // No expected paycheck: record it against the income SOURCE of that
+          // name (server/income-sources, the same operation as the page).
+          const viaSource = await receivedFromIncomeSource(input, needle);
+          if (viaSource) return viaSource;
           const already = paychecks.find((p: any) => p.confirmed && safeLC(p.source).includes(needle));
           return already
             ? { error: `The ${already.source} paycheck expected ${already.expected_date} is already marked received.` }
@@ -10739,7 +10829,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         if (matches.length > 1) return { error: `Multiple expected paychecks match "${input.source || input.paycheck_id}" — specify the expected date`, candidates: matches.slice(0, 5).map((p: any) => `${p.source} (${p.expected_date})`) };
         paycheckId = matches[0].id;
       }
-      const r = await storage.confirmPaycheck(paycheckId, input.actual_amount);
+      const r = await storage.confirmPaycheck(paycheckId, input.actual_amount, typeof input.received_date === "string" ? input.received_date : undefined);
       return { result: r, actions: [{ type: "update", category: "paycheck", data: r }] };
     }
     case "delete_paycheck": {
@@ -12893,6 +12983,11 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     }
 
     case "create_obligation": {
+      // A stated range ("between $80 and $150"): both ends, low to high, or none.
+      const rangeLow = Number.isFinite(Number(input.amountLow)) && Number.isFinite(Number(input.amountHigh))
+        && Number(input.amountLow) >= 0 && Number(input.amountHigh) > 0 && Number(input.amountLow) <= Number(input.amountHigh)
+        ? Number(input.amountLow) : null;
+      const rangeHigh = rangeLow != null ? Number(input.amountHigh) : null;
       // Name hygiene: the model sometimes appends "payment" to a recurring bill
       // ("Phone Bill payment"). The recurring charge IS the bill — strip a
       // trailing "payment"/"bill payment" so it lands as "Phone Bill", matching
@@ -13080,7 +13175,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
       const obligationPayload = validateAiPayload(insertObligationSchema, {
         name: input.name,
-        amount: parseFloat(input.amount) || 0,
+        amount: parseFloat(input.amount) || (rangeLow != null && rangeHigh != null ? Math.round(((rangeLow + rangeHigh) / 2) * 100) / 100 : 0),
         frequency: normalizedFrequency,
         category: input.category || "general",
         nextDueDate: resolvedDue,
@@ -13089,7 +13184,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         // Only forward a billing model the model actually recognized; an
         // unparseable value must not silently become "fixed" on a bill the
         // user described as varying.
-        ...(normalizeBillingModel(input.billingModel) ? { billingModel: normalizeBillingModel(input.billingModel)! } : {}),
+        ...(normalizeBillingModel(input.billingModel) ? { billingModel: normalizeBillingModel(input.billingModel)! } : rangeLow != null && rangeHigh != null ? { billingModel: "variable" as const } : {}),
         linkedProfiles: preResolvedTargetProfileId ? [preResolvedTargetProfileId] : [],
       }, "obligation");
       if (!obligationPayload.ok) return { error: obligationPayload.error };
@@ -13097,6 +13192,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // them from `fields`); only set when the user actually specified them.
       const newObligation = await storage.createObligation({
         ...obligationPayload.data,
+        ...(rangeLow != null && rangeHigh != null ? { amountLow: rangeLow, amountHigh: rangeHigh } : {}),
         ...(derivedEnd ? { recurrenceEnd: derivedEnd } : {}),
         ...(finiteCount != null ? { count: finiteCount } : {}),
         ...(reminderLead != null ? { reminderLeadDays: reminderLead } : {}),
@@ -14180,6 +14276,15 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         if (!isFinite(amt) || amt < 0) return { error: `Invalid amount: ${toWrite.amount}` };
         toWrite.amount = amt;
       }
+      // "It varies between $80 and $150": a range makes the bill variable, and
+      // its middle is the typical amount until real bills are recorded
+      // (variableBillProjection, shared/liability-billing).
+      if (toWrite.amountLow !== undefined || toWrite.amountHigh !== undefined) {
+        const lo = Number(toWrite.amountLow), hi = Number(toWrite.amountHigh);
+        if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < 0 || hi <= 0 || lo > hi) return { error: "A range needs both ends, low to high (e.g. amountLow 80, amountHigh 150)." };
+        if (toWrite.billingModel === undefined) toWrite.billingModel = "variable";
+      }
+      if (toWrite.billingModel !== undefined && !normalizeBillingModel(toWrite.billingModel)) return { error: `Unknown billingModel "${toWrite.billingModel}"` };
       if (toWrite.nextDueDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(toWrite.nextDueDate).slice(0, 10))) {
         return { error: `nextDueDate must be YYYY-MM-DD (got "${toWrite.nextDueDate}")` };
       }
@@ -14204,6 +14309,11 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       if (toWrite.frequency !== undefined && String(savedBill.frequency) !== String(toWrite.frequency)) unsaved.push("frequency");
       if (toWrite.nextDueDate !== undefined && String(savedBill.nextDueDate || "").slice(0, 10) !== String(toWrite.nextDueDate).slice(0, 10)) unsaved.push("nextDueDate");
       if (toWrite.recurrenceEnd !== undefined && (savedBill.recurrenceEnd ?? null) !== toWrite.recurrenceEnd) unsaved.push("recurrenceEnd");
+      const savedFields: any = (toWrite.amountLow !== undefined || toWrite.billingModel !== undefined)
+        ? ((await storage.getProfile(match.id).catch(() => undefined)) as any)?.fields || {}
+        : {};
+      if (toWrite.amountLow !== undefined && (Number(savedFields.amountLow) !== Number(toWrite.amountLow) || Number(savedFields.amountHigh) !== Number(toWrite.amountHigh))) unsaved.push("amount range");
+      if (toWrite.billingModel !== undefined && savedFields.billingModel !== normalizeBillingModel(toWrite.billingModel)) unsaved.push("billingModel");
       if (unsaved.length) return { error: `${match.name}: ${unsaved.join(", ")} did not save. Tell the user it was not changed.`, obligation: savedBill };
       return {
         ...(autoPayOut || {}),
@@ -14213,6 +14323,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           name: savedBill.name, amount: savedBill.amount, frequency: savedBill.frequency,
           nextDueDate: savedBill.nextDueDate ?? null, endsOn: savedBill.recurrenceEnd ?? null,
           autopay: savedBill.autopay === true,
+          ...(savedFields.billingModel ? { billingModel: savedFields.billingModel } : {}),
+          ...(savedFields.amountLow != null ? { range: { low: savedFields.amountLow, high: savedFields.amountHigh } } : {}),
         },
         ...(notApplied.length ? { notApplied, note: notAppliedNote } : {}),
       };
@@ -15496,14 +15608,26 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
 
     // --- Income logging ---
     case "log_income": {
-      if (!input.amount || !input.source) return { error: "amount and source are required" };
+      if (!input.source) return { error: "source is required" };
       const todayDate = getUserToday(aiUserTimezone());
+      // Pay as the person states it (shared/income-status): a yearly salary or
+      // an hourly rate becomes the amount of ONE payment on the schedule.
+      const statedAnnual = Number(input.annualAmount) > 0 ? Number(input.annualAmount) : null;
+      const statedRate = Number(input.hourlyRate) > 0 ? Number(input.hourlyRate) : null;
+      const statedHours = Number(input.hoursPerWeek) > 0 ? Number(input.hoursPerWeek) : null;
+      if ((statedAnnual || statedRate) && (!input.frequency || String(input.frequency).toLowerCase() === "once")) input.frequency = statedRate ? "weekly" : "biweekly";
+      if (statedAnnual || (statedRate && statedHours)) {
+        const per = perPaymentAmount(String(input.frequency).toLowerCase(), { annual: statedAnnual, hourlyRate: statedRate, hoursPerWeek: statedHours });
+        if (per == null) return { error: "That pay schedule can't carry a yearly or hourly amount — say how often they are paid." };
+        input.amount = per;
+      }
+      if (!input.amount) return { error: "amount is required (per payment), or annualAmount / hourlyRate + hoursPerWeek" };
       // RECURRING INCOME (user report 2026-08-22: "recurring freelance income is
       // unsupported; only one $750 income entry was created"). The income record
       // has carried a `frequency` column all along and createIncome honours it —
       // this tool just hardcoded "once", so the assistant truthfully told the
       // user the app could not do it. It can.
-      const ALLOWED_FREQ = ["once", "weekly", "biweekly", "monthly", "quarterly", "yearly"];
+      const ALLOWED_FREQ = ["once", "daily", "weekly", "biweekly", "semimonthly", "monthly", "quarterly", "yearly"];
       const incomeFrequency = ALLOWED_FREQ.includes(String(input.frequency || "").toLowerCase())
         ? String(input.frequency).toLowerCase()
         : "once";
@@ -15521,6 +15645,39 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           incomeProfileId = miss.self.id;
         }
       }
+      const incomeTermsTags = withIncomeTerms([], {
+        annual: statedAnnual,
+        hourly: statedRate && statedHours ? { rate: statedRate, hoursPerWeek: statedHours } : null,
+        variable: input.variable === true,
+        kind: typeof input.kind === "string" && (INCOME_KINDS as readonly string[]).includes(input.kind) ? input.kind as any : null,
+      });
+      // One source per name and owner: "I make $95,000 a year at Acme" when
+      // Acme is already on file is a change to Acme, not a second salary.
+      if (incomeFrequency !== "once") {
+        const sameName = (await storage.getIncomes()).filter((i: any) =>
+          canonicalIncomeFrequency(i.frequency) !== "once"
+          && safeLC(i.description).trim() === safeLC(input.source).trim()
+          && (incomeProfileId ? (i.linkedProfiles || []).includes(incomeProfileId) : true)
+          && incomeStatus(i, todayDate) === "active");
+        if (sameName.length === 1) {
+          const existing = sameName[0];
+          const t = await setIncomeTerms(storage as any, existing.id, {
+            frequency: incomeFrequency, annual: statedAnnual, hourlyRate: statedRate, hoursPerWeek: statedHours,
+            variable: input.variable === true ? true : undefined,
+          });
+          if (!t.ok) return { error: t.error };
+          let row = t.row;
+          if (!statedAnnual && !(statedRate && statedHours)) row = (await storage.updateIncome(existing.id, { amount: Number(input.amount) })) || row;
+          const view = buildIncomeSourceView(row as any, await storage.getPaychecks().catch(() => []), todayDate);
+          return {
+            success: true,
+            updatedExisting: true,
+            income: row,
+            saved: { name: view.name, perPayment: view.perPayment, schedule: view.scheduleLabel, yearly: view.yearly, nextPayDay: view.nextPayDay },
+            message: `"${existing.description}" was already an income source — updated it instead of adding a second one: ${view.scheduleLabel.toLowerCase()}, $${view.perPayment} per payment${view.yearly ? ` ($${Math.round(view.yearly).toLocaleString("en-US")} a year)` : ""}. Say it was UPDATED, not added.`,
+          };
+        }
+      }
       // P0.3a: validate with the shared insert schema before writing.
       const incomePayload = validateAiPayload(insertIncomeSchema, {
         description: input.source,
@@ -15529,6 +15686,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         frequency: incomeFrequency,
         date: input.date || todayDate,
         ...(incomeProfileId ? { linkedProfiles: [incomeProfileId] } : {}),
+        ...(incomeTermsTags.length ? { tags: incomeTermsTags } : {}),
       }, "income");
       if (!incomePayload.ok) return { error: incomePayload.error };
       // Identical incomes are legitimate (owner, 2026-11-27) — the same rule
@@ -15538,7 +15696,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         await storage.linkProfileTo(incomeProfileId, "income", created.id).catch(() => { /* non-fatal */ });
       }
       const everyLabel: Record<string, string> = {
-        weekly: "every week", biweekly: "every other week", monthly: "every month",
+        daily: "every day", weekly: "every week", biweekly: "every other week", semimonthly: "twice a month", monthly: "every month",
         quarterly: "every quarter", yearly: "every year",
       };
       const recurLabel = everyLabel[incomeFrequency];
@@ -15548,7 +15706,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         frequency: incomeFrequency,
         forProfile: input.forProfile,
         message: recurLabel
-          ? `Logged $${input.amount} from ${input.source}${input.forProfile ? ` for ${input.forProfile}` : ""} — recurring ${recurLabel}. Say it is recurring in your reply; do NOT tell the user recurring income is unsupported or that they must log each payment by hand.`
+          ? `Logged $${input.amount}${input.variable === true ? " (an estimate — it varies)" : ""} from ${input.source}${input.forProfile ? ` for ${input.forProfile}` : ""} — recurring ${recurLabel}${statedAnnual ? ` ($${statedAnnual.toLocaleString("en-US")} a year)` : statedRate && statedHours ? ` ($${statedRate}/hour × ${statedHours} h/week)` : ""}. Say it is recurring in your reply; do NOT tell the user recurring income is unsupported or that they must log each payment by hand.`
           : `Logged $${input.amount} income from ${input.source}${input.forProfile ? ` for ${input.forProfile}` : ""}`,
       };
     }
@@ -15563,10 +15721,50 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         };
       }
       const match = uiMatch.match;
+      const c = (input.changes && typeof input.changes === "object") ? input.changes : {};
+      const todayInc = getUserToday(aiUserTimezone());
+      // Terms and status go through the same operations as the income page
+      // (server/income-sources.ts): the stored row is changed, and the answer
+      // is a read-back of it (`saved`).
+      const wantsTerms = c.annualAmount !== undefined || c.hourlyRate !== undefined || c.hoursPerWeek !== undefined || c.variable !== undefined;
+      const wantsStatus = c.status !== undefined;
+      if (wantsTerms || wantsStatus) {
+        let row: any = match;
+        const notApplied: string[] = [];
+        if (wantsTerms || (c.frequency !== undefined && (wantsTerms || wantsStatus))) {
+          const t = await setIncomeTerms(storage as any, match.id, {
+            annual: c.annualAmount, hourlyRate: c.hourlyRate, hoursPerWeek: c.hoursPerWeek,
+            frequency: c.frequency, variable: c.variable,
+          });
+          if (!t.ok) return { error: t.error };
+          row = t.row;
+        }
+        if (wantsStatus) {
+          const st = await setIncomeStatus(storage as any, match.id, c.status, c.statusDate, todayInc);
+          if (!st.ok) return { error: st.error };
+          row = st.row;
+        }
+        const plain: Record<string, any> = {};
+        for (const k of ["description", "category", "date"] as const) if (c[k] !== undefined) plain[k] = c[k];
+        if (c.amount !== undefined && !wantsTerms) plain.amount = Number(c.amount);
+        if (Object.keys(plain).length) row = (await storage.updateIncome(match.id, plain)) || row;
+        for (const k of Object.keys(c)) if (!["description", "category", "date", "amount", "frequency", "annualAmount", "hourlyRate", "hoursPerWeek", "variable", "status", "statusDate"].includes(k)) notApplied.push(k);
+        const view = buildIncomeSourceView(row, await storage.getPaychecks().catch(() => []), todayInc);
+        return {
+          updated: true,
+          income: row,
+          saved: {
+            name: view.name, status: view.status, stopDay: view.stopDay, perPayment: view.perPayment,
+            schedule: view.scheduleLabel, yearly: view.yearly, annualSalary: view.annualSalary, variable: view.variable, nextPayDay: view.nextPayDay,
+          },
+          ...(notApplied.length ? { notApplied } : {}),
+          message: `Income "${view.name}" now reads: ${view.status}${view.stopDay ? ` (from ${view.stopDay})` : ""}, $${view.perPayment} ${view.scheduleLabel.toLowerCase()}${view.yearly ? `, $${Math.round(view.yearly).toLocaleString("en-US")} a year` : ""}. Payments already received are kept.`,
+        };
+      }
       const allowed = ["description", "amount", "frequency", "category", "date"] as const;
       const changes: Record<string, any> = {};
       for (const k of allowed) if (input.changes?.[k] !== undefined) changes[k] = input.changes[k];
-      if (Object.keys(changes).length === 0) return { error: "No valid fields to update — supported: description, amount, frequency, category, date" };
+      if (Object.keys(changes).length === 0) return { error: "No valid fields to update — supported: description, amount, frequency, category, date, annualAmount, hourlyRate, hoursPerWeek, variable, status" };
       if (changes.amount !== undefined) {
         const amt = typeof changes.amount === "number" ? changes.amount : parseFloat(changes.amount);
         if (!isFinite(amt) || amt < 0) return { error: `Invalid amount: ${input.changes.amount}` };

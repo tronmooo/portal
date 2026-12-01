@@ -235,6 +235,29 @@ the record meant.
 
 **Guard.** `tests/chat-pet-my-dog-task-not-habit.test.ts`.
 
+### R13. An entry's details depend on which door logged it
+
+**Seen.** 2026-12-01, "Walk the Dog": the first walk, logged with details,
+stored Count 1, Distance 0.5, Activity Type walk, Calories Burned 43; the next,
+a "+10 min" quick-log chip, stored "10 min" and nothing else. The chat filled
+details from its own reading of the message, the form only what was typed, the
+chips only the amount.
+
+**Root cause.** What an entry holds beyond what was typed was decided per door
+(the chat's estimation lane, the form's derivation for walk/run/ride names
+only), so the same walk logged two ways was two different records.
+
+**Safeguard.** One rule at the one write, `logEntry` in both storages:
+`fillEntryDefaults` (`shared/entry-defaults.ts`) fills what the caller left
+blank from the owner's last entry on that tracker (descriptors and counts
+carried, calories / distance / steps scaled by the primary amount), records
+what it filled in `computed.defaults`, and `rescaleDefaultsOnEdit` keeps a
+filled figure following an edited amount until the person changes it. No door
+fills values on its own.
+
+**Guard.** `tests/entry-defaults.test.ts` (the rule, the edit, and a scan that
+both storages' `logEntry` call it).
+
 ---
 
 ## Open structural weaknesses (next increments)
