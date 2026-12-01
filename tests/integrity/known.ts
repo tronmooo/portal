@@ -27,10 +27,10 @@ export const KNOWN: Known[] = [
     evidence: "production auth logs, 2026-11-27 (auth release verification); tests/password-reset-link-session.test.ts",
   },
   {
-    kind: "question",
-    title: "OPEN — chat: two purchases of the same NAME in one message are created once",
-    detail: "The tool gate's \"one request creates ONE record\" rule (findDuplicateCreateInTurn) refuses a second create of the same name for the same owner within one chat turn; it exists to stop the model filing one thing twice under two types. It is not a comparison with stored transactions, so rule I14 does not remove it — but \"two coffees, $5 each\" said in one message can come out as one $5 expense. Identical purchases said in SEPARATE messages are two expenses, as ruled. Left as is: relaxing it for expenses risks the model's own double call.",
-    evidence: "shared/ai-tool-routing.ts findDuplicateCreateInTurn; not observed failing in the chat check",
+    kind: "gap",
+    title: "Chat: two purchases of the same name in one message are two expenses only when the message counts them with a price each",
+    detail: "The tool gate's \"one request creates ONE record\" rule (findDuplicateCreateInTurn) refuses a second create of the same name for the same owner within one chat turn; it stops the model filing one thing twice, including its own double call of create_expense. For an expense it lets through as many same-name records as the message states in the form \"<count> <things> … $<price> each\" for that thing at that price (expenseRepeatAllowance, shared/expense-each.ts), and a single call for such a message is split into one per purchase. Any other wording of two identical purchases in ONE message (\"a coffee, and another coffee, $5\") still comes out as one expense; said in separate messages they are two, as ruled (I14).",
+    evidence: "shared/ai-tool-routing.ts findDuplicateCreateInTurn; shared/expense-each.ts; tests/chat-each-purchase-two-expenses.test.ts",
   },
   {
     kind: "question",

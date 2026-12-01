@@ -91,6 +91,21 @@ describe("what counts as a direct delete and a confirmation question", () => {
       "delete",
     ]) expect(isDirectDeleteRequest(m), m).toBe(false);
   });
+  it("cancel / clear, several records, everything, and a bare name keep the model's question (verifier, 2026-12-01)", () => {
+    for (const m of [
+      "Cancel my Netflix",
+      "cancel the Netflix subscription",
+      "clear my running tracker",
+      "delete my entries",
+      "remove the last 3 entries",
+      "delete the last two entries in my water tracker",
+      "delete everything",
+      "delete all my tasks",
+      "delete both coffee expenses",
+      "remove Bob",
+      "delete Bob Smith",
+    ]) expect(isDirectDeleteRequest(m), m).toBe(false);
+  });
   it("a yes/no confirmation is caught; a question about which one is not", () => {
     expect(isDeleteConfirmationQuestion("I found today's entry (25 reps). Shall I go ahead?")).toBe(true);
     expect(isDeleteConfirmationQuestion("Do you want me to delete the Education budget ($200)?")).toBe(true);
@@ -98,11 +113,25 @@ describe("what counts as a direct delete and a confirmation question", () => {
     expect(isDeleteConfirmationQuestion("Which entry should I delete — today's or yesterday's?")).toBe(false);
     expect(isDeleteConfirmationQuestion("Two match:\n- Coffee 8am\n- Coffee 3pm\nShall I delete both?")).toBe(false);
     expect(isDeleteConfirmationQuestion("Deleted your Education budget.")).toBe(false);
+    // alternatives, several records
+    expect(isDeleteConfirmationQuestion("Do you want me to delete the Netflix bill, or set an end date instead?")).toBe(false);
+    expect(isDeleteConfirmationQuestion("I found 2 matches for coffee today. Shall I delete both?")).toBe(false);
+    expect(isDeleteConfirmationQuestion("I found 3 entries from today. Shall I go ahead?")).toBe(false);
+    expect(isDeleteConfirmationQuestion("Should I delete all of them?")).toBe(false);
   });
   it("a delete tool that already answered (candidates, not found) leaves the question alone", () => {
     const base = { message: "Delete my education budget", reply: "Shall I go ahead and delete it?" };
     expect(asksToConfirmRequestedDelete({ ...base, destructiveToolRan: false })).toBe(true);
     expect(asksToConfirmRequestedDelete({ ...base, destructiveToolRan: true })).toBe(false);
+  });
+});
+
+describe("the extra round is only for one named record", () => {
+  it("'Cancel my Netflix' answered with 'delete or end date?' is left alone", () => {
+    expect(asksToConfirmRequestedDelete({ message: "Cancel my Netflix", reply: "Do you want me to delete the Netflix bill, or set an end date?", destructiveToolRan: false })).toBe(false);
+  });
+  it("'remove Bob' answered with a confirmation is left alone (a person's delete cascades)", () => {
+    expect(asksToConfirmRequestedDelete({ message: "remove Bob", reply: "This will delete Bob's profile and everything linked to it. Are you sure?", destructiveToolRan: false })).toBe(false);
   });
 });
 

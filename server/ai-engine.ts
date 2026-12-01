@@ -34,7 +34,7 @@ import { classifyTrackerAutoCreate } from "@shared/expense-shaped";
 import { classifyNutritionAutoCreate, isNutritionTrackerName } from "@shared/nutrition-shaped";
 import { rescaleNutritionEntry, enrichNutritionEntry } from "./nutrition-enrichment";
 import { splitCombinedFoodLog } from "./meal-split";
-import { splitEachExpenseCalls } from "@shared/expense-each";
+import { splitEachExpenseCalls, expenseRepeatAllowance } from "@shared/expense-each";
 import { planTrackerEntryCandidate, planProfileCandidate, planObligationCandidate, enrichItem } from "./item-enrichment";
 import { recapLine, describeSources, VERIFICATION_LABEL, verificationOf, isNutritionTrackerLike } from "@shared/nutrition-enrichment";
 import { findNutritionEntry, removeNutritionComponent, replaceNutritionFood } from "./nutrition-edits";
@@ -19427,7 +19427,11 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
             }
             // One request creates ONE record: a second create of the same
             // name this turn is fan-out, not work.
-            const dupCreate = findDuplicateCreateInTurn(toolUse.name, input, turnCreates);
+            // "Two coffees, $5 each" asks for two "Coffee" expenses; the
+            // allowance is the count the message states, never more (I14).
+            const dupCreate = findDuplicateCreateInTurn(toolUse.name, input, turnCreates, {
+              allowedSameName: toolUse.name === "create_expense" ? expenseRepeatAllowance(userMessage, input) : 1,
+            });
             if (dupCreate) return duplicateCreateViolation(toolUse.name, label, dupCreate);
             return null;
           })();

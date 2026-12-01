@@ -481,14 +481,6 @@ const ENTRY_APPEND_TOOLS = new Set([
   "append_journal_entry",
 ]);
 
-/**
- * An expense is money that moved (I14): "Two coffees, $5 each" is two
- * "Coffee" expenses in one turn, never one plus a refusal. Exempt from the
- * one-record-per-turn guard only — a replay of an EARLIER message's expense
- * is still refused (isStaleReplayCall).
- */
-const TRANSACTION_CREATE_TOOLS = new Set(["create_expense"]);
-
 /** Does this tool append an entry (a log, a dose, a payment) rather than create a record? */
 export function isEntryAppendTool(toolName: string): boolean {
   return ENTRY_APPEND_TOOLS.has(toolName);
@@ -510,24 +502,31 @@ export function findDuplicateCreateInTurn(
   toolName: string,
   input: Record<string, any> | undefined | null,
   priorCreates: TurnCreate[],
+  /**
+   * How many records of this name the user's message itself asks for. One by
+   * default; "Two coffees, $5 each" allows two "Coffee" expenses
+   * (shared/expense-each.ts expenseRepeatAllowance) and the third is refused
+   * like any other fan-out — the model's own double call stays caught.
+   */
+  opts: { allowedSameName?: number } = {},
 ): TurnCreate | null {
   if (toolOperation(toolName) !== "create") return null;
-  if (ENTRY_APPEND_TOOLS.has(toolName) || TRANSACTION_CREATE_TOOLS.has(toolName)) return null;
+  if (ENTRY_APPEND_TOOLS.has(toolName)) return null;
   const entity = TOOL_INTENT_ENTITY[toolName];
   if (!entity) return null;
   const key = createNameKey(toolTargetLabel(input));
   if (!key) return null;
   const owner = ownerScopeKey(input);
-  return (
-    priorCreates.find(
-      (c) => c.key === key && c.owner === owner && areEntitiesCompatible(c.entity, entity),
-    ) ?? null
+  const same = priorCreates.filter(
+    (c) => c.key === key && c.owner === owner && areEntitiesCompatible(c.entity, entity),
   );
+  const allowed = Math.max(1, Math.floor(opts.allowedSameName ?? 1));
+  return same.length >= allowed ? same[0] : null;
 }
 
 export function recordTurnCreate(toolName: string, input: Record<string, any> | undefined | null): TurnCreate | null {
   if (toolOperation(toolName) !== "create") return null;
-  if (ENTRY_APPEND_TOOLS.has(toolName) || TRANSACTION_CREATE_TOOLS.has(toolName)) return null;
+  if (ENTRY_APPEND_TOOLS.has(toolName)) return null;
   const entity = TOOL_INTENT_ENTITY[toolName];
   const key = createNameKey(toolTargetLabel(input));
   if (!entity || !key) return null;

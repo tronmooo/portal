@@ -2,14 +2,22 @@
 // purchases are legitimate — I14 — and a message that says two must produce
 // two records, like "one food = one entry", Rule 11a).
 //
-// The chat model sometimes answers that message with ONE create_expense of
-// $5 (or one of $10). The server does not depend on it: before a round runs,
-// `splitEachExpenseCalls` turns such a call into one $5 call per purchase.
+// Two pieces, both read from the USER'S words, never from the model's:
+//   · `splitEachExpenseCalls` — the chat model sometimes answers that message
+//     with ONE create_expense of $5 (or of $10). Before the round runs, such
+//     a call becomes one $5 call per purchase.
+//   · `expenseRepeatAllowance` — the turn's "one request creates ONE record"
+//     guard (findDuplicateCreateInTurn) lets that many same-name expenses
+//     through, and refuses the next: "I bought a coffee for $5" answered with
+//     two identical calls is still ONE expense.
 //
-// Narrow on purpose: only an explicit count (a number or a count word) in
-// front of a price followed by "each" / "apiece". "$5 each" with no count,
-// "two of us paid $15 each", or anything the model already sent as separate
-// calls is left alone.
+// Narrow on purpose. A claim needs an explicit count (a number or a count
+// word) in front of a price followed by "each" / "apiece", and the expense
+// must be ABOUT the thing counted (its description names it). Nothing is
+// claimed from a message about sharing or owing ("split 3 ways", "my friends
+// owe me"), about only part of it ("but I only paid for one"), about
+// something already logged, or for a weight or measure ("10 lbs of apples at
+// $2 each" is one purchase of apples).
 
 const COUNT_WORDS: Record<string, number> = {
   two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
@@ -23,6 +31,8 @@ export interface EachPurchase {
   count: number;
   /** The price of one, in dollars. */
   unit: number;
+  /** What was counted, as the user wrote it ("coffees", "movie tickets"). */
+  noun: string;
   /** The words the claim was read from ("two coffees, $5 each"). */
   phrase: string;
 }
@@ -33,24 +43,46 @@ const EACH_RE = new RegExp(
   `\\b(?:a\\s+)?${COUNT}\\s+(?:of\\s+)?((?:[a-z][\\w'’-]*\\s*){1,5}?)[,:]?\\s*(?:at|for|@|costing|,)?\\s*\\$\\s?(\\d{1,6}(?:\\.\\d{1,2})?)\\s*(?:each|apiece|a\\s+piece|per\\s+(?:one|piece|item))\\b`,
   "gi",
 );
-/** A count of people sharing a bill is not a count of purchases. */
-const PEOPLE_RE = /^(?:of\s+(?:us|them|you)|us|people|persons|friends|guys|kids|adults|children|we)\b/i;
+/** A message about sharing, owing, paying for part, or something already on file claims nothing. */
+const NOT_PURCHASES_RE =
+  /\b(?:split|splitting|ways|owe|owes|owed|owing|reimburs\w*|pay\s+(?:me\s+)?back|paid\s+me|only\s+(?:paid|bought|got|used|kept|ate|drank)|already\s+(?:logged|added|recorded|saved|entered|paid|on\s+file|there)|returned|refund\w*)\b/i;
+/** A count of people is not a count of purchases. */
+const PEOPLE_RE = /\b(?:us|them|you|we|people|persons|friends?|guys|kids|adults|children|coworkers?|colleagues?|roommates?|guests?)\b|^of\s+(?:my|our|the|his|her|their)\b/i;
+/** A weight or measure is an amount of one purchase. */
+const MEASURE_RE = /^(?:lbs?|pounds?|kgs?|kilos?|kilograms?|oz|ounces?|g|grams?|gallons?|gal|liters?|litres?|l|ml|quarts?|pints?|cups?|feet|foot|ft|yards?|yds?|meters?|metres?|m|inches?|in|miles?|mi|hours?|hrs?|minutes?|mins?|days?|nights?|weeks?|months?|sq|square|cubic)\b/i;
 
-/** Every "<count> <things> … $<price> each" the user wrote. */
+/** Every "<count> <things> … $<price> each" the user wrote that is a run of purchases. */
 export function eachPurchasesIn(message: string): EachPurchase[] {
-  const out: EachPurchase[] = [];
   const text = String(message || "").toLowerCase();
+  if (NOT_PURCHASES_RE.test(text)) return [];
+  const out: EachPurchase[] = [];
   for (const m of text.matchAll(EACH_RE)) {
     const rawCount = m[1];
     const count = /^\d+$/.test(rawCount) ? Number(rawCount) : COUNT_WORDS[rawCount];
     const noun = String(m[2] || "").trim();
     const unit = Number(m[3]);
     if (!count || count < 2 || count > MAX_EACH_COUNT) continue;
-    if (!noun || PEOPLE_RE.test(noun)) continue;
+    if (!noun || PEOPLE_RE.test(noun) || MEASURE_RE.test(noun)) continue;
     if (!(unit > 0)) continue;
-    out.push({ count, unit, phrase: m[0].trim() });
+    out.push({ count, unit, noun, phrase: m[0].trim() });
   }
   return out;
+}
+
+const STOP = new Set(["the", "and", "with", "for", "from", "some", "our", "my", "a", "an", "of", "at", "to", "in", "on"]);
+function singular(w: string): string {
+  if (w.length > 4 && /(?:ches|shes|xes|sses|zes)$/.test(w)) return w.slice(0, -2);
+  if (w.length > 4 && w.endsWith("ies")) return `${w.slice(0, -3)}y`;
+  if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) return w.slice(0, -1);
+  return w;
+}
+const words = (s: unknown) => String(s ?? "").toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 3 && !STOP.has(w)).map(singular);
+
+/** Is this expense about what the claim counted? Its description (or vendor) names it. */
+export function expenseNamesClaim(input: Record<string, any> | null | undefined, claim: EachPurchase): boolean {
+  const said = new Set(words(claim.noun));
+  if (said.size === 0) return false;
+  return words(`${input?.description ?? ""} ${input?.vendor ?? ""}`).some((w) => said.has(w));
 }
 
 const sameMoney = (a: number, b: number) => Math.abs(a - b) < 0.005;
@@ -60,6 +92,18 @@ const amountOf = (input: any): number => {
   return Number.isFinite(n) ? n : NaN;
 };
 
+/**
+ * How many expenses like this one the user's message asks for: the count of
+ * a claim this expense is (same thing named, the unit price), else 1.
+ */
+export function expenseRepeatAllowance(userMessage: string, input: Record<string, any> | null | undefined): number {
+  let allowed = 1;
+  for (const claim of eachPurchasesIn(userMessage)) {
+    if (sameMoney(amountOf(input), claim.unit) && expenseNamesClaim(input, claim)) allowed = Math.max(allowed, claim.count);
+  }
+  return allowed;
+}
+
 export interface ExpenseCall { name: string; input: Record<string, any> }
 
 /**
@@ -67,10 +111,11 @@ export interface ExpenseCall { name: string; input: Record<string, any> }
  * from the index of a call to the inputs that replace it (one per purchase,
  * each at the unit price). Calls not in the map run as they are.
  *
- * A claim is satisfied when the round already holds `count` calls at the
- * unit price; otherwise ONE call at the unit price (or at the total) is
- * expanded to make up the count. `alreadySplit` holds the claims handled in
- * an earlier round of the same turn, so a later round never adds more.
+ * Only calls that name the counted thing take part. A claim is satisfied
+ * when the round already holds `count` such calls at the unit price;
+ * otherwise ONE call at the unit price (or at the total) is expanded to make
+ * up the count. `alreadySplit` holds the claims handled in an earlier round
+ * of the same turn, so a later round never adds more.
  */
 export function splitEachExpenseCalls(
   calls: ExpenseCall[],
@@ -80,9 +125,11 @@ export function splitEachExpenseCalls(
   const out = new Map<number, Array<Record<string, any>>>();
   const used = new Set<number>();
   for (const claim of eachPurchasesIn(userMessage)) {
-    const key = `${claim.count}x${claim.unit}`;
+    const key = `${claim.count}x${claim.unit}:${claim.noun}`;
     if (alreadySplit.has(key)) continue;
-    const expenseIdx = calls.map((c, i) => (c.name === "create_expense" && !used.has(i) ? i : -1)).filter((i) => i >= 0);
+    const expenseIdx = calls
+      .map((c, i) => (c.name === "create_expense" && !used.has(i) && expenseNamesClaim(c.input, claim) ? i : -1))
+      .filter((i) => i >= 0);
     const atUnit = expenseIdx.filter((i) => sameMoney(amountOf(calls[i].input), claim.unit));
     const atTotal = expenseIdx.filter((i) => sameMoney(amountOf(calls[i].input), claim.unit * claim.count));
     if (atUnit.length >= claim.count) { atUnit.slice(0, claim.count).forEach((i) => used.add(i)); continue; }
