@@ -21,6 +21,7 @@
 // in, Pay arms then commits (money moves on the SECOND tap), medications get
 // "Taken", managed recurring dates get "Done". Popups are the same components
 // the dashboard KPI tiles use.
+import { monthCashFlow } from "@shared/month-cash-flow";
 import { sumMonthIncomeNow, UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation-windows";
 import { setEventOccurrence } from "@/lib/event-occurrence";
 import { isDoneToday } from "@shared/task-counts";
@@ -1223,8 +1224,10 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // Cash flow — mirrors HubKpiStrip/HeroKPISection exactly: monthly income
   // minus (month expenses + monthlyized active obligations).
   const incomes: any[] = Array.isArray(incomesRaw) ? incomesRaw : incomesRaw?.items || [];
+  // The month's EXPECTED income (shared/month-cash-flow) — the row reads
+  // "Coming in this month", and OUT below is the month's whole outflow.
   const monthlyIncome = snap?.monthlyIncome != null
-    ? Number(snap.monthlyIncome) || 0
+    ? monthCashFlow(snap).expectedIn
     : sumMonthIncomeNow(incomes, null, BROWSER_TIMEZONE);
   const monthlySpendBase = snap?.totalMonthlySpend ?? stats?.monthlySpend;
   // Bills still owed, not the monthly-equivalent of bills already paid — that

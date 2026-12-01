@@ -1,4 +1,5 @@
 import { changedFieldsOnly } from "@shared/field-patch";
+import { monthCashFlow } from "@shared/month-cash-flow";
 import { sumMonthIncomeToDateNow } from "@shared/obligation-windows";
 import { numOrUnknown } from "@shared/num-or-unknown";
 import { localTodayISO } from "@/lib/dates";
@@ -669,8 +670,9 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
   // The snapshot owns the one income figure: recurring streams PLUS paychecks
   // actually received. Summing the streams alone meant marking a paycheck
   // received moved nothing on any tile.
+  // The month's expected income against its whole outflow (shared/month-cash-flow).
   const monthlyIncome = enhanced?.financeSnapshot?.monthlyIncome != null
-    ? Number(enhanced.financeSnapshot.monthlyIncome) || 0
+    ? monthCashFlow(enhanced.financeSnapshot).expectedIn
     : sumMonthIncomeToDateNow(incomes, null, BROWSER_TIMEZONE);
   // BUG (user report: tile "Out $0" while the Cash Flow popup said "Out $1,020"):
   // the tile only counted logged expenses; the popup counts recurring bills too.
@@ -3718,8 +3720,8 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
   const monthlySpendKnown = numOrUnknown(data?.totalMonthlySpend ?? stats?.monthlySpend, error);
   const monthlySpend = monthlySpendKnown ?? 0;
   const monthlyIncome = useMemo(
-    () => (data?.monthlyIncome != null ? Number(data.monthlyIncome) || 0 : sumMonthIncomeToDateNow(incomes || [], null, BROWSER_TIMEZONE)),
-    [incomes, data?.monthlyIncome],
+    () => (data?.monthlyIncome != null ? monthCashFlow(data).expectedIn : sumMonthIncomeToDateNow(incomes || [], null, BROWSER_TIMEZONE)),
+    [incomes, data],
   );
   // Same definition as the hero tile + Cash Flow popup: Out includes the bills
   // still owed this month, not the monthly-equivalent of ones already paid.

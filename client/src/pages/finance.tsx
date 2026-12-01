@@ -19,6 +19,7 @@ import { parseHighlight, stripHighlight, HIGHLIGHT_MS } from "@shared/record-hig
 import { EmptyState } from "@/components/ui/empty-state";
 import { resolveAssetValue } from "@shared/asset-value";
 import { incomeStatus, annualSalaryOf } from "@shared/income-status";
+import { monthCashFlow } from "@shared/month-cash-flow";
 import { incomeScheduleLabel, nextIncomePayDay } from "@shared/income-sources";
 import { toMonthlyAmount, sumMonthIncomeToDateNow, canonicalIncomeFrequency, latePaychecks, reconcileExpectedPaychecks, paycheckStatus } from "@shared/obligation-windows";
 import { useState, useEffect, useMemo, useRef } from "react";
@@ -1381,9 +1382,12 @@ export default function FinancePage() {
           canonicalIncomeFrequency(i?.frequency) === "once" && String(i?.date || "").slice(0, 7) === ymNowTop && String(i?.date || "").slice(0, 10) <= todayLocalISO ? sum + (Number(i?.amount) || 0) : sum, 0);
         const spendMtd = Number(snap.totalMonthlySpend || 0);
         const billsStillOwed = Number(snap.unpaidBillsThisMonth ?? snap.monthlyObligationTotal ?? 0) || 0;
-        const cashOut = spendMtd + billsStillOwed;
-        // ONE savings-rate definition (shared/expense-ledger): (income − spend) / income.
-        const savingsRate = savingsRatePct(monthlyIncome, spendMtd);
+        // The month's cash flow, savings rate and income — ONE definition for
+        // every surface (shared/month-cash-flow): the month's expected income
+        // against what was spent plus the bills still due.
+        const cf = monthCashFlow(snap);
+        const cashOut = cf.out;
+        const savingsRate = cf.savingsRatePct;
 
         // Budgets: limit from /api/budgets, spent from snapshot.spendByCategory.
         const spendByCat: Record<string, number> = snap.spendByCategory || {};
@@ -1440,15 +1444,14 @@ export default function FinancePage() {
             nwInsufficient={nwInsufficient}
             nwChangeFailed={nwChangeFailed}
             nwSeries={nwSeries}
-            cashIn={monthlyIncome}
+            cashIn={cf.expectedIn}
             cashOut={cashOut}
             spendMtd={spendMtd}
             spendTrendPct={typeof snap.spendTrend === "number" ? snap.spendTrend : null}
-            incomeMtd={monthlyIncome}
-            incomeParts={snap.recurringIncome != null && snap.receivedPaycheckIncome != null
-              ? `recurring ${formatMoney(Math.max(0, Number(snap.recurringIncome) - oneTimeIncomeNow))} · one-time ${formatMoney(oneTimeIncomeNow)} · paychecks ${formatMoney(Number(snap.receivedPaycheckIncome))}`
-                + (projectedIncome != null && projectedIncome > monthlyIncome + 0.5 ? ` · ${formatMoney(projectedIncome)} expected by month end` : "")
-              : undefined}
+            incomeMtd={cf.expectedIn}
+            savingsRatePct={savingsRate}
+            incomeParts={`${formatMoney(cf.receivedIn)} received${cf.stillExpectedIn > 0.5 ? ` · ${formatMoney(cf.stillExpectedIn)} still expected` : ""}`
+              + (oneTimeIncomeNow > 0 ? ` · one-time ${formatMoney(oneTimeIncomeNow)}` : "")}
             budgets={budgetRows}
             budgetsStatus={budgetData != null ? "ready" : budgetsFailed ? "error" : budgetsLoading ? "loading" : "ready"}
             onRetryBudgets={() => { void refetchBudgets(); }}
@@ -1490,6 +1493,8 @@ export default function FinancePage() {
         // The popups plot the same OUT the cards do — bills still owed, not the
         // monthly-equivalent of bills already paid (see the Money overview).
         const recurringOut = Number(snap.unpaidBillsThisMonth ?? snap.monthlyObligationTotal ?? 0) || 0;
+        // ONE month cash flow for every popup (shared/month-cash-flow).
+        const cfP = monthCashFlow(snap);
         const spendByCat: Record<string, number> = snap.spendByCategory || {};
         const monthLabel = new Date().toLocaleDateString("en-US", { month: "short", timeZone: BROWSER_TIMEZONE }).toUpperCase();
         const ymNow = new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE }).slice(0, 7);
@@ -1502,10 +1507,10 @@ export default function FinancePage() {
         return (
           <>
             <NetWorthPopup open={financePopup === "networth"} onOpenChange={closer} filterMode={fc} filterIds={filterIds} />
-            <BudgetPopup open={financePopup === "budget"} onOpenChange={closer} filterMode={fc} filterIds={filterIds} monthlyIncome={monthlyIncome} />
+            <BudgetPopup open={financePopup === "budget"} onOpenChange={closer} filterMode={fc} filterIds={filterIds} monthlyIncome={cfP.expectedIn} />
             <CashFlowWaterfallPopup open={financePopup === "cashflow"} onOpenChange={closer}
               monthLabel={monthLabel} cashIn={monthlyIncome} spendMtd={spendMtd} recurringOut={recurringOut}
-              expectedIn={snap.projectedIncome != null ? Number(snap.projectedIncome) || 0 : null}
+              expectedIn={cfP.expectedIn}
               debtPrincipalPaid={Number((snap as any).debtPrincipalPaidThisMonth) || 0}
               incomes={incomes || []} spendByCategory={spendByCat} />
             <SpendPopup open={financePopup === "spend"} onOpenChange={closer}
@@ -1513,16 +1518,16 @@ export default function FinancePage() {
               spendTrendPct={typeof snap.spendTrend === "number" ? snap.spendTrend : null}
               spendByCategory={spendByCat} monthExpenses={monthExpenses} />
             <IncomePopup open={financePopup === "income"} onOpenChange={closer}
-              incomes={incomes || []} paychecks={paychecks || []} monthlyIncome={monthlyIncome} ym={ymNow}
+              incomes={incomes || []} paychecks={paychecks || []} monthlyIncome={cfP.expectedIn} receivedIncome={cfP.receivedIn} ym={ymNow}
               onEditIncome={(inc) => { setFinancePopup(null); setEditingIncome(inc); }}
               onDeleteIncome={(inc) => { setFinancePopup(null); setIncomeToDelete(inc); }}
               onDeletePaycheck={(pc) => { setFinancePopup(null); setPaycheckToDelete(pc); }} />
             <BillsDuePopup open={financePopup === "bills"} onOpenChange={closer}
               timeline={readBillsTimeline(snap)} />
             <SavingsRatePopup open={financePopup === "savings"} onOpenChange={closer}
-              incomeMtd={monthlyIncome} spendMtd={spendMtd} />
+              incomeMtd={cfP.expectedIn} spendMtd={cfP.out} />
             <CashFlowOverviewPopup open={financePopup === "overview"} onOpenChange={closer}
-              cashIn={monthlyIncome} cashOut={spendMtd + recurringOut}
+              cashIn={cfP.expectedIn} cashOut={cfP.out}
               cashTrend={cashTrend} monthLabel={monthLabel} />
           </>
         );
