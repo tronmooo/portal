@@ -63,7 +63,7 @@ const FIELD_UNIT: Array<[RegExp, string]> = [
   [/(spo2|oxygen|saturation)/, "%"],
   // Milligram nutrients first: they are stored in mg (NUTRIENT_UNITS,
   // shared/nutrition-enrichment). "480 g" of sodium was shown for 480 mg.
-  [/(sodium|cholesterol|caffeine|potassium|calcium|magnesium|^iron$|^zinc$)/, "mg"],
+  [/(sodium|cholesterol|caffeine)/, "mg"],
   [/(carb|protein|^fat$|sugar|fiber)/, "g"],
   [/(calorie|kcal|^cal$|caloriesburned)/, "kcal"],
   [/(mile|distance)/, "mi"],
