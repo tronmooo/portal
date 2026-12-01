@@ -303,7 +303,16 @@ export async function runScenarios(opts: RunOptions): Promise<{ results: Scenari
       await def.run(ctx);
     } catch (e: any) {
       res.error = String(e?.stack || e).slice(0, 1200);
-      console.log(`  ERROR ${String(e?.message || e).slice(0, 300)}`);
+      // The whole message: Playwright's call log ("<div …> intercepts pointer
+      // events", "element is not stable") is what names a timeout's cause, and
+      // the CI log is often the only evidence a session can read.
+      console.log(`  ERROR ${String(e?.message || e).slice(0, 2500)}`);
+      if (opts.ui && def.browser) {
+        for (const [name, p] of [["desktop", opts.ui.desktop], ["phone", opts.ui.phone]] as const) {
+          const state = await pageStateForError(p?.page).catch(() => "");
+          if (state) console.log(`  page state [${name}] ${state}`);
+        }
+      }
     }
     if (opts.ui && (res.error || res.checks.some((c) => !c.ok)) && def.browser) {
       for (const [name, p] of [["desktop", opts.ui.desktop], ["phone", opts.ui.phone]] as const) {
@@ -323,6 +332,24 @@ export async function runScenarios(opts: RunOptions): Promise<{ results: Scenari
   fs.mkdirSync(opts.outDir, { recursive: true });
   fs.writeFileSync(path.join(opts.outDir, "results.json"), JSON.stringify({ seed: opts.seed, at: new Date().toISOString(), results, findings, timings }, null, 2));
   return { results, findings, timings };
+}
+
+/** What a stuck tap usually comes down to, read from the page when a scenario
+ *  errors: the route, <body>'s pointer-events (Radix leaves "none" behind),
+ *  inert regions and the overlays still open. Diagnostics only. */
+async function pageStateForError(page: any): Promise<string> {
+  if (!page || page.isClosed?.()) return "";
+  return page.evaluate(() => {
+    const pick = (sel: string) => [...document.querySelectorAll(sel)].slice(0, 6)
+      .map((e) => (e as HTMLElement).dataset?.testid || `${e.tagName.toLowerCase()}${e.getAttribute("role") ? `[${e.getAttribute("role")}]` : ""}`);
+    return JSON.stringify({
+      hash: location.hash.slice(0, 80),
+      bodyPointerEvents: document.body.style.pointerEvents || "",
+      inert: pick("[inert]"),
+      open: pick('[data-state="open"]'),
+      overlays: pick("[data-radix-dialog-overlay],[data-radix-alert-dialog-overlay],[data-radix-popper-content-wrapper]"),
+    });
+  });
 }
 
 // Records a scenario made but did not itself remove — a payment's expense

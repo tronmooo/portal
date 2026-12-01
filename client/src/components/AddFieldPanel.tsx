@@ -237,22 +237,22 @@ function FieldLine({ fieldKey, label, value, onSave, onRemove }: {
       <span className="w-[38%] shrink-0 text-[13px] text-muted-foreground leading-tight break-words">{label}</span>
       {editing ? (
         <>
-          <Input value={draft} onChange={(e) => setDraft(e.target.value)} className="h-8 text-[13px] flex-1 min-w-0" autoFocus
+          <Input value={draft} onChange={(e) => setDraft(e.target.value)} aria-label={`Edit ${label}`} className="h-9 text-[13px] flex-1 min-w-0" autoFocus
             onKeyDown={(e) => { if (e.key === "Enter") void commit(); if (e.key === "Escape") { setDraft(value); setEditing(false); } }}
             data-testid={`add-field-edit-${fieldKey}`} />
-          <button onClick={() => void commit()} className="grid h-7 w-7 shrink-0 place-items-center text-emerald-500" aria-label="Save"><Check className="h-4 w-4" /></button>
-          <button onClick={() => { setDraft(value); setEditing(false); }} className="grid h-7 w-7 shrink-0 place-items-center text-muted-foreground" aria-label="Cancel"><X className="h-4 w-4" /></button>
+          <button onClick={() => void commit()} className="grid h-9 w-9 shrink-0 place-items-center text-emerald-500" aria-label="Save"><Check className="h-4 w-4" /></button>
+          <button onClick={() => { setDraft(value); setEditing(false); }} className="grid h-9 w-9 shrink-0 place-items-center text-muted-foreground" aria-label="Cancel"><X className="h-4 w-4" /></button>
         </>
       ) : (
         <>
           <button type="button" className="flex-1 min-w-0 text-left text-[14px] font-medium break-words" onClick={() => { setDraft(value); setEditing(true); }} title={`Edit ${label}`}>{value}</button>
           <button type="button" onClick={() => { setDraft(value); setEditing(true); }} aria-label={`Edit ${label}`}
-            className="pressable grid h-7 w-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/5" data-testid={`add-field-pencil-${fieldKey}`}>
+            className="pressable grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/5" data-testid={`add-field-pencil-${fieldKey}`}>
             <Pencil className="h-3.5 w-3.5" />
           </button>
           <button
             onClick={() => confirm(armKey, onRemove)}
-            className={`h-7 min-w-7 px-1 shrink-0 grid place-items-center rounded-md text-[11px] transition-colors ${isArmed(armKey) ? "bg-destructive text-destructive-foreground" : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"}`}
+            className={`h-9 min-w-9 px-1 shrink-0 grid place-items-center rounded-md text-[11px] transition-colors ${isArmed(armKey) ? "bg-destructive text-destructive-foreground" : "text-muted-foreground hover:text-destructive hover:bg-destructive/10"}`}
             aria-label={isArmed(armKey) ? `Tap again to remove ${label}` : `Remove ${label}`}
             data-testid={`add-field-remove-${fieldKey}`}
           >{isArmed(armKey) ? "Remove?" : <X className="h-3.5 w-3.5" />}</button>

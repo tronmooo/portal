@@ -41,7 +41,8 @@ jobs:
         shard:
           - { name: money-accounts, only: '^(money|assets|accounts|security|hardening|concurrency)\.' }
           - { name: records-api, only: '^(records|api-rest|sync|journey|perf|resilience)\.' }
-          - { name: ui-records, only: '^(ui-records|ui-profiles|ui-money)\.' }
+          - { name: ui-records, only: '^ui-records\.' }
+          - { name: ui-profiles-money, only: '^(ui-profiles|ui-money)\.' }
           - { name: ui-planning-browser, only: '^(ui-planning|ui-gaps-a|ui-gaps-b|ui-gaps-c|ui-chat|browser|sweep)\.' }
           - { name: chat, only: '^(chat-tools|chat|equivalence)\.' }
     name: isolated (${{ matrix.shard.name }})

@@ -10,20 +10,32 @@
 // total the daily job ever wrote.
 //
 // Rules:
-//   • baseline = the snapshot on or immediately before `todayISO − 30 days`.
-//     With no row that old, no monthly figure is stated (a three-day-old
-//     history cannot claim a monthly change) — the $ delta from the oldest
-//     row is offered instead, labelled by its own date.
+//   • baseline = the net worth at the END OF THE PREVIOUS MONTH: the last
+//     snapshot dated before the 1st of this month (`previousMonthEnd`). Never
+//     a rolling "30 days ago" row: that one moved every day, so whatever the
+//     daily job happened to record on that one day (a house estimate that
+//     jumped and came back, a test run) became the baseline the next morning.
+//     With no row before this month, no monthly figure is stated (a
+//     three-day-old history cannot claim a monthly change) — the $ delta from
+//     the EARLIEST row this month is offered instead, labelled by its date.
 //   • current  = the live total, always (the headline number and its delta
 //     come from the same figure).
 //   • a % is only stated on a non-trivial, sign-stable baseline.
 //   • the snapshot table is only as old as the daily job that fills it, and a
 //     row written before an asset was ENTERED is not a row from before the
 //     asset was OWNED. `reconstructNetWorthBaseline` therefore rebuilds the
-//     30-day baseline from the items themselves: an item with no value
+//     month-end baseline from the items themselves: an item with no value
 //     recorded before the cutoff counts at its first known value (not 0), and
 //     only an item whose acquisition date falls inside the window is genuinely
-//     new money. The server ships that figure as
+//     new money.
+//     KNOWN LIMIT: a record deleted and entered again after the row is
+//     counted twice (the row held the old copy, the new copy is "entered
+//     after"), until the next month-end row. Profiles are hard-deleted, so
+//     nothing can tell the copy from a new item, and the row's totals cannot
+//     tell "deleted" from "its value changed" (a debt paid down, a balance
+//     moved). (2026-11-30, smoke account: the house, car and mortgage were
+//     re-created after the Oct 31 row; the baseline read $700,000 against
+//     $175,000 — "▼75.0% this month".) The server ships that figure as
 //     financeSnapshot.netWorthBaseline and every surface passes it here.
 //     (QA 2026-09-18 F-10: a $1.6M household of long-held assets read
 //     "↑ $1,488,253 this month"; a $75 profile read "↑ $75 this month".)
@@ -94,6 +106,16 @@ export function acquisitionDateOf(fields: any): string | null {
   return null;
 }
 
+/** The 1st of the month `todayISO` falls in. */
+export function monthStartOf(todayISO: string): string {
+  return `${todayISO.slice(0, 7)}-01`;
+}
+
+/** The last day of the month before `todayISO`'s — the monthly baseline's day. */
+export function previousMonthEnd(todayISO: string): string {
+  return addDays(monthStartOf(todayISO), -1);
+}
+
 const dayOf = (v: any): string | null => {
   const d = String(v ?? "").slice(0, 10);
   return DAY_RE.test(d) ? d : null;
@@ -148,6 +170,54 @@ export function reconstructNetWorthBaseline(
   return { date: stored ? stored.snapshotDate : cutoff, netWorth: total, reconstructed: !stored || added > 0 };
 }
 
+/**
+ * The finance snapshot's balance-sheet rows as baseline items: share-applied
+ * values, entry and acquisition days from the profile, an asset's valuation
+ * history scaled by the same share.
+ */
+export function netWorthBaselineItems(
+  assetRows: ReadonlyArray<{ id: string; value: number; share: number }>,
+  liabilityRows: ReadonlyArray<{ id: string; value: number }>,
+  profiles: ReadonlyArray<{ id: string; createdAt?: any; fields?: any }>,
+  histories: Record<string, ReadonlyArray<{ valuedAt: string; value: number | null }>>,
+): BaselineItem[] {
+  const byId = new Map(profiles.map((p) => [p.id, p] as const));
+  return [
+    ...assetRows.map((row) => {
+      const p: any = byId.get(row.id);
+      return {
+        value: row.value, sign: 1 as const,
+        createdAt: p?.createdAt ?? null,
+        acquiredOn: acquisitionDateOf(p?.fields),
+        history: (histories[row.id] || []).map((h) => ({ date: h.valuedAt, value: h.value == null ? null : h.value * row.share / 100 })),
+      };
+    }),
+    ...liabilityRows.map((row) => {
+      const p: any = byId.get(row.id);
+      return { value: row.value, sign: -1 as const, createdAt: p?.createdAt ?? null, acquiredOn: acquisitionDateOf(p?.fields) };
+    }),
+  ];
+}
+
+/**
+ * The monthly baseline the server ships as financeSnapshot.netWorthBaseline:
+ * the last stored row on or before the end of the previous month, corrected
+ * for items entered after it; with no such row, the items at the month end.
+ * `rows` may be in any order.
+ */
+export function monthlyNetWorthBaseline(
+  items: ReadonlyArray<BaselineItem>,
+  rows: ReadonlyArray<{ snapshotDate: string; netWorth: number }>,
+  todayISO: string,
+): NetWorthBaseline | null {
+  if (!DAY_RE.test(todayISO)) return null;
+  const cutoff = previousMonthEnd(todayISO);
+  const onOrBefore = rows
+    .filter((r) => { const d = dayOf(r.snapshotDate); return !!d && d <= cutoff; })
+    .sort((a, b) => String(a.snapshotDate).localeCompare(String(b.snapshotDate)));
+  return reconstructNetWorthBaseline(items, cutoff, onOrBefore.length > 0 ? onOrBefore[onOrBefore.length - 1] : null);
+}
+
 /** "Sep 3" for a YYYY-MM-DD — a calendar day, never an instant. */
 function sinceLabel(day: string): string {
   const m = Number(day.slice(5, 7)), d = Number(day.slice(8, 10));
@@ -166,26 +236,32 @@ export function netWorthChange(
     .map((r) => ({ snapshotDate: String(r.snapshotDate || r.snapshot_date || "").slice(0, 10), netWorth: Number(r.netWorth ?? r.net_worth) }))
     .filter((r) => DAY_RE.test(r.snapshotDate) && Number.isFinite(r.netWorth))
     .sort((a, b) => a.snapshotDate.localeCompare(b.snapshotDate));
-  const cutoff = DAY_RE.test(todayISO) ? addDays(todayISO, -30) : null;
-  // The server's rebuilt baseline wins: the stored row corrected for items it
-  // never saw, or — with no row that old — the items' own values at the
-  // cutoff. Either way it is a real month-over-month.
+  const validToday = DAY_RE.test(todayISO);
+  const monthStart = validToday ? monthStartOf(todayISO) : null;
+  // The server's rebuilt baseline wins: the month-end row corrected for items
+  // it never saw, or — with no row that old — the items' own values at the
+  // month end. It is a monthly figure only when it is dated before this month.
   const rebuiltDay = serverBaseline ? dayOf(serverBaseline.date) : null;
   const rebuilt = serverBaseline && rebuiltDay && Number.isFinite(Number(serverBaseline.netWorth))
     ? { snapshotDate: rebuiltDay, netWorth: Number(serverBaseline.netWorth) }
     : null;
   if (rows.length === 0 && !rebuilt) return null;
-  const onOrBefore = cutoff ? rows.filter((r) => r.snapshotDate <= cutoff) : [];
-  const baseline = rebuilt ?? (onOrBefore.length > 0 ? onOrBefore[onOrBefore.length - 1] : null);
-  const monthly = baseline != null;
-  const ref = baseline ?? rows[0];
+  // Without it: the last row before this month, else the earliest row this
+  // month (a "since <date>" figure, never called monthly).
+  const beforeMonth = monthStart ? rows.filter((r) => r.snapshotDate < monthStart) : [];
+  const ref = rebuilt
+    ?? (beforeMonth.length > 0
+      ? beforeMonth[beforeMonth.length - 1]
+      : (monthStart ? rows.find((r) => r.snapshotDate >= monthStart) : undefined) ?? rows[0]);
+  const monthly = !!monthStart && ref.snapshotDate < monthStart;
   const now = Number(current);
-  // A history whose only rows are from today has no earlier point to measure
-  // from: the "change" would be today's entries against themselves.
-  if (!monthly && DAY_RE.test(todayISO) && ref.snapshotDate >= todayISO) {
+  // A baseline dated today has no earlier point to measure from: the
+  // "change" would be today's entries against themselves.
+  if (!monthly && validToday && ref.snapshotDate >= todayISO) {
     return { pct: null, delta: null, baselineDate: ref.snapshotDate, monthly: false, up: true, label: "since first entry" };
   }
   const delta = now - ref.netWorth;
+  // No percentage off a zero, trivial or sign-flipping baseline.
   const baselineTooSmall = Math.abs(ref.netWorth) < 1;
   const signFlipped = (ref.netWorth < 0) !== (now < 0);
   const pct = monthly && !baselineTooSmall && !signFlipped ? (delta / Math.abs(ref.netWorth)) * 100 : null;

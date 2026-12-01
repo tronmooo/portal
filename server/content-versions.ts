@@ -78,11 +78,11 @@ export async function keepVersionBeforeWrite(
   }
 }
 
-/** The record is gone: its versions go with it. */
+/** The record is gone: its versions go with it — the row itself, not an empty list. */
 export async function forgetVersions(kind: VersionKind, id: string): Promise<void> {
   const key = versionsKey(kind, id);
   try {
-    if ((await storage.getPreference(key)) !== null) await storage.setPreference(key, "[]");
+    if ((await storage.getPreference(key)) !== null) await storage.deletePreference(key);
   } catch (err) {
     console.warn(`[versions] could not clear versions of ${kind} ${id}:`, (err as Error)?.message);
   }

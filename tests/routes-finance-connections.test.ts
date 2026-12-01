@@ -1,6 +1,7 @@
 // Connected-bank routes that no test drove (docs/WORKFLOW_MATRIX.md):
 //
 //   POST /api/finance/connections/session     POST /api/finance/connections/cancel
+//   POST /api/finance/connections/complete    (the bank-ledger "complete" door, 2026-12-01)
 //   POST /api/finance/refresh                 GET  /api/finance/sync-runs
 //   GET  /api/finance/liabilities             GET  /api/finance/match-candidates
 //   GET  /api/finance/recurring
@@ -160,6 +161,117 @@ describe("POST /api/finance/connections/cancel", () => {
     expect(db.tables.financial_connections[0].connection_status).toBe("connecting");
     expect(r.status).toBeGreaterThanOrEqual(400);
     expect(r.data.ok).toBeUndefined();
+  });
+});
+
+// The person finished Stripe's modal; the browser names the session it finished.
+// The REAL completeConnectionSession runs (its initial sync included) over the
+// fake database and a fake Stripe that answers for one session.
+describe("POST /api/finance/connections/complete", () => {
+  const SESSION = "fcsess_done_0001";
+  const stripeAccount = (id: string, over: Record<string, any> = {}) => ({
+    id, object: "financial_connections.account", institution_name: "Chase", display_name: `Chase ${id}`,
+    category: "cash", subcategory: "checking", last4: id.slice(-4), status: "active",
+    permissions: ["balances", "transactions", "ownership"], subscriptions: ["transactions"],
+    balance: { current: { usd: 123456 }, cash: { available: { usd: 120000 } }, as_of: 1764547200 },
+    ...over,
+  });
+  let sessions: Record<string, any>;
+  beforeEach(() => {
+    db.autoId.add("financial_connections").add("financial_accounts").add("finance_sync_runs");
+    const accounts = [stripeAccount("fca_chk_1111"), stripeAccount("fca_sav_2222", { subcategory: "savings", display_name: "Chase Savings", balance: { current: { usd: 500000 } } })];
+    sessions = { [SESSION]: { id: SESSION, account_holder: { type: "customer", customer: "cus_mine" }, accounts: { data: accounts } } };
+    fake.stripe.financialConnections.sessions.retrieve = async (...args: any[]) => {
+      stripeCalls.push({ what: "sessions.retrieve", args });
+      const s = sessions[args[0]];
+      if (!s) throw Object.assign(new Error(`No such session: '${args[0]}' (req_internal_9)`), { type: "StripeInvalidRequestError", statusCode: 404, code: "resource_missing" });
+      return s;
+    };
+    fake.stripe.financialConnections.accounts = {
+      list: (params: any) => {
+        stripeCalls.push({ what: "accounts.list", args: [params] });
+        const owned = Object.values(sessions).filter((s: any) => s.account_holder.customer === params.account_holder.customer).flatMap((s: any) => s.accounts.data);
+        return (async function* () { yield* owned; })();
+      },
+      subscribe: async () => ({}),
+    };
+    fake.stripe.financialConnections.transactions = { list: async () => ({ data: [], has_more: false }) };
+    db.tables.stripe_account_holders = [
+      { user_id: h.userId, stripe_customer_id: "cus_mine", livemode: false },
+      { user_id: "someone-else", stripe_customer_id: "cus_theirs", livemode: false },
+    ];
+  });
+
+  it("imports the accounts of THIS user's session under one connection, answers what it imported, and a retry adds nothing", async () => {
+    const r = await h.api("POST", "/api/finance/connections/complete", { sessionId: SESSION, userId: "someone-else" });
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    // The session is read back from Stripe server-side, with its accounts.
+    const retrieve = stripeCalls.find((c) => c.what === "sessions.retrieve")!;
+    expect(retrieve.args[0]).toBe(SESSION);
+    expect(retrieve.args[1]).toEqual({ expand: ["accounts"] });
+
+    const conns = db.tables.financial_connections;
+    expect(conns).toHaveLength(1);
+    expect(conns[0]).toMatchObject({ user_id: h.userId, stripe_session_id: SESSION, stripe_account_holder_id: "cus_mine", institution_name: "Chase", connection_status: "active" });
+    expect(r.data.connectionId).toBe(conns[0].id);
+    expect(r.data.accountCount).toBe(2);
+    expect(r.data.sync).toMatchObject({ status: "success", accountsProcessed: 2, transactionsInserted: 0, errorCode: null });
+    // Only codes and counts go back: no Stripe ids, no account rows.
+    expect(Object.keys(r.data).sort()).toEqual(["accountCount", "connectionId", "sync"]);
+
+    const accts = db.tables.financial_accounts;
+    expect(accts.map((a) => a.stripe_financial_connections_account_id).sort()).toEqual(["fca_chk_1111", "fca_sav_2222"]);
+    for (const a of accts) expect(a).toMatchObject({ user_id: h.userId, financial_connection_id: conns[0].id, status: "active" });
+    expect(accts.find((a) => a.stripe_financial_connections_account_id === "fca_chk_1111")).toMatchObject({ current_balance: 123456, available_balance: 120000, account_type: "depository", account_subcategory: "checking" });
+    expect(accts.find((a) => a.stripe_financial_connections_account_id === "fca_sav_2222")).toMatchObject({ current_balance: 500000 });
+    // The initial sync ran for this user and this connection, and was recorded.
+    expect(db.tables.finance_sync_runs?.length).toBe(1);
+    expect(db.tables.finance_sync_runs[0]).toMatchObject({ user_id: h.userId, financial_connection_id: conns[0].id, sync_type: "initial", status: "success" });
+
+    // The browser's callback retried: the same connection, the same two accounts.
+    const again = await h.api("POST", "/api/finance/connections/complete", { sessionId: SESSION });
+    expect(again.status).toBe(200);
+    expect(again.data.connectionId).toBe(r.data.connectionId);
+    expect(db.tables.financial_connections).toHaveLength(1);
+    expect(db.tables.financial_accounts).toHaveLength(2);
+  });
+
+  it("a session whose account holder is someone else's — or nobody's — is refused, and nothing is stored", async () => {
+    sessions.fcsess_theirs_01 = { id: "fcsess_theirs_01", account_holder: { type: "customer", customer: "cus_theirs" }, accounts: { data: [stripeAccount("fca_theirs_3333")] } };
+    sessions.fcsess_orphan_1 = { id: "fcsess_orphan_1", account_holder: { type: "customer", customer: "cus_unknown" }, accounts: { data: [stripeAccount("fca_orphan_4444")] } };
+    for (const sessionId of ["fcsess_theirs_01", "fcsess_orphan_1"]) {
+      const r = await h.api("POST", "/api/finance/connections/complete", { sessionId });
+      expect(r.status, sessionId).toBeGreaterThanOrEqual(400);
+      expect(r.status).toBeLessThan(600);
+      expect(typeof r.data.code).toBe("string");
+      expect(r.data.connectionId).toBeUndefined();
+    }
+    expect(db.tables.financial_connections ?? []).toEqual([]);
+    expect(db.tables.financial_accounts ?? []).toEqual([]);
+    expect(stripeCalls.some((c) => c.what === "accounts.list")).toBe(false);
+  });
+
+  it("a session Stripe does not know is an error with a code, never a success, and Stripe's text stays in the log", async () => {
+    const r = await h.api("POST", "/api/finance/connections/complete", { sessionId: "fcsess_made_up_0" });
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    expect(typeof r.data.code).toBe("string");
+    expect(JSON.stringify(r.data)).not.toContain("req_internal_9");
+    expect(db.tables.financial_connections ?? []).toEqual([]);
+  });
+
+  it("no session id, or one too short, is 400 before Stripe is asked; with no keys it is 503 not_configured", async () => {
+    for (const body of [{}, { sessionId: "short" }, { sessionId: 12345678901 }]) {
+      const r = await h.api("POST", "/api/finance/connections/complete", body);
+      expect(r.status, JSON.stringify(body)).toBe(400);
+      expect(typeof r.data.code).toBe("string");
+    }
+    expect(stripeCalls).toEqual([]);
+    unconfigure();
+    const r = await h.api("POST", "/api/finance/connections/complete", { sessionId: SESSION });
+    expect(r.status).toBe(503);
+    expect(r.data.code).toBe("not_configured");
+    expect(stripeCalls).toEqual([]);
+    expect(db.tables.financial_connections ?? []).toEqual([]);
   });
 });
 
