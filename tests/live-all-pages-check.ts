@@ -23,6 +23,7 @@ import { UI_BASE } from "./smoke/fixture/account";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { list } from "./helpers/live-workflow";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 // A 1×1 PNG.
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -119,6 +120,7 @@ async function run(browser: any, mode: "desktop" | "phone", routes: PageRoute[])
   }
   await email.waitFor({ timeout: 30000 });
   await email.fill(LIVE_EMAIL);
+  await requireLiveTestAccount(); // a test account, or the run stops
   await page.fill(t("input-signin-password"), LIVE_PASSWORD);
   // What the first screen asks for, with its scope (lib/scope-ready.ts).
   const firstLoads: string[] = [];

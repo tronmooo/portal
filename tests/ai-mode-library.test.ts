@@ -15,6 +15,11 @@ import { AI_MODES_PREF, MODE_TEMPLATES, modeFromTemplate, serializeAiModes } fro
 
 const prefs: Record<string, string> = {};
 vi.mock("../server/storage", () => ({ storage: { getPreference: async (k: string) => prefs[k] ?? null } }));
+// Which accounts are TEST accounts (account_environments).
+const testAccounts = new Set<string>();
+vi.mock("../server/account-environment", () => ({
+  environmentForSharedSurface: async (u: string) => (testAccounts.has(u) ? "test" : "production"),
+}));
 
 type Row = Record<string, any>;
 let rows: Row[] = [];
@@ -66,8 +71,11 @@ function fakeClient() {
     if (missingTable) return { data: null, error: { code: "42883", message: "function does not exist" } };
     if (name === "ai_mode_library_installed") { const r = rows.find((x) => x.id === args.p_id); if (r) r.installs++; return { data: null, error: null }; }
     if (!reports.some((x) => x.library_id === args.p_id && x.reporter_id === args.p_reporter)) reports.push({ library_id: args.p_id, reporter_id: args.p_reporter });
-    const n = reports.filter((x) => x.library_id === args.p_id).length;
-    const r = rows.find((x) => x.id === args.p_id); if (r) r.reports = n;
+    // As the database function counts: reporters of the ENTRY's environment only.
+    const entry = rows.find((x) => x.id === args.p_id);
+    const entryEnv = entry?.author_environment ?? "production";
+    const n = reports.filter((x) => x.library_id === args.p_id && (testAccounts.has(x.reporter_id) ? "test" : "production") === entryEnv).length;
+    if (entry) entry.reports = n;
     return { data: n, error: null };
   };
   return { from, rpc };
@@ -77,7 +85,7 @@ const ME = "11111111-1111-4111-8111-111111111111";
 const YOU = "22222222-2222-4222-8222-222222222222";
 let lib: typeof import("../server/ai-mode-library");
 beforeEach(async () => {
-  rows = []; reports = []; missingTable = false;
+  rows = []; reports = []; missingTable = false; testAccounts.clear();
   const fit = { ...modeFromTemplate(MODE_TEMPLATES.find((t) => t.key === "fitness")!, [], new Date()), access: ["health", "journal"] as any, pinned: true, instructions: "Help me train for the Boston marathon." };
   prefs[AI_MODES_PREF] = serializeAiModes([fit]);
   lib = await import("../server/ai-mode-library");
@@ -118,13 +126,13 @@ describe("browsing and installing", () => {
     const { item } = ok(await lib.publishMode(ME, "fitness-coach"));
     expect(ok(await lib.listLibrary(YOU, { q: "marathon" })).items).toHaveLength(0); // searches name and tagline only
     expect(ok(await lib.listLibrary(YOU, { q: "fitness" })).items).toHaveLength(1);
-    const got = ok(await lib.installMode(item.id));
+    const got = ok(await lib.installMode(YOU, item.id));
     expect(got.mode.name).toBe("Fitness Coach");
     expect(got.mode.id).toBe("fitness-coach-2"); // next to the installer's own copy, never over it
     expect(got.mode.pinned).toBe(false);
     expect(got.mode.access).not.toContain("journal");
     expect(rows[0].installs).toBe(1);
-    expect(await lib.installMode("not-a-uuid")).toMatchObject({ ok: false, status: 404 });
+    expect(await lib.installMode(YOU, "not-a-uuid")).toMatchObject({ ok: false, status: 404 });
   });
 
   it("three different people's reports hide an entry; one person counts once", async () => {
@@ -135,11 +143,43 @@ describe("browsing and installing", () => {
     await lib.reportMode("33333333-3333-4333-8333-333333333333", item.id);
     expect(ok(await lib.reportMode("44444444-4444-4444-8444-444444444444", item.id)).hidden).toBe(true);
     expect(ok(await lib.listLibrary(YOU, {})).items).toHaveLength(0);
-    expect(await lib.installMode(item.id)).toMatchObject({ ok: false, status: 404 });
+    expect(await lib.installMode(YOU, item.id)).toMatchObject({ ok: false, status: 404 });
   });
 
   it("a library whose table is missing says so — it is never an empty library", async () => {
     missingTable = true;
     expect(await lib.listLibrary(YOU, {})).toMatchObject({ ok: false, status: 503 });
+  });
+});
+
+describe("a test account is kept apart structurally (account_environments, 2026-12-01)", () => {
+  const TESTER = "55555555-5555-4555-8555-555555555555";
+  const TESTER2 = "66666666-6666-4666-8666-666666666666";
+  const TESTER3 = "77777777-7777-4777-8777-777777777777";
+
+  it("a test account's published mode is never listed to, or installable by, a real account", async () => {
+    testAccounts.add(TESTER);
+    const { item } = ok(await lib.publishMode(TESTER, "fitness-coach"));
+    expect(rows[0].author_environment).toBe("test");
+    expect(ok(await lib.listLibrary(YOU, {})).items).toHaveLength(0);
+    expect(await lib.installMode(YOU, item.id)).toMatchObject({ ok: false, status: 404 });
+    expect(await lib.reportMode(YOU, item.id)).toMatchObject({ ok: false, status: 404 });
+    // Its author still sees it as theirs, and another test account sees it.
+    expect(ok(await lib.listLibrary(TESTER, { mine: true })).items).toHaveLength(1);
+    testAccounts.add(TESTER2);
+    expect(ok(await lib.listLibrary(TESTER2, {})).items).toHaveLength(1);
+  });
+
+  it("a real person's mode is not listed to a test account, and test reports never hide it", async () => {
+    const { item } = ok(await lib.publishMode(ME, "fitness-coach"));
+    expect(rows[0].author_environment).toBe("production");
+    for (const t of [TESTER, TESTER2, TESTER3]) testAccounts.add(t);
+    expect(ok(await lib.listLibrary(TESTER, {})).items).toHaveLength(0);
+    for (const t of [TESTER, TESTER2, TESTER3]) expect(await lib.reportMode(t, item.id)).toMatchObject({ ok: false, status: 404 });
+    // Even reports that reached the database from test accounts are not counted.
+    reports.push({ library_id: item.id, reporter_id: TESTER }, { library_id: item.id, reporter_id: TESTER2 });
+    ok(await lib.reportMode(YOU, item.id));
+    expect(rows[0].reports).toBe(1);
+    expect(ok(await lib.listLibrary(YOU, {})).items).toHaveLength(1);
   });
 });

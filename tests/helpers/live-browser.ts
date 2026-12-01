@@ -4,6 +4,7 @@
 import { createRequire } from "node:module";
 import { UI_BASE } from "../smoke/fixture/account";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./live-account";
+import { requireLiveTestAccount } from "./test-account";
 
 const req = createRequire(import.meta.url);
 export const { chromium } = (() => {
@@ -65,6 +66,7 @@ export async function openSignedIn(browser: any, surface: Surface, shots = false
   // other reason still fails at the dashboard wait.
   for (let attempt = 0; ; attempt++) {
     await email.fill(LIVE_EMAIL);
+    await requireLiveTestAccount(); // a test account, or the run stops
     await page.fill(t("input-signin-password"), LIVE_PASSWORD);
     await press(t("button-signin"));
     const limited = page.getByText(/too many attempts/i).first();

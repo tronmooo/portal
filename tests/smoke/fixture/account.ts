@@ -19,7 +19,18 @@ export const SMOKE_EMAIL = WORKER ? `worker${WORKER}@isolated.test` : "portol-sm
 // SMOKE_PASSWORD in CI secrets); the literal remains only as the fallback for
 // the dedicated, data-free smoke account.
 export const SMOKE_PASSWORD = process.env.SMOKE_PASSWORD || "Smoke-Test-2026!";
-export const SMOKE_USER_ID = WORKER ? `00000000-0000-4000-8000-00000000010${WORKER}` : "229685c4-8dcb-4349-8448-57fc38e6e3d2";
+/**
+ * The test accounts this repository provisioned (each recorded as 'test' in
+ * account_environments by migrations/20261201_test_data_environment.sql or
+ * tests/isolated/up.sh). Only consulted while the server cannot yet answer
+ * whether an account is a test account (tests/helpers/test-account.ts).
+ */
+export const BUILTIN_TEST_ACCOUNT_EMAILS: readonly string[] = [
+  "portol-smoke@aol.com",
+  "testfix2026@aol.com",
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => `worker${i}@isolated.test`),
+];
+export const SMOKE_USER_ID =WORKER ? `00000000-0000-4000-8000-00000000010${WORKER}` : "229685c4-8dcb-4349-8448-57fc38e6e3d2";
 
 // API base — overridable so the same suite can hit local dev or production.
 export const API_BASE = process.env.SMOKE_API_BASE || "https://portol.me/api";

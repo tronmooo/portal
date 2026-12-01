@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   periodTotals, monthPeriodOf, currentMonthActual, ledgerItemFromExpense, ledgerBucketOf,
-  dataEnvironmentOf, forEnvironment, markAsTestData, isTestRecord,
+  dataEnvironmentOf,
 } from "../shared/domain";
 
 const today = "2026-09-22";
@@ -36,24 +36,24 @@ describe("11. Future scheduled expenses appear only in forecast totals", () => {
   });
 });
 
-describe("18. QA/test records are excluded from production totals", () => {
-  it("flagged, tagged and name-pattern test rows all resolve to the test environment", () => {
-    expect(dataEnvironmentOf({ name: "QA Phone Bill" })).toBe("test");
-    expect(dataEnvironmentOf({ name: "Phone Bill", isTestData: true })).toBe("test");
-    expect(dataEnvironmentOf({ name: "Phone Bill", tags: ["env:test"] })).toBe("test");
-    expect(dataEnvironmentOf({ name: "Phone Bill", environment: "demo" })).toBe("demo");
+describe("18. Test data is structural: an account, or a row's data_environment — never a name", () => {
+  it("only the explicit column makes a row test data; a name, a tag or a flag does not", () => {
+    expect(dataEnvironmentOf({ name: "Phone Bill", data_environment: "test" })).toBe("test");
+    expect(dataEnvironmentOf({ name: "Phone Bill", data_environment: "production" })).toBe("production");
+    // A row read before the column existed has none: production.
     expect(dataEnvironmentOf({ name: "Phone Bill" })).toBe("production");
-    expect(isTestRecord(markAsTestData({ name: "Phone Bill" }))).toBe(true);
+    // What a row is CALLED never decides (2026-12-01: "not naming conventions
+    // or string matching"). These were all "test" under the old heuristic.
+    expect(dataEnvironmentOf({ name: "QA Phone Bill" })).toBe("production");
+    expect(dataEnvironmentOf({ name: "SMOKE_House" })).toBe("production");
+    expect(dataEnvironmentOf({ name: "Phone Bill", tags: ["env:test"] })).toBe("production");
+    expect(dataEnvironmentOf({ name: "Phone Bill", isTestData: true })).toBe("production");
   });
-  it("production totals leave test rows out unless explicitly asked", () => {
-    const rows = [
-      { name: "Phone Bill", date: "2026-09-10", amount: 65 },
-      markAsTestData({ name: "QA Phone Bill", date: "2026-09-15", amount: 999 }),
+  it("a period total counts every row it is given (the storage layer already left marked rows out)", () => {
+    const ledger = [
+      { date: "2026-09-10", amount: 65 },
+      { date: "2026-09-15", amount: 999 },
     ];
-    expect(forEnvironment(rows).map((r) => r.name)).toEqual(["Phone Bill"]);
-    expect(forEnvironment(rows, { includeTest: true })).toHaveLength(2);
-    const ledger = rows.map((r) => ({ date: r.date, amount: r.amount, isTestData: isTestRecord(r) }));
-    expect(periodTotals(ledger, { todayISO: today, period: monthPeriodOf(today) }).actual).toBe(65);
-    expect(periodTotals(ledger, { todayISO: today, period: monthPeriodOf(today), includeTestData: true }).actual).toBe(1064);
+    expect(periodTotals(ledger, { todayISO: today, period: monthPeriodOf(today) }).actual).toBe(1064);
   });
 });

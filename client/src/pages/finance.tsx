@@ -14,8 +14,6 @@ import { passesProfileFilter } from "@shared/profile-filter";
 import { isInScope, ownerCandidatesForProfile } from "@shared/scope";
 import { matchesExpenseSearch, sortExpenses, findDuplicateExpense, type ExpenseSort } from "@shared/expense-view";
 import { guessExpenseCategory } from "@shared/expense-category-guess";
-import { isTestEntity } from "@shared/test-data";
-import { useShowTestData } from "@/lib/showTestData";
 import { formatMoney, formatListDate } from "@/lib/format";
 import { parseHighlight, stripHighlight, HIGHLIGHT_MS } from "@shared/record-highlight";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -179,7 +177,6 @@ export default function FinancePage() {
   });
   // Accounts, for the "Paid from" picker. Derived from the profile list that is
   // already loaded — one fetch, one source of truth, no second account list.
-  const showTestData = useShowTestData();
   const accountOptions = useMemo(() => accountViews(profiles || []), [profiles]);
   const accountIdSet = useMemo(() => new Set(accountOptions.map((a) => a.id)), [accountOptions]);
   // "Dinner at Chili's" $100 was saved twice four minutes apart and nothing
@@ -202,11 +199,11 @@ export default function FinancePage() {
   // whole page on a cold serverless recompute. staleTime + mutation-driven
   // invalidation (every write invalidates these keys) already keep them fresh.
   const { data: enhanced } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, ...(showTestData ? ["test"] : [])],
-    // The snapshot skips synthetic QA rows unless the hidden toggle is on —
-    // the same rule the expense list applies — so Spend never counts a row
-    // the list doesn't show.
-    queryFn: () => apiRequest("GET", `/api/dashboard-enhanced${profileParam}${showTestData ? `${profileParam ? "&" : "?"}includeTestData=1` : ""}`).then(r => r.json()),
+    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds],
+    // The snapshot and the expense list read the same rows (the server's
+    // storage layer is the one place test data is left out), so Spend never
+    // counts a row the list doesn't show.
+    queryFn: () => apiRequest("GET", `/api/dashboard-enhanced${profileParam}`).then(r => r.json()),
   });
   const { data: expenses, isLoading, error, refetch } = useQuery<Expense[]>({
     queryKey: ["/api/expenses", filterMode, ...filterIds],
@@ -975,8 +972,8 @@ export default function FinancePage() {
     liabilityProfileLinks: liabilityProfileLinks || [],
   }), [filterMode, filterIds, profiles, assetPartyLinks, liabilityProfileLinks]);
   const profileFiltered = useMemo(
-    () => (expenses || []).filter(e => passesProfileFilter(e.linkedProfiles, filterCtx) && (showTestData || !isTestEntity(e))),
-    [expenses, filterCtx, showTestData],
+    () => (expenses || []).filter(e => passesProfileFilter(e.linkedProfiles, filterCtx)),
+    [expenses, filterCtx],
   );
   // Category + free-text search + date range (shared/expense-view drives search).
   const rangeStart = useMemo(() => {

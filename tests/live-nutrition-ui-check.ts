@@ -21,6 +21,7 @@ import { API_BASE, UI_BASE } from "./smoke/fixture/account";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
 import { isNutritionTrackerLike } from "../shared/nutrition-enrichment";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 const req = createRequire(import.meta.url);
 const { chromium, devices } = (() => {
@@ -60,6 +61,7 @@ async function main() {
     await page.goto(UI_BASE);
     await T("input-signin-email").waitFor({ timeout: 45000 });
     await T("input-signin-email").fill(LIVE_EMAIL);
+    await requireLiveTestAccount(); // a test account, or the run stops
     await page.fill('[data-testid="input-signin-password"]', LIVE_PASSWORD);
     await page.keyboard.press("Enter");
     await T("page-dashboard").waitFor({ timeout: 45000 });

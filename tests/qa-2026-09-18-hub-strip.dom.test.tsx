@@ -22,7 +22,6 @@ vi.mock("@/hooks/useProfileScope", () => ({
   useProfileScope: () => ({ mode: "everyone", selectedIds: [], selectedNames: [], isFiltered: false }),
   profileScopeParam: () => "",
 }));
-vi.mock("@/lib/showTestData", () => ({ useShowTestData: () => false }));
 
 let clipped = false;
 vi.mock("@/hooks/useOverflowX", () => ({ useOverflowX: () => [{ current: null }, clipped] }));
@@ -57,7 +56,6 @@ vi.mock("@/components/dashboard/BriefingPopups", () => ({
 }));
 
 import { HubKpiStrip } from "../client/src/components/hub/HubKpiStrip";
-import { isTestDataRow } from "../shared/test-data";
 
 beforeEach(() => { navigateSpy.mockClear(); clipped = false; });
 afterEach(() => cleanup());
@@ -66,11 +64,11 @@ describe("BUG-10 — TASKS DUE reads the same rows as the Tasks card", () => {
   it("shows the /api/tasks count, not the stale stats snapshot", () => {
     render(<HubKpiStrip />);
     const chip = screen.getByTestId("hub-kpi-tasks");
-    const testHidden = isTestDataRow("TEST task please ignore") ? 1 : 0;
-    // Open tasks (2 overdue + today + undated), minus the test row when the
-    // shared detector hides it — exactly the card's "Remaining".
-    const remaining = 4 + (1 - testHidden);
-    const late = 2 + (1 - testHidden);
+    // Open tasks (3 overdue + today + undated) — exactly the card's
+    // "Remaining". A title hides nothing: test data is an account or a row's
+    // data_environment, never a name.
+    const remaining = 5;
+    const late = 3;
     expect(chip.textContent).toContain(String(remaining));
     expect(chip.textContent).toContain(`${late} late`);
     expect(chip.textContent).not.toContain("9");

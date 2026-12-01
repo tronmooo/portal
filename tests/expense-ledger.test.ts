@@ -16,7 +16,7 @@ const rows = [
   { id: "c", amount: 200, category: "transport", date: "2026-08-30", linkedProfiles: ["kid"] },
   { id: "d", amount: -20, category: "food", date: "2026-09-16", linkedProfiles: ["self"] }, // refund
   { id: "e", amount: "35", category: "", date: "2026-09-20T10:00:00Z", linkedProfiles: [] },
-  { id: "f", amount: 9, category: "food", date: "2026-09-21", linkedProfiles: ["self"], isTestData: true },
+  { id: "f", amount: 9, category: "food", date: "2026-09-21", linkedProfiles: ["self"] },
 ];
 
 describe("sumExpenses / monthlySpend", () => {
@@ -26,10 +26,9 @@ describe("sumExpenses / monthlySpend", () => {
     expect(sumExpenses(null)).toBe(0);
   });
 
-  it("filters by inclusive date bounds, owner and test-data flag", () => {
+  it("filters by inclusive date bounds and owner", () => {
     expect(sumExpenses(rows, { from: "2026-09-01", to: "2026-09-15" })).toBeCloseTo(150.5, 6);
     expect(sumExpenses(rows, { ownerIds: ["kid"] })).toBe(200);
-    expect(sumExpenses(rows, { includeTestData: false })).toBeCloseTo(365.5, 6);
     expect(filterLedger(rows, { ownerIds: ["self"] }).map((r) => r.id)).toEqual(["a", "b", "d", "f"]);
   });
 

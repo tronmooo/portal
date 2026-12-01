@@ -9,6 +9,7 @@ import { api } from "./smoke/fixture/api";
 import { UI_BASE } from "./smoke/fixture/account";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 const req = createRequire(import.meta.url);
 const { chromium } = (() => {
@@ -65,6 +66,7 @@ async function main() {
     const email = T("input-signin-email");
     await email.waitFor({ timeout: 30000 });
     await email.fill(LIVE_EMAIL);
+    await requireLiveTestAccount(); // a test account, or the run stops
     await page.fill('[data-testid="input-signin-password"]', LIVE_PASSWORD);
     await page.keyboard.press("Enter");
     await T("page-dashboard").waitFor({ timeout: 30000 });

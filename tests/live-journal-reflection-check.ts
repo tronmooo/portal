@@ -21,6 +21,7 @@ import { entryFingerprint, wordCount } from "../shared/journal-reflection";
 import { createRequire } from "node:module";
 import { UI_BASE } from "./smoke/fixture/account";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 const req = createRequire(import.meta.url);
 const { chromium } = (() => {
@@ -104,6 +105,7 @@ async function screenPart(browser: any, phone: boolean) {
     await page.goto(UI_BASE);
     await tid("input-signin-email").waitFor({ timeout: 30000 });
     await tid("input-signin-email").fill(LIVE_EMAIL);
+    await requireLiveTestAccount(); // a test account, or the run stops
     await tid("input-signin-password").fill(LIVE_PASSWORD);
     await page.keyboard.press("Enter");
     await page.waitForSelector('[data-testid="page-dashboard"]', { timeout: 30000 });

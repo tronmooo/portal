@@ -11,7 +11,6 @@ const tasks = [
   { id: "2", title: "B", status: "todo", dueDate: "2026-09-22", linkedProfiles: [BOB] },
   { id: "3", title: "C", status: "done", dueDate: "2026-09-22", linkedProfiles: [BOB] },
   { id: "4", title: "D", status: "todo", dueDate: "2026-09-30", linkedProfiles: [JANE] },
-  { id: "5", title: "QA Test Task", status: "todo", linkedProfiles: [BOB] },
 ];
 
 describe("17. Dashboard and Settings counts agree when given the same scope", () => {
@@ -28,7 +27,7 @@ describe("17. Dashboard and Settings counts agree when given the same scope", ()
   it("status and date scopes are explicit", () => {
     expect(getTaskCount(tasks, { scope: bob, status: "overdue", todayISO: "2026-09-22" }, ctx).count).toBe(1);
     expect(getTaskCount(tasks, { scope: bob, status: "due_today", todayISO: "2026-09-22" }, ctx).count).toBe(1);
-    expect(getTaskCount(tasks, { scope: bob, status: "all", todayISO: "2026-09-22", includeTestData: true }, ctx).count).toBe(4);
+    expect(getTaskCount(tasks, { scope: bob, status: "all", todayISO: "2026-09-22" }, ctx).count).toBe(3);
     expect(getTaskCount(tasks, { scope: everyone, status: "open", todayISO: "2026-09-22", dateRange: { start: "2026-09-22", end: "2026-09-30" } }, ctx).count).toBe(2);
   });
   it("tracker counts carry the same scope discipline", () => {

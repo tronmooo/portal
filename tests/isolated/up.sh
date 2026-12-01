@@ -63,6 +63,16 @@ user 229685c4-8dcb-4349-8448-57fc38e6e3d2 "${SMOKE_EMAIL:-portol-smoke@aol.com}"
 user 7d0c2f6e-3b1a-4c58-9e47-1f2a3b4c5d6e "${INTEGRITY_OTHER_EMAIL:-testfix2026@aol.com}" "${INTEGRITY_OTHER_PASSWORD:-Testtest1!}"
 # Worker accounts, so several runs can go side by side (ISOLATED_WORKER=1..9).
 for i in 1 2 3 4 5 6 7 8 9; do user "00000000-0000-4000-8000-00000000010$i" "worker$i@isolated.test" "${SMOKE_PASSWORD:-Smoke-Test-2026!}"; done
+# Every one of them is a TEST account (account_environments, migrations/
+# 20261201_test_data_environment.sql): a request a test run marks
+# (X-Portol-Test-Run) may write only into a test account.
+docker exec isolated-db-1 psql -U supabase_admin -d postgres -q -v ON_ERROR_STOP=1 -c \
+  "insert into public.account_environments (user_id, environment)
+     select id, 'test' from auth.users
+      where id in ('229685c4-8dcb-4349-8448-57fc38e6e3d2', '7d0c2f6e-3b1a-4c58-9e47-1f2a3b4c5d6e')
+         or email like 'worker_@isolated.test'
+   on conflict (user_id) do update set environment = 'test';" >/dev/null \
+  && echo "marked the test accounts" || { echo "could not mark the test accounts"; exit 1; }
 # Reference data the screens list from (the "Add asset" / "Add Liability"
 # type pickers): production holds it; a fresh database does not.
 if [ "$(docker exec isolated-db-1 psql -U supabase_admin -d postgres -Atc "select count(*) from public.profile_type_definitions")" = "0" ]; then

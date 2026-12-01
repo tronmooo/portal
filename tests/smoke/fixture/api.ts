@@ -6,6 +6,7 @@
  * shape changes.
  */
 import { SMOKE_EMAIL, SMOKE_PASSWORD, API_BASE, SB_URL, SB_ANON } from "./account";
+import { requireTestAccount } from "../../helpers/test-account";
 
 let cachedToken: string | null = null;
 let cachedAt = 0;
@@ -22,6 +23,9 @@ export async function getSmokeToken(force = false): Promise<string> {
   if (error || !data.session) {
     throw new Error(`Smoke auth failed: ${error?.message || "no session"}`);
   }
+  // The boundary is the ACCOUNT: before anything is written, the server must
+  // say this is a test account (tests/helpers/test-account.ts).
+  await requireTestAccount(data.session.access_token, { apiBase: API_BASE, email: SMOKE_EMAIL });
   cachedToken = data.session.access_token;
   cachedAt = Date.now();
   return cachedToken;
@@ -47,17 +51,33 @@ export type ApiResponse<T = any> = {
 // Guard: tests/live-gate-rate-limit.test.ts.
 export const RATE_LIMIT_BACKOFFS_MS = [3_000, 8_000, 15_000, 25_000];
 
+// Every request a test harness makes says so (`X-Portol-Test-Run`): the
+// server refuses a marked WRITE into any account that is not a test account
+// (server/account-environment.ts, 403 TEST_RUN_ON_PRODUCTION_ACCOUNT), so a
+// suite pointed at a real person's account cannot change it. Test data is an
+// account, never a name. Guard: tests/test-run-header-boundary.test.ts.
+export const TEST_RUN_HEADER = "X-Portol-Test-Run";
+
+/** `init` with the test-run marker added to its headers (whatever shape they have). */
+export function withTestRunHeader(init: RequestInit = {}): RequestInit {
+  const headers = new Headers(init.headers as HeadersInit | undefined);
+  headers.set(TEST_RUN_HEADER, "1");
+  return { ...init, headers };
+}
+
 /** fetch(), retried after a 429 on the backoff schedule above. `ms` is the
  * duration of the FINAL attempt only, so latency checks never count the
- * time spent waiting out the rate-limit window. */
+ * time spent waiting out the rate-limit window. Every request carries the
+ * test-run marker (withTestRunHeader). */
 export async function fetchWithRateLimitRetry(
   url: string,
   init: RequestInit,
   backoffsMs: readonly number[] = RATE_LIMIT_BACKOFFS_MS,
 ): Promise<{ response: Response; ms: number; retries: number }> {
+  const marked = withTestRunHeader(init);
   for (let attempt = 0; ; attempt++) {
     const t0 = Date.now();
-    const response = await fetch(url, init);
+    const response = await fetch(url, marked);
     const ms = Date.now() - t0;
     if (response.status === 429 && attempt < backoffsMs.length) {
       await response.text().catch(() => undefined);

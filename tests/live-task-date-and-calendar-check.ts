@@ -21,7 +21,7 @@ import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
 import { countTasksByDay } from "../shared/task-counts";
 import { briefingContradictions } from "../shared/dashboard-briefing";
-import { isTestDataRow } from "../shared/test-data";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 const req = createRequire(import.meta.url);
 const { chromium } = (() => {
@@ -101,7 +101,7 @@ async function main() {
     check(before.length === 1 && before[0].date === today && before[0].completed === false, "the timeline has the dated task on its day (and not done)");
 
     // ── 4 · the AI summary is given the dashboard's counts ───────────────
-    const tasksNow = list(await api("GET", "/tasks"), "tasks").filter((x) => !isTestDataRow(x.title) && !isTestDataRow(x.description));
+    const tasksNow = list(await api("GET", "/tasks"), "tasks");
     const counts = countTasksByDay(tasksNow, today, TZ);
     const open = counts.overdue + counts.dueToday + counts.upcoming + counts.undated;
     const sum = await api("POST", "/ai/summary", { filterMode: "everyone", filterIds: [], force: true });
@@ -125,6 +125,7 @@ async function main() {
     }
     await email.waitFor({ timeout: 30000 });
     await email.fill(LIVE_EMAIL);
+    await requireLiveTestAccount(); // a test account, or the run stops
     await page.fill(t("input-signin-password"), LIVE_PASSWORD);
     await page.click(t("button-signin"));
     await page.waitForSelector(t("page-dashboard"), { timeout: 30000 });

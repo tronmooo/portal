@@ -372,7 +372,7 @@ Dashboard / Chat / Search / Calendar / Notifications / Profiles
 | Is this write a liability or a payment? | `classifyLiabilityWrite`; payments live in `attachPayment` history, never as a second liability |
 | Is it upcoming / due today / happening now / overdue / completed / expired? | `resolveDateStatus`, `nextImportantItem`, `DATE_STATUS_LABEL` |
 | Which period does money belong to? | `periodTotals` — `actual · pending · scheduled · forecast`, never merged; future-dated rows are never actual |
-| Is this test data? | `dataEnvironmentOf` / `forEnvironment` (`environment` / `isTestData` / `env:test` tag / name pattern) |
+| Is this test data? | An ACCOUNT recorded 'test' in `account_environments` (`server/account-environment.ts`), or a row whose `data_environment` is 'test' — left out of every read by the storage layer (`server/storage-data-environment.ts`). Never a name. |
 | Fixed or variable? | `getPaymentClassification` |
 | What does a health reading mean? | `classifyReading`, `classifyBloodPressureReading` (each half against its own range), `restingHeartRate` (workout context excluded), `referenceRangeFor` |
 | How many? | `getTaskCount` / `getTrackerCount` / `getRecordCount` — scope is a required argument and returned as a label |

@@ -16,6 +16,7 @@ import { API_BASE, UI_BASE } from "./smoke/fixture/account";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
 import { readInterestRatePct, readBalance } from "../shared/liability-fields";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 const req = createRequire(import.meta.url);
 const { chromium, devices } = (() => {
@@ -107,6 +108,7 @@ async function main() {
       }
       await email.waitFor({ timeout: 30000 });
       await email.fill(LIVE_EMAIL);
+      await requireLiveTestAccount(); // a test account, or the run stops
       await page.fill('[data-testid="input-signin-password"]', LIVE_PASSWORD);
       await page.click('[data-testid="button-signin"]');
       await page.waitForSelector('[data-testid="page-dashboard"]', { timeout: 45000 });

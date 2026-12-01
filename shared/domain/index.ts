@@ -37,7 +37,6 @@ export * from "./asset-grouping";
 
 import { canonicalEntityType, type RecordSource } from "./entity-types";
 import { resolveOwnership, visibilityFor, type OwnershipContext, type ResolvedScope, type ResolvedOwnership } from "./ownership";
-import { forEnvironment, type EnvironmentTagged } from "./data-environment";
 import { findDuplicate, type DedupRecord } from "./dedup";
 
 export interface ResolvedRecord<T> {
@@ -49,19 +48,18 @@ export interface ResolvedRecord<T> {
 export interface ResolveOptions<T> {
   scope: ResolvedScope;
   ctx: OwnershipContext;
-  includeTestData?: boolean;
   /** When given, near-duplicate rows collapse onto the first one seen. */
   dedupKey?: (row: T) => DedupRecord;
 }
 
 /**
- * The pipeline for one record set: environment → visibility → ownership →
- * dedupe. Every surface that lists or counts records calls this.
+ * The pipeline for one record set: visibility → ownership → dedupe. (Test
+ * rows never reach it: the storage read layer drops them.) Every surface that lists or counts records calls this.
  */
-export function resolveRecordSet<T extends EnvironmentTagged>(source: RecordSource | string, rows: readonly T[], opts: ResolveOptions<T>): ResolvedRecord<T>[] {
+export function resolveRecordSet<T extends Record<string, any>>(source: RecordSource | string, rows: readonly T[], opts: ResolveOptions<T>): ResolvedRecord<T>[] {
   const out: ResolvedRecord<T>[] = [];
   const kept: DedupRecord[] = [];
-  for (const record of forEnvironment(rows, { includeTest: opts.includeTestData === true })) {
+  for (const record of rows) {
     if (visibilityFor(source, record, opts.scope, opts.ctx) !== "visible") continue;
     if (opts.dedupKey) {
       const key = opts.dedupKey(record);

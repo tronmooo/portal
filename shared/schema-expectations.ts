@@ -46,9 +46,22 @@ export const EXPECTED_COLUMNS: ExpectedColumn[] = [
   { table: "tasks", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
   { table: "trackers", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
   { table: "user_data_versions", column: "domains", migration: "20260825_user_domain_versions.sql" },
+  { table: "profiles", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "expenses", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "incomes", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "tasks", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "events", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "trackers", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "habits", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "goals", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "journal_entries", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "documents", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "artifacts", column: "data_environment", migration: "20261201_test_data_environment.sql" },
+  { table: "ai_mode_library", column: "author_environment", migration: "20261201_test_data_environment.sql" },
 ];
 
 export const EXPECTED_TABLES: ExpectedTable[] = [
+  { table: "account_environments", migration: "20261201_test_data_environment.sql" },
   { table: "ai_action_log", migration: "20260711_ai_action_log.sql" },
   { table: "ai_bulk_plans", migration: "20260711_ai_bulk_plans.sql" },
   { table: "ai_mode_library", migration: "20261127_ai_mode_library.sql" },

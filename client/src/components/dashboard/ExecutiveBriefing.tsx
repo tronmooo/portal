@@ -99,8 +99,6 @@ import { useAssetLifecycles } from "@/components/asset/AssetLifecycle";
 import { buildExecutiveSections, normalizeAiSuggestions, type AiSuggestion, type ExecSectionId } from "@shared/executive-sections";
 import { isHabitDueOn, isHabitDoneOn } from "@shared/habit-schedule";
 import { habitDayProgress, habitsDayRollup } from "@shared/habit-progress";
-import { isTestDataRow } from "@shared/test-data";
-import { useShowTestData } from "@/lib/showTestData";
 import { extractVitals, countWellnessTrackers } from "@/lib/wellness-metrics";
 import { canonicalTimelineWindow, timelineQueryKey, timelineUrl } from "@shared/calendar-window";
 
@@ -912,28 +910,19 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
 
   const { prefs, setPrefs } = useAttentionPrefs(ready);
 
-  // "Hide test data" (default) — same shared detector the finance surfaces use.
-  const showTestData = useShowTestData();
-  const testText = (s: any): boolean => {
-    if (isTestDataRow(s)) return true;
-    const str = String(s || "");
-    return str.includes(":") && str.split(":").slice(1).some((part: string) => isTestDataRow(part.trim()));
-  };
-  const isTestRow = (r: any) =>
-    testText(r?.name) || testText(r?.title) || isTestDataRow(r?.description) ||
-    testText(r?.message) || isTestDataRow(r?.documentName);
-  const hideTest = <T,>(rows: T[]): T[] => (showTestData ? rows : (rows || []).filter(r => !isTestRow(r)));
-  const tasks = hideTest(tasksRaw || []);
-  const habits = hideTest(habitsRaw || []);
+  // No row is hidden here by what it is called: test data is an account or a
+  // row's data_environment, left out by the server's storage read layer.
+  const tasks = tasksRaw || [];
+  const habits = habitsRaw || [];
   // Canonical window includes pre-today rows for the calendar grid; this tab
   // is today-onward only.
-  const timeline = hideTest((timelineRaw || []).filter((it: any) => String(it?.date || "").slice(0, 10) >= todayStr));
-  const notifications = hideTest(Array.isArray(notificationsRaw) ? notificationsRaw : []);
-  const goals = hideTest(goalsRaw || []);
-  const obligations = hideTest(Array.isArray(obligationsRaw) ? obligationsRaw : []);
-  const trackers = hideTest(Array.isArray(trackersRaw) ? trackersRaw : []);
-  const allBills = dedupeBills(hideTest(enhanced?.financeSnapshot?.upcomingBills || []));
-  const allExpiringDocs = hideTest<any>(enhanced?.expiringDocuments || []);
+  const timeline = (timelineRaw || []).filter((it: any) => String(it?.date || "").slice(0, 10) >= todayStr);
+  const notifications = Array.isArray(notificationsRaw) ? notificationsRaw : [];
+  const goals = goalsRaw || [];
+  const obligations = Array.isArray(obligationsRaw) ? obligationsRaw : [];
+  const trackers = Array.isArray(trackersRaw) ? trackersRaw : [];
+  const allBills = dedupeBills(enhanced?.financeSnapshot?.upcomingBills || []);
+  const allExpiringDocs: any[] = enhanced?.expiringDocuments || [];
 
   // STUCK-LOADING DEADLINE (2026-07-16): if any feeding query is still
   // unresolved after 12s, show the Retry banner instead of loading forever.
@@ -1258,9 +1247,9 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // auto loan's payment 26 days out (QA 2026-11-24). Loans and cards are in
   // the timeline (shared/debt-payments-timeline); an elapsed bill date is
   // assumed paid there, so nothing listed is overdue.
-  // Test rows hidden and a name-nested duplicate pair collapsed, as before.
-  const billsDueSoon = dedupeBills(hideTest(billsTimeline.upcoming
-    .map((r) => ({ id: r.billId, key: r.key, name: r.name, amount: r.amount, daysUntil: r.daysUntil, dueDate: r.date }))));
+  // A name-nested duplicate pair collapsed, as before.
+  const billsDueSoon = dedupeBills(billsTimeline.upcoming
+    .map((r) => ({ id: r.billId, key: r.key, name: r.name, amount: r.amount, daysUntil: r.daysUntil, dueDate: r.date })));
 
   // Documents
   // Grouped to ONE CARD PER RECORD PER DAY so this card, its count and the

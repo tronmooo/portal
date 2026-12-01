@@ -5,6 +5,7 @@
 
 import * as fs from "fs";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireTestAccount } from "./helpers/test-account";
 
 const API = "https://portol.me/api";
 let token = "";
@@ -16,6 +17,8 @@ async function login() {
   });
   const d = await r.json();
   token = d.session.access_token;
+  // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+  await requireTestAccount(token, { apiBase: API, email: LIVE_EMAIL });
 }
 
 async function chat(msg: string): Promise<any> {

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireTestAccount } from "./helpers/test-account";
 
 const BASE = "https://portol.me/api";
 let TOKEN = "";
@@ -18,6 +19,8 @@ describe('API E2E Tests', () => {
     const res = await api("POST", "/auth/signin", { email: LIVE_EMAIL, password: LIVE_PASSWORD });
     expect(res.ok).toBe(true);
     TOKEN = res.data?.session?.access_token;
+    // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+    await requireTestAccount(TOKEN, { apiBase: BASE, email: LIVE_EMAIL });
     expect(TOKEN).toBeTruthy();
   });
 

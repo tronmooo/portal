@@ -104,11 +104,9 @@ import {
   Users, TrendingDown,
   CalendarDays, Pin, PinOff, Filter as FilterIcon, Sparkle,
   Lightbulb, Repeat, Flag, User,
-  Pause, Play, SkipForward, Tag as TagIcon, AlarmClock, ListChecks, Timer, ChevronsUpDown, FlaskConical,
+  Pause, Play, SkipForward, Tag as TagIcon, AlarmClock, ListChecks, Timer, ChevronsUpDown,
 } from "lucide-react";
-import { useShowTestData, toggleShowTestData } from "@/lib/showTestData";
 import { devToolsEnabled } from "@/lib/dev-affordances";
-import { isTestEntity } from "@shared/test-data";
 import { formatMoney, formatMoneyCents, formatListDate } from "@/lib/format";
 import { Pill, ProgressRing, TrendArrow, tonePalette, type PillTone } from "@/components/dashboard/visuals";
 import { CATEGORY_PALETTE } from "@/components/finance/finance-visuals";
@@ -635,8 +633,7 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
   // go through `netWorthView`, the one client derivation, whose totals are by
   // construction the sum of the rows the popup lists.
   const financeSnap = enhanced?.financeSnapshot;
-  const showTestDataKpi = useShowTestData();
-  const sheet = useMemo(() => netWorthView(financeSnap, showTestDataKpi), [financeSnap, showTestDataKpi]);
+  const sheet = useMemo(() => netWorthView(financeSnap), [financeSnap]);
   const netWorthLoaded = isNetWorthLoaded(financeSnap);
   const heroDerivedAssets = useMemo(
     () => (allProfiles ? heroAssetProfiles.reduce((s, p) => s + resolveAssetValue(p), 0) : 0),
@@ -3726,14 +3723,11 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
   // Same definition as the hero tile + Cash Flow popup: Out includes the bills
   // still owed this month, not the monthly-equivalent of ones already paid.
   const cashFlow = monthlyIncome - monthlySpend - Number(data?.unpaidBillsThisMonth ?? data?.monthlyObligationTotal ?? 0);
-  // Hide synthetic test rows unless the dashboard toggle is on (point 11).
-  const showTestData = useShowTestData();
-  const hideTest = (e: any) => showTestData || !isTestEntity(e);
-  const recentExpenses: any[] = (data?.recentExpenses || []).filter(hideTest);
+  const recentExpenses: any[] = data?.recentExpenses || [];
 
   // Build drill-down data — use profile-filtered monthlyExpenseRecords from enhanced API
   const now = new Date();
-  const monthExpenses: any[] = (data?.monthlyExpenseRecords || []).filter(hideTest);
+  const monthExpenses: any[] = data?.monthlyExpenseRecords || [];
   const byCategory = useMemo(() => {
     const cats: Record<string, number> = {};
     monthExpenses.forEach((e: any) => { cats[e.category || "general"] = (cats[e.category || "general"] || 0) + e.amount; });
@@ -5361,8 +5355,6 @@ export default function DashboardPage() {
   const [chatgptImportOpen, setChatgptImportOpen] = useState(false);
   const [filterIds, setFilterIds] = useState<string[]>(() => getProfileFilter().selectedIds);
   const [filterMode, setFilterMode] = useState(() => getProfileFilter().mode);
-  // Whether synthetic test/QA rows are shown (point 11). Default off.
-  const showTestData = useShowTestData();
   // Whether this build may render developer/QA-only menu items at all.
   const devTools = useMemo(() => devToolsEnabled(), []);
   // Keep dashboard filter state in lockstep with the global filter store — prevents
@@ -5848,9 +5840,6 @@ export default function DashboardPage() {
             <>
               <DropdownMenuItem onClick={() => setChatgptImportOpen(true)} data-testid="btn-refresh-from-chatgpt">
                 <Sparkles className="h-4 w-4 mr-2" /> Refresh from ChatGPT
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => toggleShowTestData()} data-testid="btn-toggle-test-data">
-                <FlaskConical className="h-4 w-4 mr-2" /> {showTestData ? "Hide test data" : "Show test data"}
               </DropdownMenuItem>
             </>
           )}

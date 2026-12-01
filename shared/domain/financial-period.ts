@@ -30,7 +30,6 @@ export interface LedgerItem {
    * projected → an estimate (recurring average, forecast)
    */
   status?: "posted" | "pending" | "scheduled" | "projected" | null;
-  isTestData?: boolean | null;
 }
 
 export interface Period {
@@ -97,13 +96,10 @@ export interface PeriodTotals {
 export interface PeriodTotalsOptions {
   todayISO: string;
   period: Period;
-  /** Include rows flagged as test data. Default false. */
-  includeTestData?: boolean;
 }
 
 /**
  * Total the items whose effective date falls inside `period`, split by bucket.
- * Test rows are excluded unless asked for.
  */
 export function periodTotals(items: readonly LedgerItem[], opts: PeriodTotalsOptions): PeriodTotals {
   const out: PeriodTotals = {
@@ -112,7 +108,6 @@ export function periodTotals(items: readonly LedgerItem[], opts: PeriodTotalsOpt
   };
   for (const it of items) {
     if (!it || !Number.isFinite(Number(it.amount))) continue;
-    if (it.isTestData && !opts.includeTestData) continue;
     if (!inPeriod(it.date, opts.period)) continue;
     const b = ledgerBucketOf(it, opts.todayISO);
     out[b] = round2(out[b] + Number(it.amount));
@@ -124,8 +119,8 @@ export function periodTotals(items: readonly LedgerItem[], opts: PeriodTotalsOpt
 }
 
 /** Actual spending in the month containing `todayISO`. The one "this month" number. */
-export function currentMonthActual(items: readonly LedgerItem[], todayISO: string, includeTestData = false): number {
-  return periodTotals(items, { todayISO, period: monthPeriodOf(todayISO), includeTestData }).actual;
+export function currentMonthActual(items: readonly LedgerItem[], todayISO: string): number {
+  return periodTotals(items, { todayISO, period: monthPeriodOf(todayISO) }).actual;
 }
 
 function round2(n: number): number {
@@ -133,16 +128,15 @@ function round2(n: number): number {
 }
 
 /** Adapter: an expense row is posted on its date. */
-export function ledgerItemFromExpense(e: any, isTestData = false): LedgerItem {
-  return { date: e?.date ?? null, amount: Number(e?.amount) || 0, status: e?.status === "pending" ? "pending" : "posted", isTestData };
+export function ledgerItemFromExpense(e: any): LedgerItem {
+  return { date: e?.date ?? null, amount: Number(e?.amount) || 0, status: e?.status === "pending" ? "pending" : "posted" };
 }
 /** Adapter: a bill occurrence is scheduled until paid. */
-export function ledgerItemFromBillOccurrence(o: any, isTestData = false): LedgerItem {
+export function ledgerItemFromBillOccurrence(o: any): LedgerItem {
   const paid = String(o?.status || "").toLowerCase() === "paid" || String(o?.status || "").toLowerCase() === "done";
   return {
     date: o?.dueAt ?? o?.dueDate ?? o?.date ?? null,
     amount: Number(o?.actualAmount ?? o?.amount) || 0,
     status: paid ? "posted" : o?.amountIsEstimate ? "projected" : "scheduled",
-    isTestData,
   };
 }

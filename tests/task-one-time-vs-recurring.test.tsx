@@ -83,7 +83,6 @@ vi.mock("@/lib/queryClient", async () => {
 });
 vi.mock("@/lib/cache-bus", () => ({ invalidateDomain: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
-vi.mock("@/lib/showTestData", () => ({ useShowTestData: () => true }));
 vi.mock("wouter", () => ({ Link: ({ children }: any) => <>{children}</>, useLocation: () => ["/", vi.fn()] }));
 
 const today = new Date().toLocaleDateString("en-CA");

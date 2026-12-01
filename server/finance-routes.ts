@@ -47,6 +47,7 @@ import {
   resolveAssetValue, resolveLiabilityBalance,
 } from "@shared/asset-value";
 import { storage } from "./storage";
+import { isTestAccount } from "./account-environment";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -228,6 +229,17 @@ export function registerFinanceRoutes(app: Express): void {
       assertStripeConfigured();
     } catch (e) {
       return failure(res, "session.config", e);
+    }
+
+    // A TEST account (account_environments) never opens a LIVE bank
+    // connection: with live Stripe keys the session is refused before Stripe
+    // is called (a customer would be created on the real account). With test
+    // keys (sk_test_…) Stripe's own sandbox answers.
+    if (!String(process.env.STRIPE_SECRET_KEY || "").startsWith("sk_test_") && (await isTestAccount(userId))) {
+      return res.status(403).json({
+        error: "A test account cannot connect a real bank account.",
+        code: "TEST_ACCOUNT_LIVE_PAYMENTS",
+      });
     }
 
     const email = (req as any).userEmail as string | undefined;

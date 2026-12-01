@@ -13,6 +13,7 @@ import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
 import { sanitizeWidget, buildWidgetView } from "../shared/exec-widgets";
 import { activeExecPrefs, parseExecDashboards } from "../shared/exec-dashboards";
 import { orderedExecCards } from "../shared/exec-card-prefs";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 const req = createRequire(import.meta.url);
 const { chromium, devices } = (() => {
@@ -106,6 +107,7 @@ async function main() {
       await page.goto(UI_BASE);
       await T("input-signin-email").waitFor({ timeout: 30000 });
       await T("input-signin-email").fill(LIVE_EMAIL);
+      await requireLiveTestAccount(); // a test account, or the run stops
       await page.fill('[data-testid="input-signin-password"]', LIVE_PASSWORD);
       await page.keyboard.press("Enter");
       await T("page-dashboard").waitFor({ timeout: 30000 });

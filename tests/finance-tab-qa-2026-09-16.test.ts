@@ -481,17 +481,20 @@ describe("#7 last-paid never moves backwards", () => {
 });
 
 describe("#5 (round 2) the snapshot counts only what the list shows", () => {
-  it("leaves synthetic QA rows out of Spend unless asked to include them", async () => {
+  it("counts every row the list shows, whatever it is called", async () => {
     // A "QA Test …" expense raised Spend by $500 while never appearing in the
-    // list — the list applied shared/test-data's patterns, the snapshot didn't.
+    // list — the list applied a name pattern, the snapshot didn't. Names no
+    // longer decide anything (2026-12-01: test data is an account or a row's
+    // data_environment, left out of every read by the storage layer), so the
+    // list and the snapshot read the same rows.
     const { MemStorage } = await import("../server/storage");
     const s = new MemStorage();
     const ym = new Date().toISOString().slice(0, 7);
     await s.createExpense({ description: "Groceries", amount: 40, category: "food", date: `${ym}-03`, linkedProfiles: [], tags: [] } as any);
     await s.createExpense({ description: "QA Test Coffee", amount: 500, category: "food", date: `${ym}-04`, linkedProfiles: [], tags: [] } as any);
-    const hidden: any = await s.getDashboardEnhanced();
-    expect(hidden.financeSnapshot.totalMonthlySpend).toBe(40);
-    const shown: any = await s.getDashboardEnhanced(undefined, undefined, { includeTestData: true });
-    expect(shown.financeSnapshot.totalMonthlySpend).toBe(540);
+    const snap: any = await s.getDashboardEnhanced();
+    const list = await s.getExpenses();
+    expect(list).toHaveLength(2);
+    expect(snap.financeSnapshot.totalMonthlySpend).toBe(540);
   });
 });
