@@ -334,7 +334,7 @@ import { stripOwnerPossessivePrefix, stripLeadingDeterminer, extractOwnerPossess
 import { resolveTrackerUnit } from "@shared/tracker-units";
 import { classifyFitnessActivity, isCalorieBearingActivity, calorieContextForOwner } from "@shared/fitness-metrics";
 import { isInScope, ownerCandidatesForProfile, selfIdsFrom } from "@shared/scope";
-import { toMonthlyAmount, sumMonthlyIncomeNow, findDuplicatePaycheck } from "@shared/obligation-windows";
+import { toMonthlyAmount, monthlyObligationsTotal, sumMonthlyIncomeNow, findDuplicatePaycheck } from "@shared/obligation-windows";
 import { guessExpenseCategory } from "@shared/expense-category-guess";
 import { DEFAULT_TIMEZONE, getUserCurrentMonth, todayAtTimeISO, addZonedDays, getZonedParts, zonedTimeToUTC, parseUserDateTime, normalizeClockTime, toLocalDateStr, toLocalTimeStr, getUserToday, addDays } from "@shared/timezone";
 import { setAutoPay, setOccurrenceStatus } from "./autopay";
@@ -8212,7 +8212,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       if (entityType === "all" || entityType === "obligations") {
         const allObligations = await storage.getObligations();
         const obligations = allObligations.filter(o => inSummaryScope(o.linkedProfiles));
-        const monthlyTotal = obligations.reduce((s, o) => s + o.amount, 0);
+        const monthlyTotal = monthlyObligationsTotal(obligations);
         summary.obligations = { count: obligations.length, monthlyTotal, items: obligations.map(o => ({ id: o.id, name: o.name, amount: o.amount, nextDue: billDueForChat(o, getUserToday(aiUserTimezone())) })) };
       }
       if (entityType === "all" || entityType === "journal") {

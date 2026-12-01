@@ -581,6 +581,7 @@ export default defineConfig({
       'tests/net-worth-agreement.test.ts',
       'tests/architecture-guards.test.ts',
     'tests/chat-scope-agreement.test.ts',
+    'tests/monthly-bills-agreement.test.ts',
       'tests/net-worth-history.dom.test.tsx',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent

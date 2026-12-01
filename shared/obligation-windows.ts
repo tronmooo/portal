@@ -63,6 +63,25 @@ export function isActiveObligation(
 }
 
 /**
+ * What the recurring bills cost a month: every ACTIVE obligation
+ * (`isActiveObligation`) at its monthly equivalent (`toMonthlyAmount`). The
+ * ONE monthly-bills figure — the dashboard tile, the Finance cash flow, chat's
+ * summary, a person's and an asset's page all call this. (2026-12-01: there
+ * were six, three counting paused bills and two with their own cadence
+ * table; tests/architecture-guards.test.ts AG5.)
+ */
+export function monthlyObligationsTotal(
+  obligations: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; status?: string | null; nextDueDate?: string | Date | null; recurrenceEnd?: string | null }> | null | undefined,
+): number {
+  let total = 0;
+  for (const o of obligations || []) {
+    if (!o || !isActiveObligation(o)) continue;
+    total += toMonthlyAmount(Number(o.amount) || 0, o.frequency);
+  }
+  return total;
+}
+
+/**
  * Returns true if the obligation belongs in the upcoming-bill window: due
  * within UPCOMING_BILL_WINDOW_DAYS (overdue bills included — they are still
  * owed) and not paused or cancelled.

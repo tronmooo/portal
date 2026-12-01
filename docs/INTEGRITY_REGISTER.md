@@ -74,12 +74,15 @@ worth `computeNetWorth` / `netWorthFromTotals` (`shared/net-worth.ts` — the
 finance snapshot, household view, AI chat, chat's per-person figure and net
 worth over time all draw the same lines; until 2026-12-01 there were three
 engines with different link defaults); net worth over time
-`shared/net-worth-history.ts`; liability facts `shared/liability-fields.ts`;
+`shared/net-worth-history.ts`; what the bills cost a month
+`monthlyObligationsTotal` (`shared/obligation-windows.ts`; 2026-12-01 there
+were six, chat's summing raw amounts with paused bills in it); liability facts `shared/liability-fields.ts`;
 spending `shared/expense-ledger.ts`.
 
 **Guard.** `tests/architecture-guards.test.ts` (AG2: the assets − liabilities
 subtraction, in any spelling, exists only in `shared/net-worth.ts`; an
-ownership share is applied only there),
+ownership share is applied only there; AG5: the cadence table exists only in
+`shared/obligation-windows.ts`), `tests/monthly-bills-agreement.test.ts`,
 `tests/sync-rules-guards.test.ts`, `tests/no-inline-liability-field-chains.test.ts`.
 
 ### R3. Surfaces that should agree, checked one at a time

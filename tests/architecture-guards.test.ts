@@ -151,6 +151,26 @@ describe("AG4 — one profile scope (Rule 9, R6)", () => {
   });
 });
 
+describe("AG5 — one monthly cost of a bill", () => {
+  it("the cadence table (weekly 52/12, biweekly 26/12 …) is written once, in shared/obligation-windows.ts", () => {
+    // 2026-12-01: profile-detail had weekly × 4.345 and daily × 30.44 and two
+    // more local tables; trackers.tsx one inline; chat summed bills with no
+    // cadence at all. Now: toMonthlyAmount / monthlyEquivalent.
+    const re = /\b52\s*\/\s*12\b|\b26\s*\/\s*12\b|\b4\.3(?:3|45)\b|\b2\.17\b/;
+    const owners = new Set(["shared/obligation-windows.ts"]);
+    const hits = APP_FILES.filter((f) => !owners.has(f) && re.test(code(f)));
+    expect(hits).toEqual([]);
+  });
+
+  it("every monthly-bills total is monthlyObligationsTotal (active bills, monthly equivalent)", () => {
+    for (const f of ["server/supabase-storage.ts", "server/storage.ts", "server/ai-engine.ts", "client/src/pages/profile-detail.tsx"]) {
+      expect(code(f), f).toMatch(/monthlyObligationsTotal\(/);
+      // An obligations total is never a bare sum of amounts.
+      expect(code(f), f).not.toMatch(/obligations\.(?:filter\([^;]*\)\s*\.)?reduce\(\s*\(\s*\w+\s*,\s*\w+\s*\)\s*=>\s*\w+\s*\+\s*(?:toMonthly\w*\(|\w+\.amount\b)/);
+    }
+  });
+});
+
 describe("AG3 — the integrity register is current", () => {
   const register = read("docs/INTEGRITY_REGISTER.md");
   const vitestConfig = read("vitest.config.ts");
