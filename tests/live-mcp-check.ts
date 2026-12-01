@@ -368,6 +368,49 @@ runWorkflowCheck("live-mcp-check", async ({ tag, check, call, cleanup, section }
     const tasksOnly = await keyFor("no-docs", everything("none", { tasks: "read" }));
     const refused = await callTool(tasksOnly, "portol_retrieve_document", { query: docName, documentId: docId });
     check(refused.data?.result?.isError === true && (refused.data?.result?.content ?? []).every((b: any) => b.type === "text") && toolText(refused).includes("CATEGORY_NOT_ALLOWED"), "a connection without Documents gets neither the details nor the picture");
+
+    // ── The viewer: a PDF page by page, several documents, the inline view ──
+    const { PDFDocument, StandardFonts } = await import("pdf-lib");
+    const pdfDoc = await PDFDocument.create();
+    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    for (let i = 1; i <= 3; i++) pdfDoc.addPage([612, 792]).drawText(`MCP ${tag} lease page ${i}`, { x: 60, y: 700, size: 30, font });
+    const pdfName = `MCP ${tag} Lease PDF`;
+    const madePdf = await call("POST", "/documents", { name: pdfName, type: "contract", mimeType: "application/pdf", fileData: Buffer.from(await pdfDoc.save()).toString("base64"), extractedData: { leaseEndDate: "2031-08-31" } });
+    check(madePdf.status < 300 && !!madePdf.data?.id, `a three-page PDF is on file (${madePdf.status})`);
+    const pdfId = madePdf.data?.id as string;
+    cleanup(async () => { if (pdfId) await call("DELETE", `/documents/${pdfId}`); });
+    const pageOf = async (n?: number) => {
+      const r = await callTool(docsKey, "portol_retrieve_document", { query: pdfName, documentId: pdfId, ...(n ? { page: n } : {}) });
+      const bl = r.data?.result?.content ?? [];
+      const im = bl.find((x: any) => x.type === "image");
+      return { types: bl.map((x: any) => x.type).join(","), bytes: im ? Buffer.from(String(im.data), "base64") : null, sc: r.data?.result?.structuredContent, text: toolText(r) };
+    };
+    const p1 = await pageOf();
+    const pic1 = p1.sc?.documents?.[0]?.picture;
+    check(p1.types === "text,image" && pic1?.kind === "pdf" && pic1?.page === 1 && pic1?.pageCount === 3, `the PDF's first page comes back as a picture, with its page count (${p1.types}; ${JSON.stringify(pic1)}; ${p1.text.slice(0, 160)})`);
+    if (p1.bytes) {
+      const meta = await sharp(p1.bytes).metadata(), stats = await sharp(p1.bytes).stats();
+      check(meta.format === "jpeg" && Math.max(meta.width || 0, meta.height || 0) === 1568 && stats.channels[0].min < 120, `the page is drawn, text included (${meta.width}×${meta.height}, darkest ${stats.channels[0].min})`);
+    }
+    const p2 = await pageOf(2);
+    check(p2.sc?.documents?.[0]?.picture?.page === 2 && !!p2.bytes && !!p1.bytes && !p2.bytes.equals(p1.bytes), "page 2 is another picture");
+    check((p1.sc?.documents?.[0]?.dates ?? []).some((d: any) => d.date === "2031-08-31"), `the document's own date is listed (${JSON.stringify(p1.sc?.documents?.[0]?.dates)})`);
+
+    const both = await callTool(docsKey, "portol_retrieve_document", { query: "x", documentIds: [pdfId, docId, "no-such-id"] });
+    const bothBlocks = both.data?.result?.content ?? [];
+    const bothSc = both.data?.result?.structuredContent;
+    check(bothBlocks.filter((x: any) => x.type === "image").length === 2 && (bothSc?.documents ?? []).map((d: any) => d.id).join(",") === `${pdfId},${docId}` && (bothSc?.notFoundIds ?? []).join(",") === "no-such-id", `two documents asked for together come back together, in order, and the id that is no document is named (${(bothSc?.documents ?? []).length} shown)`);
+    check(/may be out of date/.test(toolText(both)) && !/supabase|storage\/v1|token=|signature=|X-Amz/i.test(JSON.stringify(both.data?.result ?? {}).replace(/"data":"[^"]+"/g, "")), "the answer says a document may be out of date, and carries no address of a file");
+
+    const toolDef = ((await mcp(docsKey, "tools/list")).data?.result?.tools ?? []).find((t: any) => t.name === "portol_retrieve_document");
+    const viewUri = toolDef?._meta?.ui?.resourceUri;
+    check(typeof viewUri === "string" && viewUri.startsWith("ui://") && toolDef?._meta?.["ui/resourceUri"] === viewUri, `the tool names its inline view (${viewUri})`);
+    const viewRes = await mcp(docsKey, "resources/read", { uri: viewUri });
+    const item = viewRes.data?.result?.contents?.[0];
+    check(item?.mimeType === "text/html;profile=mcp-app" && /^<!DOCTYPE html>/.test(String(item?.text || "")) && String(item?.text).includes("ui/notifications/tool-result"), "the view is served as an MCP App page");
+    const linksOut = String(item?.text || "").match(/https?:\/\/[a-z0-9.-]+/gi) ?? [];
+    check(linksOut.every((u) => u === new URL(MCP_URL).origin), `the page names no address but this deployment's own (${[...new Set(linksOut)].join(", ") || "none"})`);
+    check((await mcp(null, "resources/read", { uri: viewUri })).status === 401, "the page is not served without a credential");
   }
 
   // ── Changing permissions ──────────────────────────────────────────────────

@@ -5840,6 +5840,9 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
       properties: {
         query: { type: "string", description: "Natural language description of the document to find" },
         documentId: { type: "string", description: "The document's id, when it is already known (search_documents returns it): that exact document is returned, whatever the query says." },
+        documentIds: { type: "array", items: { type: "string" }, description: "Several documents by id, shown together in this order (at most 6)." },
+        max: { type: "number", description: "How many matching documents to show together (1-6, default 1). Use more than 1 only when the person asked for several, e.g. 'show me all my insurance cards'." },
+        page: { type: "number", description: "For a PDF: which page to show (default 1). Only with a single document." },
         profileName: { type: "string", description: "Name of the person/entity who owns the document (e.g., 'Mom', 'Max', 'Tesla')" },
         documentType: { type: "string", description: "Document type filter (drivers_license, medical_report, insurance_card, passport, etc.)" },
       },
@@ -15129,6 +15132,24 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         if (candidates.length === 0) return { found: false, message: "No document has that id." };
         input = { ...input, query: "", profileName: undefined, documentType: undefined };
       }
+      // Several documents by their ids, in the order asked. Ids that are not
+      // documents this caller can read are named, never silently skipped.
+      let idList: string[] | null = null;
+      let missingIds: string[] = [];
+      if (input.documentIds !== undefined && input.documentIds !== null && typeof input.documentId !== "string") {
+        const list = Array.isArray(input.documentIds) ? input.documentIds : null;
+        if (!list || list.length === 0 || !list.every((x: unknown) => typeof x === "string" && x.trim())) {
+          return { found: false, message: "documentIds must be a list of document ids as text (search_documents returns them)." };
+        }
+        // Matched first, cut to six after: a real id late in a long list is not "no document".
+        const ids: string[] = [...new Set((list as string[]).map((x) => x.trim()))].slice(0, 200);
+        idList = ids;
+        const byId = new Map(candidates.map((d: any) => [d.id, d]));
+        missingIds = ids.filter((id) => !byId.has(id)).slice(0, 20);
+        candidates = ids.filter((id) => byId.has(id)).map((id) => byId.get(id)).slice(0, 6);
+        if (candidates.length === 0) return { found: false, message: "No document has any of those ids." };
+        input = { ...input, query: "", profileName: undefined, documentType: undefined };
+      }
 
       // Filter by profile if specified
       if (input.profileName) {
@@ -15174,25 +15195,26 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
 
       if (candidates.length === 0) return { found: false, message: "No matching documents found." };
       // Nothing to go by (no words, no id, no owner, no type): not "the newest document".
-      if (!input.documentId && !safeLC(input.query || "").trim() && !input.profileName && !input.documentType) {
+      if (!input.documentId && !idList && !safeLC(input.query || "").trim() && !input.profileName && !input.documentType) {
         return { found: false, message: "Say which document: a few words about it, or its documentId." };
       }
 
       // Return top match — use __LAZY_LOAD__ so client fetches file on-demand
       // (avoids embedding multi-MB base64 in the AI JSON response which can blow up Vercel limits)
       const doc = candidates[0];
+      const metaOf = (d: any) => ({
+        id: d.id,
+        name: d.name,
+        type: d.type,
+        mimeType: d.mimeType,
+        extractedData: d.extractedData,
+        linkedProfiles: d.linkedProfiles,
+        tags: d.tags,
+        hasFileData: true,
+      });
       const answer: Record<string, any> = {
         found: true,
-        document: {
-          id: doc.id,
-          name: doc.name,
-          type: doc.type,
-          mimeType: doc.mimeType,
-          extractedData: doc.extractedData,
-          linkedProfiles: doc.linkedProfiles,
-          tags: doc.tags,
-          hasFileData: true,
-        },
+        document: metaOf(doc),
         documentPreview: {
           id: doc.id,
           name: doc.name,
@@ -15200,26 +15222,23 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           data: "__LAZY_LOAD__",
         },
         totalMatches: candidates.length,
+        ...(missingIds.length ? { notFoundIds: missingIds } : {}),
       };
-      // A door that can show a picture (MCP; set by the server, never by the
-      // caller) gets the document's own picture, sized for a model. The bytes
-      // are read through storage like every other read, so the connection's
-      // grant decides (Documents). A failed read is said, never an empty file.
+      // A door that can show documents (MCP; set by the server, never by the
+      // caller) gets each one's picture — a photo, or one page of a PDF — and
+      // what to print beside it. The bytes are read through storage like every
+      // other read, so the connection's grant decides (Documents, and its
+      // profile limit). A failed read is said, never an empty file.
       if ((input as any)[INCLUDE_DOCUMENT_FILE] === true) {
-        try {
-          const file = await storage.getDocumentFile(doc.id);
-          if (!file || !file.buffer || file.buffer.length === 0) {
-            answer.document.hasFileData = false;
-            answer.__file = { ok: false, reason: "no file is stored with this document, only its details" };
-          } else {
-            const { imageForModel } = await import("./document-image");
-            answer.__file = await imageForModel(file.buffer, file.mimeType || doc.mimeType);
-          }
-        } catch (e: any) {
-          if (e && typeof e === "object" && /^MCP_/.test(String(e.code))) throw e;
-          console.error("[retrieve_document] file read failed:", e?.message || e);
-          answer.__file = { ok: false, reason: "the file could not be read just now" };
-        }
+        const { DOCUMENT_VIEW_MAX, documentPictures, documentViewInfo } = await import("./document-view");
+        const asked = Math.floor(Number(input.max));
+        const several = idList ? candidates.length : Number.isFinite(asked) ? Math.min(DOCUMENT_VIEW_MAX, Math.max(1, asked)) : 1;
+        const shown = candidates.slice(0, Math.min(several, DOCUMENT_VIEW_MAX));
+        if (shown.length > 1) answer.documents = shown.map(metaOf);
+        answer.__view = shown.map(documentViewInfo);
+        answer.__files = await documentPictures(shown, (id) => storage.getDocumentFile(id), { page: input.page });
+        const first = answer.__files[0];
+        if (first && !first.ok && /no file is stored/.test(String(first.reason))) answer.document.hasFileData = false;
       }
       return answer;
     }

@@ -331,4 +331,7 @@ export const MCP_PROFILE_SCOPED_TOOLS: ReadonlySet<string> = new Set([
   "log_tracker_entry", "create_tracker", "update_tracker", "delete_tracker",
   "create_habit", "checkin_habit", "update_habit", "delete_habit",
   "create_note", "search_notes", "search_documents",
+  // The document list it picks from is filtered to the connection's profiles,
+  // and the file it then reads is of a document from that list (M12).
+  "retrieve_document",
 ]);
