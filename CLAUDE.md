@@ -483,6 +483,33 @@ the dashboard and today's totals still load; the history route answers 500.
 *Guards:* `tests/net-worth-history.test.ts`, `tests/net-worth-history-route.test.ts`,
 `tests/net-worth-history.dom.test.tsx`.
 
+## Income source rules (one stream, its own page, paused or ended without losing history)
+
+Owner, 2026-12-01: "a dedicated Income Sources section … create, view, edit,
+pause, and delete income streams … its own detailed page". An income source is
+an `incomes` row; its pay terms and lifecycle are tags read only through
+`shared/income-status.ts` (`income-stop:paused|ended:<day>`,
+`income-annual:<$>`, `income-hourly:<rate>x<hours>`, `income-variable`,
+`income-kind:<kind>`). **IS1.** Every income total honours a pause or end in
+`shared/obligation-windows.ts` (`incomeOccurrenceDaysInMonth`,
+`sumMonthlyIncomeForMonth`, `sumMonthlyIncome`): never filter stopped sources
+on a screen. **IS2.** `amount` is ONE payment; a yearly salary or an hourly
+rate is cut into it from the schedule (`perPaymentAmount`) and the statement
+is kept. **IS3.** A source's page (`#/finance/income/:id`) is
+`buildIncomeSourceView` (`shared/income-sources.ts`): past pay days are
+Received (a confirmed paycheck whose `source` is the source's name) or
+Assumed (A2's rule applied to income). **IS4.** Pause / end / terms /
+received are `POST /api/incomes/:id/status|terms|received`
+(`server/income-sources.ts`), applied to the stored row; chat's `log_income`,
+`update_income` and `confirm_paycheck_received` call the same functions. A
+recurring source stated again under the same name and owner is updated, never
+duplicated; a payment already recorded for that day and amount is answered,
+not booked twice. *Guards:* `tests/income-sources.test.ts`,
+`tests/chat-income-sources.test.ts`.
+*Not built (2026-12-01):* expected vs received in Cash Flow's own columns;
+income linked to assets; an "irregular" schedule (a variable source is an
+estimate on a fixed schedule).
+
 ## Liability rules (a debt reads the same everywhere, and a confirmed change is a stored change)
 
 Every rule below is a bug the owner hit in one session (Liabilities tutorial,

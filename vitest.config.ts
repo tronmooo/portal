@@ -41,6 +41,8 @@ export default defineConfig({
       'tests/bills-all-tab.dom.test.tsx',
       'tests/chat-tool-sweep-2026-11-24.test.ts',
       'tests/chat-log-not-replayed.test.ts',
+      'tests/income-sources.test.ts',
+      'tests/chat-income-sources.test.ts',
       'tests/scope-ready.dom.test.ts',
       'tests/warm-profile-detail.test.ts',
       'tests/schema-expectations.test.ts',

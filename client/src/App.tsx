@@ -109,6 +109,7 @@ const SettingsPage     = lazyWithRetry(_settImport);
 const CalendarPage     = lazyWithRetry(_calImport);
 const ArtifactsPage    = lazyWithRetry(_artImport);
 const FinancePage      = lazyWithRetry(_finImport);
+const IncomeDetailPage = lazyWithRetry(() => import("./pages/income-detail"));
 const WellnessPage     = lazyWithRetry(_wellImport);
 const HabitsPage       = lazyWithRetry(_habImport);
 const JournalPage      = lazyWithRetry(_jourImport);
@@ -761,6 +762,7 @@ function AppRouter() {
         <Route path="/tasks" component={TasksPage} />
         <Route path="/goals" component={GoalsPage} />
         <Route path="/dashboard/goals" component={GoalsPage} />
+        <Route path="/finance/income/:id" component={IncomeDetailPage} />
         <Route path="/finance" component={FinancePage} />
         <Route path="/obligations" component={ObligationsPage} />
         <Route path="/journal" component={JournalPage} />

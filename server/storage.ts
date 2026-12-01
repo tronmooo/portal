@@ -405,7 +405,7 @@ export interface IStorage {
   // Paychecks
   getPaychecks(): Promise<any[]>;
   createPaycheck(paycheck: { source: string; amount: number; expected_date: string; notes?: string }): Promise<any>;
-  confirmPaycheck(id: string, actual_amount?: number): Promise<any>;
+  confirmPaycheck(id: string, actual_amount?: number, received_date?: string): Promise<any>;
   deletePaycheck(id: string): Promise<boolean>;
 
   // Loan Amortization
@@ -3247,10 +3247,18 @@ export class MemStorage implements IStorage {
   }
 
   // Paycheck stubs
-  async getPaychecks() { return []; }
-  async createPaycheck(p: any) { return { id: crypto.randomUUID(), ...p }; }
-  async confirmPaycheck(id: string, _actual_amount?: number) { return { id, confirmed: true }; }
-  async deletePaycheck(_id: string) { return false; } // MemStorage keeps no paychecks (its create is a stub), so nothing is ever removed
+  // Kept in memory so income sources' "received" payments can be tested
+  // against the real routes (shared/income-sources).
+  private paychecks = new Map<string, any>();
+  async getPaychecks() { return Array.from(this.paychecks.values()); }
+  async createPaycheck(p: any) { const row = { id: crypto.randomUUID(), confirmed: false, ...p }; this.paychecks.set(row.id, row); return row; }
+  async confirmPaycheck(id: string, actual_amount?: number, received_date?: string) {
+    const row = this.paychecks.get(id);
+    if (!row) return { id, confirmed: true };
+    Object.assign(row, { confirmed: true, received_date: received_date || new Date().toISOString().slice(0, 10) }, actual_amount != null ? { actual_amount } : {});
+    return row;
+  }
+  async deletePaycheck(id: string) { return this.paychecks.delete(id); }
 
   // Loan stubs
   async getLoanSchedule(_loanId: string) { return []; }

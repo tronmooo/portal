@@ -18,6 +18,8 @@ import { formatMoney, formatListDate } from "@/lib/format";
 import { parseHighlight, stripHighlight, HIGHLIGHT_MS } from "@shared/record-highlight";
 import { EmptyState } from "@/components/ui/empty-state";
 import { resolveAssetValue } from "@shared/asset-value";
+import { incomeStatus, annualSalaryOf } from "@shared/income-status";
+import { incomeScheduleLabel, nextIncomePayDay } from "@shared/income-sources";
 import { toMonthlyAmount, sumMonthIncomeToDateNow, canonicalIncomeFrequency, latePaychecks, reconcileExpectedPaychecks, paycheckStatus } from "@shared/obligation-windows";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { dateInputState, isCommittableDay, UNFINISHED_DATE_MESSAGE } from "@/lib/date-input";
@@ -48,7 +50,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { DollarSign, TrendingUp, ShoppingCart, ArrowLeft, Plus, Filter, AlertCircle, Pencil, Trash2, Check, Wallet, Landmark, BarChart3, Loader2, Repeat, ChevronDown, ChevronRight, Search, ArrowUpDown, X, CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { isNetWorthLiabilityProfile, resolveLiabilityBalance } from "@shared/asset-value";
 import { isAmortizable } from "@shared/liability-types";
 import { resolveAnnualRate } from "@shared/liability-calc";
@@ -156,6 +158,7 @@ function ExpandableRow({
 }
 
 export default function FinancePage() {
+  const [, navigate] = useLocation();
   useEffect(() => { document.title = "Finance — Portol"; }, []);
   const { toast } = useToast();
   // Hub consolidation (2026-07): shell owns back-nav + profile switcher.
@@ -2179,14 +2182,17 @@ export default function FinancePage() {
                 summary={
                   <>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium truncate">{inc.description}</p>
+                      <p className="text-xs font-medium truncate">{inc.description}
+                        {incomeStatus(inc, localTodayISO()) !== "active" && (
+                          <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold capitalize text-muted-foreground" data-testid={`income-status-${inc.id}`}>{incomeStatus(inc, localTodayISO())}</span>
+                        )}</p>
                       <p className="text-[11px] text-muted-foreground">
                         {/* Say which kind it is; "monthly" and "once" alone read as
                             the same list, which is how a one-off bonus and a salary
                             looked interchangeable. */}
                         {canonicalIncomeFrequency(inc.frequency) === "once"
                           ? `One-time${inc.date ? ` · ${formatLocalDate(inc.date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
-                          : `Recurring · ${String(inc.frequency || 'monthly')}${inc.date ? ` · from ${formatLocalDate(inc.date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`}
+                          : `${incomeScheduleLabel(inc.frequency)}${annualSalaryOf(inc) ? ` · ${formatMoney(annualSalaryOf(inc)!)}/yr` : ''}${(() => { const n = incomeStatus(inc, localTodayISO()) === "active" ? nextIncomePayDay(inc, localTodayISO()) : null; return n ? ` · next ${formatLocalDate(n, { month: 'short', day: 'numeric' })}` : ''; })()}`}
                       </p>
                     </div>
                     <span className="text-xs font-bold tabular-nums">{formatMoney(Number(inc.amount || 0))}</span>
@@ -2200,6 +2206,7 @@ export default function FinancePage() {
                       {inc.date && <span className="text-muted-foreground">{formatLocalDate(inc.date, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}</span>}
                     </div>
                     <div className="flex items-center gap-2">
+                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={stopProp(() => navigate(`/finance/income/${inc.id}`))} data-testid={`btn-open-income-${inc.id}`}>Open</Button>
                       <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={stopProp(() => setEditingIncome(inc))} data-testid={`btn-edit-income-${inc.id}`}><Pencil className="h-3 w-3" /> Edit</Button>
                       <Button variant="outline" size="sm" className="h-7 text-xs gap-1 text-destructive" disabled={deleteIncomeMut.isPending} onClick={stopProp(() => setIncomeToDelete(inc))} data-testid={`btn-delete-income-${inc.id}`}>
                         {deleteIncomeMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />} Delete

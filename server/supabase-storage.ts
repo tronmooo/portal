@@ -9317,8 +9317,11 @@ export class SupabaseStorage implements IStorage {
     return data;
   }
 
-  async confirmPaycheck(id: string, actual_amount?: number): Promise<any> {
-    const update: any = { confirmed: true, received_date: getUserToday(this._timezone) };
+  async confirmPaycheck(id: string, actual_amount?: number, received_date?: string): Promise<any> {
+    // A backdated payment ("I was paid on the 15th") is received on ITS day,
+    // or the month totals would count it beside the pay day it covers.
+    const day = typeof received_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(received_date) ? received_date : getUserToday(this._timezone);
+    const update: any = { confirmed: true, received_date: day };
     if (actual_amount != null) update.actual_amount = actual_amount;
     const { data, error } = await this.supabase.from('paychecks').update(update)
       .eq('id', id).eq('user_id', this.userId).select().single();
