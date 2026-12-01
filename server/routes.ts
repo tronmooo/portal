@@ -6994,7 +6994,7 @@ Factors: ageDays since last valuation, type churn rate, currentValue magnitude (
     // The same value gate as POST (server/tracker-entry-guard.ts), so an edit
     // can't smuggle a value the create path would have rejected.
     if (values && typeof values === "object") {
-      const guard = sanitizeTrackerEntryValues(trackerFields, values, trackerCtx);
+      const guard = sanitizeTrackerEntryValues(trackerFields, values, trackerCtx, { allowEmpty: true });
       if (guard.error) return { error: guard.error };
       patch.values = guard.values;
     }

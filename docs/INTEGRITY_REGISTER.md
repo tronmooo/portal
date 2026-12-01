@@ -74,12 +74,15 @@ worth `computeNetWorth` / `netWorthFromTotals` (`shared/net-worth.ts` — the
 finance snapshot, household view, AI chat, chat's per-person figure and net
 worth over time all draw the same lines; until 2026-12-01 there were three
 engines with different link defaults); net worth over time
-`shared/net-worth-history.ts`; liability facts `shared/liability-fields.ts`;
+`shared/net-worth-history.ts`; what the bills cost a month
+`monthlyObligationsTotal` (`shared/obligation-windows.ts`; 2026-12-01 there
+were six, chat's summing raw amounts with paused bills in it); liability facts `shared/liability-fields.ts`;
 spending `shared/expense-ledger.ts`.
 
 **Guard.** `tests/architecture-guards.test.ts` (AG2: the assets − liabilities
 subtraction, in any spelling, exists only in `shared/net-worth.ts`; an
-ownership share is applied only there),
+ownership share is applied only there; AG5: the cadence table exists only in
+`shared/obligation-windows.ts`), `tests/monthly-bills-agreement.test.ts`,
 `tests/sync-rules-guards.test.ts`, `tests/no-inline-liability-field-chains.test.ts`.
 
 ### R3. Surfaces that should agree, checked one at a time
@@ -134,10 +137,17 @@ tasks (2026-11-09).
 **Root cause.** Lists and totals each re-implemented "does this row belong to
 the selected people".
 
-**Safeguard.** One scoping rule, `shared/profile-filter.ts`; one owner writer,
+**Seen again.** 2026-12-01: chat's summaries, tables, charts and reports
+filtered "for Sam" with `linkedProfiles.includes(id)`, so a bill on Sam's car
+was not Sam's and unowned records were nobody's; a failed owner-link read was
+taken as "no owners".
+
+**Safeguard.** One scoping rule, `shared/profile-filter.ts`, for screens and
+chat alike (`chatScopeFor` in `server/ai-engine.ts`); one owner writer,
 `server/ownership-writer.ts`; owner defaults through `shared/owner-resolution.ts`.
 
-**Guard.** `tests/profile-filter.test.ts`, `tests/owner-resolution.test.ts`,
+**Guard.** `tests/architecture-guards.test.ts` (AG4), `tests/chat-scope-agreement.test.ts`,
+`tests/profile-filter.test.ts`, `tests/owner-resolution.test.ts`,
 `tests/sync-rules-filters.test.ts`.
 
 ### R7. A stale or partial write over newer data
@@ -199,6 +209,31 @@ dependency map, so their consequences were never checked.
 code.
 
 **Guard.** `tests/integrity-model.test.ts`, `tests/workflow-matrix.test.ts`.
+
+### R12. Chat acts on a near-miss name, then denies the real one
+
+**Seen.** 2026-12-01 (owner, production): "Pet my dog" (an open task) was
+checked in as the habit "Walk the Dog"; after "No, it was a task" the reply was
+'I don't see a task called "Pet my dog" in your data' with no lookup run.
+
+**Root cause.** Three gaps in one chain: the habit matcher accepted ONE shared
+word ("dog") as a match, looser than the task ranker (`rankByName`); a task
+named word for word had no say once a habit matched; and the context listed
+the 15 newest open tasks, scoped to the app's profile filter, which the model
+read as the whole account — and a denial with no tool run reached the person.
+
+**Safeguard.** `matchHabitByName` (`shared/habit-match.ts`) refuses a name
+where each side has a word the other lacks. `taskNamedOverHabit`
+(`shared/named-task-over-habit.ts`, stemmed: "petted" names "Pet my dog") sends `checkin_habit` to the open task the
+person named in full when the habit was not. A message that says "task" never checks in a
+habit (`explicitKind`). `activeTasksContextLine`
+(`shared/active-tasks-context.ts`) lists every open task, due first, and says
+when it is scoped or cut. A reply that denies a record exists with no tool run
+gets one more round told to look it up (`shared/unlooked-denial.ts`). The
+prompt says a wrong check-in is taken back (`uncomplete_habit`) before acting on
+the record meant.
+
+**Guard.** `tests/chat-pet-my-dog-task-not-habit.test.ts`.
 
 ---
 

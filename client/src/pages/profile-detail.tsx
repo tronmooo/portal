@@ -318,7 +318,8 @@ import { deriveLiabilityMetrics, deriveLiabilityAmortization, simulateExtraPayme
 import { readBalance, readInterestRatePct, readMonthlyPayment, readInterestRateRaw, storedRateFields } from "@shared/liability-fields";
 import { calculateStreak } from "@shared/streak";
 import { getUserToday, toLocalDateStr, addDays as tzAddDays } from "@shared/timezone";
-import { toMonthlyAmount } from "@shared/obligation-windows";
+import { toMonthlyAmount, monthlyObligationsTotal } from "@shared/obligation-windows";
+import { monthlyEquivalent } from "@shared/overview-compose";
 
 // Expense dates are "YYYY-MM-DD". Slice the month rather than parse: new
 // Date("YYYY-MM-DD") is UTC midnight, which is the previous evening in the
@@ -554,13 +555,9 @@ function getMonthlyExpense(fields: any): number {
   if (direct > 0) return direct;
   const cost = parseMoneyVal(fields.cost ?? fields.amount ?? fields.price);
   const freq = String(fields.frequency || "").toLowerCase();
-  if (cost > 0 && freq) {
-    if (freq.startsWith("month")) return cost;
-    if (freq.startsWith("year") || freq.startsWith("annual")) return cost / 12;
-    if (freq.startsWith("week")) return cost * 4.345;
-    if (freq.startsWith("day")) return cost * 30.44;
-    if (freq.startsWith("quarter")) return cost / 3;
-  }
+  // One cadence table (shared/obligation-windows.ts via monthlyEquivalent):
+  // this one had weekly × 4.345 and daily × 30.44 of its own.
+  if (cost > 0 && freq) return monthlyEquivalent(cost, freq);
   return 0;
 }
 
@@ -5207,7 +5204,7 @@ function FinancesTab({ profile, profileId, onChanged, hideLoanSections = false }
 
   // Exact 52/12 and 26/12 multipliers (shared/obligation-windows.ts), matching
   // the dashboard and finance page rather than the truncated 4.33/2.17.
-  const monthlyObligations = obligations.reduce((sum, ob) => sum + toMonthlyAmount(ob.amount || 0, ob.frequency), 0);
+  const monthlyObligations = monthlyObligationsTotal(obligations);
   const monthlyBurn = monthlyObligations + avgPerMonth;
 
   // Sync rule 1: the balance comes from the one resolver every other screen
@@ -5679,19 +5676,10 @@ function FinancesTab({ profile, profileId, onChanged, hideLoanSections = false }
       {(() => {
         // Normalize every obligation to a monthly $ figure so the header
         // can sum a single "per month" total across mixed frequencies.
-        const toMonthly = (amount: number, freq: string | undefined) => {
-          const f = (freq || "monthly").toLowerCase();
-          if (f === "yearly" || f === "annual" || f === "annually") return amount / 12;
-          if (f === "quarterly") return amount / 3;
-          if (f === "weekly") return amount * (52 / 12);
-          if (f === "biweekly" || f === "bi-weekly") return amount * (26 / 12);
-          if (f === "daily") return amount * (365 / 12);
-          return amount; // monthly default
-        };
         const subs = (obligations || []).filter((o: any) => (o.category || "").toLowerCase() === "subscription");
         const bills = (obligations || []).filter((o: any) => (o.category || "").toLowerCase() !== "subscription");
-        const subsMonthly = subs.reduce((s, o) => s + toMonthly(Number(o.amount) || 0, o.frequency), 0);
-        const billsMonthly = bills.reduce((s, o) => s + toMonthly(Number(o.amount) || 0, o.frequency), 0);
+        const subsMonthly = monthlyObligationsTotal(subs);
+        const billsMonthly = monthlyObligationsTotal(bills);
         const totalMonthly = subsMonthly + billsMonthly;
         return (
       <Card>
@@ -11765,16 +11753,7 @@ function CostOfOwnershipCard({ profile }: { profile: any }) {
   // Recurring monthly obligations linked to this asset (insurance premium,
   // HOA, lease payment, fuel card subscription, etc.). Normalize each to
   // a per-month amount so the rollup is comparable.
-  const toMonthly = (amount: number, freq: string | undefined) => {
-    const f = (freq || "monthly").toLowerCase();
-    if (f === "yearly" || f === "annual" || f === "annually") return amount / 12;
-    if (f === "quarterly") return amount / 3;
-    if (f === "weekly") return amount * (52 / 12);
-    if (f === "biweekly" || f === "bi-weekly") return amount * (26 / 12);
-    if (f === "daily") return amount * (365 / 12);
-    return amount;
-  };
-  const recurringMonthly = obligations.reduce((s, o) => s + toMonthly(Number(o.amount) || 0, o.frequency), 0);
+  const recurringMonthly = monthlyObligationsTotal(obligations);
 
   if (expenses.length === 0 && obligations.length === 0) return null;
 

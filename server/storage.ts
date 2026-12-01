@@ -4,7 +4,7 @@ import { DETAIL_DEFS_PREF, RECORD_DETAILS_PREFIX, parseDefinitions, parseRecordD
 import { dedupeActivityRows } from "@shared/activity-description";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getUserToday, addDays as tzAddDays, toLocalDateStr, parseLocalDate, localDayOf, DEFAULT_TIMEZONE } from "@shared/timezone";
-import { toMonthlyAmount, sumBillsDueThroughMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "@shared/obligation-windows";
+import { toMonthlyAmount, monthlyObligationsTotal, sumBillsDueThroughMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "@shared/obligation-windows";
 import { searchCorpus } from "@shared/search-match";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
@@ -2547,8 +2547,7 @@ export class MemStorage implements IStorage {
     const sevenDaysOut = new Date(now.getTime() + 7 * 86400000);
     const upcomingObs = obligations.filter(o => { const due = new Date(o.nextDueDate); return due >= now && due <= sevenDaysOut; });
 
-    const monthlyObTotal = obligations.filter(o => o.frequency === "monthly" || o.frequency === "biweekly" || o.frequency === "weekly")
-      .reduce((s, o) => s + o.amount, 0);
+    const monthlyObTotal = monthlyObligationsTotal(obligations);
 
     // Journal streak
     let journalStreak = 0;
@@ -2782,10 +2781,7 @@ export class MemStorage implements IStorage {
 
     // Exact 52/12 and 26/12 multipliers (shared/obligation-windows.ts), the
     // same ones production uses — the truncated 4.33/2.17 drifted from it.
-    const monthlyObligationTotal = obligations.reduce(
-      (s, o) => s + toMonthlyAmount(o.amount, o.frequency),
-      0,
-    );
+    const monthlyObligationTotal = monthlyObligationsTotal(obligations);
 
     // Overdue tasks
     const tasks = Array.from(this.tasks.values()).filter(t => matchesFilter((t as any).linkedProfiles));
