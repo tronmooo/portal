@@ -53,8 +53,8 @@ jobs:
       # the container would fail to bind. Reserve them before anything connects.
       - name: Reserve the stack's ports
         run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=5199,54321-54326
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
