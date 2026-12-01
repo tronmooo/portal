@@ -282,8 +282,10 @@ describe("ExecutiveBriefing", () => {
     expect(card.textContent).toContain("5Remaining");
     const more = screen.getByTestId("exec-tasks-more");
     expect(more.textContent).toContain("2 more tasks");
+    // There is one Tasks screen (2026-12-01): the rest of the list is the Tasks page.
+    window.location.hash = "#/dashboard";
     fireEvent.click(more);
-    await screen.findByTestId("popup-tasks");
+    await waitFor(() => expect(window.location.hash).toBe("#/dashboard/tasks"));
   });
 
   it("at a glance: Recent Activity is a card of the grid, and the page menu sits in the top bar", async () => {
@@ -360,11 +362,25 @@ describe("ExecutiveBriefing", () => {
     fireEvent.click(screen.getByTestId("upcoming-filter-tasks"));
     expect(screen.getByTestId("upcoming-popup").textContent).not.toContain("Team offsite");
     expect(screen.getByTestId("upcoming-popup").textContent).toContain("Submit expense report");
-    // Tapping a task opens Tasks on the Upcoming tab with that task open.
+    // Tapping a task opens the one Tasks screen on THAT task (2026-12-01).
+    window.location.hash = "#/dashboard";
     fireEvent.click(within(screen.getByTestId("upcoming-popup")).getByTestId("exec-item-task:t-far"));
-    await screen.findByTestId("popup-tasks");
-    await waitFor(() => expect(screen.getByTestId("task-detail-t-far")).toBeTruthy());
-    expect(screen.getByTestId("task-tab-upcoming").getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(window.location.hash).toBe("#/dashboard/tasks?highlight=task:t-far"));
+  });
+
+  it("an event row opens its own detail on the Calendar, on ITS date (a repeating event too)", async () => {
+    const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString("en-CA"); };
+    stubRoutes({
+      "/api/calendar/timeline": [
+        // The weekly "Gym Workout (Friday)" of the owner's screenshot: the
+        // series' id is the sourceId, the occurrence carries its own date.
+        { id: "gym:occ", type: "event", title: "Gym Workout (Friday)", date: inDays(3), sourceId: "gym", linkedProfiles: [] },
+      ],
+    });
+    await mount({ financeSnapshot: { upcomingBills: [] }, expiringDocuments: [] });
+    window.location.hash = "";
+    fireEvent.click(await screen.findByTestId("exec-item-event:gym:occ"));
+    await waitFor(() => expect(decodeURIComponent(window.location.hash)).toContain(`/calendar?highlight=event:gym&on=${inDays(3)}`));
   });
 
   it("shows each record in exactly one place on the tab", async () => {
@@ -856,12 +872,14 @@ describe("ExecutiveBriefing", () => {
   describe("every press opens its own category's canonical panel, in place", () => {
     const opened = () => document.querySelector('[role="dialog"]')?.textContent || "";
 
-    it("Tasks — the KPI and the card header open the Tasks panel, not the Finance page", async () => {
+    it("Tasks — the KPI opens the one Tasks screen, not the Finance page", async () => {
       await mount(enhancedWith());
+      // Tasks is the exception to "in place": there is ONE Tasks screen, the
+      // page (owner, 2026-12-01), and the KPI opens it.
+      window.location.hash = "#/dashboard";
       fireEvent.click(screen.getByTestId("exec-kpi-tasks"));
-      expect(opened()).toContain("Task");
-      // Still on Executive underneath — the tab was never navigated away.
-      expect(screen.getByTestId("executive-briefing")).toBeTruthy();
+      await waitFor(() => expect(window.location.hash).toBe("#/dashboard/tasks"));
+      expect(opened()).not.toMatch(/Finance/);
       // No open tasks here, so Tasks is folded into the quiet row.
       expect(screen.getByTestId("exec-quiet-tasks")).toBeTruthy();
     });

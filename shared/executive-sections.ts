@@ -495,7 +495,7 @@ export function buildExecutiveSections(
       title: e.title || "Appointment",
       reason: [du === 0 ? "Today" : dayLabel(du), timeLabel(e.time)].filter(Boolean).join(" · "),
       tier: du === 0 ? "immediate" : du <= 7 ? "soon" : "upcoming",
-      daysUntil: du, score: 0, href: "/calendar",
+      daysUntil: du, score: 0, href: routeForEntity("event", e.sourceId || e.id, { on: String(e.date || "").slice(0, 10) }),
       action: { kind: "open", label: "Open" },
     });
   }
@@ -527,7 +527,7 @@ export function buildExecutiveSections(
       title: e.title || "Occasion",
       reason: [kindLabel, du === 0 ? "Today" : dayLabel(du)].filter(Boolean).join(" · "),
       tier: du === 0 ? "immediate" : du <= 7 ? "soon" : "upcoming",
-      daysUntil: du, score: 0, href: "/calendar",
+      daysUntil: du, score: 0, href: routeForEntity("event", e.sourceId || e.id, { on: String(e.date || "").slice(0, 10) }),
       action: canMarkDone ? { kind: "markdone", label: "Done" } : { kind: "open", label: "Open" },
     });
   }
@@ -644,7 +644,7 @@ export function buildExecutiveSections(
       title: e.title || "Event",
       reason: e.allDay || !e.time ? "All day" : `${timeLabel(e.time)}${past ? " · passed" : ""}`,
       tier: past ? "soon" : "immediate",
-      daysUntil: 0, score: 0, href: "/calendar",
+      daysUntil: 0, score: 0, href: routeForEntity("event", e.sourceId || e.id, { on: String(e.date || "").slice(0, 10) }),
       action: { kind: "open", label: "Open" },
     });
   }
@@ -654,7 +654,7 @@ export function buildExecutiveSections(
     cand.today.push({
       key: `task:${t.id}`, sourceKey: `task:${t.id}`, kind: "task",
       title: t.title || "Task", reason: "Due today",
-      tier: "immediate", daysUntil: 0, score: 0, href: "/dashboard/tasks",
+      tier: "immediate", daysUntil: 0, score: 0, href: routeForEntity("task", t.id),
       action: { kind: "complete", label: "Complete" },
     });
   }
@@ -670,7 +670,7 @@ export function buildExecutiveSections(
       key: `event:${e.id}`, sourceKey: eventClaimKey(e), kind: "event",
       title: e.title || "Event",
       reason: [dayLabel(du), timeLabel(e.time)].filter(Boolean).join(" · "),
-      tier: "soon", daysUntil: du, score: 0, href: "/calendar",
+      tier: "soon", daysUntil: du, score: 0, href: routeForEntity("event", e.sourceId || e.id, { on: String(e.date || "").slice(0, 10) }),
       action: { kind: "open", label: "Open" },
     });
   }
@@ -681,7 +681,7 @@ export function buildExecutiveSections(
     cand.upcoming.push({
       key: `task:${t.id}`, sourceKey: `task:${t.id}`, kind: "task",
       title: t.title || "Task", reason: `Due ${dayLabel(du)}`,
-      tier: "soon", daysUntil: du, score: 0, href: "/dashboard/tasks",
+      tier: "soon", daysUntil: du, score: 0, href: routeForEntity("task", t.id),
       action: { kind: "complete", label: "Complete" },
     });
   }
@@ -695,7 +695,7 @@ export function buildExecutiveSections(
     cand.upcoming.push({
       key: `goal:${g.id}`, sourceKey: `goal:${g.id}`, kind: "goal",
       title: g.title || "Goal", reason: `Deadline ${dayLabel(du)} · ${Math.round(pct)}%`,
-      tier: "soon", daysUntil: du, score: 0, href: "/goals",
+      tier: "soon", daysUntil: du, score: 0, href: routeForEntity("goal", g.id),
       action: { kind: "open", label: "Open" },
     });
   }

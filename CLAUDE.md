@@ -321,6 +321,37 @@ test rows too (`findTrackerIdByOwnerAndName`).
    draws; card bodies are inert meanwhile; Save writes the one row, Cancel and
    leaving the tab write nothing (Rule 3). The dashboard chip row is hidden
    while arranging.
+   **Every figure opens its picture** (owner, 2026-12-01: "Everything on the
+   executive tab should be pressable showing you a visualization"). Each card's
+   title (`exec-chart-<id>`), the Tasks figures, Money's Income / Expenses /
+   Cash Flow, the Documents tiles and a custom card's headline open a chart:
+   `ExecVisualSheet` over a `VisualSpec` from `shared/exec-visuals.ts`, built
+   from the lists the card itself drew (Rule 1) — dated things are LANES on a
+   day axis with an Overdue column (Timeline, Needs Attention, Documents,
+   agenda / bills / events), counts per day are COLUMNS (tasks done / due /
+   overdue, spending, calories, entries), habits a HEATMAP, parts and progress
+   BARS, a tracker a LINE. Money opens the net-worth graph, Wellness its own
+   popup, the month figures the cash-flow chart. A loading list is "Loading…",
+   a failed one says so (Rule 7); opening writes nothing (Rule 3); "See the
+   list" opens the card's list popup; a row for one record still opens that
+   record. Titles are not buttons while arranging. A new card names its chart.
+   *Guards:* `tests/exec-visuals.test.ts`, `tests/exec-visuals.dom.test.tsx`.
+   **Each profile has its own dashboard** (owner, 2026-12-01: "When I switch
+   the profile filter to someone else, the dashboard should automatically load
+   their saved presets … customizing one profile must never overwrite another
+   profile's settings"; "that's included the wellness tab"). The owner is read
+   from the scope by ONE rule (`dashboardOwnerFor`, `shared/exec-dashboard-owner.ts`):
+   exactly one selected profile that is not your Self is THAT profile's
+   dashboard; Everyone, your own Self or several people is yours. Each owner
+   is its own preference row (`prefsKeyForOwner`): yours stays
+   `exec_card_prefs` / `wellness_card_prefs`, anyone else's is
+   `<row>:profile:<id>`. A profile with no row starts from the default layout,
+   never from yours; while Self is not known a single selection reads nothing
+   (`unknown`) rather than flash one person's layout over another's. Customize
+   and Arrange write ONLY the row they were opened for (`setBoards(next, to)`),
+   say whose it is ("Changes apply to Jane's dashboard only"), and Arrange ends
+   if the profile changes. Switching profiles writes nothing (Rule 3).
+   *Guards:* `tests/exec-dashboard-owner.test.ts`, `tests/exec-dashboard-per-profile.dom.test.tsx`.
    **Several dashboards, one set of cards** (`shared/exec-dashboards.ts`;
    owner, 2026-11-22: "different customizations for different types of
    executive dashboards"). A dashboard is a named LAYOUT — what shows, order,
@@ -1680,8 +1711,16 @@ completion created moments ago before its date has come
 the page, a swipe, chat and MCP all hold it. Chat's `complete_task` answers a
 routine with `routine` (completedFor, nextDate, message) and the model
 confirms with that message, never its own date math.
+**There is ONE Tasks screen** (owner, 2026-12-01: "Why is there two different
+versions here? There should only be one version"): the Tasks page
+(`pages/tasks.tsx`). The dashboard's Tasks popup (a second task manager with its
+own tabs and completion) is gone; every Tasks tile, card row, "View all tasks"
+and the calendar's task link open the page through `openTasksPage`
+(`client/src/lib/open-tasks.ts`), landing on one task with
+`?highlight=task:<id>`. The page carries the popup's "I want to…" quick add
+(`QuickAddTask`). Never add a second task list or editor beside it.
 *Guards:* `tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
-`tests/tasks-routines.dom.test.tsx`.
+`tests/tasks-routines.dom.test.tsx`, `tests/one-tasks-screen.test.ts`.
 **O6. Edit happens where the schedule lives** (`editsInPlace`): an event and
 a task are edited in the sheet; a bill, a profile's birthday and a document
 date open their source. The edit form has a Save button (owner's design); it

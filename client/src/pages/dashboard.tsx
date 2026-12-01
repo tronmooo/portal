@@ -124,7 +124,8 @@ import { NetWorthPopup, BudgetPopup } from "@/components/dashboard/HeroKPIPopups
 // One data type = one UI: every cash-flow press opens the canonical waterfall.
 import { CashFlowView } from "@/components/finance/CashFlowView";
 import { QuickAddDialog, type QuickAddKind } from "@/components/dashboard/quick-add/QuickAddDialog";
-import { TasksPopup, HabitsPopup } from "@/components/dashboard/TaskHabitPopups";
+import { HabitsPopup } from "@/components/dashboard/TaskHabitPopups";
+import { openTasksPage } from "@/lib/open-tasks";
 import { ExecutiveBriefing } from "@/components/dashboard/ExecutiveBriefing";
 import { relativeTimeShort } from "@shared/relative-time";
 
@@ -1019,7 +1020,7 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
 function KPISection({ stats, enhanced, filterIds = [], filterMode = "everyone", allProfiles }: { stats: DashboardStats; enhanced: any; filterIds?: string[]; filterMode?: string; allProfiles?: any[] }) {
   const [, navigate] = useLocation();
   const { toast } = useToast();
-  const [popup, setPopup] = useState<"spending" | "bills" | "tasks" | "docs" | "habits" | null>(null);
+  const [popup, setPopup] = useState<"spending" | "bills" | "docs" | "habits" | null>(null);
   // In-place quick-add from the Spending / Bills dialogs (no redirect).
   const [quickAdd, setQuickAdd] = useState<QuickAddKind | null>(null);
   // P1 dedupe (QA scorecard): profiles come from the page-level query.
@@ -1082,7 +1083,7 @@ function KPISection({ stats, enhanced, filterIds = [], filterMode = "everyone", 
     <>
       <div className="bubble backdrop-blur-sm px-2 py-2" data-testid="section-kpis">
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-1.5">
-          <KPITaskCard count={safeStats.activeTasks} onClick={() => setPopup("tasks")} />
+          <KPITaskCard count={safeStats.activeTasks} onClick={() => openTasksPage()} />
           {/* Bug fix: prefer financeSnapshot.totalMonthlySpend (same source as the drilldown popup)
                over stats.monthlySpend (/api/stats) so the KPI card and popup show identical totals. */}
           <KPISpendCard amount={numOrUnknown(enhanced?.financeSnapshot?.totalMonthlySpend ?? safeStats?.monthlySpend, false)} trend={spendTrend} enhanced={enhanced} onClick={() => setPopup("spending")} />
@@ -1359,7 +1360,6 @@ function KPISection({ stats, enhanced, filterIds = [], filterMode = "everyone", 
       </Dialog>
 
       {/* Tasks Popup */}
-      <TasksPopup open={popup === "tasks"} onClose={() => setPopup(null)} filterIds={filterIds} filterMode={filterMode} />
       <HabitsPopup open={popup === "habits"} onClose={() => setPopup(null)} filterIds={filterIds} filterMode={filterMode} />
 
       {/* Expiring Documents Popup */}

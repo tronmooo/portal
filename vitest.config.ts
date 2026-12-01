@@ -210,6 +210,8 @@ export default defineConfig({
       'tests/tracker-shapes-domain.test.ts',
       'tests/tracker-units.test.ts',
       'tests/chat-entry-card-stored-values.test.ts',
+      'tests/habit-check-uncheck-sync.test.ts',
+      'tests/habit-checkin-queue.test.ts',
       // Fitness measurement semantics + the one calorie estimator (the
       // "Squats shows 3 lbs" defect).
       'tests/fitness-metrics.test.ts',
@@ -233,6 +235,7 @@ export default defineConfig({
       'tests/routine-completion.test.ts',
       'tests/chat-routine-completion.test.ts',
       'tests/tasks-routines.dom.test.tsx',
+      'tests/one-tasks-screen.test.ts',
       'tests/recurring-task-rollover.test.ts',
       'tests/date-math.test.ts',
       'tests/calendar-window.test.ts',
@@ -277,7 +280,6 @@ export default defineConfig({
       'tests/dashboard-done-means-gone.dom.test.tsx',
       'tests/bell-dismiss-shared.dom.test.tsx',
       'tests/executive-attention.test.ts',
-      'tests/tasks-popup-focus.dom.test.tsx',
       'tests/modal-history.test.tsx',
       'tests/wellness-metrics.test.ts',
       'tests/wellness-overview.test.tsx',
@@ -383,6 +385,11 @@ export default defineConfig({
       'tests/exec-layout-commands.test.ts',
       'tests/exec-widget-builder-grounding.test.ts',
       'tests/exec-arrange-and-builder.dom.test.tsx',
+      'tests/exec-visuals.test.ts',
+      'tests/exec-visuals.dom.test.tsx',
+      'tests/record-highlight-on-date.test.ts',
+      'tests/exec-dashboard-owner.test.ts',
+      'tests/exec-dashboard-per-profile.dom.test.tsx',
       'tests/exec-dashboards.test.ts',
       'tests/exec-customize-dialog.dom.test.tsx',
       // Wellness tab redesign (2026-11-23): the shared dashboard engine, period

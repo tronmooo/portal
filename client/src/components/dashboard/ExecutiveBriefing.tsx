@@ -21,6 +21,7 @@
 // in, Pay arms then commits (money moves on the SECOND tap), medications get
 // "Taken", managed recurring dates get "Done". Popups are the same components
 // the dashboard KPI tiles use.
+import { checkInHabit } from "@/lib/habit-checkin-queue";
 import { monthCashFlow } from "@shared/month-cash-flow";
 import { UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation-windows";
 import { incomeExpectedNow } from "@shared/income-ledger";
@@ -45,6 +46,9 @@ import { pickNextImportant } from "@shared/next-important";
 import { setActiveDashboard, withActiveExecPrefs } from "@shared/exec-dashboards";
 import { moveExecCardAmong, setExecCardSize, setExecCardVisible, EXEC_CARD_SIZES, type ExecCardPrefs } from "@shared/exec-card-prefs";
 import { stopExecArrange, useExecArrangeActive } from "@/lib/exec-arrange";
+import { ExecVisualSheet } from "@/components/dashboard/ExecVisualSheet";
+import { ExecWidgetVisualSheet } from "@/components/dashboard/ExecWidgetBody";
+import { countsByKind, datedLanes, habitGrid, taskDays, type VisualSpec } from "@shared/exec-visuals";
 import { useExecCardPrefs, WIDGET_ICON } from "@/components/dashboard/ExecCustomize";
 import { ExecWidgetBody } from "@/components/dashboard/ExecWidgetBody";
 import { execCardPosition, execCardSize, execCardTitle, hiddenExecCards, isExecCardVisible, lonelyMediumCards, orderedExecCards, widgetCardId, type ExecCardId, type ExecCardSize } from "@shared/exec-card-prefs";
@@ -56,7 +60,7 @@ import {
   Receipt, FileText, Target, ListTodo, PartyPopper, CheckCircle2,
   Footprints, Moon, Activity as ActivityIcon, Droplets, Dumbbell, BookOpen,
   Brain, Apple, Pill as PillIcon, HeartPulse, Scale, Thermometer, Smile, Wallet,
-  ArrowDownLeft, ArrowUpRight, ChevronLeft, EyeOff, type LucideIcon,
+  ArrowDownLeft, ArrowUpRight, ChevronLeft, EyeOff, ChartColumn as ChartColumnIcon, type LucideIcon,
 } from "lucide-react";
 import { BubbleSkeleton } from "@/components/ui/skeleton";
 // DRILL IN PLACE, WITH THE CANONICAL POPUP (user rule 2026-08-13).
@@ -72,7 +76,8 @@ import { BubbleSkeleton } from "@/components/ui/skeleton";
 //     /dashboard/obligations page renders, the same Cash Flow waterfall the
 //     Finance tab opens. Nothing here is a second version of an existing
 //     screen, and a label never opens a different category's panel.
-import { TasksPopup, HabitsPopup } from "@/components/dashboard/TaskHabitPopups";
+import { HabitsPopup } from "@/components/dashboard/TaskHabitPopups";
+import { openTasksPage } from "@/lib/open-tasks";
 import { EventsPopup, DocsPopup, dedupeBills } from "@/components/dashboard/BriefingPopups";
 import { BillsDuePopup } from "@/components/finance/MoneyPopups";
 import { readBillsTimeline } from "@/components/finance/BillsTimelineView";
@@ -109,7 +114,7 @@ import { canonicalTimelineWindow, timelineQueryKey, timelineUrl } from "@shared/
 /** Every drill-down this tab can open, each mapping to ONE canonical component.
  *  `wellness:<kind>` defers to the Wellness tab's own popup set. */
 type PopupKind =
-  | "tasks" | "habits" | "bills" | "events" | "docs"
+  | "habits" | "bills" | "events" | "docs"
   | "networth" | "cashflow" | "upcoming"
   | `wellness:${WellnessPopupKind}`
   | null;
@@ -253,7 +258,10 @@ function ArrangeBar({ id, title }: { id: ExecCardId; title: string }) {
   );
 }
 
-function ExecCard({ id, icon: Icon, title, accent, headerRight, children, className = "", index = 0, wide = false, order, shortTitle, subtitle, count, pos, size, fill = false }: {
+function ExecCard({ id, icon: Icon, title, accent, headerRight, children, className = "", index = 0, wide = false, order, shortTitle, subtitle, count, pos, size, fill = false, onTitlePress }: {
+  /** Pressing the card's title opens its chart (owner, 2026-12-01:
+   *  "everything … pressable showing you a visualization"). */
+  onTitlePress?: () => void;
   /** A medium card with no partner beside it on a phone takes the whole row
    *  there (lonelyMediumCards), instead of leaving half of it empty. */
   fill?: boolean;
@@ -309,9 +317,19 @@ function ExecCard({ id, icon: Icon, title, accent, headerRight, children, classN
           {/* Needs Attention carries two header buttons: on a phone's half
               card its icon gives way so the title is whole. */}
           <RowIcon icon={Icon} hsl={accent} opt={!!shortTitle} size="lg" />
+          {onTitlePress && !arranging ? (
+            <button type="button" onClick={onTitlePress} className="min-w-0 inline-flex items-center gap-1 text-left hover:opacity-80"
+              aria-label={`${title}: show chart`} data-testid={`exec-chart-${id}`}>
+              <h3 className="exec-card-title truncate">
+                {shortTitle ? <><span className="exec-long">{title}</span><span className="exec-short" aria-hidden="true">{shortTitle}</span></> : title}
+              </h3>
+              <ChartColumnIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </button>
+          ) : (
           <h3 className="exec-card-title truncate">
             {shortTitle ? <><span className="exec-long">{title}</span><span className="exec-short" aria-hidden="true">{shortTitle}</span></> : title}
           </h3>
+          )}
           {count != null && count > 0 && (
             <span className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums text-white inline-flex items-center justify-center"
               style={{ background: `hsl(${accent})` }} data-testid={`exec-card-count-${id}`}>
@@ -858,8 +876,9 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   const go = (path: string) => { if (path.includes("?")) hashNavigate(path); else navigate(path); };
   const { toast } = useToast();
   const [popup, setPopup] = useState<PopupKind>(null);
+  /** The chart sheet that is open (ExecVisualSheet), if any. */
+  const [visual, setVisual] = useState<null | "tasks" | "timeline" | "attention" | "habits" | "documents" | "activity" | `w:${string}`>(null);
   // The task a tapped row asked the Tasks popup to open at (see openItem).
-  const [taskFocus, setTaskFocus] = useState<{ id: string; tab: "today" | "upcoming" } | null>(null);
   // Which item's money-moving button is armed for the confirming second tap.
   const [armedKey, setArmedKey] = useState<string | null>(null);
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
@@ -1484,23 +1503,13 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // also writes the linked tracker record. The ring moves optimistically —
   // waiting for a cold serverless roundtrip is what made the counter look
   // stuck — and reconciles against what the server actually recorded.
-  const checkinHabit = useMutation<any, Error, string, { prev: any }>({
-    mutationFn: async (id: string) => await apiRequest("POST", `/api/habits/${id}/checkin`, { date: todayStr }),
-    onMutate: async (id: string) => {
-      await queryClient.cancelQueries({ queryKey: ["/api/habits"] });
-      const prev = queryClient.getQueriesData<any[]>({ queryKey: ["/api/habits"] });
-      queryClient.setQueriesData<any[]>({ queryKey: ["/api/habits"] }, (old) =>
-        (old || []).map((h: any) => h.id === id
-          ? { ...h, checkins: [...(h.checkins || []), { id: `optimistic-${Date.now()}`, date: todayStr, timestamp: new Date().toISOString() }] }
-          : h));
-      return { prev };
-    },
+  // One path for every screen (client/src/lib/habit-checkin-queue.ts): the
+  // optimistic occurrence, the order of taps, the ring, and reading again what
+  // the habit feeds once the last tap is answered all live there.
+  const checkinHabit = useMutation<any, Error, string>({
+    mutationFn: async (id: string) => (await checkInHabit(queryClient, id, todayStr)).response,
     onSuccess: (res: any) => {
       const c = res?.completion;
-      if (res?.id) {
-        queryClient.setQueriesData<any[]>({ queryKey: ["/api/habits"] }, (old) =>
-          (old || []).map((h: any) => (h.id === res.id ? { ...h, ...res } : h)));
-      }
       // Say what actually happened: a day that was already finished records
       // nothing, and claiming otherwise is the "it says done but the count
       // didn't move" report in reverse.
@@ -1514,10 +1523,8 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
       } else {
         toast({ title: "Checked in", description: c?.tracker ? `Logged to ${c.tracker.name} too.` : undefined });
       }
-      invalidateDomain("habits");
     },
-    onError: (_e, _id, ctx) => {
-      if (ctx?.prev) for (const [key, data] of ctx.prev) queryClient.setQueryData(key, data);
+    onError: () => {
       toast({ title: "Check-in failed", variant: "destructive" });
     },
   });
@@ -1586,15 +1593,20 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // record itself, never to a generic page.
   const openItem = (item: AttentionItem) => {
     switch (item.kind) {
+      // A task or an event opens WHERE IT IS STORED (owner, 2026-12-01: "I
+      // pressed each one of these, and it brings me to not the correct
+      // place"): the task's own card on Tasks, the event's own detail on the
+      // Calendar on THAT date (`&on=`) — never a general list. A row built
+      // without its record's link keeps the old popup.
       case "task":
-        // Land on THIS task: the tab it is listed under, expanded. Opening on
-        // Today showed a list a task due Friday isn't in.
-        setTaskFocus({ id: idOf(item), tab: (item.daysUntil ?? 0) > 0 ? "upcoming" : "today" });
-        setPopup("tasks");
+        // Land on THIS task on the one Tasks screen (lib/open-tasks).
+        openTasksPage(idOf(item));
         return;
       case "habit": setPopup("habits"); return;
       case "bill": setPopup("bills"); return;
-      case "event": setPopup("events"); return;
+      case "event":
+        if (/[?&]highlight=/.test(item.href)) { go(item.href); return; }
+        setPopup("events"); return;
       case "document": setPopup("docs"); return;
       default: go(item.href);
     }
@@ -1622,7 +1634,10 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
       empty: activityItems.length === 0 },
   ];
   // The user's own choice of cards and order (Customize; shared/exec-card-prefs).
-  const { prefs: savedCardPrefs, boards: execBoards, setBoards: setExecBoards, loaded: cardPrefsLoaded } = useExecCardPrefs(ready);
+  // The dashboard of whoever the profile scope shows: each profile has its
+  // own layout, widgets and order (owner, 2026-12-01; shared/exec-dashboard-owner).
+  const { prefs: savedCardPrefs, boards: execBoards, setBoards: setExecBoards, loaded: cardPrefsLoaded, key: execPrefsKey, ownerLabel: execOwnerLabel } =
+    useExecCardPrefs(ready, { mode, ids });
   // Arrange mode: the tab draws a DRAFT of the layout while the controls move
   // and resize cards; Save writes it as one preference row, Cancel drops it.
   const arranging = useExecArrangeActive();
@@ -1635,8 +1650,15 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
     else setArrangeDraft(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arranging]);
-  // Leaving the tab ends arrange mode without writing.
+  // Leaving the tab ends arrange mode without writing — and so does switching
+  // to another profile's dashboard: a draft is one owner's, never carried over.
   useEffect(() => () => stopExecArrange(), []);
+  const arrangeKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (arranging && arrangeKey.current == null) arrangeKey.current = execPrefsKey;
+    if (!arranging) arrangeKey.current = null;
+    else if (arrangeKey.current !== execPrefsKey) { stopExecArrange(); arrangeKey.current = null; }
+  }, [arranging, execPrefsKey]);
   const cardPrefs = arranging && arrangeDraft ? arrangeDraft : savedCardPrefs;
   const cardSize = (id: string): ExecCardSize | null => cardPrefs.sizes[id] ?? null;
   const cardOn = (id: string) => isExecCardVisible(cardPrefs, id as ExecCardId) || openedCards.has(id);
@@ -1663,7 +1685,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
     if (!arrangeDraft) { stopExecArrange(); return; }
     setArrangeSaving(true);
     try {
-      await setExecBoards(withActiveExecPrefs(execBoards, arrangeDraft));
+      await setExecBoards(withActiveExecPrefs(execBoards, arrangeDraft), arrangeKey.current ?? execPrefsKey);
       stopExecArrange();
     } catch {
       toast({ title: "Couldn't save the layout", description: "Your arrangement is still here — try Save again.", variant: "destructive" });
@@ -1764,7 +1786,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
           value={tasksError ? "—" : tasksPending ? loadingDots : String(pending.length)}
           sub={tasksPending ? undefined : overdueTasks.length > 0 ? `${overdueTasks.length} overdue` : "none overdue"}
           subClass={overdueTasks.length > 0 ? "text-red-500" : undefined}
-          onClick={() => setPopup("tasks")}
+          onClick={() => openTasksPage()}
           testId="exec-kpi-tasks"
           error={tasksError}
           revalidating={tasksFetching && !tasksPending}
@@ -1829,7 +1851,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
             <div className="sticky top-2 z-20 mb-2 bubble px-3 py-2 flex flex-wrap items-center gap-2 ring-2 ring-primary/40" data-testid="exec-arrange-bar" data-swipe-ignore>
               <div className="flex-1 min-w-[180px]">
                 <p className="text-[13px] font-bold leading-tight">Arranging your cards</p>
-                <p className="text-[11px] text-muted-foreground leading-tight">‹ › move a card · L M S sets its size · the eye hides it. Nothing is saved until Save.</p>
+                <p className="text-[11px] text-muted-foreground leading-tight">‹ › move a card · L M S sets its size · the eye hides it. Saves to {execOwnerLabel} only, when you press Save.</p>
               </div>
               <button type="button" onClick={() => stopExecArrange()} disabled={arrangeSaving}
                 className="rounded-xl border border-border px-3 py-1.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted"
@@ -1844,7 +1866,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
 
             {/* ── Needs Attention ──────────────────────────────────────────── */}
             {showCard("attention") && <ExecCard
-              id="attention" pos={cardPos("attention")} size={cardSize("attention")} fill={cardFill("attention")} icon={TriangleAlert} title="Needs Attention"
+              id="attention" onTitlePress={() => setVisual("attention")} pos={cardPos("attention")} size={cardSize("attention")} fill={cardFill("attention")} icon={TriangleAlert} title="Needs Attention"
               accent={CARD_ACCENTS.attention} index={1} order={1} shortTitle="Attention"
               // A medium card: it shares a phone row with whatever medium card
               // follows it, and takes the whole row when none does (`fill`).
@@ -1985,7 +2007,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
 
             {/* ── Tasks ────────────────────────────────────────────────────── */}
             {showCard("tasks") && <ExecCard
-              id="tasks" pos={cardPos("tasks")} size={cardSize("tasks")} fill={cardFill("tasks")} icon={CheckSquare} title="Tasks"
+              id="tasks" onTitlePress={() => setVisual("tasks")} pos={cardPos("tasks")} size={cardSize("tasks")} fill={cardFill("tasks")} icon={CheckSquare} title="Tasks"
               accent={CARD_ACCENTS.tasks} index={2} order={2}
               headerRight={<ViewLink label="View all tasks" accent={CARD_ACCENTS.tasks} onClick={() => go("/dashboard/tasks")} testId="exec-view-tasks" />}
             >
@@ -1995,12 +2017,13 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                   { key: "overdue", n: overdueTasks.length, label: "Overdue", short: "Overdue", hsl: "0 72% 58%" },
                   { key: "done", n: doneToday, label: "Completed today", short: "Done", hsl: "155 65% 45%" },
                 ] as const).map((c) => (
-                  <div key={c.key} className="min-w-0 px-1">
+                  <button key={c.key} type="button" className="min-w-0 px-1 rounded-lg hover:bg-muted/50" onClick={() => setVisual("tasks")}
+                    aria-label={`${c.n} ${c.label}: show chart`} data-testid={`exec-tasks-stat-${c.key}`}>
                     <span className="block metric-value text-lg sm:text-xl leading-tight tabular-nums" style={{ color: `hsl(${c.hsl})` }}>{c.n}</span>
                     <span className="block text-[11px] text-muted-foreground truncate">
                       <span className="exec-long">{c.label}</span><span className="exec-short" aria-hidden="true">{c.short}</span>
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
               {sortedPending.length === 0 ? (
@@ -2026,7 +2049,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                           aria-label={`Complete ${t.title}`}
                           data-testid={`exec-task-complete-${t.id}`}
                         />
-                        <div className="flex-1 min-w-0 flex items-center gap-2 cursor-pointer" title={`${t.title} — ${sub}`} onClick={() => { setTaskFocus({ id: t.id, tab: du != null && du > 0 ? "upcoming" : "today" }); setPopup("tasks"); }}>
+                        <div className="flex-1 min-w-0 flex items-center gap-2 cursor-pointer" title={`${t.title} — ${sub}`} onClick={() => openTasksPage(t.id)}>
                           <p className="text-[13px] font-semibold leading-tight truncate flex-1 min-w-0">{t.title}</p>
                           <p className={`text-[11px] font-semibold truncate shrink-0 max-w-[50%] ${du != null && du < 0 ? "text-red-500" : "text-muted-foreground"}`}>
                             <span className="exec-long">{sub}</span>
@@ -2038,7 +2061,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                     );
                   })}
                   {sortedPending.length > CARD_ROWS && (
-                    <FooterLink onClick={() => setPopup("tasks")} testId="exec-tasks-more">
+                    <FooterLink onClick={() => openTasksPage()} testId="exec-tasks-more">
                       View {sortedPending.length - CARD_ROWS} more task{sortedPending.length - CARD_ROWS === 1 ? "" : "s"}
                     </FooterLink>
                   )}
@@ -2048,7 +2071,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
 
             {/* ── Schedule ─────────────────────────────────────────────────── */}
             {showCard("schedule") && <ExecCard
-              id="schedule" pos={cardPos("schedule")} size={cardSize("schedule")} fill={cardFill("schedule")} icon={CalendarDays} title="Timeline"
+              id="schedule" onTitlePress={() => setVisual("timeline")} pos={cardPos("schedule")} size={cardSize("schedule")} fill={cardFill("schedule")} icon={CalendarDays} title="Timeline"
               accent={CARD_ACCENTS.schedule} index={3} order={3} wide
               subtitle={<>Today · {fmtWeekdayDate(new Date())}{nextUp ? <span className="exec-opt"> · Next up <span className="font-semibold" style={{ color: `hsl(${CARD_ACCENTS.schedule})` }}>{nextUp.title}</span></span> : null}</>}
               headerRight={<ViewLink label="View schedule" accent={CARD_ACCENTS.schedule} onClick={() => setPopup("events")} testId="exec-view-calendar" />}
@@ -2134,7 +2157,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
 
             {/* ── Habits ───────────────────────────────────────────────────── */}
             {showCard("habits") && <ExecCard
-              id="habits" pos={cardPos("habits")} size={cardSize("habits")} fill={cardFill("habits")} icon={Flame} title="Habits"
+              id="habits" onTitlePress={() => setVisual("habits")} pos={cardPos("habits")} size={cardSize("habits")} fill={cardFill("habits")} icon={Flame} title="Habits"
               accent={CARD_ACCENTS.habits} index={5} order={5} wide
               subtitle={habitsDueToday.length > 0
                 ? `Today · ${habitsDoneCount} of ${habitsDueToday.length} done${habitsNotScheduled > 0 ? ` · ${habitsNotScheduled} not scheduled` : ""}`
@@ -2192,7 +2215,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
 
             {/* ── Money ────────────────────────────────────────────────────── */}
             {showCard("money") && <ExecCard
-              id="money" pos={cardPos("money")} size={cardSize("money")} fill={cardFill("money")} icon={DollarSign} title="Money"
+              id="money" onTitlePress={() => setPopup("networth")} pos={cardPos("money")} size={cardSize("money")} fill={cardFill("money")} icon={DollarSign} title="Money"
               accent={CARD_ACCENTS.money} index={4} order={4} wide
               // Explicit navigation, and labelled as such: Finance is a tab,
               // not an expansion of this card.
@@ -2234,12 +2257,13 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                     value: cfValue, hsl: cashFlow != null && cashFlow < 0 ? "0 72% 58%" : "155 65% 45%",
                     cls: cashFlow != null && cashFlow < 0 ? "text-red-500" : "text-emerald-500" },
                 ] as const).map((r) => (
-                  // Each figure opens the breakdown behind it on the Finance tab
-                  // (owner, 2026-12-01: "never have to guess where a number came from").
-                  <button type="button" key={r.key} className="bubble-row px-2 py-1 min-w-0 text-left" title={r.sub}
-                    style={{ ["--accent-hsl" as any]: r.hsl }}
-                    onClick={() => hashNavigate(`/finance?open=${r.key === "expenses" ? "spend" : r.key}`)}
-                    data-testid={`exec-money-open-${r.key}`}>
+                  // Each figure opens what it is made of: Income the payments behind
+                  // it (Finance → Income breakdown), the others the cash-flow
+                  // popup in place (owner, 2026-12-01: "never have to guess
+                  // where a financial number came from").
+                  <button key={r.key} type="button" className="bubble-row px-2 py-1 min-w-0 text-left" title={r.sub}
+                    onClick={() => (r.key === "income" ? hashNavigate("/finance?open=income") : setPopup("cashflow"))} data-testid={`exec-money-month-${r.key}`}
+                    style={{ ["--accent-hsl" as any]: r.hsl }}>
                     <p className="micro-label text-muted-foreground truncate">{r.label}</p>
                     <p className={`text-[13px] font-bold tabular-nums truncate ${r.cls}`}>{r.value}</p>
                   </button>
@@ -2296,7 +2320,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
 
             {/* ── Documents ────────────────────────────────────────────────── */}
             {showCard("documents") && <ExecCard
-              id="documents" pos={cardPos("documents")} size={cardSize("documents")} fill={cardFill("documents")} icon={FolderOpen} title="Documents"
+              id="documents" onTitlePress={() => setVisual("documents")} pos={cardPos("documents")} size={cardSize("documents")} fill={cardFill("documents")} icon={FolderOpen} title="Documents"
               accent={CARD_ACCENTS.documents} index={6} order={6}
               headerRight={<ViewLink label="View documents" accent={CARD_ACCENTS.documents} onClick={() => setPopup("docs")} testId="exec-view-documents" />}
             >
@@ -2312,7 +2336,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                   { key: "total", label: "Library", n: recentDocsRes?.total ?? (recentDocsRes ? recentDocsRes.rows.length : null), hs: CARD_ACCENTS.documents },
                   { key: "soon", label: "Expiring", n: docsSoonCount, hs: "25 90% 56%" },
                 ] as const).map((c) => (
-                  <button key={c.key} type="button" onClick={() => setPopup("docs")}
+                  <button key={c.key} type="button" onClick={() => setVisual("documents")}
                     className="exec-tile bubble-row px-2 py-1 text-left min-w-0" style={{ ["--accent-hsl" as any]: c.hs }}
                     data-testid={`exec-docs-count-${c.key}`}>
                     <p className="micro-label text-muted-foreground truncate">{c.label}</p>
@@ -2362,7 +2386,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
 
             {/* ── Wellness ─────────────────────────────────────────────────── */}
             {showCard("wellness") && <ExecCard
-              id="wellness" pos={cardPos("wellness")} size={cardSize("wellness")} fill={cardFill("wellness")} icon={Heart} title="Wellness"
+              id="wellness" onTitlePress={() => setPopup("wellness:score")} pos={cardPos("wellness")} size={cardSize("wellness")} fill={cardFill("wellness")} icon={Heart} title="Wellness"
               accent={CARD_ACCENTS.wellness} index={7} order={7}
               headerRight={<ViewLink label="View wellness" accent={CARD_ACCENTS.wellness} onClick={() => setPopup("wellness:score")} testId="exec-view-wellness" />}
             >
@@ -2430,7 +2454,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
           {/* ── Recent Activity — the last card of the grid (index.css gives a
               trailing card whatever is left of its row) ─────────────────── */}
           {showCard("activity") && <ExecCard
-            id="activity" pos={cardPos("activity")} size={cardSize("activity")} fill={cardFill("activity")} icon={History} title="Recent Activity"
+            id="activity" onTitlePress={() => setVisual("activity")} pos={cardPos("activity")} size={cardSize("activity")} fill={cardFill("activity")} icon={History} title="Recent Activity"
             accent={CARD_ACCENTS.activity} index={8} order={8} wide
           >
             {activityItems.length === 0 ? (
@@ -2467,10 +2491,11 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
             if (!showCard(cid)) return null;
             return (
               <ExecCard key={cid}
-                id={`w-${w.id}`} pos={cardPos(cid)} size={cardSize(cid) ?? "medium"} fill={cardFill(cid)}
+                id={`w-${w.id}`} onTitlePress={() => setVisual(`w:${w.id}`)} pos={cardPos(cid)} size={cardSize(cid) ?? "medium"} fill={cardFill(cid)}
                 icon={WIDGET_ICON[w.icon]} title={w.title}
                 accent={CARD_ACCENTS.custom} index={9 + i} order={9}>
-                <ExecWidgetBody widget={w} mode={mode} ids={ids} todayISO={todayStr} accent={CARD_ACCENTS.custom} size={execCardSize(cardPrefs, cid)} />
+                <ExecWidgetBody widget={w} mode={mode} ids={ids} todayISO={todayStr} accent={CARD_ACCENTS.custom} size={execCardSize(cardPrefs, cid)}
+                  onHeadlinePress={() => setVisual(`w:${w.id}`)} />
               </ExecCard>
             );
           })}
@@ -2528,15 +2553,73 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
       )}
 
       {/* The canonical drill-downs. Each is the app's ONE component for that
-          data type — TasksPopup/HabitsPopup are the app's existing task and
-          habit panels, BillsView also renders the /dashboard/obligations page,
+          data type — the Tasks page (lib/open-tasks) and HabitsPopup are the app's task and
+          habit screens, BillsView also renders the /dashboard/obligations page,
           CashFlowView is the Finance tab's waterfall, and the wellness popups
           are the Wellness tab's own. Nothing here is built twice, and closing
           any of them leaves the tab exactly where it was. */}
-      {popup === "tasks" && (
-        <TasksPopup open onClose={() => { setPopup(null); setTaskFocus(null); }} filterMode={mode} filterIds={ids}
-          initialTab={taskFocus?.tab ?? "today"} focusTaskId={taskFocus?.id ?? null} />
-      )}
+      {/* The chart behind a card (owner, 2026-12-01). Built from the lists the
+          card itself drew; a list still loading is "Loading…", a failed one
+          says so (Rule 7). "See the list" opens the card's own popup. */}
+      {visual && !visual.startsWith("w:") && (() => {
+        const fail = (title: string): VisualSpec[] => [{ type: "empty", title, reason: "Couldn't load this list. Close and try again." }];
+        let specs: VisualSpec[] | null = null;
+        let note: string | undefined;
+        let list: (() => void) | undefined;
+        let meta: { title: string; icon: LucideIcon; accent: string; subtitle?: string };
+        if (visual === "tasks") {
+          meta = { title: "Tasks", icon: CheckSquare, accent: CARD_ACCENTS.tasks, subtitle: "Two weeks back, two weeks ahead" };
+          if (tasksError) specs = fail("Tasks");
+          else if (!tasksPending) {
+            const r = taskDays(tasks, todayStr, BROWSER_TIMEZONE);
+            specs = [r.spec];
+            note = [r.earlierOverdue ? `${r.earlierOverdue} more overdue from before this window.` : "", r.undated ? `${r.undated} open ${r.undated === 1 ? "task has" : "tasks have"} no due date.` : ""].filter(Boolean).join(" ") || undefined;
+          }
+          list = () => openTasksPage();
+        } else if (visual === "timeline") {
+          meta = { title: "Timeline", icon: CalendarDays, accent: CARD_ACCENTS.schedule, subtitle: "Today and the next 30 days" };
+          if (!timelinePending) {
+            const rows = [
+              ...eventsToday.map((e: any) => ({ key: `event:${e.id}`, title: String(e.title || "Event"), daysUntil: 0, kind: "event", ...(e.time ? { reason: String(e.time).slice(0, 5) } : {}) })),
+              ...comingUp.map((i) => ({ key: i.key, title: i.title, daysUntil: i.daysUntil, kind: i.kind, reason: i.reason, href: i.href })),
+            ];
+            const r = datedLanes(rows, "What is coming, by kind", 30);
+            specs = [r.spec];
+            note = r.later ? `${r.later} more after 30 days — in the list.` : undefined;
+          }
+          list = () => setPopup("upcoming");
+        } else if (visual === "attention") {
+          meta = { title: "Needs Attention", icon: TriangleAlert, accent: CARD_ACCENTS.attention, subtitle: "Every item on its date" };
+          const r = datedLanes(attentionItems.map((i) => ({ key: i.key, title: i.title, daysUntil: i.daysUntil, kind: i.kind, reason: i.reason, href: i.href })), "Past due and coming up", 60);
+          specs = [r.spec, countsByKind(attentionItems, "What kind of thing")];
+          note = r.undated ? `${r.undated} ${r.undated === 1 ? "item has" : "items have"} no date.` : undefined;
+        } else if (visual === "documents") {
+          meta = { title: "Documents", icon: FileText, accent: CARD_ACCENTS.documents, subtitle: "Expirations and renewals by date" };
+          const r = datedLanes(visibleDocs.map((d: any) => ({
+            key: String(d.ruleId ?? d.documentId ?? d.documentName), title: String(d.baseName || d.documentName || "Document"),
+            daysUntil: typeof d.daysUntil === "number" ? d.daysUntil : null, kind: d.typesLabel || "Dates", href: d.documentId ? routeForEntity("document", d.documentId) : undefined,
+          })), "Document dates", 120, (row) => String(row.kind || "Dates"));
+          specs = [r.spec];
+          note = r.later ? `${r.later} more after 120 days.` : undefined;
+          list = () => setPopup("docs");
+        } else if (visual === "habits") {
+          meta = { title: "Habits", icon: Flame, accent: CARD_ACCENTS.habits, subtitle: "Done, missed and rest days" };
+          specs = habitsError ? fail("Habits") : habitsPending ? null : [habitGrid(habits, todayStr)];
+          list = () => setPopup("habits");
+        } else {
+          meta = { title: "Recent Activity", icon: History, accent: CARD_ACCENTS.activity, subtitle: "What was logged, by kind" };
+          specs = [countsByKind(activityItems, "Recent entries by kind")];
+        }
+        return (
+          <ExecVisualSheet open onClose={() => setVisual(null)} title={meta.title} subtitle={meta.subtitle} icon={meta.icon} accent={meta.accent}
+            specs={specs} note={note} onSeeList={list ? () => { setVisual(null); list!(); } : undefined} />
+        );
+      })()}
+      {visual && visual.startsWith("w:") && (() => {
+        const w = cardPrefs.widgets.find((x) => `w:${x.id}` === visual);
+        return w ? <ExecWidgetVisualSheet widget={w} mode={mode} ids={ids} todayISO={todayStr} accent={CARD_ACCENTS.custom}
+          icon={WIDGET_ICON[w.icon]} onClose={() => setVisual(null)} /> : null;
+      })()}
       {popup === "habits" && <HabitsPopup open onClose={() => setPopup(null)} filterMode={mode} filterIds={ids} />}
       {popup === "bills" && <BillsDuePopup open onOpenChange={(o: boolean) => !o && setPopup(null)} timeline={billsTimeline} />}
       {popup === "events" && <EventsPopup open onClose={() => setPopup(null)} items={timeline} todayStr={todayStr} />}

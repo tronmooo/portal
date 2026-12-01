@@ -63,6 +63,7 @@ export function CashFlowView({ open, onOpenChange, filterMode, filterIds }: {
       spendMtd={Number(snap.totalMonthlySpend || 0)}
       recurringOut={Number(snap.unpaidBillsThisMonth ?? snap.monthlyObligationTotal ?? 0)}
       incomes={incomes}
+      ledger={Array.isArray(snap.incomeLedger) ? snap.incomeLedger : null}
       spendByCategory={snap.spendByCategory || {}}
     />
   );

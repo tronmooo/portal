@@ -207,3 +207,66 @@ describe("the owner's second message: \"Mark off the task that I petted my dog\"
     expect(await walkCount()).toBe(0);
   });
 });
+
+// 2026-12-01, third report: "Mark off that I DID MY Oil change — Honda AND
+// play Xbox once a day" → "Couldn't find an oil change task for the Honda —
+// want me to create one?". The model passed forProfile:"Honda", which matched
+// the Honda CR-V VEHICLE profile; the task is under My Tasks.
+describe("a thing named in forProfile is what the task is about, not its owner", () => {
+  const MSG = "Mark off that  I DID MY Oil change — Honda AND play Xbox once a day";
+  let storage: MemStorage;
+  let USER: string;
+  let oilId: string;
+  let xboxId: string;
+  beforeEach(async () => {
+    storage = new MemStorage();
+    USER = `user-oil-${++seq}`;
+    xboxId = ((await run(storage, () => executeTool("create_habit", {
+      name: "Play Xbox", __userMessage: "create a habit to play xbox once a day",
+    }, USER))) as any).id;
+    await run(storage, () => storage.createProfile({ type: "vehicle", name: "Honda CR-V 2021" } as any));
+    oilId = (await run(storage, () => storage.createTask({
+      title: "Oil change — Honda (every 5,000 miles or 6 months)", status: "todo", priority: "medium",
+    } as any))).id;
+  });
+  const oilStatus = async () => (await run(storage, () => storage.getTask(oilId)))?.status;
+
+  for (const [tool, input] of [
+    ["complete_task", { title: "Oil change", forProfile: "Honda" }],
+    ["complete_task", { title: "Oil change — Honda", forProfile: "Honda" }],
+    ["checkin_habit", { name: "Oil change", forProfile: "Honda" }],
+    ["checkin_habit", { name: "Oil change — Honda" }],
+  ] as const) {
+    it(`${tool} ${JSON.stringify(input)} completes the task`, async () => {
+      const res = await run(storage, () => executeTool(tool, { ...input, __userMessage: MSG }, USER)) as any;
+      expect(res.error).toBeUndefined();
+      expect(await oilStatus()).toBe("done");
+    });
+  }
+
+  it("the Xbox half still checks in the habit, and leaves the task alone", async () => {
+    const res = await run(storage, () => executeTool("checkin_habit", { name: "Play Xbox", __userMessage: MSG }, USER)) as any;
+    expect(res.error).toBeUndefined();
+    expect(res.resolvedAs).toBeUndefined();
+    const xbox = await run(storage, () => storage.getHabit(xboxId));
+    expect(habitDayProgress(xbox as any, getUserToday(DEFAULT_TIMEZONE)).completed).toBe(1);
+    expect(await oilStatus()).not.toBe("done");
+  });
+
+  it("a PERSON in forProfile is still an owner: their name never completes my task", async () => {
+    await run(storage, () => storage.createProfile({ type: "person", name: "Joe" } as any));
+    const res = await run(storage, () => executeTool("complete_task", {
+      title: "Oil change", forProfile: "Joe", __userMessage: "mark Joe's oil change done",
+    }, USER)) as any;
+    expect(res.error).toBeTruthy();
+    expect(await oilStatus()).not.toBe("done");
+  });
+
+  it("delete_task follows the same rule", async () => {
+    const res = await run(storage, () => executeTool("delete_task", {
+      title: "Oil change", forProfile: "Honda", __userMessage: "delete the oil change task for the Honda",
+    }, USER)) as any;
+    expect(res.error).toBeUndefined();
+    expect(res.deleted).toBe(true);
+  });
+});

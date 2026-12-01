@@ -44,44 +44,83 @@ import {
   parseExecDashboards, removeDashboard, renameDashboard, serializeExecDashboards, setActiveDashboard, withActiveExecPrefs,
   type ExecDashboards,
 } from "@shared/exec-dashboards";
+import { dashboardOwnerFor, dashboardOwnerLabel, execPrefsKeyFor } from "@shared/exec-dashboard-owner";
 
-export const EXEC_CARD_PREFS_KEY = "exec_card_prefs";
-const QUERY_KEY = ["/api/preferences/exec_card_prefs"];
+export { EXEC_CARD_PREFS_KEY } from "@shared/exec-dashboard-owner";
 const PURPLE = "265 85% 66%";
 
-export function useExecCardPrefs(enabled = true) {
+const prefsQueryKey = (key: string) => [`/api/preferences/${key}`];
+
+/**
+ * The Executive dashboards of whoever the profile scope shows (owner,
+ * 2026-12-01: each profile has its own; `shared/exec-dashboard-owner.ts`).
+ * Everyone or your own Self reads YOUR row; exactly one other profile reads
+ * that profile's row, or the default layout when it has none — never yours.
+ */
+export function useExecCardPrefs(enabled = true, scope: { mode?: string; ids?: string[] } = {}) {
   const queryClient = useQueryClient();
+  const mode = scope.mode ?? "everyone";
+  const ids = scope.ids ?? [];
+  const single = mode === "selected" && new Set(ids).size === 1;
+  // Whether the one selected profile is Self: the slim list the scope itself
+  // settles from at sign-in (lib/scope-ready.ts), so usually already cached.
+  const lite = useQuery<any[]>({
+    queryKey: ["/api/profiles", "lite"],
+    enabled: enabled && single,
+    queryFn: async () => {
+      const d = await apiRequest("GET", "/api/profiles/lite").then((r) => r.json());
+      if (!Array.isArray(d)) throw new Error("Unexpected response");
+      return d;
+    },
+    staleTime: 5 * 60_000,
+  });
+  const selfId: string | null | undefined = !single ? null
+    : lite.data ? (lite.data.find((p: any) => p?.type === "self")?.id ?? null)
+    // A failed list cannot say who is Self; the selection is then treated as
+    // another person's dashboard, which only ever READS that person's row.
+    : lite.isError ? null : undefined;
+  const owner = dashboardOwnerFor(mode, ids, selfId);
+  const key = execPrefsKeyFor(owner);
+  const ownerName = owner.kind === "self" ? null
+    : (lite.data || []).find((p: any) => String(p?.id) === owner.profileId)?.name ?? null;
   const { data, isPending } = useQuery<ExecDashboards>({
-    queryKey: QUERY_KEY,
-    enabled,
-    queryFn: () => apiRequest("GET", `/api/preferences/${EXEC_CARD_PREFS_KEY}`)
+    queryKey: prefsQueryKey(key ?? "exec_card_prefs:pending"),
+    enabled: enabled && key != null,
+    queryFn: () => apiRequest("GET", `/api/preferences/${encodeURIComponent(key!)}`)
       .then(r => r.json())
       .then(d => parseExecDashboards(d?.value)),
     staleTime: 5 * 60_000,
   });
   const save = useMutation({
-    mutationFn: async (next: ExecDashboards) => {
-      await apiRequest("PUT", `/api/preferences/${EXEC_CARD_PREFS_KEY}`, { value: serializeExecDashboards(next) });
+    mutationFn: async ({ to, next }: { to: string; next: ExecDashboards }) => {
+      await apiRequest("PUT", `/api/preferences/${encodeURIComponent(to)}`, { value: serializeExecDashboards(next) });
       return next;
     },
-    onError: () => { queryClient.invalidateQueries({ queryKey: QUERY_KEY }); },
+    onError: (_e, v) => { queryClient.invalidateQueries({ queryKey: prefsQueryKey(v.to) }); },
   });
   const boards = useMemo(() => data ?? defaultExecDashboards(), [data]);
   return {
-    /** False only while the stored choice is still on its way, so the caller
-     *  does not flash the default layout over a saved one. A failed read
+    /** False while the owner or their stored choice is still on its way, so
+     *  the caller never flashes one layout over another. A failed read
      *  settles too (the defaults apply) — the dashboard never waits forever. */
-    loaded: !enabled || !isPending,
-    /** Every dashboard the user has, and which one is showing. */
+    loaded: !enabled || (key != null && !isPending),
+    /** The preference row this dashboard lives in (null while unknown). */
+    key,
+    owner,
+    /** "your dashboard" / "Jane's dashboard". */
+    ownerLabel: dashboardOwnerLabel(owner, ownerName),
+    /** Every dashboard this owner has, and which one is showing. */
     boards,
     /** The dashboard that is showing, as the layout the tab draws. */
     prefs: useMemo(() => activeExecPrefs(boards), [boards]),
     saving: save.isPending,
     /** The screen follows at once; the save follows behind it and resolves
-     *  when the account has it. */
-    setBoards: (next: ExecDashboards) => {
-      queryClient.setQueryData(QUERY_KEY, next);
-      return save.mutateAsync(next);
+     *  when the account has it. `to` pins the row: a dialog saves to the
+     *  owner it was OPENED for, whatever the scope says by then. */
+    setBoards: (next: ExecDashboards, to: string | null = key) => {
+      if (!to) return Promise.reject(new Error("The dashboard's owner is not known yet"));
+      queryClient.setQueryData(prefsQueryKey(to), next);
+      return save.mutateAsync({ to, next });
     },
   };
 }
@@ -164,7 +203,11 @@ export function ExecCustomizeDialog({ open, onClose, mode = "everyone", ids = []
   /** The active profile scope, so a widget preview reads what its card will. */
   mode?: string; ids?: string[];
 }) {
-  const { boards, setBoards, saving } = useExecCardPrefs(open);
+  const { boards, setBoards, saving, key: ownerKey, ownerLabel, loaded: prefsLoaded } = useExecCardPrefs(open, { mode, ids });
+  // The owner this dialog was opened for: Save writes THEIR row only, so
+  // customizing one profile can never overwrite another's (owner, 2026-12-01).
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => { if (open && openedFor.current == null && ownerKey) openedFor.current = ownerKey; if (!open) openedFor.current = null; }, [open, ownerKey]);
   const { toast } = useToast();
   // The draft holds EVERY dashboard; `draft` below is the one being edited.
   const [draftBoards, setDraftBoards] = useState<ExecDashboards>(boards);
@@ -262,7 +305,7 @@ export function ExecCustomizeDialog({ open, onClose, mode = "everyone", ids = []
 
   const save = async () => {
     try {
-      await setBoards(draftBoards);
+      await setBoards(draftBoards, openedFor.current ?? ownerKey);
       toast({ title: "Executive tab updated" });
       onClose();
     } catch {
@@ -363,7 +406,7 @@ export function ExecCustomizeDialog({ open, onClose, mode = "everyone", ids = []
 
   return (
     <BubbleModal open={open} onClose={onClose} testId="exec-customize" width="lg" tall
-      title="Customize Executive" subtitle="Choose what to show, reorder sections, and build your own."
+      title="Customize Executive" subtitle={`Changes apply to ${ownerLabel} only. Choose what to show, reorder sections, and build your own.`}
       icon={Settings} accent={PURPLE}
       footer={
         <div className="flex items-center gap-2">
