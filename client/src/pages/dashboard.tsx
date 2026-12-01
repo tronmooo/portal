@@ -31,6 +31,7 @@ import { ChatGPTImportDialog } from "@/components/ChatGPTImportDialog";
 import { getProfileFilter, setFilterSelected, initDefaultProfileFilter, reconcileProfileFilter, refreshFilterNames, subscribeProfileFilter, type FilterMode } from "@/lib/profileFilter";
 import { useDocSnoozeMap } from "@/lib/docSnooze";
 import { ExecCustomizeDialog } from "@/components/dashboard/ExecCustomize";
+import { startExecArrange } from "@/lib/exec-arrange";
 import { useDismissedAlerts } from "@/hooks/useDismissedAlerts";
 import { alertIdsOfDateRow, isDateRowDismissed } from "@shared/alert-ids";
 import { useAlertSnoozes } from "@/hooks/useAlertSnoozes";
@@ -96,7 +97,7 @@ import {
   ExternalLink, Eye,
   HeartPulse, ArrowUp, ArrowDown, ArrowRight, ArrowUpRight, ArrowDownRight, Minus, FileWarning, CalendarClock,
   Download, UploadCloud, MoreVertical,
-  EyeOff, GripVertical, Settings, RotateCcw, Target,
+  EyeOff, GripVertical, Settings, RotateCcw, Target, Move,
   Trash2, Pencil, FileText, CheckCircle2, X,
   ChevronLeft, ChevronRight, Plus, ShieldCheck,
   Wallet, PieChart as PieChartIcon, Settings2, AlertCircle, Bell, BellOff,
@@ -5824,6 +5825,12 @@ export default function DashboardPage() {
           <DropdownMenuItem onClick={() => setCustomizeOpen(true)} data-testid="btn-customize">
             <Settings className="h-4 w-4 mr-2" /> Customize
           </DropdownMenuItem>
+          {briefingShown && (
+            // Move and resize the cards where they stand (Arrange mode on the tab).
+            <DropdownMenuItem onClick={() => startExecArrange()} data-testid="btn-arrange-cards">
+              <Move className="h-4 w-4 mr-2" /> Arrange cards
+            </DropdownMenuItem>
+          )}
           {/* Export / Import stay: data portability is a user feature. */}
           <DropdownMenuItem onClick={handleExport} data-testid="btn-export">
             <Download className="h-4 w-4 mr-2" /> Export Data
