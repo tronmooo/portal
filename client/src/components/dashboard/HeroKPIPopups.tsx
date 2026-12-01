@@ -321,10 +321,13 @@ export function NetWorthPopup({
   // ONE month-over-month rule (shared/net-worth-change), same as the Finance
   // page and the Executive card. BUG-4's guards (trivial or sign-flipping
   // baseline → $ delta only) live there now.
+  // Today in the user's zone, like the Executive card and the Finance page:
+  // the month the baseline closes is that day's month, not the device's.
+  const nwToday = new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE });
   const nwTrend = useMemo(() => {
-    const c = netWorthChange(Array.isArray(nwHistory) ? nwHistory : [], netWorth, undefined, snap?.netWorthBaseline ?? null);
+    const c = netWorthChange(Array.isArray(nwHistory) ? nwHistory : [], netWorth, nwToday, snap?.netWorthBaseline ?? null);
     return c ? { pct: c.pct, up: c.up, delta: c.delta ?? 0, monthly: c.monthly, baselineDate: c.baselineDate } : null;
-  }, [nwHistory, netWorth, snap?.netWorthBaseline]);
+  }, [nwHistory, netWorth, nwToday, snap?.netWorthBaseline]);
 
   // Time frame over the history already fetched (lookbackDays=120). A range is
   // offered only when the data spans past it — a "1Y" button over four months

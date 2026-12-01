@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { buildProfileTree } from "./profile-tree";
 import { answeredAiUnavailable, isAiUnavailableError } from "./ai-unavailable";
 import express, { type Express, type Request } from "express";
 import { fieldPatchBetween } from "../shared/field-patch";
@@ -2943,7 +2944,7 @@ export async function registerRoutes(
                   // The shared rule corrects a stored date that was rolled
                   // forward over an unpaid cycle, so the reminder and the
                   // autopay name the occurrence still owed (F-16).
-                  const dueKey = currentBillDueDate(f, todayISO);
+                  const dueKey = currentBillDueDate(f, todayISO, (bill as any).createdAt ?? (bill as any).created_at);
                   const due = dueKey ? effectiveDueDate(f, dueKey) : dueKey;
                   // A reminder whose occurrence was paid or skipped, or that the
                   // schedule has already rolled past, is finished. Closing it
@@ -5531,64 +5532,12 @@ ${JSON.stringify(ctx, null, 2)}`;
       return res.status(404).json({ error: "Not found" });
     }
 
-    // Fetch all profiles once (user-scoped) then build tree in memory
+    // Fetch all profiles once (user-scoped) then build the tree in memory
+    // (server/profile-tree.ts). A root deleted since getProfile read it is
+    // not in this list: that is a 404, never a 500.
     const allProfiles = await storage.getProfiles();
-
-    // Index parent→children once so the depth-first walk is O(N) instead of
-    // O(N²). For a corpus of 1000 profiles this drops the rollup-tree-fetch
-    // from ~4M comparisons to ~1000.
-    const childIndex = new Map<string, typeof allProfiles>();
-    const profileById = new Map(allProfiles.map((p) => [p.id, p]));
-    for (const p of allProfiles) {
-      if (p.deletedAt) continue;
-      const k = p.parentProfileId || "__root__";
-      const arr = childIndex.get(k);
-      if (arr) arr.push(p); else childIndex.set(k, [p]);
-    }
-
-    // Helper: build a TreeNode for a given profile, depth-first.
-    // CYCLE GUARD: `visited` tracks every ancestor on the current path. If a
-    // child's id is already in `visited` we have a loop (A→B→A), so we drop
-    // that child instead of recursing forever. This protects against bad
-    // data (manual SQL edits, race conditions in parent-reparenting) and
-    // keeps the server from stack-overflowing.
-    // DEPTH GUARD: a hard cap of 50 levels stops pathological trees while
-    // still being far deeper than any realistic ownership chain.
-    interface TreeNode {
-      id: string;
-      name: string;
-      type: string;
-      fields: Record<string, any>;
-      parentProfileId?: string;
-      children: TreeNode[];
-    }
-    const MAX_DEPTH = 50;
-
-    function buildTree(profileId: string, visited: Set<string>, depth: number): TreeNode {
-      const p = profileById.get(profileId)!;
-      const node: TreeNode = {
-        id: p.id,
-        name: p.name,
-        type: p.type,
-        fields: p.fields,
-        parentProfileId: p.parentProfileId,
-        children: [],
-      };
-      if (depth >= MAX_DEPTH) return node; // guard against runaway trees
-      const directChildren = childIndex.get(profileId) || [];
-      const nextVisited = new Set(visited);
-      nextVisited.add(profileId);
-      for (const c of directChildren) {
-        if (nextVisited.has(c.id)) {
-          // cycle detected — skip this edge instead of recursing
-          continue;
-        }
-        node.children.push(buildTree(c.id, nextVisited, depth + 1));
-      }
-      return node;
-    }
-
-    const tree = buildTree(root.id, new Set(), 0);
+    const tree = buildProfileTree(root.id, allProfiles as any);
+    if (!tree) return res.status(404).json({ error: "Not found" });
     res.json(tree);
   }));
 
