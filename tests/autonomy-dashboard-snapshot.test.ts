@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { build, parseWorkflowMatrix, TABLE_COLUMNS, validate } from "../scripts/autonomy/dashboard-snapshot";
+import { applyVerifications, build, parseWorkflowMatrix, TABLE_COLUMNS, validate } from "../scripts/autonomy/dashboard-snapshot";
 
 const root = path.resolve(__dirname, "..");
 const matrix = readFileSync(path.join(root, "docs/WORKFLOW_MATRIX.md"), "utf8");
@@ -65,5 +65,50 @@ describe("dashboard snapshot", () => {
     const broken = structuredClone(snapshot) as any;
     delete broken.scenarios;
     expect(() => validate(broken)).toThrow(/scenarios: missing/);
+  });
+});
+
+describe("the verifications ledger (plan phase 1, 2026-12-01)", () => {
+  const snap = () => ({
+    features: { rows: [
+      { area: "Records", feature: "Habits and check-ins", status: "partial", evidence: "old", open_issue: "" },
+      { area: "Money", feature: "Auto Pay", status: "verified", evidence: "money.autopay", open_issue: "" },
+    ], meta: [] },
+    sync: { rows: [{ domain: "Trackers", status: "partial", evidence: "old", last_verified: "2026-11-27", issue: "" }], meta: [] },
+  });
+
+  it("a newer verification sets the status and names its evidence, commit and day", () => {
+    const s: any = snap();
+    const changed = applyVerifications(s, [
+      { feature: "Habits and check-ins", area: "Habits", status: "verified", evidence: "ui-planning.habit on production", verified_sha: "a6a0da56aa", verified_at: "2026-12-01T10:28:47Z" },
+      { feature: "x", area: "Trackers", status: "failed", evidence: "records.tracker", verified_at: "2026-12-01T09:00:00Z" },
+    ]);
+    expect(s.features.rows[0].status).toBe("verified");
+    expect(s.features.rows[0].evidence).toContain("a6a0da5");
+    expect(s.sync.rows[0].status).toBe("broken");
+    expect(s.sync.rows[0].last_verified).toBe("2026-12-01");
+    expect(changed.length).toBe(2);
+  });
+
+  it("an 'assumed' entry or an older sync entry changes nothing; the newest entry per feature wins", () => {
+    const s: any = snap();
+    applyVerifications(s, [
+      { feature: "Auto Pay", status: "assumed", verified_at: "2026-12-01T00:00:00Z" },
+      { area: "Trackers", status: "verified", verified_at: "2026-11-20T00:00:00Z" },
+      { feature: "Habits and check-ins", status: "failed", verified_at: "2026-11-30T00:00:00Z" },
+      { feature: "Habits and check-ins", status: "verified", verified_at: "2026-12-01T00:00:00Z" },
+    ]);
+    expect(s.features.rows[1].status).toBe("verified");
+    expect(s.features.rows[1].evidence).toBe("money.autopay");
+    expect(s.sync.rows[0].status).toBe("partial");
+    expect(s.features.rows[0].status).toBe("verified");
+  });
+
+  it("the built snapshot never mutates curated.json's rows in memory twice", () => {
+    const a: any = build({ root: path.resolve(__dirname, ".."), github: false, verifications: [{ feature: "Auto Pay", status: "failed", verified_at: "2099-01-01T00:00:00Z" }] }).snapshot;
+    const b: any = build({ root: path.resolve(__dirname, ".."), github: false }).snapshot;
+    const ap = (t: any) => t.features.rows.find((r: any) => r.feature === "Auto Pay")?.status;
+    if (ap(a) !== undefined) expect(ap(a)).toBe("broken");
+    expect(ap(b)).not.toBe("broken");
   });
 });

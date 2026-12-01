@@ -12,7 +12,7 @@
 // The output is validated against TABLE_COLUMNS, the columns the dashboard
 // page reads; a missing or extra column fails the build instead of leaving a
 // blank section on the page.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, statSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -123,7 +123,18 @@ function gh(pathAndQuery: string): any {
   return JSON.parse(execFileSync("gh", ["api", pathAndQuery], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }));
 }
 
-export function readGithub(now: string): Pick<Snapshot, "github_ci" | "prs"> {
+/** The commit production serves (portol.me/api/version), or null when it cannot be read. */
+export function readProductionSha(): string | null {
+  try {
+    const out = execFileSync("curl", ["-s", "--max-time", "15", "https://portol.me/api/version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 20_000 });
+    const sha = JSON.parse(out)?.sha;
+    return typeof sha === "string" && /^[0-9a-f]{7,40}$/.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readGithub(now: string, prodSha: string | null = null): Pick<Snapshot, "github_ci" | "prs"> {
   const main = gh(`repos/${REPO}/commits/main`);
   const sha: string = main.sha;
   const runs = gh(`repos/${REPO}/actions/runs?branch=main&per_page=100`).workflow_runs as any[];
@@ -140,6 +151,29 @@ export function readGithub(now: string): Pick<Snapshot, "github_ci" | "prs"> {
       at: r.updated_at,
       link: r.html_url,
     }));
+  // The commit PRODUCTION serves: its own check runs (Production serves main,
+  // Live E2E, probe, build…), so the release gates read real results instead of
+  // "unknown" whenever production and main differ (plan phase 1, 2026-12-01).
+  if (prodSha) {
+    try {
+      const cr = gh(`repos/${REPO}/commits/${prodSha}/check-runs?per_page=100`).check_runs as any[];
+      const seen = new Set<string>();
+      for (const c of cr) {
+        if (seen.has(c.name)) continue;
+        seen.add(c.name);
+        ci.unshift({
+          branch: "production",
+          sha: prodSha.slice(0, 7),
+          check: c.name,
+          result: c.status === "completed" ? c.conclusion ?? "unknown" : c.status,
+          at: c.completed_at ?? c.started_at ?? now,
+          link: c.html_url,
+        });
+      }
+    } catch {
+      /* production's checks not readable: main's rows stand */
+    }
+  }
   const pulls = gh(`repos/${REPO}/pulls?state=open&per_page=100`) as any[];
   const prs: Row[] = pulls
     .filter((p) => !String(p.user?.login ?? "").includes("dependabot"))
@@ -189,7 +223,49 @@ export function validate(snap: Record<string, unknown>): void {
   if (problems.length) throw new Error(`Snapshot does not match the dashboard:\n- ${problems.join("\n- ")}`);
 }
 
-export function build(opts: { root: string; github: boolean; now?: string }): { snapshot: Record<string, unknown>; notes: string[] } {
+/** A verification the runs recorded in the dashboard store (data/team/verifications). */
+export type Verification = { feature?: string; area?: string; status?: string; evidence?: string; verified_sha?: string; verified_at?: string };
+const LEDGER_STATUS: Record<string, string> = { verified: "verified", failed: "broken", partial: "partial" };
+
+/** Features and sync areas take their status from the newest verification of
+ *  them when there is one ("assumed" changes nothing): the ledger is evidence a
+ *  run gathered, newer than the hand-kept row. Returns what it changed. */
+export function applyVerifications(snapshot: Record<string, unknown>, ledger: Verification[]): string[] {
+  const changed: string[] = [];
+  const newest = new Map<string, Verification>();
+  const key = (s: string | undefined) => String(s ?? "").trim().toLowerCase();
+  for (const v of ledger) {
+    if (!LEDGER_STATUS[String(v.status)] || !v.verified_at) continue;
+    for (const k of [key(v.feature), `area:${key(v.area)}`]) {
+      if (!k || k === "area:") continue;
+      const prev = newest.get(k);
+      if (!prev || String(prev.verified_at) < String(v.verified_at)) newest.set(k, v);
+    }
+  }
+  const note = (v: Verification) => `${v.evidence ? `${v.evidence} ` : ""}(verified ${String(v.verified_at).slice(0, 10)}${v.verified_sha ? ` on ${String(v.verified_sha).slice(0, 7)}` : ""})`;
+  const features = snapshot.features as Table | undefined;
+  for (const r of features?.rows ?? []) {
+    const v = newest.get(key(String(r.feature)));
+    if (!v) continue;
+    const status = LEDGER_STATUS[String(v.status)];
+    if (r.status !== status) changed.push(`features "${r.feature}": ${r.status} -> ${status}`);
+    r.status = status;
+    r.evidence = note(v);
+  }
+  const sync = snapshot.sync as Table | undefined;
+  for (const r of sync?.rows ?? []) {
+    const v = newest.get(`area:${key(String(r.domain))}`);
+    if (!v || String(r.last_verified) >= String(v.verified_at).slice(0, 10)) continue;
+    const status = LEDGER_STATUS[String(v.status)];
+    if (r.status !== status) changed.push(`sync "${r.domain}": ${r.status} -> ${status}`);
+    r.status = status;
+    r.evidence = note(v);
+    r.last_verified = String(v.verified_at).slice(0, 10);
+  }
+  return changed;
+}
+
+export function build(opts: { root: string; github: boolean; now?: string; verifications?: Verification[] }): { snapshot: Record<string, unknown>; notes: string[] } {
   const now = opts.now ?? new Date().toISOString().replace(/\.\d+Z$/, "Z");
   const curated = JSON.parse(readFileSync(path.join(opts.root, "docs/autonomy/dashboard/curated.json"), "utf8"));
   const matrix = parseWorkflowMatrix(readFileSync(path.join(opts.root, "docs/WORKFLOW_MATRIX.md"), "utf8"));
@@ -197,7 +273,9 @@ export function build(opts: { root: string; github: boolean; now?: string }): { 
   let github: Pick<Snapshot, "github_ci" | "prs">;
   if (opts.github) {
     try {
-      github = readGithub(now);
+      const prodSha = readProductionSha();
+      if (!prodSha) notes.push("production sha not read (portol.me/api/version); github_ci has main only");
+      github = readGithub(now, prodSha);
     } catch (e) {
       notes.push(`GitHub not read (${(e as Error).message.split("\n")[0]}); kept curated github_ci and prs`);
       github = { github_ci: curated.github_ci, prs: curated.prs };
@@ -208,7 +286,10 @@ export function build(opts: { root: string; github: boolean; now?: string }): { 
   }
   const snapshot: Record<string, unknown> = { _snapshot_at: now };
   for (const t of Object.keys(TABLE_COLUMNS)) {
-    snapshot[t] = (matrix as any)[t] ?? (github as any)[t] ?? curated[t];
+    snapshot[t] = (matrix as any)[t] ?? (github as any)[t] ?? structuredClone(curated[t]);
+  }
+  if (opts.verifications?.length) {
+    for (const c of applyVerifications(snapshot, opts.verifications)) notes.push(`ledger: ${c}`);
   }
   validate(snapshot);
   return { snapshot, notes };
@@ -219,7 +300,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const outIdx = args.indexOf("--out");
   const out = outIdx >= 0 ? args[outIdx + 1] : path.join(tmpdir(), "portol-dashboard-snapshot.json");
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-  const { snapshot, notes } = build({ root, github: !args.includes("--no-github") });
+  // --verifications <file>: the store's data/team/verifications exported as JSON
+  // (ArtifactData list with out_dir writes one file per row; pass a directory,
+  // or a file holding an array of rows or of {data} documents).
+  const vIdx = args.indexOf("--verifications");
+  let verifications: Verification[] | undefined;
+  if (vIdx >= 0) {
+    const src = args[vIdx + 1];
+    const read = (f: string) => { const j = JSON.parse(readFileSync(f, "utf8")); return Array.isArray(j) ? j : [j]; };
+    const files = statSync(src).isDirectory() ? readdirSync(src).filter((f) => f.endsWith(".json")).map((f) => path.join(src, f)) : [src];
+    verifications = files.flatMap(read).map((d: any) => (d && typeof d === "object" && "data" in d ? d.data : d));
+  }
+  const { snapshot, notes } = build({ root, github: !args.includes("--no-github"), verifications });
   writeFileSync(out, JSON.stringify(snapshot));
   for (const n of notes) console.log(`note: ${n}`);
   const counts = Object.keys(TABLE_COLUMNS).map((t) => `${t}=${(snapshot[t] as Table).rows.length}`).join(" ");
