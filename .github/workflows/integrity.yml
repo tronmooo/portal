@@ -70,7 +70,7 @@ jobs:
           npx tsx scripts/gen-integrity-report.ts || true
           cp docs/INTEGRITY_REPORT.md test-results/integrity/ 2>/dev/null || true
           cat docs/INTEGRITY_REPORT.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: integrity-results
