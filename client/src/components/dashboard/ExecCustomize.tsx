@@ -20,8 +20,9 @@ import { BubbleModal } from "@/components/ui/bubble-modal";
 import { useToast } from "@/hooks/use-toast";
 import { ExecWidgetBody } from "@/components/dashboard/ExecWidgetBody";
 import { getUserToday } from "@shared/timezone";
+import { applyLayoutActions, parseLayoutCommands, sizeWordIn, type LayoutAction } from "@shared/exec-layout-commands";
 import {
-  EXEC_CARD_HINTS, QUIET_MODE_CARDS, EXEC_CARD_TITLES,
+  EXEC_CARD_HINTS, EXEC_CARD_IDS, EXEC_CARD_SIZES, QUIET_MODE_CARDS, EXEC_CARD_TITLES,
   addExecWidget, execCardSize, execCardTitle, isExecCardVisible, isWidgetCardId, orderedExecCards,
   placeExecCard, removeExecWidget, resetExecCardLayout, setExecCardSize, setExecCardVisible,
   widgetCardId,
@@ -229,6 +230,7 @@ export function ExecCustomizeDialog({ open, onClose, mode = "everyone", ids = []
       className="shrink-0 h-8 w-[104px] rounded-lg border border-border bg-background/60 px-1.5 text-[12px] font-medium">
       <option value="large">Large</option>
       <option value="medium">Medium</option>
+      <option value="small">Small</option>
     </select>
   );
 
@@ -241,13 +243,33 @@ export function ExecCustomizeDialog({ open, onClose, mode = "everyone", ids = []
     setArmedRemove(null);
     edit(removeExecWidget(draft, w.id));
   };
-  const addWidget = (base: Omit<ExecWidget, "id">) => {
-    const id = newWidgetId(draft.widgets, base.title);
-    const widget = sanitizeWidget({ ...base, id }, id);
-    if (!widget) return;
-    edit(addExecWidget(draft, widget));
-    setListed((prev) => new Set(prev).add(widgetCardId(id)));
-    toast({ title: `${widget.title} added`, description: "Press Save Changes to put it on your Executive tab." });
+  /** Add cards the user built — several at once (the AI Builder's "Add all")
+   *  in ONE edit, each at the size it was proposed with. */
+  const addWidgets = (list: Array<{ widget: Omit<ExecWidget, "id">; size?: ExecCardSize }>) => {
+    let next = draft;
+    const added: string[] = [];
+    for (const { widget: base, size } of list) {
+      const id = newWidgetId(next.widgets, base.title);
+      const widget = sanitizeWidget({ ...base, id }, id);
+      if (!widget) continue;
+      next = addExecWidget(next, widget);
+      if (size) next = setExecCardSize(next, widgetCardId(id), size);
+      added.push(widget.title);
+      setListed((prev) => new Set(prev).add(widgetCardId(id)));
+    }
+    if (!added.length) return;
+    edit(next);
+    toast({ title: `${added.join(", ")} added`, description: "Press Save Changes to put it on your Executive tab." });
+  };
+  const addWidget = (base: Omit<ExecWidget, "id">) => addWidgets([{ widget: base }]);
+  /** Layout said in words ("make Money large"): applied to the draft. */
+  const applyLayout = (actions: LayoutAction[]): string[] => {
+    const { prefs: next, done } = applyLayoutActions(draft, actions);
+    if (done.length) {
+      edit(next);
+      setListed((prev) => { const s2 = new Set(prev); for (const a of actions) if (a.kind !== "hide") s2.add(a.card); return s2; });
+    }
+    return done;
   };
 
   const cardRow = (list: ExecCardId[], id: ExecCardId) => {
@@ -279,7 +301,7 @@ export function ExecCustomizeDialog({ open, onClose, mode = "everyone", ids = []
           <div className="px-3 pb-3 pt-1 border-t border-border/50 space-y-2" data-testid={`exec-customize-details-${id}`}>
             <p className="text-[12px] text-muted-foreground">{hintFor(draft, id)}</p>
             <p className="text-[11px] text-muted-foreground">
-              {execCardSize(draft, id) === "large" ? "Large: takes the full row." : "Medium: shares a row with another card."}
+              {execCardSize(draft, id) === "large" ? "Large: takes the full row." : execCardSize(draft, id) === "small" ? "Small: a compact tile — its headline and first rows — beside another card." : "Medium: shares a row with another card."}
               {!isWidgetCardId(id) && QUIET_MODE_CARDS.includes(id) ? " One of the four Quiet Mode essentials." : ""}
             </p>
             {widget && (
@@ -489,8 +511,8 @@ export function ExecCustomizeDialog({ open, onClose, mode = "everyone", ids = []
       )}
 
       {tab === "ai" && (
-        <AiBuilder mode={mode} ids={ids} todayISO={todayISO} existing={draft.widgets}
-          onAdd={(w) => { addWidget(w); setTab("cards"); }} />
+        <AiBuilder mode={mode} ids={ids} todayISO={todayISO} existing={draft.widgets} draft={draft}
+          onAdd={(list) => { addWidgets(list); setTab("cards"); }} onLayout={applyLayout} />
       )}
 
       {tab === "layout" && (
@@ -689,33 +711,80 @@ function WidgetEditor({ value, onChange, hideTitle = false }: { value: ExecWidge
   );
 }
 
-const AI_EXAMPLES = ["My dog's vet visits and care tasks", "How much I spend on groceries", "Journal entries about work", "My sleep and weight", "Goals I'm working on"];
+const AI_EXAMPLES = [
+  "Everything due this week, large",
+  "Calories burned and my workouts",
+  "How much I spend on groceries, small",
+  "My dog's vet visits and care tasks",
+  "Make Money large and move Tasks to the top",
+];
 
-function AiBuilder({ onAdd, mode, ids, todayISO, existing }: {
-  onAdd: (w: Omit<ExecWidget, "id">) => void; mode: string; ids: string[]; todayISO: string; existing: ExecWidget[];
+type Proposal = { widget: ExecWidget; size?: ExecCardSize };
+
+function AiBuilder({ onAdd, onLayout, mode, ids, todayISO, existing, draft }: {
+  onAdd: (list: Array<{ widget: Omit<ExecWidget, "id">; size?: ExecCardSize }>) => void;
+  /** Applies layout actions to the draft; answers what it did, in words. */
+  onLayout: (actions: LayoutAction[]) => string[];
+  mode: string; ids: string[]; todayISO: string; existing: ExecWidget[]; draft: ExecCardPrefs;
 }) {
   const [text, setText] = useState("");
-  const [proposal, setProposal] = useState<{ widget: ExecWidget; by: "ai" | "rules" | "manual" } | null>(null);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [by, setBy] = useState<"ai" | "rules" | "manual">("ai");
+  const [done, setDone] = useState<string[]>([]);
   const build = useMutation({
-    // A read: the server answers with a widget description and stores nothing.
-    mutationFn: async (prompt: string) => {
+    // A read: the server answers with card descriptions and stores nothing.
+    mutationFn: async ({ prompt, size }: { prompt: string; size: ExecCardSize | null }) => {
       const d = await apiRequest("GET", `/api/exec-widgets/suggest?prompt=${encodeURIComponent(prompt)}`).then((r) => r.json());
-      const widget = sanitizeWidget(d?.widget, "preview");
-      if (!widget) throw new Error("Unexpected response");
-      return { widget, by: d?.by === "ai" ? "ai" as const : "rules" as const };
+      const raw: any[] = Array.isArray(d?.cards) ? d.cards : d?.widget ? [{ widget: d.widget }] : [];
+      const cards: Proposal[] = [];
+      raw.forEach((c, i) => {
+        const pid = i === 0 ? "preview" : `preview-${i}`;
+        const widget = sanitizeWidget(c?.widget, pid);
+        if (!widget) return;
+        // The size the server proposed; a size word in the request only
+        // fills in for a lone card that came back without one.
+        const sz: ExecCardSize | undefined = (EXEC_CARD_SIZES as readonly string[]).includes(c?.size) ? c.size
+          : raw.length === 1 && size ? size : undefined;
+        cards.push({ widget: { ...widget, id: pid }, ...(sz ? { size: sz } : {}) });
+      });
+      const builtins: BuiltInCardId[] = Array.isArray(d?.builtins) ? d.builtins.filter((b: unknown) => (EXEC_CARD_IDS as readonly unknown[]).includes(b)) : [];
+      if (!cards.length && !builtins.length) throw new Error("Unexpected response");
+      return { cards, builtins, by: d?.by === "ai" ? "ai" as const : "rules" as const };
     },
-    onSuccess: (p) => setProposal(p),
+    onSuccess: (p) => {
+      setProposals(p.cards); setBy(p.by);
+      if (p.builtins.length) {
+        const said = onLayout(p.builtins.map((card) => ({ kind: "show" as const, card })));
+        if (said.length) setDone((prev) => [...prev, ...p.builtins.map((c) => `${EXEC_CARD_TITLES[c]} already shows this — ${EXEC_CARD_HINTS[c].toLowerCase()} — so it is on your tab`)]);
+      }
+    },
   });
-  const ask = (prompt: string) => { const p = prompt.trim(); if (p.length < 3) return; setProposal(null); build.mutate(p); };
-  const titleTaken = useMemo(() => !!proposal && existing.some((w) => w.title === proposal.widget.title), [proposal, existing]);
+  const ask = (prompt: string) => {
+    const p = prompt.trim(); if (p.length < 3) return;
+    setProposals([]); setDone([]);
+    // Words about the cards already there ("make Money large", "move Tasks to
+    // the top") are carried out by fixed rules; the rest builds new cards.
+    const { actions, rest } = parseLayoutCommands(p, draft);
+    if (actions.length) setDone(onLayout(actions));
+    const left = rest.trim();
+    if (left.replace(/[^\p{L}\p{N}]/gu, "").length >= 3) build.mutate({ prompt: left, size: sizeWordIn(left) });
+    else build.reset();
+  };
+  const setOne = (i: number, next: Proposal | null) =>
+    setProposals((ps) => (next ? ps.map((p, j) => (j === i ? next : p)) : ps.filter((_, j) => j !== i)));
+  const addable = proposals.filter((p) => p.widget.title.trim().length >= 2 && !existing.some((x) => x.title === p.widget.title.trim()));
+  const strip = ({ widget, size }: Proposal) => { const { id: _id, ...rest } = widget; return { widget: { ...rest, title: rest.title.trim() }, size }; };
   return (
     <div className="space-y-3 pb-3" data-testid="exec-customize-panel-ai">
       <div>
         <p className="text-[15px] font-bold leading-tight">AI Builder</p>
-        <p className="text-[12px] text-muted-foreground">Say what you want to follow. You get a card that reads your own records — journal, notes, spending, trackers, tasks, goals, habits, people, pets, vehicles, property.</p>
+        <p className="text-[12px] text-muted-foreground">
+          Describe the cards you want — several at once, and how big ("large", "medium", "small"). You can also arrange what is there:
+          "make Money large", "move Tasks to the top", "hide Habits". Cards read your own records live.
+        </p>
       </div>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={300}
-        placeholder="e.g. Journal entries about work"
+        placeholder="e.g. Everything due this week, large — and a small card of my grocery spending"
         className="w-full rounded-xl border border-border bg-background/60 px-3 py-2 text-[13px]"
         data-testid="exec-customize-ai-input" />
       <div className="flex flex-wrap gap-1.5">
@@ -727,44 +796,77 @@ function AiBuilder({ onAdd, mode, ids, todayISO, existing }: {
       <button type="button" onClick={() => ask(text)} disabled={build.isPending || text.trim().length < 3}
         className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-bold text-white disabled:opacity-50"
         style={{ background: `hsl(${PURPLE})` }} data-testid="exec-customize-ai-build">
-        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> {build.isPending ? "Building…" : "Build card"}
+        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> {build.isPending ? "Building…" : "Build"}
       </button>
       <button type="button"
-        onClick={() => { build.reset(); setProposal({ by: "manual", widget: { id: "preview", title: "My card", icon: "star", source: "journal", limit: 4 } }); }}
+        onClick={() => { build.reset(); setDone([]); setBy("manual"); setProposals([{ widget: { id: "preview", title: "My card", icon: "star", source: "journal", limit: 4 } }]); }}
         className="ml-2 inline-flex items-center gap-1.5 rounded-xl border border-border px-3.5 py-2 text-[13px] font-semibold text-muted-foreground hover:bg-muted"
         data-testid="exec-customize-ai-manual">
         Build it yourself
       </button>
+      {done.length > 0 && (
+        <ul className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[12px] space-y-0.5" data-testid="exec-customize-ai-done">
+          {done.map((d, i) => <li key={i}>✓ {d}.</li>)}
+          <li className="text-muted-foreground">Press Save Changes to keep it.</li>
+        </ul>
+      )}
       {build.isError && (
         <p className="text-[12px] text-destructive" data-testid="exec-customize-ai-error">Couldn't build that card. Try again, pick a Widget Idea, or build it yourself.</p>
       )}
-      {proposal && (
-        <div className="rounded-xl border border-border/70 p-3 space-y-2" data-testid="exec-customize-ai-proposal">
-          <div className="flex items-center gap-2">
-            {(() => { const Icon = WIDGET_ICON[proposal.widget.icon]; return <Icon className="h-5 w-5 shrink-0" style={{ color: `hsl(${PURPLE})` }} aria-hidden="true" />; })()}
-            <input value={proposal.widget.title} maxLength={40} aria-label="Card title"
-              onChange={(e) => setProposal({ ...proposal, widget: { ...proposal.widget, title: e.target.value } })}
-              className="flex-1 min-w-0 rounded-lg border border-border bg-background/60 px-2 py-1 text-[14px] font-bold"
-              data-testid="exec-customize-ai-title" />
-          </div>
-          <p className="text-[12px] text-muted-foreground" data-testid="exec-customize-ai-description">{describeWidget(proposal.widget)}</p>
-          {/* Every part of the card can be changed before it is added. */}
-          <WidgetEditor value={proposal.widget} hideTitle onChange={(next) => setProposal({ ...proposal, widget: next })} />
-          <p className="micro-label text-muted-foreground">Preview, from your records</p>
-          <div className="rounded-lg border border-border/60 p-2">
-            <ExecWidgetBody widget={proposal.widget} mode={mode} ids={ids} todayISO={todayISO} accent={PURPLE} preview />
-          </div>
-          {proposal.by === "rules" && (
-            <p className="text-[11px] text-muted-foreground">Built from your words by fixed rules (the AI model didn't answer).</p>
-          )}
-          <button type="button" disabled={proposal.widget.title.trim().length < 2 || titleTaken}
-            onClick={() => { const { id: _id, ...rest } = proposal.widget; onAdd({ ...rest, title: rest.title.trim() }); setProposal(null); setText(""); }}
-            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-bold text-white disabled:opacity-50"
-            style={{ background: `hsl(${PURPLE})` }} data-testid="exec-customize-ai-add">
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {titleTaken ? "You already have a card with this name" : "Add to my cards"}
-          </button>
-        </div>
+      {proposals.length > 1 && (
+        <button type="button" disabled={addable.length === 0} onClick={() => { onAdd(addable.map(strip)); setProposals([]); setText(""); }}
+          className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-bold text-white disabled:opacity-50"
+          style={{ background: `hsl(${PURPLE})` }} data-testid="exec-customize-ai-add-all">
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add all {addable.length} cards
+        </button>
       )}
+      {proposals.map((proposal, i) => {
+        const Icon = WIDGET_ICON[proposal.widget.icon];
+        const titleTaken = existing.some((w) => w.title === proposal.widget.title.trim());
+        const size = proposal.size ?? "medium";
+        return (
+          <div key={proposal.widget.id} className="rounded-xl border border-border/70 p-3 space-y-2" data-testid={i === 0 ? "exec-customize-ai-proposal" : `exec-customize-ai-proposal-${i}`}>
+            <div className="flex items-center gap-2">
+              <Icon className="h-5 w-5 shrink-0" style={{ color: `hsl(${PURPLE})` }} aria-hidden="true" />
+              <input value={proposal.widget.title} maxLength={40} aria-label="Card title"
+                onChange={(e) => setOne(i, { ...proposal, widget: { ...proposal.widget, title: e.target.value } })}
+                className="flex-1 min-w-0 rounded-lg border border-border bg-background/60 px-2 py-1 text-[14px] font-bold"
+                data-testid={i === 0 ? "exec-customize-ai-title" : `exec-customize-ai-title-${i}`} />
+            </div>
+            <p className="text-[12px] text-muted-foreground" data-testid={i === 0 ? "exec-customize-ai-description" : undefined}>{describeWidget(proposal.widget)}</p>
+            <div className="flex items-center gap-1.5" role="group" aria-label="Card size">
+              <span className="micro-label text-muted-foreground mr-1">Size</span>
+              {EXEC_CARD_SIZES.map((sz) => (
+                <button key={sz} type="button" aria-pressed={size === sz} onClick={() => setOne(i, { ...proposal, size: sz })}
+                  data-testid={`exec-customize-ai-size-${i}-${sz}`}
+                  className={`rounded-full border px-2.5 py-0.5 text-[12px] font-semibold capitalize ${size === sz ? "border-primary/60 bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-muted"}`}>
+                  {sz}
+                </button>
+              ))}
+            </div>
+            {/* Every part of the card can be changed before it is added. */}
+            <WidgetEditor value={proposal.widget} hideTitle onChange={(next) => setOne(i, { ...proposal, widget: next })} />
+            <p className="micro-label text-muted-foreground">Preview, from your records</p>
+            <div className="rounded-lg border border-border/60 p-2">
+              <ExecWidgetBody widget={proposal.widget} mode={mode} ids={ids} todayISO={todayISO} accent={PURPLE} size={size} preview />
+            </div>
+            {by === "rules" && (
+              <p className="text-[11px] text-muted-foreground">Built from your words by fixed rules (the AI model didn't answer).</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={proposal.widget.title.trim().length < 2 || titleTaken}
+                onClick={() => { onAdd([strip(proposal)]); setOne(i, null); if (proposals.length === 1) setText(""); }}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[13px] font-bold text-white disabled:opacity-50"
+                style={{ background: `hsl(${PURPLE})` }} data-testid={i === 0 ? "exec-customize-ai-add" : `exec-customize-ai-add-${i}`}>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> {titleTaken ? "You already have a card with this name" : "Add to my cards"}
+              </button>
+              <button type="button" onClick={() => setOne(i, null)}
+                className="rounded-xl border border-border px-3 py-2 text-[13px] font-semibold text-muted-foreground hover:bg-muted"
+                data-testid={`exec-customize-ai-discard-${i}`}>Discard</button>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
