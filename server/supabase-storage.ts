@@ -142,8 +142,8 @@ import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
 import { isTestEntity } from "../shared/test-data";
-import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isUpcomingBill, isActiveObligation, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
-import { buildBillsTimeline, rollBillsForward } from "../shared/bills-timeline";
+import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
+import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "../shared/bills-timeline";
 import { isAutoPayOn, autoPayRemindersOn, withAutoPaySince } from "../shared/autopay";
 
 /** `YYYY-MM` → the first day of the following month (`YYYY-MM-01`). */
@@ -8130,7 +8130,9 @@ export class SupabaseStorage implements IStorage {
     // One predicate (shared/obligation-windows.ts) for this tile AND the
     // popup rows in getDashboardEnhanced — same window, same status rule —
     // so the KPI count always equals the list length (ARCHITECTURE §10.1).
-    const upcomingObs = obligations.filter(o => isUpcomingBill(o, now));
+    // …and by the bill's NEXT date (shared/bills-timeline `upcomingBillDate`):
+    // the stored date of a recurring bill can be months stale (A7).
+    const upcomingObs = obligations.filter(o => upcomingBillDate(o as any, todayStr2) != null);
     // BUG-20260528-monthly-multipliers: previously used truncated 4.33/2.17.
     // Now uses exact fractions via shared toMonthlyAmount so this total
     // matches the Finance page and dashboard-enhanced.
@@ -8514,7 +8516,7 @@ export class SupabaseStorage implements IStorage {
     // Money card, its Bills panel, the KPI strip — names what is coming, not a
     // months-old occurrence ("Spotify Premium · 115d overdue", 2026-11-22).
     const rolledObligations = rollBillsForward(allObligations as any[], today) as typeof allObligations;
-    const upcomingBills = rolledObligations.filter(o => isUpcomingBill(o, now)).sort((a, b) => new Date(a.nextDueDate).getTime() - new Date(b.nextDueDate).getTime()).map(o => {
+    const upcomingBills = rolledObligations.filter(o => upcomingBillDate(o as any, today) != null).sort((a, b) => new Date(a.nextDueDate).getTime() - new Date(b.nextDueDate).getTime()).map(o => {
       // Whole calendar days between the user's today and the due DATE — no
       // instants. `new Date("YYYY-MM-DD")` is UTC midnight, so a bill due
       // today read as "overdue" from 5 pm Pacific onward.

@@ -4,7 +4,7 @@ import { DETAIL_DEFS_PREF, RECORD_DETAILS_PREFIX, parseDefinitions, parseRecordD
 import { dedupeActivityRows } from "@shared/activity-description";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getUserToday, addDays as tzAddDays, toLocalDateStr, parseLocalDate, localDayOf, DEFAULT_TIMEZONE } from "@shared/timezone";
-import { toMonthlyAmount, isUpcomingBill, sumBillsDueThroughMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "@shared/obligation-windows";
+import { toMonthlyAmount, sumBillsDueThroughMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "@shared/obligation-windows";
 import { isTestEntity } from "@shared/test-data";
 import { searchCorpus } from "@shared/search-match";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
@@ -19,7 +19,7 @@ import { budgetMonthOrThrow, budgetCategoryKey, upsertBudget, applyBudgetUpdate,
 import { assertEventSpan, carryEventSpan } from "@shared/event-span";
 import { canonicalExpenseCategory, canonicalObligationCategory } from "@shared/category-canon";
 import { canonicalIncomeFrequency } from "@shared/obligation-windows";
-import { buildBillsTimeline, rollBillsForward } from "@shared/bills-timeline";
+import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "@shared/bills-timeline";
 import { debtPaymentRows, isCalendarDebtProfile, mergeBillsTimelines } from "../shared/debt-payments-timeline";
 import { stripTrackerOwnerSuffix, stripOwnerPossessivePrefix } from "@shared/entity-naming";
 import { parseRecurringMeta } from "@shared/recurring-dates";
@@ -2759,14 +2759,15 @@ export class MemStorage implements IStorage {
     const obligations = Array.from(this.obligations.values()).filter(o => matchesFilter((o as any).linkedProfiles));
     const rolledObligations = rollBillsForward(obligations as any[], today) as typeof obligations;
     const upcomingBills = rolledObligations
-      .filter(o => isUpcomingBill(o, now))
+      .filter(o => upcomingBillDate(o as any, today) != null)
       .sort((a, b) => new Date(a.nextDueDate).getTime() - new Date(b.nextDueDate).getTime())
       .map(o => ({
         id: o.id,
         name: o.name,
         amount: o.amount,
         dueDate: o.nextDueDate,
-        daysUntil: Math.ceil((new Date(o.nextDueDate).getTime() - now.getTime()) / 86400000),
+        // Whole calendar days from the user's today, as SupabaseStorage counts.
+        daysUntil: Math.round((Date.parse(`${String(o.nextDueDate).slice(0, 10)}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86400000),
         autopay: o.autopay,
         category: o.category,
       }));
