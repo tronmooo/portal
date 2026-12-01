@@ -1,34 +1,53 @@
-// The AI Builder behind "Create Your Own Widget" (owner request 2026-11-22).
+// The AI Builder behind "Create Your Own Widget" (owner request 2026-11-22;
+// reworked 2026-12-01: "it's not doing a good enough job").
 //
 // A sentence — "my dog's vet visits", "how much I spend on groceries",
-// "journal entries about work" — becomes a widget description
-// (shared/exec-widgets). The model only CHOOSES among the sources and filters
-// the dashboard can render; whatever it answers is held to `sanitizeWidget`,
-// so it cannot invent a card the app cannot draw or reach data it should not.
+// "everything due this week and my workouts" — becomes up to MAX_BUILD_CARDS
+// widget descriptions (shared/exec-widgets), each with a size, plus the
+// built-in cards the request is really about (net worth → Money). The model
+// only CHOOSES among the sources and filters the dashboard can render;
+// whatever it answers is held to `sanitizeWidget` and then GROUNDED
+// (`groundWidget`): a filter that names nothing the person said is dropped,
+// so "Calories burned" can never become the "Smoke Weight" tracker
+// (production, 2026-12-01).
 //
 // The builder always answers: no key, a slow model or a malformed reply falls
-// back to the fixed rules (`inferWidgetFromText`). It writes nothing — the
-// widget is saved only when the user presses Save in the Customize dialog.
+// back to the fixed rules (`inferWidgetFromText`). It writes nothing — cards
+// are saved only when the user presses Save in the Customize dialog.
 import { getAnthropicClient } from "./anthropic-client";
 import {
-  WIDGET_ICONS, WIDGET_PROFILE_TYPES, WIDGET_SOURCES, WIDGET_SOURCE_LABELS,
-  CALORIES_BURNED_RE, inferWidgetFromText, sanitizeWidget, type ExecWidget,
+  AGENDA_RE, CALORIES_BURNED_RE, WIDGET_ICONS, WIDGET_PROFILE_TYPES, WIDGET_SOURCES, WIDGET_SOURCE_LABELS,
+  inferWidgetFromText, sanitizeWidget, type ExecWidget,
 } from "@shared/exec-widgets";
+import { EXEC_CARD_IDS, EXEC_CARD_TITLES, EXEC_CARD_HINTS, type BuiltInCardId, type ExecCardSize } from "@shared/exec-card-prefs";
+import { isCardSize } from "@shared/dashboard-engine";
+import { builtinCardsMentioned, sizeWordIn } from "@shared/exec-layout-commands";
 
-const BUDGET_MS = 8_000;
+const BUDGET_MS = 12_000;
+export const MAX_BUILD_CARDS = 3;
 
 export interface WidgetBuildContext {
-  /** Names of the user's trackers, so a filter can name a real one. */
+  /** The user's trackers (name, category), so a filter can name a real one. */
   trackerNames?: string[];
+  trackers?: Array<{ name: string; category?: string }>;
   /** Expense categories in use. */
   expenseCategories?: string[];
   /** Kinds of record the user has (pet, vehicle, …). */
   profileTypes?: string[];
 }
 
+export interface WidgetBuildCard { widget: ExecWidget; size?: ExecCardSize }
+
+export interface WidgetsBuildResult {
+  cards: WidgetBuildCard[];
+  /** Built-in cards the request is about (shown, not rebuilt). */
+  builtins: BuiltInCardId[];
+  /** Who read the sentence: the model, or the fixed rules. */
+  by: "ai" | "rules";
+}
+
 export interface WidgetBuildResult {
   widget: ExecWidget;
-  /** Who read the sentence: the model, or the fixed rules. */
   by: "ai" | "rules";
 }
 
@@ -46,31 +65,82 @@ export function extractJsonObject(text: unknown): Record<string, unknown> | null
   }
 }
 
-export async function buildWidgetFromPrompt(prompt: string, ctx: WidgetBuildContext = {}, id = "widget"): Promise<WidgetBuildResult> {
-  const said = String(prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
-  const byRules = (): WidgetBuildResult => ({ widget: inferWidgetFromText(said, id), by: "rules" });
-  if (said.length < 3 || !process.env.ANTHROPIC_API_KEY) return byRules();
+const stems = (s: string) => String(s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3).map((w) => w.slice(0, 4));
+
+/** Does the person's sentence mention (a word of) this filter? */
+function said(prompt: string, filter: string): boolean {
+  const mine = new Set(stems(prompt));
+  return stems(filter).some((w) => mine.has(w));
+}
+
+/**
+ * Hold a proposed card to what the person asked and what they have:
+ *   - a calories-burned request is the calories-burned card (workouts only);
+ *   - "everything due" is the agenda;
+ *   - a filter must be a word the person said (or name a tracker they named) —
+ *     otherwise it is dropped, never kept as a guess.
+ */
+export function groundWidget(w: ExecWidget, prompt: string, ctx: WidgetBuildContext = {}): ExecWidget {
+  let out: ExecWidget = { ...w };
+  if (CALORIES_BURNED_RE.test(prompt) && !(out.source === "trackers" && out.metric === "caloriesBurned")
+    && (out.source === "trackers" || /calor|burn/i.test(out.title))) {
+    out = { ...out, source: "trackers", metric: "caloriesBurned", icon: "flame" };
+    delete out.match;
+  }
+  if (out.match && !said(prompt, out.match)) {
+    const { match: _drop, ...rest } = out;
+    out = rest as ExecWidget;
+  }
+  if (out.source === "trackers" && out.match && !out.metric) {
+    const names = (ctx.trackers ?? []).map((t) => `${t.name} ${t.category ?? ""}`.toLowerCase());
+    if (names.length && !names.some((n) => n.includes(out.match!.toLowerCase()) || said(n, out.match!))) {
+      const { match: _drop, ...rest } = out;
+      out = rest as ExecWidget;
+    }
+  }
+  return sanitizeWidget(out, out.id) ?? w;
+}
+
+function byRules(prompt: string, id: string): WidgetsBuildResult {
+  const builtins = builtinCardsMentioned(prompt);
+  // A request that is only about a built-in card ("my net worth") shows it.
+  const onlyBuiltin = builtins.length > 0 && !AGENDA_RE.test(prompt) && !CALORIES_BURNED_RE.test(prompt)
+    && stems(prompt.replace(/\b(?:net ?worth|cash ?flow|assets?|debts?|liabilities|needs? attention|expir\w*|alerts?|show|my|card|large|small|medium|big)\b/gi, " ")).length === 0;
+  const size = sizeWordIn(prompt) ?? undefined;
+  return {
+    cards: onlyBuiltin ? [] : [{ widget: inferWidgetFromText(prompt, id), ...(size ? { size } : {}) }],
+    builtins, by: "rules",
+  };
+}
+
+export async function buildWidgetsFromPrompt(prompt: string, ctx: WidgetBuildContext = {}, id = "widget"): Promise<WidgetsBuildResult> {
+  const text = String(prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+  if (text.length < 3 || !process.env.ANTHROPIC_API_KEY) return byRules(text, id);
+  const trackers: Array<{ name: string; category?: string }> = ctx.trackers ?? (ctx.trackerNames ?? []).map((name) => ({ name }));
   try {
     const list = (xs: string[] | undefined) => (xs && xs.length ? xs.slice(0, 40).join(", ") : "(none)");
     const call = getAnthropicClient("standard").messages.create({
       model: process.env.ANTHROPIC_TITLE_MODEL || "claude-haiku-4-5-20251001",
-      max_tokens: 200,
+      max_tokens: 900,
       messages: [{
         role: "user",
         content:
-          `A user wants a card on their personal dashboard. Turn their request into ONE JSON object and reply with the JSON only.\n\n` +
-          `Fields:\n` +
-          `- "title": 2-4 words, Title Case, in the user's language.\n` +
+          `A user is designing cards for their personal dashboard. Read their request and reply with ONE JSON object only:\n` +
+          `{"cards":[...], "builtins":[...]}\n\n` +
+          `"cards": 1 to ${MAX_BUILD_CARDS} cards. Make several only when the request asks for several different things ("my workouts and my spending" = 2 cards). Each card:\n` +
+          `- "title": 2-4 words, Title Case, saying what the card shows.\n` +
           `- "source": one of ${WIDGET_SOURCES.map((s) => `"${s}" (${WIDGET_SOURCE_LABELS[s]})`).join("; ")}.\n` +
-          `- "types": only for source "profiles": any of ${WIDGET_PROFILE_TYPES.join(", ")}. Omit for every kind.\n` +
-          `- "match": optional short text the rows must contain (a tracker name, an expense category, a word in a journal entry). Omit when the request names no subject.\n` +
-          `- "metric": only for source "trackers": "caloriesBurned" when the request is about calories BURNED / active energy / exercise calories. That card totals workout trackers only; never use a food or nutrition tracker as its "match" (those calories are eaten, not burned). Omit otherwise.\n` +
-          `- "days": optional number of days back, for expenses, journal, notes or a calories-burned card. Omit for "this month" / "recent".\n` +
-          `- "limit": rows to show, 1-8 (default 4).\n` +
-          `- "icon": one of ${WIDGET_ICONS.join(", ")}.\n\n` +
-          `What this user has — trackers: ${list(ctx.trackerNames)}. Expense categories: ${list(ctx.expenseCategories)}. Record kinds: ${list(ctx.profileTypes)}.\n` +
-          `Prefer a "match" that is one of those exact names when the request refers to it.\n\n` +
-          `Request: ${said}`,
+          `- "types": only for "profiles": any of ${WIDGET_PROFILE_TYPES.join(", ")}.\n` +
+          `- "metric": only for "trackers": "caloriesBurned" for calories burned / active energy (totals workout trackers; food trackers are never used).\n` +
+          `- "match": text every row must contain. ONLY when the request names that thing (a tracker, a category, a word). Never pick a tracker the request does not mention. Omit otherwise.\n` +
+          `- "days": days back (expenses, journal, notes, calories burned) or ahead (bills, events, agenda). Omit for the default.\n` +
+          `- "limit": rows, 1-8.\n` +
+          `- "icon": one of ${WIDGET_ICONS.join(", ")}.\n` +
+          `- "size": "large" (full row), "medium" (half row) or "small" (compact tile). Use the size the user said; else "large" for a long list, "small" for a single figure, otherwise "medium".\n\n` +
+          `"builtins": ids of cards the dashboard already has that answer part of the request, instead of building them: ` +
+          `${EXEC_CARD_IDS.map((c) => `"${c}" (${EXEC_CARD_TITLES[c]}: ${EXEC_CARD_HINTS[c]})`).join("; ")}. Net worth, cash flow, assets and debt are ONLY on "money".\n\n` +
+          `What this user has — trackers: ${list(trackers.map((t) => (t.category ? `${t.name} (${t.category})` : t.name)))}. Expense categories: ${list(ctx.expenseCategories)}. Record kinds: ${list(ctx.profileTypes)}.\n\n` +
+          `Request: ${text}`,
       }],
     });
     const response: any = await Promise.race([
@@ -78,13 +148,33 @@ export async function buildWidgetFromPrompt(prompt: string, ctx: WidgetBuildCont
       new Promise((_, reject) => setTimeout(() => reject(new Error("widget build timeout")), BUDGET_MS)),
     ]);
     const block = response?.content?.find?.((b: any) => b?.type === "text");
-    const widget = sanitizeWidget({ ...(extractJsonObject(block?.text) || {}), id }, id);
-    if (!widget) return byRules();
-    // "Calories burned" is answered by fixed rules whatever the model chose:
-    // the model once filed it under the Nutrition tracker (2026-12-01).
-    if (CALORIES_BURNED_RE.test(said) && (widget.source !== "trackers" || widget.metric !== "caloriesBurned")) return byRules();
-    return { widget, by: "ai" };
+    const parsed = extractJsonObject(block?.text) || {};
+    const rawCards = Array.isArray(parsed.cards) ? parsed.cards : parsed.source ? [parsed] : [];
+    const statedSize = sizeWordIn(text);
+    const cards: WidgetBuildCard[] = [];
+    for (const [i, raw] of rawCards.slice(0, MAX_BUILD_CARDS).entries()) {
+      const cid = i === 0 ? id : `${id}-${i + 1}`;
+      const w = sanitizeWidget({ ...(raw && typeof raw === "object" ? raw : {}), id: cid }, cid);
+      if (!w) continue;
+      const g = groundWidget(w, text, { ...ctx, trackers });
+      if (cards.some((c) => c.widget.source === g.source && c.widget.match === g.match && c.widget.metric === g.metric)) continue;
+      const size = statedSize && rawCards.length === 1 ? statedSize : isCardSize((raw as any)?.size) ? (raw as any).size : undefined;
+      cards.push({ widget: g, ...(size ? { size } : {}) });
+    }
+    const builtins = Array.from(new Set([
+      ...(Array.isArray(parsed.builtins) ? parsed.builtins.filter((b: unknown): b is BuiltInCardId => (EXEC_CARD_IDS as readonly unknown[]).includes(b)) : []),
+      ...builtinCardsMentioned(text),
+    ]));
+    if (cards.length === 0 && builtins.length === 0) return byRules(text, id);
+    return { cards, builtins, by: "ai" };
   } catch {
-    return byRules();
+    return byRules(text, id);
   }
+}
+
+/** One card (the first) — kept for callers that take a single widget. */
+export async function buildWidgetFromPrompt(prompt: string, ctx: WidgetBuildContext = {}, id = "widget"): Promise<WidgetBuildResult> {
+  const r = await buildWidgetsFromPrompt(prompt, ctx, id);
+  const first = r.cards[0]?.widget ?? inferWidgetFromText(String(prompt ?? ""), id);
+  return { widget: first, by: r.by };
 }

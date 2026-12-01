@@ -69,10 +69,9 @@ describe("a Calories Burned card reads workouts, never food", () => {
       expect(got.widget.match).toBeUndefined();
     });
 
-    it("a model that files it under expenses is overruled by the rules", async () => {
+    it("a model that files it under expenses is put back on workouts", async () => {
       create.mockResolvedValue({ content: [{ type: "text", text: '{"title":"Calories Burned","source":"expenses"}' }] });
       const got = await buildWidgetFromPrompt("calories burned", {}, "w2");
-      expect(got.by).toBe("rules");
       expect(got.widget.metric).toBe("caloriesBurned");
     });
   });

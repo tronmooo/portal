@@ -237,7 +237,7 @@ import { resolveAssetValue, resolveLiabilityValue, resolveMonthlyPayment, canoni
 import { withAssetSummaryShape, ASSET_SUMMARY_TYPES, ASSET_SUMMARY_FAST_MODEL, ASSET_SUMMARY_MAX_TOKENS, ASSET_SUMMARY_OUTPUT_RULE, slimAssetSummaryData } from "@shared/asset-summary-prompt";
 import { computeAiSensitiveStripKeys, deepStripKeys } from "./ai-summary-sanitizer";
 import { shownOccurrenceToPay, rollBillsForward, upcomingBillDate } from "@shared/bills-timeline";
-import { buildWidgetFromPrompt } from "./exec-widget-builder";
+import { buildWidgetsFromPrompt } from "./exec-widget-builder";
 import { buildWellnessWidgetsFromPrompt, outlineTrackers } from "./wellness-widget-builder";
 import { buildNotifications, mergeDismissedNotifications, restoreDismissedNotifications, listDismissedAlerts } from "./notification-service";
 import {
@@ -12250,12 +12250,13 @@ No emojis. No prose outside the JSON.`,
       storage.getProfiles().catch(() => [] as any[]),
     ]);
     const uniq = (xs: unknown[]) => Array.from(new Set(xs.map((x) => String(x ?? "").trim()).filter(Boolean)));
-    const built = await buildWidgetFromPrompt(prompt, {
-      trackerNames: uniq((trackers as any[]).map((t) => t?.name)),
+    const built = await buildWidgetsFromPrompt(prompt, {
+      trackers: (trackers as any[]).filter((t) => t?.name).slice(0, 60).map((t) => ({ name: String(t.name), ...(t.category ? { category: String(t.category) } : {}) })),
       expenseCategories: uniq((expenses as any[]).map((e) => e?.category)),
       profileTypes: uniq((profiles as any[]).map((p) => p?.type)).filter((t) => t !== "self"),
     });
-    res.json(built);
+    // `widget` (the first card) stays for clients that read one.
+    res.json({ ...built, widget: built.cards[0]?.widget ?? null });
   }));
 
   // ---- Wellness tab: build custom widgets from a description ----

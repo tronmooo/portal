@@ -24,7 +24,7 @@ import { isWorkoutTracker } from "./wellness-readout";
 import { caloriesForStoredEntry } from "./fitness-metrics";
 import { localDayOf } from "./timezone";
 
-export const WIDGET_SOURCES = ["profiles", "trackers", "expenses", "bills", "events", "journal", "notes", "tasks", "goals", "habits"] as const;
+export const WIDGET_SOURCES = ["profiles", "trackers", "expenses", "bills", "events", "agenda", "journal", "notes", "tasks", "goals", "habits"] as const;
 export type WidgetSource = (typeof WIDGET_SOURCES)[number];
 
 export const WIDGET_ICONS = ["car", "dumbbell", "paw", "home", "chart", "book", "note", "check", "target", "flame", "star", "heart", "wallet", "users"] as const;
@@ -36,6 +36,7 @@ export const WIDGET_SOURCE_LABELS: Record<WidgetSource, string> = {
   expenses: "Spending",
   bills: "Upcoming bills and subscriptions",
   events: "Upcoming events and appointments",
+  agenda: "Everything due: open tasks, events and bills, by date",
   journal: "Journal entries",
   notes: "Notes",
   tasks: "Tasks",
@@ -57,6 +58,9 @@ export type WidgetTrackerMetric = (typeof WIDGET_TRACKER_METRICS)[number];
 /** A request about calories BURNED (not eaten). */
 export const CALORIES_BURNED_RE = /\b(?:(?:calories?|cals?|kcals?|energy)\s+(?:i\s+)?(?:burn(?:ed|t)?|expended|spent|out)|burn(?:ed|t|ing)?\s+(?:calories?|cals?|kcals?)|active\s+(?:calories|energy))\b/i;
 
+/** "Everything due this week", "my agenda", "what's coming up". */
+export const AGENDA_RE = /\b(?:agenda|everything (?:due|coming|on)|all (?:that'?s |i have )?due|what'?s (?:due|coming up|on my plate)|due (?:this|next) week|this week'?s (?:plan|schedule)|my week|my day|plan for (?:today|the week))\b/i;
+
 /** Profile kinds a `profiles` widget can be narrowed to. */
 export const WIDGET_PROFILE_TYPES = ["person", "pet", "vehicle", "property", "account", "investment", "asset", "medical", "subscription", "loan", "liability"] as const;
 
@@ -72,7 +76,8 @@ export interface ExecWidget {
   metric?: WidgetTrackerMetric;
   /** Keep rows whose name / title / category / text contains this (case-insensitive). */
   match?: string;
-  /** `expenses`, `journal`, `notes`: how many days back. Expenses default to this calendar month. */
+  /** `expenses`, `journal`, `notes`: how many days back (expenses default to
+   *  this calendar month). `bills`, `events`, `agenda`: how many days ahead. */
   days?: number;
   /** Rows shown on the card (1–8). */
   limit: number;
@@ -116,7 +121,7 @@ export function sanitizeWidget(raw: unknown, fallbackId?: string): ExecWidget | 
 }
 
 function defaultIconFor(source: WidgetSource): WidgetIcon {
-  return ({ profiles: "users", trackers: "chart", expenses: "wallet", bills: "wallet", events: "star", journal: "book", notes: "note", tasks: "check", goals: "target", habits: "flame" } as const)[source];
+  return ({ profiles: "users", trackers: "chart", expenses: "wallet", bills: "wallet", events: "star", agenda: "check", journal: "book", notes: "note", tasks: "check", goals: "target", habits: "flame" } as const)[source];
 }
 
 /** A fresh id for a widget the user is adding. */
@@ -159,6 +164,7 @@ export const EXTRA_WIDGETS = {
 
 const RULES: Array<{ re: RegExp; widget: Omit<ExecWidget, "id" | "title" | "limit"> }> = [
   { re: CALORIES_BURNED_RE, widget: { icon: "flame", source: "trackers", metric: "caloriesBurned" } },
+  { re: AGENDA_RE, widget: { icon: "check", source: "agenda" } },
   { re: /\bjournal|diary|mood|how i (?:felt|feel)\b/i, widget: { icon: "book", source: "journal" } },
   { re: /\bnotes?\b|memo/i, widget: { icon: "note", source: "notes" } },
   { re: /\b(?:bills?|subscriptions?|rent|utilities|payments? due|upcoming payments?)\b/i, widget: { icon: "wallet", source: "bills" } },
@@ -191,7 +197,7 @@ export function inferWidgetFromText(text: string, id = "widget"): ExecWidget {
   // What is left after the words that only named the source is the filter:
   // "spending on groceries" → groceries; "journal entries about work" → work.
   let match = "";
-  if (base.source !== "profiles" && !base.metric) {
+  if (base.source !== "profiles" && base.source !== "agenda" && !base.metric) {
     const rest = said.replace(FILLER, " ").replace(/[^\p{L}\p{N}\s'-]/gu, " ").replace(/\s+/g, " ").trim();
     // A tracker request keeps its subject as the filter ("sleep"); a fitness
     // one already carries its own.
@@ -220,6 +226,11 @@ export interface WidgetRow {
   right?: string;
   /** Where the row's record lives (app route). */
   href?: string;
+  /** A share drawn as a bar under the row (0–1): a goal's progress, a
+   *  category's part of the total, an activity's part of the calories. */
+  bar?: number;
+  /** Drawn in the warning colour (an overdue task). */
+  alert?: boolean;
 }
 
 export interface WidgetView {
@@ -247,7 +258,9 @@ const has = (hay: unknown[], needle: string) => !needle || hay.some((h) => Strin
 
 /** Which lists a widget reads — so the card fetches only those. */
 export function widgetNeeds(w: ExecWidget): Array<keyof WidgetData> {
-  return w.source === "profiles" ? ["profiles", "tasks"] : [w.source];
+  if (w.source === "profiles") return ["profiles", "tasks"];
+  if (w.source === "agenda") return ["tasks", "events", "bills"];
+  return [w.source as Exclude<WidgetSource, "agenda">];
 }
 
 /**
@@ -307,8 +320,9 @@ export function buildWidgetView(w: ExecWidget, data: WidgetData, todayISO: strin
       })
       .filter((x) => x.sessions > 0)
       .sort((a, b) => b.kcal - a.kcal)
-      .map(({ t, kcal, sessions, lastDay }) => ({
+      .map(({ t, kcal, sessions, lastDay }, _i, all) => ({
         key: `tracker:${t.id}`, title: String(t.name || "Workout"),
+        bar: all[0].kcal > 0 ? kcal / all[0].kcal : 0,
         sub: `${sessions} ${sessions === 1 ? "session" : "sessions"} · last ${shortDay(lastDay)}`,
         right: `${Math.round(kcal).toLocaleString("en-US")} cal`,
         href: routeForEntity("tracker", t.id),
@@ -348,7 +362,7 @@ export function buildWidgetView(w: ExecWidget, data: WidgetData, todayISO: strin
       const byCat = new Map<string, number>();
       for (const e of inWindow) byCat.set(String(e.category || "other"), (byCat.get(String(e.category || "other")) || 0) + (Number(e.amount) || 0));
       rows = Array.from(byCat.entries()).sort((a, b) => b[1] - a[1])
-        .map(([cat, amt]) => ({ key: `cat:${cat}`, title: cat.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), sub: sum > 0 ? `${Math.round((amt / sum) * 100)}% of spending` : undefined, right: money(amt), href: routeForEntity("expense") }));
+        .map(([cat, amt]) => ({ key: `cat:${cat}`, title: cat.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), sub: sum > 0 ? `${Math.round((amt / sum) * 100)}% of spending` : undefined, right: money(amt), ...(sum > 0 ? { bar: amt / sum } : {}), href: routeForEntity("expense") }));
     }
   } else if (w.source === "bills") {
     // Each bill at its NEXT date — the rule every bill list follows (A7).
@@ -368,6 +382,32 @@ export function buildWidgetView(w: ExecWidget, data: WidgetData, todayISO: strin
       .filter((e) => e && (!e.type || e.type === "event") && String(e.date).slice(0, 10) >= today && String(e.date).slice(0, 10) <= within && has([e.title, e.category, e.location], needle))
       .sort((a, b) => `${a.date} ${a.time || ""}`.localeCompare(`${b.date} ${b.time || ""}`))
       .map((e) => ({ key: `event:${e.id}`, title: String(e.title || "Event"), sub: [shortDay(e.date), e.time ? String(e.time).slice(0, 5) : "", e.location || ""].filter(Boolean).join(" · "), href: routeForEntity("event", e.id) }));
+  } else if (w.source === "agenda") {
+    // Everything due: open tasks (overdue ones first), events, and each bill
+    // at its NEXT date (A7). A task with no due date is not on it (it is
+    // Unscheduled, as on the Calendar).
+    const within = addDays(today, w.days ?? 7);
+    const items: Array<WidgetRow & { _at: string }> = [];
+    for (const t of data.tasks || []) {
+      const due = String(t?.dueDate ?? "").slice(0, 10);
+      if (!t || t.status === "done" || !DAY.test(due) || due > within || !has([t.title, t.description], needle)) continue;
+      const late = due < today;
+      items.push({ key: `task:${t.id}`, title: String(t.title || "Task"), sub: late ? `Overdue · ${shortDay(due)}` : `Task · ${due === today ? "Today" : shortDay(due)}`, alert: late, href: routeForEntity("task", t.id), _at: due });
+    }
+    for (const e of data.events || []) {
+      const day = String(e?.date ?? "").slice(0, 10);
+      if (!e || (e.type && e.type !== "event") || day < today || day > within || !has([e.title, e.category, e.location], needle)) continue;
+      items.push({ key: `event:${e.id}:${day}`, title: String(e.title || "Event"), sub: [day === today ? "Today" : shortDay(day), e.time ? String(e.time).slice(0, 5) : ""].filter(Boolean).join(" · "), href: routeForEntity("event", e.id), _at: `${day} ${e.time || ""}` });
+    }
+    for (const b of data.bills || []) {
+      if (!b || !isActiveObligation(b) || !has([b.name, b.category], needle)) continue;
+      const next = nextBillDate(b, today);
+      if (!next || next > within) continue;
+      items.push({ key: `bill:${b.id}`, title: String(b.name || "Bill"), sub: `Bill · ${next === today ? "Today" : shortDay(next)}`, right: money(Number(b.amount) || 0), href: routeForEntity("profile", b.linkedLiabilityId || b.id), _at: next });
+    }
+    rows = items.sort((a, b) => a._at.localeCompare(b._at)).map(({ _at, ...r }) => r);
+    const late = rows.filter((r) => r.alert).length;
+    headline = { label: `Next ${w.days ?? 7} days`, value: `${rows.length} ${rows.length === 1 ? "item" : "items"}${late ? ` · ${late} overdue` : ""}` };
   } else if (w.source === "journal") {
     const from = w.days ? addDays(today, -w.days) : "";
     rows = (data.journal || [])
@@ -391,7 +431,7 @@ export function buildWidgetView(w: ExecWidget, data: WidgetData, todayISO: strin
       .map((g) => {
         const target = Number(g.target), current = Number(g.current);
         const pct = Number.isFinite(target) && target !== 0 && Number.isFinite(current) ? Math.max(0, Math.min(100, Math.round((current / target) * 100))) : null;
-        return { key: `goal:${g.id}`, title: String(g.title || "Goal"), sub: g.deadline ? `By ${shortDay(g.deadline)}` : undefined, right: pct != null ? `${pct}%` : undefined, href: routeForEntity("goal", g.id) };
+        return { key: `goal:${g.id}`, title: String(g.title || "Goal"), sub: g.deadline ? `By ${shortDay(g.deadline)}` : undefined, right: pct != null ? `${pct}%` : undefined, ...(pct != null ? { bar: pct / 100 } : {}), href: routeForEntity("goal", g.id) };
       });
   } else if (w.source === "habits") {
     rows = (data.habits || [])
@@ -422,6 +462,7 @@ export function describeWidget(w: ExecWidget): string {
     case "expenses": return w.match
       ? `What you spent${about} ${w.days ? `in the last ${w.days} days` : "this month"}, with the total.`
       : `Spending by category ${w.days ? `over the last ${w.days} days` : "this month"}, with the total.`;
+    case "agenda": return `Everything due in the next ${w.days ?? 7} days${about} — open tasks (overdue first), events and bills — by date (${n}).`;
     case "journal": return `Your latest journal entries${about}${w.days ? ` from the last ${w.days} days` : ""} (${n}).`;
     case "notes": return `Your latest notes${about}${w.days ? ` from the last ${w.days} days` : ""} (${n}).`;
     case "tasks": return `Open tasks${about}, soonest first (${n}).`;
