@@ -1593,6 +1593,23 @@ and links back to the one date (`onEditOnly`). (QA, 2026-11-24: December 8
 was tapped and Edit opened a form dated December 1, with nothing for the 8th.)
 **O5. History is derived** (`shared/occurrence-history.ts`) from the marks
 and rows the series already has (Rule 5). No stored outcome table.
+**O7. A repeating task is a routine; one Done is one date** (owner,
+2026-12-01: "I literally pressed it and it's still there" — one tap completed
+Dec 1, next week's row took its place unticked, and two more taps completed
+Dec 8 and Dec 15). The Tasks page lists repeating tasks in their own Routines
+section (`RoutinesSection`, `client/src/components/tasks/RoutinesSection.tsx`),
+never among one-time tasks: the rule, the date "Done" counts for (the open
+row's scheduled date — the nearest one), when it was last done, and Done /
+Skip. A Done names the date and the next one (`routineCompletionMessage`,
+`shared/routine-completion.ts`) and the card has no button until the next
+date has loaded. The storage layer refuses to complete an occurrence a
+completion created moments ago before its date has come
+(`checkRoutineCompletion`, 409 `ROUTINE_JUST_COMPLETED`, both storages), so
+the page, a swipe, chat and MCP all hold it. Chat's `complete_task` answers a
+routine with `routine` (completedFor, nextDate, message) and the model
+confirms with that message, never its own date math.
+*Guards:* `tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
+`tests/tasks-routines.dom.test.tsx`.
 **O6. Edit happens where the schedule lives** (`editsInPlace`): an event and
 a task are edited in the sheet; a bill, a profile's birthday and a document
 date open their source. The edit form has a Save button (owner's design); it

@@ -22,6 +22,8 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { isRecurring, humanSummary, parseRecurrence, scheduledDateOf, userTags } from "@shared/recurrence";
+import { splitRoutines, isRoutine } from "@shared/routine-completion";
+import { RoutinesSection } from "@/components/tasks/RoutinesSection";
 import { isMigrationTag, isRetiredMigratedReminderTask } from "@shared/legacy-reminder-tasks";
 import { invalidateDomain } from "@/lib/cache-bus";
 import { withFullLimit } from "@/lib/list-limit";
@@ -972,8 +974,14 @@ export default function TasksPage() {
     || String(a.dueDate || "").slice(0, 10).localeCompare(String(b.dueDate || "").slice(0, 10))
     || String(a.dueTime || "").localeCompare(String(b.dueTime || ""))
     || (a.title || '').localeCompare(b.title || '')), [activeTasks, todayStr]);
-  const shownActive = useMemo(() => sortedActive.slice(0, visibleActive), [sortedActive, visibleActive]);
-  const sortedCompleted = useMemo(() => completedTasks.slice().sort((a, b) => (a.title || '').localeCompare(b.title || '')), [completedTasks]);
+  // Repeating tasks are ROUTINES, listed apart (components/tasks/RoutinesSection,
+  // shared/routine-completion): a one-time task is checked off and gone; a
+  // routine's Done counts for one date and the routine moves on. Mixed in one
+  // list, next week's row took the completed row's place and a second tap
+  // completed a week that had not come (owner, 2026-12-01).
+  const { oneTime: oneTimeActive, routines: routineActive } = useMemo(() => splitRoutines(sortedActive), [sortedActive]);
+  const shownActive = useMemo(() => oneTimeActive.slice(0, visibleActive), [oneTimeActive, visibleActive]);
+  const sortedCompleted = useMemo(() => completedTasks.filter(t => !isRoutine(t)).sort((a, b) => (a.title || '').localeCompare(b.title || '')), [completedTasks]);
   // v2 summary band: overdue / today / upcoming / done.
   // The buckets are the shared rule (shared/task-counts) so this band, the
   // Tasks popup and the Executive tab agree: "Done" here used to be every
@@ -1005,8 +1013,8 @@ export default function TasksPage() {
         if (item) item.rows.push(t); else items.push({ profile: profilesById.get(id)!, rows: [t] });
       }
     }
-    return { def, open, items, openTotal: sortedActive.filter(inKind).length, done: sortedCompleted.filter(inKind) };
-  }), [shownActive, sortedActive, sortedCompleted, profilesById]);
+    return { def, open, items, openTotal: oneTimeActive.filter(inKind).length, done: sortedCompleted.filter(inKind) };
+  }), [shownActive, oneTimeActive, sortedCompleted, profilesById]);
   // Open tasks due today through the next six days.
   const dueThisWeek = profileFilteredTasks ? countOpenDueWithin(profileFilteredTasks, todayStr, tzAddDays(todayStr, 6)) : null;
   const weekEnd = tzAddDays(todayStr, 6);
@@ -1184,6 +1192,8 @@ export default function TasksPage() {
             const { def } = sec;
             const empty = sec.openTotal === 0 && sec.done.length === 0;
             if (empty && tabFilter === "all") return null;
+            // A tab whose only tasks are routines shows them below, not "No tasks".
+            if (empty && routineActive.some(t => taskGroupOf(t, profilesById).kind === def.kind)) return null;
             if (empty) {
               return (
                 <EmptyState key={def.kind} scope="global" icon={def.icon}
@@ -1296,13 +1306,21 @@ export default function TasksPage() {
               </section>
             );
           })}
-          {sortedActive.length > visibleActive && (
+          {oneTimeActive.length > visibleActive && (
             <div className="pt-1 flex justify-center">
               <Button variant="outline" size="sm" onClick={() => setVisibleActive((n) => n + TASK_PAGE)} data-testid="button-show-more-active-tasks">
-                Show more ({sortedActive.length - visibleActive} remaining)
+                Show more ({oneTimeActive.length - visibleActive} remaining)
               </Button>
             </div>
           )}
+          <RoutinesSection
+            routines={routineActive.filter(t => tabFilter === "all" || taskGroupOf(t, profilesById).kind === tabFilter)}
+            done={completedTasks.filter(t => tabFilter === "all" || taskGroupOf(t, profilesById).kind === tabFilter)}
+            today={todayStr}
+            ownerName={(t) => linkedOf(t)?.name ?? null}
+            onEdit={setEditTask}
+            doneRow={doneRow}
+          />
         </>
       )}
 

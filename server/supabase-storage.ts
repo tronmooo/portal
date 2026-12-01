@@ -93,6 +93,7 @@ import { validateEntityIntegrity, resolveCanonicalFields } from "../shared/entit
 import { logIntegrity } from "./integrity-log";
 import { resolveProfileTypeForCreate } from "../shared/domain";
 import { nextRecurringTaskSpawn, rollForwardRecurringTask } from "../shared/recurrence";
+import { checkRoutineCompletion, RoutineJustCompletedError } from "../shared/routine-completion";
 import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/legacy-reminder-tasks";
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
 import { trackerIdentityKey } from "../shared/tracker-identity";
@@ -4180,6 +4181,13 @@ export class SupabaseStorage implements IStorage {
   async updateTask(id: string, data: Partial<Task>): Promise<Task | undefined> {
     const existing = await this.getTask(id);
     if (!existing) return undefined;
+    // One tap, one date (shared/routine-completion): completing the
+    // occurrence a completion created moments ago, before its date, is a
+    // second tap landing on next week — refused at every door.
+    if (data.status === "done" && existing.status !== "done") {
+      const check = checkRoutineCompletion(existing, getUserToday(this._timezone));
+      if (!check.ok) throw new RoutineJustCompletedError(check.message);
+    }
     // [P0.2] Optimistic concurrency: compare against the trigger-maintained
     // updated_at column (fetched only when the caller sent expectedUpdatedAt).
     const taskVersion = await this.assertNoWriteConflictFor("tasks", id, data as Record<string, any>);

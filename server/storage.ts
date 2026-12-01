@@ -81,6 +81,7 @@ import {
   MOOD_SCORES,
 } from "@shared/schema";
 import { randomUUID } from "crypto";
+import { checkRoutineCompletion, RoutineJustCompletedError } from "../shared/routine-completion";
 
 // NOTE: the `Reminder` entity was retired on 2026-08-09. Portol models
 // scheduled life with EVENTS (things that happen) and TASKS (things you do),
@@ -1627,6 +1628,10 @@ export class MemStorage implements IStorage {
   async updateTask(id: string, data: Partial<Task>) {
     const t = this.tasks.get(id);
     if (!t) return undefined;
+    if (data.status === "done" && t.status !== "done") {
+      const check = checkRoutineCompletion(t, getUserToday(DEFAULT_TIMEZONE));
+      if (!check.ok) throw new RoutineJustCompletedError(check.message);
+    }
     const updated = { ...t, ...data, updatedAt: new Date().toISOString() };
     this.tasks.set(id, updated);
     if (data.status === "done") this.logActivity("task", `Completed: ${taskOccurrenceLabel(t)}`);
