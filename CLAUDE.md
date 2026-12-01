@@ -405,9 +405,13 @@ worth asks with the user's preference and keys on it (`withTestDataParam` /
 `testDataKeyPart`, `client/src/lib/test-data-query.ts`) and reads the
 snapshot through `netWorthView`. (2026-12-01: hub tile $175,000, popup $0
 over a $175k graph.) The popup's graph is drawn as served — no pin.
+Because the switch drops money by default, a test pattern is the exact shape
+a fixture or QA run WRITES (case included; the smoke seed by its exact names,
+`SMOKE_SEED_NAMES`), never an ordinary word: "Smoke detector", "W2_2024" and
+"QA engineer salary" are a person's (`tests/test-data-patterns.test.ts`).
 *Guards:* `tests/net-worth-history.test.ts`, `tests/net-worth-history-route.test.ts`,
 `tests/net-worth-history.dom.test.tsx`, `tests/net-worth-test-data.test.ts`,
-`tests/net-worth-test-data.dom.test.tsx`.
+`tests/net-worth-test-data.dom.test.tsx`, `tests/test-data-patterns.test.ts`.
 
 ## Liability rules (a debt reads the same everywhere, and a confirmed change is a stored change)
 

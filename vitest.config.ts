@@ -581,6 +581,7 @@ export default defineConfig({
       // One test-data choice for every net-worth figure (2026-12-01).
       'tests/net-worth-test-data.test.ts',
       'tests/net-worth-test-data.dom.test.tsx',
+      'tests/test-data-patterns.test.ts',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent
       // valuationMode always means auto; manual gathers nothing anywhere.
