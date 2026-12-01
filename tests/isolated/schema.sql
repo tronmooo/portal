@@ -733,7 +733,8 @@ CREATE TABLE public.documents (
   expiration_date text,
   superseded_by uuid,
   source_confidence real DEFAULT 0,
-  auto_committed boolean DEFAULT false
+  auto_committed boolean DEFAULT false,
+  is_test boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.domain_entries (
@@ -798,7 +799,8 @@ CREATE TABLE public.events (
   source text DEFAULT 'manual'::text,
   created_at timestamp with time zone DEFAULT now(),
   updated_at timestamp with time zone DEFAULT now(),
-  deleted_at timestamp with time zone
+  deleted_at timestamp with time zone,
+  is_test boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.expenses (
@@ -817,7 +819,8 @@ CREATE TABLE public.expenses (
   deleted_at timestamp with time zone,
   source text DEFAULT 'manual'::text,
   status text DEFAULT 'active'::text,
-  payment_method text
+  payment_method text,
+  is_test boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.extraction_corrections (
@@ -991,7 +994,8 @@ CREATE TABLE public.goals (
   created_at timestamp with time zone DEFAULT now(),
   updated_at timestamp with time zone DEFAULT now(),
   linked_profiles jsonb DEFAULT '[]'::jsonb,
-  deleted_at timestamp with time zone
+  deleted_at timestamp with time zone,
+  is_test boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.habit_checkins (
@@ -1029,7 +1033,8 @@ CREATE TABLE public.habits (
   start_date text,
   end_date text,
   linked_tracker_id uuid,
-  owner_profile_id uuid GENERATED ALWAYS AS (((linked_profiles ->> 0))::uuid) STORED
+  owner_profile_id uuid GENERATED ALWAYS AS (((linked_profiles ->> 0))::uuid) STORED,
+  is_test boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.incomes (
@@ -1045,7 +1050,8 @@ CREATE TABLE public.incomes (
   tags text[] DEFAULT '{}'::text[],
   deleted_at timestamp with time zone,
   created_at timestamp with time zone DEFAULT now(),
-  updated_at timestamp with time zone DEFAULT now()
+  updated_at timestamp with time zone DEFAULT now(),
+  is_test boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.journal_entries (
@@ -1227,7 +1233,8 @@ CREATE TABLE public.profiles (
   updated_at timestamp with time zone DEFAULT now(),
   parent_profile_id uuid,
   type_key text,
-  deleted_at timestamp with time zone
+  deleted_at timestamp with time zone,
+  is_test boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.response_cache (
@@ -1260,7 +1267,22 @@ CREATE TABLE public.tasks (
   updated_at timestamp with time zone DEFAULT now(),
   deleted_at timestamp with time zone,
   source text DEFAULT 'manual'::text,
-  due_time text
+  due_time text,
+  is_test boolean DEFAULT false NOT NULL
+);
+
+CREATE TABLE public.test_accounts (
+  user_id uuid NOT NULL,
+  label text NOT NULL,
+  created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE TABLE public.test_data_quarantine (
+  table_name text NOT NULL,
+  row_id uuid NOT NULL,
+  user_id uuid,
+  label text,
+  quarantined_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 CREATE TABLE public.tracker_entries (
@@ -1294,7 +1316,8 @@ CREATE TABLE public.trackers (
   deleted_at timestamp with time zone,
   metric_definition jsonb,
   owner_profile_id uuid GENERATED ALWAYS AS (((linked_profiles ->> 0))::uuid) STORED,
-  linked_habit_id uuid
+  linked_habit_id uuid,
+  is_test boolean DEFAULT false NOT NULL
 );
 
 CREATE TABLE public.undo_log (
@@ -1379,6 +1402,8 @@ ALTER TABLE public.profiles ADD CONSTRAINT profiles_pkey PRIMARY KEY (id);
 ALTER TABLE public.response_cache ADD CONSTRAINT response_cache_pkey PRIMARY KEY (key);
 ALTER TABLE public.stripe_account_holders ADD CONSTRAINT stripe_account_holders_pkey PRIMARY KEY (id);
 ALTER TABLE public.tasks ADD CONSTRAINT tasks_pkey PRIMARY KEY (id);
+ALTER TABLE public.test_accounts ADD CONSTRAINT test_accounts_pkey PRIMARY KEY (user_id);
+ALTER TABLE public.test_data_quarantine ADD CONSTRAINT test_data_quarantine_pkey PRIMARY KEY (table_name, row_id);
 ALTER TABLE public.tracker_entries ADD CONSTRAINT tracker_entries_pkey PRIMARY KEY (id);
 ALTER TABLE public.trackers ADD CONSTRAINT trackers_pkey PRIMARY KEY (id);
 ALTER TABLE public.undo_log ADD CONSTRAINT undo_log_pkey PRIMARY KEY (id);
@@ -1764,6 +1789,8 @@ ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.response_cache ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.stripe_account_holders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.test_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.test_data_quarantine ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.tracker_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.trackers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.undo_log ENABLE ROW LEVEL SECURITY;
@@ -1919,6 +1946,8 @@ CREATE POLICY "Users can delete own tasks" ON public.tasks AS PERMISSIVE FOR DEL
 CREATE POLICY "Users can insert own tasks" ON public.tasks AS PERMISSIVE FOR INSERT TO public WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can update own tasks" ON public.tasks AS PERMISSIVE FOR UPDATE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can view own tasks" ON public.tasks AS PERMISSIVE FOR SELECT TO public USING ((( SELECT auth.uid() AS uid) = user_id));
+CREATE POLICY deny_all ON public.test_accounts AS PERMISSIVE FOR ALL TO public USING (false) WITH CHECK (false);
+CREATE POLICY deny_all ON public.test_data_quarantine AS PERMISSIVE FOR ALL TO public USING (false) WITH CHECK (false);
 CREATE POLICY "Users can delete own tracker_entries" ON public.tracker_entries AS PERMISSIVE FOR DELETE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can insert own tracker_entries" ON public.tracker_entries AS PERMISSIVE FOR INSERT TO public WITH CHECK ((( SELECT auth.uid() AS uid) = user_id));
 CREATE POLICY "Users can update own tracker_entries" ON public.tracker_entries AS PERMISSIVE FOR UPDATE TO public USING ((( SELECT auth.uid() AS uid) = user_id));
@@ -2070,6 +2099,8 @@ GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.st
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.tasks TO anon;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.tasks TO authenticated;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.tasks TO service_role;
+GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.test_accounts TO service_role;
+GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.test_data_quarantine TO service_role;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.tracker_entries TO anon;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.tracker_entries TO authenticated;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.tracker_entries TO service_role;
