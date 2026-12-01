@@ -730,6 +730,7 @@ export default defineConfig({
       'tests/task-create-failed-keeps-typing.dom.test.tsx',
       'tests/offline-save-not-claimed.dom.test.tsx',
       'tests/chat-exists-claim-other-name.test.ts',
+      'tests/chat-pet-my-dog-task-not-habit.test.ts',
       'tests/self-profile-before-first-answer.test.ts',
       'tests/same-time-different-events.test.ts',
       'tests/yearless-birthday-on-calendar.test.ts',
