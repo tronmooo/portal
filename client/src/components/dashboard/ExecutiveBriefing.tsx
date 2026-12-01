@@ -22,7 +22,8 @@
 // "Taken", managed recurring dates get "Done". Popups are the same components
 // the dashboard KPI tiles use.
 import { monthCashFlow } from "@shared/month-cash-flow";
-import { sumMonthIncomeNow, UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation-windows";
+import { UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation-windows";
+import { incomeExpectedNow } from "@shared/income-ledger";
 import { setEventOccurrence } from "@/lib/event-occurrence";
 import { isDoneToday } from "@shared/task-counts";
 import { relativeTimeShort, elapsedDays } from "@shared/relative-time";
@@ -1210,7 +1211,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // "Coming in this month", and OUT below is the month's whole outflow.
   const monthlyIncome = snap?.monthlyIncome != null
     ? monthCashFlow(snap).expectedIn
-    : sumMonthIncomeNow(incomes, null, BROWSER_TIMEZONE);
+    : incomeExpectedNow(incomes, null, BROWSER_TIMEZONE);
   const monthlySpendBase = snap?.totalMonthlySpend ?? stats?.monthlySpend;
   // Bills still owed, not the monthly-equivalent of bills already paid — that
   // counted every paid bill in both terms (see HubKpiStrip).
@@ -2233,11 +2234,15 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                     value: cfValue, hsl: cashFlow != null && cashFlow < 0 ? "0 72% 58%" : "155 65% 45%",
                     cls: cashFlow != null && cashFlow < 0 ? "text-red-500" : "text-emerald-500" },
                 ] as const).map((r) => (
-                  <div key={r.key} className="bubble-row px-2 py-1 min-w-0" title={r.sub}
-                    style={{ ["--accent-hsl" as any]: r.hsl }}>
+                  // Each figure opens the breakdown behind it on the Finance tab
+                  // (owner, 2026-12-01: "never have to guess where a number came from").
+                  <button type="button" key={r.key} className="bubble-row px-2 py-1 min-w-0 text-left" title={r.sub}
+                    style={{ ["--accent-hsl" as any]: r.hsl }}
+                    onClick={() => hashNavigate(`/finance?open=${r.key === "expenses" ? "spend" : r.key}`)}
+                    data-testid={`exec-money-open-${r.key}`}>
                     <p className="micro-label text-muted-foreground truncate">{r.label}</p>
                     <p className={`text-[13px] font-bold tabular-nums truncate ${r.cls}`}>{r.value}</p>
-                  </div>
+                  </button>
                 ))}
               </div>
               <p className="micro-label text-muted-foreground mt-1.5 mb-1">

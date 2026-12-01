@@ -46,7 +46,7 @@ export const VARIABLE_TAG = "income-variable";
 /** Every tag this module owns — the rest of an income's tags are the user's. */
 export function isIncomeTermsTag(t: unknown): boolean {
   const s = String(t ?? "");
-  return STOP_RE.test(s) || ANNUAL_RE.test(s) || HOURLY_RE.test(s) || KIND_RE.test(s) || s === VARIABLE_TAG;
+  return STOP_RE.test(s) || ANNUAL_RE.test(s) || HOURLY_RE.test(s) || KIND_RE.test(s) || s === VARIABLE_TAG || isIncomeMarkTag(s);
 }
 
 type Tagged = { tags?: ReadonlyArray<unknown> | null } | null | undefined;
@@ -191,4 +191,58 @@ export function perPaymentAmount(
   }
   if (yearly == null) return null;
   return Math.round((yearly / n) * 100 + Number.EPSILON * 100) / 100;
+}
+
+// ─── Per-payment marks, destination account, links (owner, 2026-12-01) ──────
+//   income-skip:YYYY-MM-DD      that one pay day is skipped (the source is not)
+//   income-account:<profileId>  the account the pay lands in
+//   income-link:<profileId>     an asset, employer or business it comes from
+const SKIP_RE = /^income-skip:(\d{4}-\d{2}-\d{2})$/;
+const ACCOUNT_RE = /^income-account:(.+)$/;
+const LINK_RE = /^income-link:(.+)$/;
+
+export function isIncomeMarkTag(t: unknown): boolean {
+  const s = String(t ?? "");
+  return SKIP_RE.test(s) || ACCOUNT_RE.test(s) || LINK_RE.test(s);
+}
+
+export function skippedIncomeDays(i: Tagged): Set<string> {
+  const out = new Set<string>();
+  for (const t of tagsOf(i)) { const m = SKIP_RE.exec(t); if (m) out.add(m[1]); }
+  return out;
+}
+
+export function incomeAccountId(i: Tagged): string | null {
+  for (const t of tagsOf(i)) { const m = ACCOUNT_RE.exec(t); if (m) return m[1]; }
+  return null;
+}
+
+export function incomeLinkIds(i: Tagged): string[] {
+  const out: string[] = [];
+  for (const t of tagsOf(i)) { const m = LINK_RE.exec(t); if (m && !out.includes(m[1])) out.push(m[1]); }
+  return out;
+}
+
+/** Tags with one pay day skipped (true) or un-skipped (false). */
+export function withSkippedDay(tags: ReadonlyArray<unknown> | null | undefined, day: string, skipped: boolean): string[] {
+  const keep = (tags || []).map(String).filter((t) => t !== `income-skip:${day}`);
+  if (skipped) keep.push(`income-skip:${day}`);
+  return keep;
+}
+
+/** Tags with the destination account and the links replaced (undefined: unchanged). */
+export function withIncomeLinks(
+  tags: ReadonlyArray<unknown> | null | undefined,
+  change: { accountId?: string | null; linkIds?: string[] | null },
+): string[] {
+  let keep = (tags || []).map(String);
+  if (change.accountId !== undefined) {
+    keep = keep.filter((t) => !ACCOUNT_RE.test(t));
+    if (change.accountId) keep.push(`income-account:${change.accountId}`);
+  }
+  if (change.linkIds !== undefined) {
+    keep = keep.filter((t) => !LINK_RE.test(t));
+    for (const id of Array.from(new Set(change.linkIds || []))) if (id) keep.push(`income-link:${id}`);
+  }
+  return keep;
 }

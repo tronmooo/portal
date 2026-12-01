@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buildIncomeSourceView, type IncomeSourceInput } from "@shared/income-sources";
+import { IncomePaymentRow } from "@/components/finance/IncomePayments";
 import { INCOME_KINDS, INCOME_KIND_LABELS } from "@shared/income-status";
 
 const SCHEDULES: Array<[string, string]> = [
@@ -61,7 +62,7 @@ export default function IncomeDetailPage() {
     mutationFn: async ({ path, body }: { path: string; body: any }) => (await apiRequest("POST", `/api/incomes/${id}/${path}`, body)).json(),
     onSuccess: (r: any, v) => {
       refresh();
-      const msg = v.path === "received" ? (r?.already ? "Already recorded" : "Payment recorded")
+      const msg = v.path === "received" ? (r?.already ? "Already recorded" : "Payment recorded") : v.path === "links" ? "Links saved"
         : v.path === "status" ? (v.body.status === "active" ? "Resumed" : v.body.status === "paused" ? "Paused" : "Ended") : "Saved";
       toast({ title: msg });
     },
@@ -146,8 +147,25 @@ export default function IncomeDetailPage() {
         <p className="text-[11px] text-muted-foreground">
           {view.startDay ? `Since ${formatFullDate(view.startDay)}` : "No first pay day on record"}
           {view.stopDay ? ` · ${view.status === "ended" || view.stopDay <= today ? (view.status === "paused" ? "paused" : "ended") : "stops"} ${formatFullDate(view.stopDay)}` : ""}
-          {" · "}This year: {formatMoney(view.yearToDate.received)} received{view.yearToDate.assumed ? `, ${formatMoney(view.yearToDate.assumed)} assumed` : ""}
         </p>
+        {/* Received — money that arrived, in the month it arrived (shared/income-ledger). */}
+        <div className="grid grid-cols-3 gap-2" data-testid="income-received-totals">
+          <Figure label="Received this month" value={formatMoney(view.received.month)} testId="income-received-month" />
+          <Figure label="This year" value={formatMoney(view.received.year)} hint={view.yearToDate.assumed ? `${formatMoney(view.yearToDate.assumed)} overdue, not confirmed` : null} />
+          <Figure label="All time" value={formatMoney(view.received.allTime)} />
+        </div>
+      </div>
+
+      {/* Where it lands and what it comes from */}
+      <IncomeLinksCard income={income} accountId={view.accountId} linkIds={view.linkIds} profiles={listOf(profilesQ.data)}
+        saving={op.isPending} onSave={(body) => op.mutate({ path: "links", body })} />
+
+      {/* Upcoming payments */}
+      <div className="bubble p-4 space-y-2">
+        <h2 className="text-sm font-semibold">Upcoming payments</h2>
+        {view.upcoming.length === 0
+          ? <p className="text-xs text-muted-foreground">{view.status === "active" ? "No pay day scheduled ahead." : "None — this source is " + view.status + "."}</p>
+          : <ul className="divide-y divide-border/30" data-testid="income-upcoming">{view.upcoming.map((r) => <IncomePaymentRow key={r.key} row={r} />)}</ul>}
       </div>
 
       {/* Record a payment */}
@@ -202,34 +220,15 @@ export default function IncomeDetailPage() {
         )}
       </div>
 
-      {/* History */}
+      {/* Payments */}
       <div className="bubble p-4 space-y-2">
-        <h2 className="text-sm font-semibold">Payment history</h2>
-        {view.history.length === 0 && view.extraPayments.length === 0 ? (
+        <h2 className="text-sm font-semibold">Payments</h2>
+        <p className="text-[11px] text-muted-foreground">Each payment can be confirmed, corrected, skipped or reopened on its own; the schedule above does not change.</p>
+        {view.history.length === 0 ? (
           <p className="text-xs text-muted-foreground">No pay days yet.</p>
         ) : (
           <ul className="divide-y divide-border/30" data-testid="income-history">
-            {view.extraPayments.map((p) => (
-              <li key={`x-${p.id}-${p.day}`} className="flex items-center justify-between py-1.5 text-xs">
-                <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />{formatFullDate(p.day)} · extra payment</span>
-                <span className="tabular-nums font-semibold">{formatMoney(p.amount)}</span>
-              </li>
-            ))}
-            {view.history.map((d) => (
-              <li key={d.day} className="flex items-center justify-between py-1.5 text-xs" data-testid={`income-payday-${d.day}`}>
-                <span className="flex items-center gap-1.5">
-                  {d.state === "received" ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" /> : <CircleDashed className="h-3.5 w-3.5 text-muted-foreground" />}
-                  {formatFullDate(d.day)} · {d.state === "received" ? "Received" : "Assumed (not confirmed)"}
-                </span>
-                <span className="flex items-center gap-2">
-                  <span className="tabular-nums font-semibold">{formatMoney(d.actual ?? d.expected)}</span>
-                  {d.state === "assumed" && (
-                    <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={op.isPending}
-                      onClick={() => op.mutate({ path: "received", body: { day: d.day } })}>Confirm</Button>
-                  )}
-                </span>
-              </li>
-            ))}
+            {view.history.map((r) => <IncomePaymentRow key={r.key} row={r} />)}
           </ul>
         )}
       </div>
@@ -279,6 +278,57 @@ function Figure({ label, value, hint, testId }: { label: string; value: string; 
       <p className="micro-label text-muted-foreground truncate">{label}</p>
       <p className="text-sm font-bold tabular-nums truncate">{value}</p>
       {hint && <p className="text-[11px] text-muted-foreground truncate">{hint}</p>}
+    </div>
+  );
+}
+
+/** The destination account and the assets / employers / businesses the income comes from. */
+function IncomeLinksCard({ income, accountId, linkIds, profiles, saving, onSave }: {
+  income: IncomeSourceInput; accountId: string | null; linkIds: string[]; profiles: any[];
+  saving: boolean; onSave: (body: { accountId?: string | null; linkIds?: string[] }) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [acct, setAcct] = useState<string>(accountId ?? "");
+  const [links, setLinks] = useState<string[]>(linkIds);
+  const accounts = profiles.filter((p: any) => p.type === "account");
+  const linkable = profiles.filter((p: any) => p.type !== "account" && p.type !== "self" && p.id !== (income as any).id);
+  const name = (id: string) => profiles.find((p: any) => p.id === id)?.name || "A removed record";
+  return (
+    <div className="bubble p-4 space-y-2" data-testid="income-links">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Paid into · comes from</h2>
+        {!editing && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setAcct(accountId ?? ""); setLinks(linkIds); setEditing(true); }} data-testid="income-links-edit">Edit</Button>}
+      </div>
+      {!editing ? (
+        <div className="text-xs space-y-1">
+          <p><span className="text-muted-foreground">Paid into: </span>{accountId ? name(accountId) : <span className="text-muted-foreground">+ Add an account</span>}</p>
+          <p><span className="text-muted-foreground">Comes from: </span>{linkIds.length ? linkIds.map(name).join(", ") : <span className="text-muted-foreground">+ Link an asset, employer or business</span>}</p>
+        </div>
+      ) : (
+        <div className="space-y-2 text-xs">
+          <div className="space-y-1"><Label className="text-[11px]">Paid into</Label>
+            <select className="h-8 w-full rounded-md border bg-background px-2 text-sm" value={acct} onChange={(e) => setAcct(e.target.value)} data-testid="income-links-account">
+              <option value="">No account</option>
+              {accounts.map((a: any) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+            {accounts.length === 0 && <p className="text-[11px] text-muted-foreground">No accounts yet — add one under Finance or Assets.</p>}
+          </div>
+          <div className="space-y-1"><Label className="text-[11px]">Comes from</Label>
+            <div className="max-h-40 overflow-y-auto rounded-md border p-2 space-y-1">
+              {linkable.length === 0 ? <p className="text-muted-foreground">Nothing to link yet.</p> : linkable.map((p: any) => (
+                <label key={p.id} className="flex items-center gap-2">
+                  <input type="checkbox" checked={links.includes(p.id)} onChange={(e) => setLinks(e.target.checked ? [...links, p.id] : links.filter((x) => x !== p.id))} />
+                  <span>{p.name}</span><span className="text-muted-foreground">· {String(p.type)}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Button size="sm" className="h-7 text-xs" disabled={saving} onClick={() => { onSave({ accountId: acct || null, linkIds: links }); setEditing(false); }} data-testid="income-links-save">Save</Button>
+            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEditing(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

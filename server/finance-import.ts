@@ -333,6 +333,14 @@ export interface ImportHooks {
    */
   reconcile?: (txn: { id: string; amount: number; date: string; description: string }) =>
     Promise<{ matched: boolean; paymentId?: string; liabilityName?: string }>;
+  /**
+   * Asked before an imported DEPOSIT becomes a new one-time income: is it a
+   * pay day of an income source already on the books? A match confirms THAT
+   * payment (server/income-sources matchIncomeDeposit) and no income is
+   * written — the same money is never income twice.
+   */
+  reconcileIncome?: (txn: { id: string; amount: number; date: string; description: string }) =>
+    Promise<{ matched: boolean; sourceName?: string; day?: string }>;
 }
 
 export async function applyImport(
@@ -363,6 +371,13 @@ export async function applyImport(
     if (actionByUid.get(t.unique_id) !== "create") continue;
     await attempt("transactions", t.unique_id, `${t.merchant} ${fmtMoney(t.amount)}`, async () => {
       if (t.type === "income") {
+        const paid = hooks.reconcileIncome
+          ? await hooks.reconcileIncome({ id: t.unique_id, amount: t.amount, date: t.date.slice(0, 10), description: t.merchant }).catch(() => null)
+          : null;
+        if (paid?.matched) {
+          reconciled.push({ uniqueId: t.unique_id, label: `${t.merchant} ${fmtMoney(t.amount)}`, liabilityName: paid.sourceName });
+          return;
+        }
         const row = await store.createIncome({
           description: t.merchant, amount: t.amount, category: normalizeCategory(t.category), frequency: "once",
           date: t.date.slice(0, 10), linkedProfiles: [profileId], tags: tag(t.confidence, t.unique_id),

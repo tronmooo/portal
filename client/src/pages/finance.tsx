@@ -21,7 +21,8 @@ import { resolveAssetValue } from "@shared/asset-value";
 import { incomeStatus, annualSalaryOf } from "@shared/income-status";
 import { monthCashFlow } from "@shared/month-cash-flow";
 import { incomeScheduleLabel, nextIncomePayDay } from "@shared/income-sources";
-import { toMonthlyAmount, sumMonthIncomeToDateNow, canonicalIncomeFrequency, latePaychecks, reconcileExpectedPaychecks, paycheckStatus } from "@shared/obligation-windows";
+import { toMonthlyAmount, canonicalIncomeFrequency, latePaychecks, reconcileExpectedPaychecks, paycheckStatus } from "@shared/obligation-windows";
+import { incomeExpectedNow } from "@shared/income-ledger";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { dateInputState, isCommittableDay, UNFINISHED_DATE_MESSAGE } from "@/lib/date-input";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -410,9 +411,29 @@ export default function FinancePage() {
   // Command-center drill-down popups (the SAME dashboard popups — reused).
   // Every Money KPI card now opens its OWN bespoke popup (2026-07 redesign) —
   // previously spend/income/bills/savings all funneled into "cashflow".
+  // `?open=income|cashflow|savings|…` opens that breakdown on arrival — the
+  // Executive Money card's figures go to the payments behind them (owner,
+  // 2026-12-01: "I should never have to guess where a financial number came
+  // from"). Opening writes nothing (Rule 3); the parameter is removed.
   const [financePopup, setFinancePopup] = useState<
     "networth" | "cashflow" | "budget" | "spend" | "income" | "bills" | "savings" | "overview" | null
-  >(null);
+  >(() => {
+    try {
+      const hash = window.location.hash || "";
+      const q = hash.includes("?") ? new URLSearchParams(hash.split("?")[1]) : null;
+      const want = q?.get("open");
+      return want && ["networth", "cashflow", "budget", "spend", "income", "bills", "savings", "overview"].includes(want) ? want as any : null;
+    } catch { return null; }
+  });
+  useEffect(() => {
+    const hash = window.location.hash || "";
+    if (!/[?&]open=/.test(hash)) return;
+    const [path, query] = hash.split("?");
+    const q = new URLSearchParams(query || "");
+    q.delete("open");
+    const rest = q.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${path}${rest ? `?${rest}` : ""}`);
+  }, []);
 
   // ── Cashflow entry state ─────────────────────────────────────────────────
   const [addCashflowOpen, setAddCashflowOpen] = useState(false);
@@ -1373,7 +1394,7 @@ export default function FinancePage() {
         // aside, never as the headline.
         const monthlyIncome = snap.monthlyIncome != null
           ? Number(snap.monthlyIncome) || 0
-          : sumMonthIncomeToDateNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
+          : incomeExpectedNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
         const projectedIncome = snap.projectedIncome != null ? Number(snap.projectedIncome) || 0 : null;
         // The one-off part of this month's income, so the card can say what
         // the figure is made of (the snapshot's recurringIncome includes it).
@@ -1488,7 +1509,7 @@ export default function FinancePage() {
         const snap = enhanced?.financeSnapshot || {};
         const monthlyIncome = snap.monthlyIncome != null
           ? Number(snap.monthlyIncome) || 0
-          : sumMonthIncomeToDateNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
+          : incomeExpectedNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
         const spendMtd = Number(snap.totalMonthlySpend || 0);
         // The popups plot the same OUT the cards do — bills still owed, not the
         // monthly-equivalent of bills already paid (see the Money overview).
@@ -1511,6 +1532,7 @@ export default function FinancePage() {
             <CashFlowWaterfallPopup open={financePopup === "cashflow"} onOpenChange={closer}
               monthLabel={monthLabel} cashIn={monthlyIncome} spendMtd={spendMtd} recurringOut={recurringOut}
               expectedIn={cfP.expectedIn}
+              ledger={Array.isArray((snap as any).incomeLedger) ? (snap as any).incomeLedger : null}
               debtPrincipalPaid={Number((snap as any).debtPrincipalPaidThisMonth) || 0}
               incomes={incomes || []} spendByCategory={spendByCat} />
             <SpendPopup open={financePopup === "spend"} onOpenChange={closer}
@@ -1519,6 +1541,8 @@ export default function FinancePage() {
               spendByCategory={spendByCat} monthExpenses={monthExpenses} />
             <IncomePopup open={financePopup === "income"} onOpenChange={closer}
               incomes={incomes || []} paychecks={paychecks || []} monthlyIncome={cfP.expectedIn} receivedIncome={cfP.receivedIn} ym={ymNow}
+              ledger={Array.isArray((snap as any).incomeLedger) ? (snap as any).incomeLedger : null}
+              onOpenSource={(sid) => { setFinancePopup(null); navigate(`/finance/income/${sid}`); }}
               onEditIncome={(inc) => { setFinancePopup(null); setEditingIncome(inc); }}
               onDeleteIncome={(inc) => { setFinancePopup(null); setIncomeToDelete(inc); }}
               onDeletePaycheck={(pc) => { setFinancePopup(null); setPaycheckToDelete(pc); }} />

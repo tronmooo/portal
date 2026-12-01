@@ -8,7 +8,8 @@
 // the income that existed in that month (shared/obligation-windows), not
 // today's income painted across all six.
 import { localDayOf } from "@shared/timezone";
-import { sumMonthIncome, sumMonthIncomeToDate, type ReceivedPaycheckInput } from "@shared/obligation-windows";
+import { type ReceivedPaycheckInput } from "@shared/obligation-windows";
+import { monthIncome } from "@shared/income-ledger";
 
 export interface CashTrendPoint { month: string; inflow: number; outflow: number; net: number }
 
@@ -35,7 +36,7 @@ export interface CashTrendOptions {
 
 export function buildCashTrend(
   expenses: ReadonlyArray<any> | null | undefined,
-  incomes: ReadonlyArray<{ amount?: number | string | null; frequency?: string | null; date?: string | null }> | null | undefined,
+  incomes: ReadonlyArray<{ id?: string; amount?: number | string | null; frequency?: string | null; date?: string | null; tags?: ReadonlyArray<unknown> | null }> | null | undefined,
   todayISO: string,
   timeZone: string,
   options: CashTrendOptions | number = {},
@@ -59,9 +60,10 @@ export function buildCashTrend(
     // The current month's bar is income received TO DATE, the same figure the
     // INCOME · MTD card shows (QA 2026-09-18 BUG-05); earlier months are
     // complete, so their projection and their actuals are the same thing.
-    const inflow = Math.round(key === thisMonthKey
-      ? sumMonthIncomeToDate(incomes, opts.paychecks, key, todayISO)
-      : sumMonthIncome(incomes, opts.paychecks, key));
+    // Each month's EXPECTED income from the payments ledger
+    // (shared/income-ledger), the figure the cards above it show: confirmed
+    // amounts where a payment was confirmed, the schedule where not.
+    const inflow = Math.round(monthIncome(incomes as any, opts.paychecks as any, key, todayISO).totals.expected);
     const pending = key === thisMonthKey ? Number(opts.pendingOutflowThisMonth) || 0 : 0;
     const outflow = Math.round((outByMonth[key] || 0) + pending);
     out.push({ month: label, inflow, outflow, net: inflow - outflow });

@@ -4,7 +4,8 @@ import { DETAIL_DEFS_PREF, RECORD_DETAILS_PREFIX, parseDefinitions, parseRecordD
 import { dedupeActivityRows } from "@shared/activity-description";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getUserToday, addDays as tzAddDays, toLocalDateStr, parseLocalDate, localDayOf, DEFAULT_TIMEZONE } from "@shared/timezone";
-import { toMonthlyAmount, monthlyObligationsTotal, sumBillsDueThroughMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "@shared/obligation-windows";
+import { toMonthlyAmount, monthlyObligationsTotal, sumBillsDueThroughMonth } from "@shared/obligation-windows";
+import { monthIncome } from "@shared/income-ledger";
 import { searchCorpus } from "@shared/search-match";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
@@ -2797,8 +2798,9 @@ export class MemStorage implements IStorage {
     const incomesForMonth = Array.from(this.incomes.values()).filter(i => matchesFilter((i as any).linkedProfiles));
     // QA 2026-09-18 BUG-05 / F-13: received to date, not the month's
     // projection — the same rule production's getDashboardEnhanced applies.
-    const recurringIncome = sumMonthIncomeToDate(incomesForMonth as any[], null, userYearMonth, today);
-    const projectedIncome = sumMonthlyIncomeForMonth(incomesForMonth as any[], userYearMonth);
+    const incomeMonth = monthIncome(incomesForMonth as any[], await this.getPaychecks(), userYearMonth, today);
+    const recurringIncome = incomeMonth.totals.received;
+    const projectedIncome = incomeMonth.totals.expected;
     const receivedPaycheckIncome = 0; // the in-memory storage keeps no paycheck table
 
     // Exact 52/12 and 26/12 multipliers (shared/obligation-windows.ts), the

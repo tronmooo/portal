@@ -143,7 +143,8 @@ import { formatLoggedValues } from "../shared/tracker-units";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
-import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, monthlyObligationsTotal, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
+import { monthIncome } from "../shared/income-ledger";
+import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, monthlyObligationsTotal, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth } from "../shared/obligation-windows";
 import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "../shared/bills-timeline";
 import { isAutoPayOn, autoPayRemindersOn, withAutoPaySince } from "../shared/autopay";
 
@@ -4774,6 +4775,8 @@ export class SupabaseStorage implements IStorage {
       // Documents, in the same fan-out rather than a serial round-trip after it.
       this.getDocuments(),
     ]);
+    // Which income pay days arrived or were skipped (shared/income-ledger).
+    const calPaychecks = await this.getPaychecks().catch(() => [] as any[]);
     // Profile filtering (calendar isolation):
     // When a profile filter is active, an item shows if it is linked to one of
     // the selected profiles. Orphan items (linkedProfiles = []) fall through to
@@ -4867,6 +4870,7 @@ export class SupabaseStorage implements IStorage {
     );
     for (const ser of seriesFromIncomes(
       (allIncomes as any[]).filter(i => matchesProfile(i?.linkedProfiles)),
+      calPaychecks,
     )) {
       for (const occ of generateSeriesOccurrences(ser, {
         todayISO: rdTodayISO0,
@@ -8643,9 +8647,17 @@ export class SupabaseStorage implements IStorage {
     // stream occurrence a received paycheck already covers counted once);
     // `projectedIncome` keeps the full-month expectation for surfaces that
     // want to say "expected this month".
-    const monthlyIncome = sumMonthIncomeToDate(allIncomesEnh as any[], allPaychecksEnh as any[], userYearMonth, today);
+    // THE month's income is its payments ledger (shared/income-ledger): every
+    // pay day of every source with its status. RECEIVED is confirmed money
+    // (in the month it arrived); EXPECTED is what the month should bring —
+    // confirmed amounts where a payment was confirmed, the schedule where
+    // not, nothing for a skipped one. A confirmed paycheck is matched to the
+    // pay day it covers, so it is never counted beside it (it used to be
+    // added on top of the streams' monthly equivalent).
+    const incomeMonth = monthIncome(allIncomesEnh as any[], allPaychecksEnh as any[], userYearMonth, today);
+    const monthlyIncome = incomeMonth.totals.received;
     const recurringIncome = Math.max(0, monthlyIncome - receivedPaycheckIncome);
-    const projectedIncome = sumMonthlyIncomeForMonth(allIncomesEnh as any[], userYearMonth) + receivedPaycheckIncome;
+    const projectedIncome = incomeMonth.totals.expected;
 
     // Calendar days in the user's zone: `new Date("YYYY-MM-DD") < now` listed a
     // task due TODAY as overdue on the dashboard widget for the whole day.
@@ -8748,6 +8760,9 @@ export class SupabaseStorage implements IStorage {
         monthlyIncome,
         recurringIncome,
         receivedPaycheckIncome,
+        // The payments behind the income figures, so every total can list them.
+        incomeLedger: incomeMonth.rows,
+        incomeTotals: incomeMonth.totals,
         // This month's change in net worth, rebuilt from the records
         // (shared/net-worth-history change(): delta, pct or "Insufficient
         // history", and what moved it). Every surface reads this one figure.

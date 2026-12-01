@@ -511,9 +511,9 @@ an `incomes` row; its pay terms and lifecycle are tags read only through
 on a screen. **IS2.** `amount` is ONE payment; a yearly salary or an hourly
 rate is cut into it from the schedule (`perPaymentAmount`) and the statement
 is kept. **IS3.** A source's page (`#/finance/income/:id`) is
-`buildIncomeSourceView` (`shared/income-sources.ts`): past pay days are
-Received (a confirmed paycheck whose `source` is the source's name) or
-Assumed (A2's rule applied to income). **IS4.** Pause / end / terms /
+`buildIncomeSourceView` (`shared/income-sources.ts`) over the payments
+ledger (IS6): each pay day's status, upcoming payments, received this month /
+this year / all time, the destination account and the linked records. **IS4.** Pause / end / terms /
 received are `POST /api/incomes/:id/status|terms|received`
 (`server/income-sources.ts`), applied to the stored row; chat's `log_income`,
 `update_income` and `confirm_paycheck_received` call the same functions. A
@@ -531,7 +531,53 @@ plus bills still due, the savings rate is net ÷ IN. What has arrived so far is
 its own labelled figure ("$0 received · $9,750 still expected"), never the
 headline. Never subtract a projected OUT from a received-only IN on a screen.
 *Guard:* `tests/month-cash-flow.dom.test.tsx`.
-*Not built (2026-12-01):* income linked to assets; an "irregular" schedule (a variable source is an
+**IS6. One payments ledger** (owner, 2026-12-01: "automatically generate
+expected payments … Confirmed payments must be included in actual cash flow
+based on when they were received … the same centralized financial logic").
+`incomeLedgerForMonth` / `monthIncome` (`shared/income-ledger.ts`) is every
+pay day of every source with ONE status — expected (ahead), received, partial
+(confirmed under what was due; never for a variable source), overdue (passed,
+not confirmed), skipped (`income-skip:<day>`). A one-time income is received on
+its date; an unmatched confirmed paycheck is its own row; a payment that
+arrived in another month is expected in its pay day's month and received
+(`lateFor`) in the month it arrived. EXPECTED = confirmed amounts + what is
+due − skipped; RECEIVED = confirmed money in the month it arrived. The finance
+snapshot (`monthlyIncome` = received, `projectedIncome` = expected,
+`incomeLedger`, `incomeTotals`), the Cash Flow Trend, chat's summary, the
+Calendar (`seriesFromIncomes` marks confirmed and skipped days, stops at an
+end) and every income figure read it. *Guard:* `tests/income-one-source.test.ts`
+fails on the old month-income helpers anywhere else.
+**IS7. A payment is acted on alone.** `POST /api/incomes/:id/payments/:day`
+(`setIncomePayment`): received (confirm, record, or EDIT the amount / the day
+it arrived — never a second payment for the day), skip, unskip, reopen (two
+taps). Chat: `set_income_payment`; "I received my paycheck" confirms the pay
+day still due (`payDayToConfirm`), received today, and the same report twice
+is answered, not booked.
+**IS8. Never income twice.** A confirmed paycheck is matched to the pay day it
+covers (`notes: income:<id>` or the source's name + the day, else same day and
+amount), so it replaces that day's expectation. A bank deposit in a statement
+import is asked first (`matchIncomeDeposit`, the `reconcileIncome` import hook):
+one active source named in the description, a pay day within 5 days, an
+amount within 15% (any for a variable source) → that pay day is confirmed at
+the bank's amount and no income is written; the same import uid again adds
+nothing.
+**IS9. A total lists its payments.** The Income breakdown and the Cash Flow
+popup list the snapshot's `incomeLedger` rows (`IncomePaymentRow`,
+`components/finance/IncomePayments.tsx`); the Executive Money figures open
+`/finance?open=income|spend|cashflow`.
+**IS10. An asset's income.** A source is linked to assets, employers or
+businesses by `income-link:<profileId>` and to its account by
+`income-account:<id>` (`POST /api/incomes/:id/links`, `setIncomeLinks`; chat:
+`linkTo` / `paidInto` on `log_income` / `update_income`, names resolved to
+records on file, never created — Rule 13). The asset's Financials tab
+(`AssetIncomeSection`) shows the linked sources, expected a month, received
+this year, the asset's expenses this year and the net; link an existing
+source or create one there. Linked income is still ONE income in every total.
+*Guards:* `tests/income-ledger.test.ts`, `tests/income-payments.dom.test.tsx`.
+*Not built (2026-12-01):* splitting one source across several assets by
+share; ROI, total cost of ownership and projected profitability on the
+asset page; undoing a statement import does not un-confirm a pay day it
+matched; an "irregular" schedule (a variable source is an
 estimate on a fixed schedule).
 
 ## Liability rules (a debt reads the same everywhere, and a confirmed change is a stored change)

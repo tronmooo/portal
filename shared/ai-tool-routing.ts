@@ -64,7 +64,7 @@ export const TOOL_INTENT_ENTITY: Record<string, IntentEntity> = {
   create_expense: "expense", update_expense: "expense", delete_expense: "expense",
   refund_expense: "expense",
   log_income: "income", update_income: "income", delete_income: "income",
-  log_expected_paycheck: "income", confirm_paycheck_received: "income",
+  log_expected_paycheck: "income", confirm_paycheck_received: "income", set_income_payment: "income",
   delete_paycheck: "income",
 
   create_obligation: "obligation", update_obligation: "obligation",

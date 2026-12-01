@@ -60,7 +60,7 @@ import { registerMcpRoutes } from "./mcp-routes";
 import { MCP_CONNECTIONS_PREF } from "@shared/mcp-connections";
 import { forgetVersions, keepVersionBeforeWrite, readRecordText } from "./content-versions";
 import { writeFromStoredRow } from "./stored-row-write";
-import { setIncomeStatus, setIncomeTerms, recordIncomeReceived } from "./income-sources";
+import { setIncomeStatus, setIncomeTerms, recordIncomeReceived, setIncomePayment, setIncomeLinks, matchIncomeDeposit } from "./income-sources";
 import { paymentExpensesOf, withDeletedSourceTag } from "@shared/deleted-source";
 
 // 60 writes a minute per user. A test stack that is NOT production may raise
@@ -7793,6 +7793,7 @@ Rules:
       const plan = await planImport(storage, validation.data, profileId, clock);
       const result = await applyImport(storage, validation.data, profileId, plan, clock, {
         reconcile: (txn) => reconcileBankTransaction(storage, txn, tz, log),
+        reconcileIncome: (txn) => matchIncomeDeposit(storage as any, txn, getUserToday(tz)),
       });
       // `failed` names the records the commit could not write (the batch is
       // still recorded and undoable for everything that landed).
@@ -12053,10 +12054,30 @@ No emojis. No prose outside the JSON.`,
     res.json(r.row);
   }));
 
+  // One payment of a source — received / skip / unskip / reopen — never the
+  // source's schedule (server/income-sources setIncomePayment).
+  app.post("/api/incomes/:id/payments/:day", asyncHandler(async (req, res) => {
+    const uid = (req as AuthenticatedRequest).userId || req.ip || "anon";
+    const r = await setIncomePayment(storage as any, req.params.id, req.params.day, req.body || {}, getUserToday(getTimezone(req)));
+    if (!r.ok) return res.status(r.status).json({ error: r.error });
+    bustIncomeCaches(uid);
+    { const k = cacheUserKey(req as AuthenticatedRequest); bustCache(`paychecks:${k}`); bustCache(`stats:${k}`); bustCache(`cashflow:${k}`); }
+    res.json(r.row);
+  }));
+
+  // Where the pay lands, and the assets / employers / businesses it comes from.
+  app.post("/api/incomes/:id/links", asyncHandler(async (req, res) => {
+    const uid = (req as AuthenticatedRequest).userId || req.ip || "anon";
+    const r = await setIncomeLinks(storage as any, req.params.id, req.body || {});
+    if (!r.ok) return res.status(r.status).json({ error: r.error });
+    bustIncomeCaches(uid);
+    res.json(r.row);
+  }));
+
   // A payment from this source arrived: a confirmed paycheck under its name.
   app.post("/api/incomes/:id/received", asyncHandler(async (req, res) => {
     const uid = (req as AuthenticatedRequest).userId || req.ip || "anon";
-    const r = await recordIncomeReceived(storage as any, req.params.id, { day: req.body?.day, amount: req.body?.amount }, getUserToday(getTimezone(req)));
+    const r = await recordIncomeReceived(storage as any, req.params.id, { day: req.body?.day, amount: req.body?.amount, receivedDay: req.body?.receivedDay }, getUserToday(getTimezone(req)));
     if (!r.ok) return res.status(r.status).json({ error: r.error });
     bustIncomeCaches(uid);
     { const k = cacheUserKey(req as AuthenticatedRequest); bustCache(`paychecks:${k}`); bustCache(`stats:${k}`); bustCache(`cashflow:${k}`); }
