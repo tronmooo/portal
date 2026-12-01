@@ -9046,18 +9046,42 @@ Rules:
       },
     });
   }));
-  app.delete("/api/habits/:id/checkin/:checkinId", asyncHandler(async (req, res) => {
-    // The inverse pipeline: removes the check-in AND its mirrored tracker
-    // entry. The raw deleteHabitCheckin left the mirror behind, so the tracker
-    // chart (and medication adherence) kept counting the un-taken dose.
+  // The inverse pipeline: removes ONE check-in AND its mirrored tracker entry.
+  // The raw deleteHabitCheckin left the mirror behind, so the tracker chart
+  // (and medication adherence) kept counting the un-taken dose. Both doors
+  // clear the trackers cache as the check-in does: a removed mirror entry was
+  // still served from it (owner, 2026-12-01: check both of a twice-daily
+  // habit, uncheck them, and the screens disagreed).
+  const sendUncheck = async (req: Request, res: import("express").Response, opts: { checkinId?: string; date?: string }) => {
     const result = await uncompleteHabitOccurrence(storage, {
-      habitId: req.params.id, checkinId: req.params.checkinId,
+      habitId: String(req.params.id), checkinId: opts.checkinId, date: opts.date,
       source: "habit_ui", timezone: getTimezone(req),
     }, log);
     if (!result.ok) return res.status(404).json({ error: result.reason === "not_found" ? "Habit not found" : "Checkin not found" });
     const uid_h2 = cacheUserKey(req as AuthenticatedRequest);
     bustCache(`habits:${uid_h2}`); bustCache(`stats:${uid_h2}`); bustCache(`notifications:${uid_h2}`);
-    res.json({ success: true, removedCheckinId: result.removedCheckinId, removedTrackerEntryIds: result.removedTrackerEntryIds, progress: result.progress });
+    bustCache(`trackers:${uid_h2}`);
+    return res.json({
+      ...(result.habit || {}),
+      success: true,
+      removedCheckinId: result.removedCheckinId,
+      removedTrackerEntryIds: result.removedTrackerEntryIds,
+      progress: result.progress,
+    });
+  };
+  app.delete("/api/habits/:id/checkin/:checkinId", asyncHandler(async (req, res) => {
+    await sendUncheck(req, res, { checkinId: String(req.params.checkinId) });
+  }));
+  // Un-check one occurrence of a day without naming it: the day's LATEST
+  // check-in goes. A tap on a check-in the screen has not had confirmed yet
+  // has no id to name; its taps run in order, so it is the latest by then
+  // (shared/habit-toggle.ts, client/src/hooks/useHabitCheckin.ts).
+  app.post("/api/habits/:id/uncheck", asyncHandler(async (req, res) => {
+    const { date, checkinId } = req.body || {};
+    if (date !== undefined && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date))) {
+      return res.status(400).json({ error: "date must be YYYY-MM-DD" });
+    }
+    await sendUncheck(req, res, { date, checkinId: typeof checkinId === "string" && checkinId ? checkinId : undefined });
   }));
   app.patch("/api/habits/:id", asyncHandler(async (req, res) => {
     try {

@@ -1,3 +1,4 @@
+import { checkInHabit, uncheckHabit } from "@/lib/habit-checkin-queue";
 import { formatApiError } from "@/lib/formatError";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -77,105 +78,31 @@ function HabitCard({ habit, rangeDays, rangeLabel }: { habit: Habit; rangeDays: 
     .filter(c => c.date === today)
     .sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''));
 
-  const checkinMutation = useMutation<any, Error, void>({
-    // Parse the reply: onSuccess reconciles from `serverHabit.id` and reads
-    // `completion.notScheduled`, neither of which exists on a raw Response —
-    // the reconcile below had silently never run.
-    mutationFn: () => apiRequest("POST", `/api/habits/${habit.id}/checkin`, { date: today }).then((r) => r.json()),
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: ["/api/habits"] });
-      const prev = queryClient.getQueriesData<any[]>({ queryKey: ["/api/habits"] });
-      // BUG-HAB-001: Only bump the displayed streak when this checkin
-      // actually crosses into completion for today. Previously we always
-      // added +1 optimistically, then server replied with the unchanged
-      // value and the streak "reverted" on the next render.
-      const willCompleteToday = todayCheckins + 1 >= targetPerDay;
-      const wasCompleteAlready = todayCheckins >= targetPerDay;
-      const streakBump = willCompleteToday && !wasCompleteAlready ? 1 : 0;
-      queryClient.setQueriesData<any[]>({ queryKey: ["/api/habits"] }, (old) =>
-        (old || []).map((h: any) => h.id === habit.id
-          ? { ...h, checkins: [...(h.checkins || []), { date: today, id: 'temp-' + Date.now() }], currentStreak: (h.currentStreak || 0) + streakBump }
-          : h
-        )
-      );
-      // Rule 16: the ring/count flip optimistically, but the confirmation is
-      // a claim that the check-in is committed — it fires in onSuccess. The
-      // message is computed HERE (from the pre-tap count) and carried in the
-      // context so a re-render between tap and reply cannot skew it.
-      const newCount = todayCheckins + 1;
-      return { prev, newCount };
-    },
-    onSuccess: (serverHabit: any, _v: unknown, ctx: any) => {
-      const newCount = Number(ctx?.newCount ?? todayCheckins + 1);
-      if (serverHabit?.completion?.notScheduled) {
-        // The tap landed on a day this habit isn't scheduled for (a weekly
-        // habit is due on Mondays unless days are set): it is recorded, but
-        // "complete!" would overstate it — say what really happened.
+  // Check-ins and un-checks go through ONE path for every screen
+  // (client/src/lib/habit-checkin-queue.ts): one occurrence per tap, taps in
+  // order, and everything the habit feeds read again once the last is answered.
+  // The confirmation is a claim that the write is committed (Rule 16): it is
+  // said from the server's answer, never from the tap.
+  const checkIn = () => {
+    checkInHabit(queryClient, habit.id, today).then(({ response }) => {
+      const c = response?.completion;
+      const p = c?.progress;
+      if (c?.notScheduled) {
         toast({ title: `${habit.name} — recorded`, description: "Not one of its scheduled days, so it doesn't count toward the streak." });
-      } else if (newCount >= targetPerDay) {
-        toast({ title: `✨ ${habit.name} complete!`, description: targetPerDay > 1 ? `All ${targetPerDay} done for today.` : "Keep the streak going!" });
-      } else {
-        toast({ title: `${habit.name} — ${newCount} / ${targetPerDay}`, description: `${targetPerDay - newCount} more to go today` });
+      } else if (c?.alreadyComplete) {
+        toast({ title: "Already done today", description: `${habit.name} — ${p?.label ?? "complete"}` });
+      } else if (p && p.isComplete) {
+        toast({ title: `✨ ${habit.name} complete!`, description: p.required > 1 ? `All ${p.required} done for today.` : "Keep the streak going!" });
+      } else if (p) {
+        toast({ title: `${habit.name} — ${p.completed} / ${p.required}`, description: `${p.required - p.completed} more to go today` });
       }
-      // BUG-HAB-001: Reconcile with server-truth so the displayed streak
-      // doesn't pop down a second later when invalidate refetches.
-      if (serverHabit && typeof serverHabit === "object" && serverHabit.id) {
-        queryClient.setQueriesData<any[]>({ queryKey: ["/api/habits"] }, (old) =>
-          (old || []).map((h: any) => h.id === habit.id ? { ...h, ...serverHabit } : h)
-        );
-      }
-    },
-    onError: (err: Error, _v: unknown, ctx: any) => {
-      if (ctx?.prev) { for (const [key, data] of ctx.prev) queryClient.setQueryData(key, data); }
-      toast({ title: `Failed to log ${habit.name}`, description: formatApiError(err), variant: "destructive" });
-    },
-    onSettled: () => {
-      // Cache bus: "habits" ripples to dashboard KPIs, stats, activity,
-      // insights. Timeline isn't in the habits domain — keep explicit
-      // (habit checkin dots render on the calendar).
-      invalidateDomain("habits");
-      queryClient.invalidateQueries({ queryKey: ["/api/calendar/timeline"] });
-    },
-  });
-
-  // Undo a check-in by deleting the checkin entry
-  const uncheckinMutation = useMutation<any, Error, string>({
-    mutationFn: async (checkinId: string) => {
-      // Idempotent undo: 404 = the check-in is already gone (stale render or
-      // double tap). The desired state holds — not an error.
-      try {
-        await apiRequest("DELETE", `/api/habits/${habit.id}/checkin/${checkinId}`);
-      } catch (e: any) {
-        if (!String(e?.message || "").startsWith("404")) throw e;
-      }
-    },
-    onMutate: async (checkinId: string) => {
-      await queryClient.cancelQueries({ queryKey: ["/api/habits"] });
-      const prev = queryClient.getQueriesData<any[]>({ queryKey: ["/api/habits"] });
-      // BUG-HAB-001: Only drop the streak when this undo actually pulls us
-      // back below today's target.
-      const wasCompleteToday = todayCheckins >= targetPerDay;
-      const stillCompleteToday = todayCheckins - 1 >= targetPerDay;
-      const streakDrop = wasCompleteToday && !stillCompleteToday ? 1 : 0;
-      queryClient.setQueriesData<any[]>({ queryKey: ["/api/habits"] }, (old) =>
-        (old || []).map((h: any) => h.id === habit.id
-          ? { ...h, checkins: (h.checkins || []).filter((c: any) => c.id !== checkinId), currentStreak: Math.max(0, (h.currentStreak || 0) - streakDrop) }
-          : h
-        )
-      );
-      // Rule 16: confirmation waits for the commit (onSuccess below).
-      return { prev };
-    },
-    onSuccess: () => { toast({ title: `${habit.name} check-in undone` }); },
-    onError: (err: Error, _v: unknown, ctx: any) => {
-      if (ctx?.prev) { for (const [key, data] of ctx.prev) queryClient.setQueryData(key, data); }
-      toast({ title: `Failed to undo ${habit.name}`, description: formatApiError(err), variant: "destructive" });
-    },
-    onSettled: () => {
-      invalidateDomain("habits");
-      queryClient.invalidateQueries({ queryKey: ["/api/calendar/timeline"] });
-    },
-  });
+    }).catch((err: Error) => toast({ title: `Failed to log ${habit.name}`, description: formatApiError(err), variant: "destructive" }));
+  };
+  const uncheck = (checkinId?: string | null) => {
+    uncheckHabit(queryClient, habit.id, today, checkinId)
+      .then(() => toast({ title: `${habit.name} check-in undone` }))
+      .catch((err: Error) => toast({ title: `Failed to undo ${habit.name}`, description: formatApiError(err), variant: "destructive" }));
+  };
 
   // Rename habit — optimistic so the new name shows instantly
   const renameMutation = useMutation<any, Error, string, { prev: any }>({
@@ -273,7 +200,8 @@ function HabitCard({ habit, rangeDays, rangeLabel }: { habit: Habit; rangeDays: 
   const completion = habitCompletion(habit as any, today, rangeDays, BROWSER_TIMEZONE);
   const heatPoints = habitCheckinPoints(habit as any, heatmapStartDay(today, HEATMAP_WEEKS), today);
   const todayPct = completedToday ? 100 : targetPerDay > 0 ? Math.min(100, (todayCheckins / targetPerDay) * 100) : 0;
-  const isBusy = checkinMutation.isPending || uncheckinMutation.isPending;
+  // Taps are queued per habit: a dot never waits on the last answer.
+  const isBusy = false;
   const best = Math.max(habit.longestStreak || 0, habit.currentStreak || 0);
 
   return (
@@ -391,13 +319,11 @@ function HabitCard({ habit, rangeDays, rangeLabel }: { habit: Habit; rangeDays: 
                 if (isBusy) return;
                 if (filled) {
                   // Undo: remove the checkin corresponding to this dot
-                  const checkinToRemove = todayCheckinEntries[idx];
-                  if (checkinToRemove && checkinToRemove.id && !checkinToRemove.id.startsWith('temp-')) {
-                    uncheckinMutation.mutate(checkinToRemove.id);
-                  }
+                  // (one still being saved is undone once it lands)
+                  uncheck(todayCheckinEntries[idx]?.id ?? null);
                 } else if (next) {
                   // Fill: only the next empty dot is fillable
-                  checkinMutation.mutate();
+                  checkIn();
                 }
               })}
               data-testid={`button-seg-${habit.id}-${idx}`}
@@ -411,10 +337,7 @@ function HabitCard({ habit, rangeDays, rangeLabel }: { habit: Habit; rangeDays: 
               aria-label={filled ? `Undo check-in ${idx + 1} for ${habit.name}` : `Check in ${idx + 1} of ${targetPerDay} for ${habit.name}`}
             >
               {filled && <Check className="h-4 w-4 text-white" strokeWidth={3} />}
-              {!filled && next && !checkinMutation.isPending && <Plus className="h-4 w-4" style={{ color: tone("var(--td-hs)") }} />}
-              {!filled && checkinMutation.isPending && next && (
-                <span className="h-3.5 w-3.5 rounded-full border-2 border-muted-foreground/30 border-t-muted-foreground animate-spin" />
-              )}
+              {!filled && next && <Plus className="h-4 w-4" style={{ color: tone("var(--td-hs)") }} />}
             </button>
           );
         })}
