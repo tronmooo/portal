@@ -898,7 +898,11 @@ scenario({
       const tile = t(`exec-habit-checkin-${id}`);
       const onDash = await visible(s, tile, 10000);
       ctx.check("screen", onDash, L("the dashboard's Habits card lists it without a reload"));
-      const dashSaysDone = await until(async () => /1\s*of\s*1\s*done|1\s*\/\s*1/i.test(await wordsOf(s, t("exec-card-habits"))), 6000);
+      // Judged on THIS habit's tile: the card's "N of M" also counts the other
+      // surface's habit, which (weekly, Monday by default) is due on Mondays in
+      // the user's zone — the count was 2 every Monday evening in CI (2026-12-01).
+      const tileLabel = async () => String(await s.page.locator(tile).locator("visible=true").first().getAttribute("aria-label").catch(() => ""));
+      const dashSaysDone = await until(async () => /done today/i.test(await tileLabel()), 6000);
       ctx.check("screen", dashSaysDone, L("and counts today's check-in"), (await wordsOf(s, t("exec-card-habits"))).slice(0, 160));
 
       // ── Undo today's check-in ──
@@ -914,7 +918,7 @@ scenario({
       ctx.check("screen", await until(async () => !/done today/i.test(await wordsOf(s, t(`text-habit-today-${id}`))), 6000), L("and it no longer says \"Done today\""), await wordsOf(s, t(`text-habit-today-${id}`)));
       await goto(s, "/dashboard", "page-dashboard");
       if (!(await s.page.locator(t("exec-card-habits")).locator("visible=true").count())) await s.press(t("exec-hidden-habits")).catch(() => undefined);
-      const dashOpen = await until(async () => /0\s*of\s*1\s*done|0\s*\/\s*1/i.test(await wordsOf(s, t("exec-card-habits"))), 8000);
+      const dashOpen = await until(async () => /^check in /i.test(await tileLabel()), 8000);
       ctx.check("screen", dashOpen, L("the dashboard's Habits card shows today as open again without a reload"), (await wordsOf(s, t("exec-card-habits"))).slice(0, 160));
 
       // ── Rename: Cancel writes nothing, Save writes the name ──
