@@ -115,16 +115,13 @@ describe("balanceSheetFromSnapshot — the header always equals the visible rows
     expect(sheet.netWorth).toBe(500_000);
   });
 
-  it("re-sums after hiding rows — no $150 gap between header and list", () => {
-    const isTest = (r: any) => /test|qa/i.test(r.name);
-    const sheet = balanceSheetFromSnapshot(snapshot, isTest);
-    expect(sheet.assets).toHaveLength(1);
-    expect(sheet.liabilities).toHaveLength(1);
-    expect(sheet.totalAssets).toBe(999_815);
-    expect(sheet.totalLiabilities).toBe(499_850);
-    // The reported symptom: dropping a $150 liability moved net worth by $150
-    // in the popup while the KPI tile kept the server total.
-    expect(sheet.netWorth).toBe(499_965);
+  it("hides no row by its name — the header is the sum of every row listed", () => {
+    // 2026-12-01: test data is an account or a row's data_environment, left
+    // out by the server's storage layer — never a name on the client. A row
+    // called "QA Test Loan" is a row like any other here.
+    const sheet = balanceSheetFromSnapshot(snapshot);
+    expect(sheet.assets).toHaveLength(2);
+    expect(sheet.liabilities).toHaveLength(2);
     expect(sheet.assets.reduce((s, r) => s + r.value, 0)).toBe(sheet.totalAssets);
     expect(sheet.liabilities.reduce((s, r) => s + r.value, 0)).toBe(sheet.totalLiabilities);
   });

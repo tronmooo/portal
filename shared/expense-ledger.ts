@@ -30,7 +30,6 @@ export interface LedgerExpenseLike {
   /** Profile ids the row is linked to (first entry = owner on the strict-ownership rule). */
   linkedProfiles?: readonly string[] | null;
   ownerIds?: readonly string[] | null;
-  isTestData?: boolean | null;
 }
 
 export interface LedgerFilter {
@@ -40,8 +39,6 @@ export interface LedgerFilter {
   to?: string | null;
   /** Keep only rows linked to (owned by) any of these profile ids. */
   ownerIds?: readonly string[] | null;
-  /** Rows flagged `isTestData` are included unless this is false. */
-  includeTestData?: boolean;
 }
 
 /** The signed amount of one row — `Number(amount) || 0`, exactly as every reduce did. */
@@ -58,7 +55,6 @@ export function ledgerDay(row: LedgerExpenseLike | null | undefined): string {
 /** Does this row pass the filter? Bounds are inclusive; owner match is "any of". */
 export function ledgerRowMatches(row: LedgerExpenseLike, filter: LedgerFilter = {}): boolean {
   if (!row) return false;
-  if (filter.includeTestData === false && row.isTestData) return false;
   const day = ledgerDay(row);
   if (filter.from && day < String(filter.from).slice(0, 10)) return false;
   if (filter.to && day > String(filter.to).slice(0, 10)) return false;

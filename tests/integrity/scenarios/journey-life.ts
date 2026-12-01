@@ -11,6 +11,7 @@
 import { scenario, listOf, must, type Ctx } from "../framework";
 import * as O from "../oracle";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "../../helpers/live-account";
+import { requireLiveTestAccount } from "../../helpers/test-account";
 
 const t = (id: string) => `[data-testid="${id}"]`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -292,6 +293,7 @@ scenario({
       ctx.check("screen", signedOut, `[${s.surface}] signing out reaches the sign-in screen`);
       for (let attempt = 0; attempt < 4; attempt++) {
         await email.fill(LIVE_EMAIL);
+        await requireLiveTestAccount(); // a test account, or the run stops
         await s.page.fill(t("input-signin-password"), LIVE_PASSWORD);
         const btn = s.page.locator(t("button-signin")).locator("visible=true").first();
         await (s.surface === "phone" ? btn.tap() : btn.click());

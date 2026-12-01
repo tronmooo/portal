@@ -13,7 +13,8 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { api } from "../fixture/api";
 import { ensureSeeded } from "../fixture/setup";
 import type { SeedResult } from "../fixture/seed";
-import { SB_URL, SB_ANON } from "../fixture/account";
+import { SB_URL, SB_ANON, API_BASE } from "../fixture/account";
+import { requireTestAccount } from "../../helpers/test-account";
 
 const OTHER_EMAIL = "testfix2026@aol.com";
 const OTHER_PASSWORD = "Testtest1!";
@@ -26,6 +27,8 @@ async function getOtherToken(): Promise<string> {
     password: OTHER_PASSWORD,
   });
   if (error || !data.session) throw new Error(`Other auth failed: ${error?.message}`);
+  // A test account too, or the suite stops (tests/helpers/test-account.ts).
+  await requireTestAccount(data.session.access_token, { apiBase: API_BASE, email: OTHER_EMAIL });
   return data.session.access_token;
 }
 

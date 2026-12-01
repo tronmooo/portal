@@ -19,6 +19,7 @@ import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
 import { WORKSPACE_AI_ACCESS_PREF } from "../shared/workspace-access";
 import { journalEmotions, journalStress } from "../shared/journal-feelings";
 import { noteCategory } from "../shared/note-markdown";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const API_ORIGIN = process.env.LIVE_API_ORIGIN || "";
@@ -87,6 +88,7 @@ async function walk(name: string, viewport: { width: number; height: number }, t
     }
     await email.waitFor({ timeout: 30000 });
     await email.fill(LIVE_EMAIL);
+    await requireLiveTestAccount(); // a test account, or the run stops
     await page.fill(t("input-signin-password"), LIVE_PASSWORD);
     await page.locator(t("button-signin")).click();
     await page.waitForSelector(t("page-dashboard"), { timeout: 40000 });

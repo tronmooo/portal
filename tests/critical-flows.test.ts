@@ -1,5 +1,6 @@
 
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireTestAccount } from "./helpers/test-account";
 /**
  * Critical Flow Tests for Portol
  * 
@@ -66,6 +67,8 @@ async function authenticate() {
   const { data, error } = await sb.auth.signInWithPassword({ email: TEST_EMAIL, password: TEST_PASSWORD });
   if (error || !data.session) throw new Error(`Auth failed: ${error?.message || "no session"}`);
   authToken = data.session.access_token;
+  // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+  await requireTestAccount(authToken, { apiBase: BASE_URL, email: TEST_EMAIL });
   console.log(`  🔐 Authenticated as ${TEST_EMAIL}`);
 }
 

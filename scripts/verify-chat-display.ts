@@ -21,6 +21,7 @@ import path from "path";
 import { createRequire } from "module";
 import { SMOKE_EMAIL, SMOKE_PASSWORD, UI_BASE } from "../tests/smoke/fixture/account";
 import { TOOL_ACTION_MAP } from "../server/ai-engine";
+import { requireLiveTestAccount } from "../tests/helpers/test-account";
 
 // Playwright is a tool of the machine that runs this, not a project dependency.
 const { chromium } = createRequire(import.meta.url)("playwright") as typeof import("playwright");
@@ -97,6 +98,7 @@ function sse(final: any, tools: string[]): string {
   await page.waitForSelector('[data-testid="input-signin-email"], [data-testid="input-chat"]', { timeout: 60000 });
   if (await page.$('[data-testid="input-signin-email"]')) {
     await page.fill('[data-testid="input-signin-email"]', SMOKE_EMAIL);
+    await requireLiveTestAccount(SMOKE_EMAIL, SMOKE_PASSWORD); // a test account, or the run stops
     await page.fill('[data-testid="input-signin-password"]', SMOKE_PASSWORD);
     await page.click('[data-testid="button-signin"]');
   }

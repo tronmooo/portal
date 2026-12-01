@@ -91,7 +91,7 @@ import { readMonthlyPayment, stampRateUnit } from "../shared/liability-fields";
 import { sumExpenses } from "../shared/expense-ledger";
 import { validateEntityIntegrity, resolveCanonicalFields } from "../shared/entity-integrity";
 import { logIntegrity } from "./integrity-log";
-import { resolveProfileTypeForCreate, forEnvironment } from "../shared/domain";
+import { resolveProfileTypeForCreate } from "../shared/domain";
 import { nextRecurringTaskSpawn, rollForwardRecurringTask } from "../shared/recurrence";
 import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/legacy-reminder-tasks";
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
@@ -141,7 +141,7 @@ import { formatLoggedValues } from "../shared/tracker-units";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
-import { isTestEntity } from "../shared/test-data";
+import { productionRowsOnly } from "./storage-data-environment";
 import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
 import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "../shared/bills-timeline";
 import { isAutoPayOn, autoPayRemindersOn, withAutoPaySince } from "../shared/autopay";
@@ -1032,7 +1032,10 @@ export class SupabaseStorage implements IStorage {
     // were doing it per request, every cold-ish request paid the cost. The
     // client itself is stateless w.r.t. userId (we always filter by user_id in
     // queries), so it's safe to share.
-    this.supabase = getSharedSupabaseClient(supabaseUrl, supabaseServiceKey);
+    // Every read of a person-record table leaves out rows marked as test data
+    // (data_environment = 'test'): the ONE test-data filter, so every screen,
+    // total and chat answer agrees (server/storage-data-environment.ts).
+    this.supabase = productionRowsOnly(getSharedSupabaseClient(supabaseUrl, supabaseServiceKey));
     this.userId = userId;
   }
 
@@ -7936,7 +7939,7 @@ export class SupabaseStorage implements IStorage {
   // ============================================================
   // DASHBOARD
   // ============================================================
-  async getStats(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean; includeTestData?: boolean }): Promise<DashboardStats> {
+  async getStats(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean }): Promise<DashboardStats> {
     // PERF (2026-05-28): single Promise.all wave — was two serial waves
     // (one before computing streaks/habits, then another for
     // profiles/events/artifacts/memories). The streak/habit math is pure JS
@@ -8004,7 +8007,7 @@ export class SupabaseStorage implements IStorage {
     const filterCtxStats = { selectedIds: fpIds || [], allProfiles, assetPartyLinks: statsAssetLinks as any[], liabilityProfileLinks: statsLiabLinks as any[] };
     const matchesProfile = (linkedProfiles: string[]) =>
       passesProfileFilter(linkedProfiles, filterCtxStats);
-    const tasks = allTasks.filter(t => matchesProfile(t.linkedProfiles) && (opts?.includeTestData || !isTestEntity(t)));
+    const tasks = allTasks.filter(t => matchesProfile(t.linkedProfiles));
     // COST OF OWNERSHIP in the person-scoped dashboard: an expense linked to an
     // asset ("$50 gas for my truck") must count in the OWNER's monthly spend /
     // cash flow, not just under the asset. Widen the expense scope to include
@@ -8027,15 +8030,12 @@ export class SupabaseStorage implements IStorage {
     // round trip; the JS filter below applies the widened ctx either way.
     const expenseSource = (fpIds && ownedAssetSet.size > 0 && !opts?.sharedFetches)
       ? await this.getExpenses(expenseScopeIds) : allExpenses;
-    // Rule 27 + shared/domain/data-environment: test-patterned rows never
-    // enter a total unless opted in (the same `includeTestData` switch
-    // getDashboardEnhanced takes); the environment gate applies on top.
-    const includeTestRows = !!opts?.includeTestData;
-    const keepRow = (row: any) => includeTestRows || !isTestEntity(row);
-    const expenses = forEnvironment(expenseSource.filter(e => passesProfileFilter(e.linkedProfiles, filterCtxExpense) && keepRow(e)), { includeTest: includeTestRows });
-    const trackers = forEnvironment(allTrackers.filter(t => matchesProfile(t.linkedProfiles)), { includeTest: includeTestRows });
+    // Rows marked as test data never reach here: the storage read layer
+    // leaves them out of every read (server/storage-data-environment.ts).
+    const expenses = expenseSource.filter(e => passesProfileFilter(e.linkedProfiles, filterCtxExpense));
+    const trackers = allTrackers.filter(t => matchesProfile(t.linkedProfiles));
     const habits = allHabits.filter(h => matchesProfile(h.linkedProfiles || []));
-    const obligations = allObligations.filter(o => matchesProfile(o.linkedProfiles) && keepRow(o));
+    const obligations = allObligations.filter(o => matchesProfile(o.linkedProfiles));
     // Phase-fix: journal entries were the one entity not run through the
     // unified filter, so brand-new profiles (e.g. EMPTYPROBE_QA) saw the
     // global journalStreak/currentMood and a phantom "1 entry" badge on
@@ -8273,7 +8273,7 @@ export class SupabaseStorage implements IStorage {
   // ============================================================
   // ENHANCED DASHBOARD
   // ============================================================
-  async getDashboardEnhanced(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean; includeTestData?: boolean }): Promise<any> {
+  async getDashboardEnhanced(filterProfileId?: string, filterProfileIds?: string[], opts?: { sharedFetches?: boolean }): Promise<any> {
     const now = new Date();
     // Use user's timezone for 'today' — toISOString() is UTC and causes
     // events to disappear after ~5pm PST when UTC rolls to the next day
@@ -8365,12 +8365,9 @@ export class SupabaseStorage implements IStorage {
     // table (superset of the widened scope) — skip the extra fetch.
     const expenseSourceEnh = (fpIds && ownedAssetSetEnh.size > 0 && !opts?.sharedFetches)
       ? await this.getExpenses(expenseScopeIdsEnh) : rawExpenses;
-    // Synthetic QA rows (shared/test-data) are hidden from every list by
-    // default, but this snapshot counted them: an expense named to match the
-    // test patterns raised Spend while never appearing in the list. The same
-    // predicate, the same default, and the same opt-in the lists honour.
-    const allExpenses = expenseSourceEnh.filter(e => passesProfileFilter(e.linkedProfiles, filterCtxExpenseEnh)
-      && (opts?.includeTestData || !isTestEntity(e)));
+    // The snapshot counts exactly the rows the lists show: rows marked as test
+    // data are left out of both by the storage read layer, never by a name.
+    const allExpenses = expenseSourceEnh.filter(e => passesProfileFilter(e.linkedProfiles, filterCtxExpenseEnh));
     const allObligations = rawObligations.filter(o => matchesProfileEnhanced(o.linkedProfiles));
     // Same canonical scope rule the /api/incomes and /api/paychecks routes
     // apply, so the snapshot's income total equals the lists the Finance tab

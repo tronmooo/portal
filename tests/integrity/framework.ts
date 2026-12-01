@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { api as smokeApi, fetchWithRateLimitRetry, getSmokeToken, type ApiResponse } from "../smoke/fixture/api";
 import { API_BASE, SB_URL, SB_ANON, SMOKE_USER_ID } from "../smoke/fixture/account";
+import { requireTestAccount } from "../helpers/test-account";
 
 export type Evidence = "action" | "db" | "derived" | "screen";
 export type CheckKind = Evidence | "isolation" | "perf" | "guard";
@@ -185,6 +186,8 @@ export async function getOtherToken(): Promise<string> {
   const { data, error } = await sb.auth.signInWithPassword({ email, password });
   if (error || !data.session) throw new Error(`other-account sign-in failed: ${error?.message}`);
   if (data.session.user.id === SMOKE_USER_ID) throw new Error("the other account is the smoke account");
+  // A test account too, or the run stops (tests/helpers/test-account.ts).
+  await requireTestAccount(data.session.access_token, { apiBase: API_BASE, email });
   otherToken = data.session.access_token;
   return otherToken;
 }

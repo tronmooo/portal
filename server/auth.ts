@@ -7,6 +7,7 @@ import { ACTIVE_PROFILE_HEADER, parseActiveProfileIds } from "@shared/active-sco
 import { createSharedRateLimiter } from "./auth-rate-limit";
 import { ensureSelfProfile, boundedWait } from "./self-profile-gate";
 import { authenticateMcpRequest } from "./mcp-routes";
+import { enforceTestRunBoundary } from "./account-environment";
 
 /** How long an account's first request waits for its Self profile. */
 const SELF_PROFILE_WAIT_MS = 4000;
@@ -432,6 +433,11 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     req.userEmail = userEmail;
     const user = { id: userId, email: userEmail } as { id: string; email: string | undefined };
 
+    // A test run (X-Portol-Test-Run) writes only into a TEST account
+    // (server/account-environment.ts): 403 TEST_RUN_ON_PRODUCTION_ACCOUNT
+    // otherwise, so no suite can write into a real person's account.
+    if (!(await enforceTestRunBoundary(req, res, userId))) return;
+
     // Create a per-request storage instance scoped to this user's ID.
     // This eliminates the global singleton race condition (C-1 security fix).
     // The legacy setUserId is kept as a fallback for any code paths that
@@ -477,6 +483,8 @@ async function mcpCredentialAuth(req: Request, res: Response, next: NextFunction
   if (!auth) return; // answered: 401 / 429 / 503
   req.userId = auth.userId;
   (req as any).mcpAuth = auth;
+  // The same test-run boundary as an app session (server/account-environment.ts).
+  if (!(await enforceTestRunBoundary(req, res, auth.userId))) return;
   const scopedStorage = createScopedStorage(auth.userId);
   // The route sets the profile scope from the connection's grant.
   requestStorageContext.run(scopedStorage, () => runWithActiveScope(null as any, () => next()));

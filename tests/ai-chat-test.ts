@@ -1,5 +1,6 @@
 
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireTestAccount } from "./helpers/test-account";
 /**
  * Comprehensive AI Chat Feature Test Suite
  * Tests every tool/feature in the Portol AI chat engine
@@ -32,6 +33,8 @@ async function login(): Promise<string> {
   });
   const data = await res.json();
   if (!data.session?.access_token) throw new Error("Login failed: " + JSON.stringify(data));
+  // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+  await requireTestAccount(data.session.access_token, { apiBase: API_BASE, email: TEST_EMAIL });
   return data.session.access_token;
 }
 

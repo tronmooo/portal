@@ -76,6 +76,6 @@ describe("both storages put it in the dashboard snapshot", () => {
   });
   it("the Executive Money card lists the timeline it opens", () => {
     const src = readFileSync(resolve(__dirname, "../client/src/components/dashboard/ExecutiveBriefing.tsx"), "utf8");
-    expect(src).toMatch(/const billsDueSoon = dedupeBills\(hideTest\(billsTimeline\.upcoming/);
+    expect(src).toMatch(/const billsDueSoon = dedupeBills\(billsTimeline\.upcoming/);
   });
 });

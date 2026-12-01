@@ -1,5 +1,6 @@
 
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireTestAccount } from "./helpers/test-account";
 /**
  * FULL E2E TEST SUITE — Portol
  * Tests every API route, every CRUD operation, every edge case
@@ -57,6 +58,8 @@ async function auth() {
   const { data, error } = await sb.auth.signInWithPassword({ email: LIVE_EMAIL, password: LIVE_PASSWORD });
   if (error || !data.session) throw new Error(`Auth: ${error?.message}`);
   TOKEN = data.session.access_token;
+  // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+  await requireTestAccount(TOKEN, { apiBase: BASE, email: LIVE_EMAIL });
 }
 
 // ─── Tests ────────────────────────────────────────────────────────────

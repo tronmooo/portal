@@ -26,6 +26,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireTestAccount } from "./helpers/test-account";
 
 const BASE = "https://portol.me/api";
 let TOKEN = "";
@@ -109,6 +110,8 @@ describe("Part E — dashboard filter scope (live)", () => {
     const auth = await api("POST", "/auth/signin", { email: LIVE_EMAIL, password: LIVE_PASSWORD });
     expect(auth.ok, `signin failed: ${JSON.stringify(auth.data)}`).toBe(true);
     TOKEN = auth.data?.session?.access_token;
+    // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+    await requireTestAccount(TOKEN, { apiBase: BASE, email: LIVE_EMAIL });
     expect(TOKEN).toBeTruthy();
 
     // The self profile already exists for this account; find it (do not create

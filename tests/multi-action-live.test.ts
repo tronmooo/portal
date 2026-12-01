@@ -16,6 +16,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { trackerNamesMatch } from "../shared/tracker-identity";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireTestAccount } from "./helpers/test-account";
 
 const BASE = process.env.MULTIACTION_BASE_URL || process.env.E2E_BASE_URL || "https://portol.me/api";
 const EMAIL = process.env.MULTIACTION_EMAIL || LIVE_EMAIL;
@@ -44,6 +45,8 @@ async function signin(): Promise<string> {
   const res = await api("POST", "/auth/signin", { email: EMAIL, password: PASSWORD });
   const token = res.data?.session?.access_token || res.data?.token;
   expect(token, `signin failed: ${JSON.stringify(res.data)}`).toBeTruthy();
+  // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+  await requireTestAccount(token, { apiBase: BASE, email: EMAIL });
   return token;
 }
 

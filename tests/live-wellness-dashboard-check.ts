@@ -16,6 +16,7 @@ import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
 import { parseWellnessBoards, visibleWellnessCards, hiddenWellnessCards, WELLNESS_PREFS_KEY } from "../shared/wellness-dashboards";
 import { sanitizeWellnessWidget } from "../shared/wellness-widgets";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 const req = createRequire(import.meta.url);
 const { chromium, devices } = (() => {
@@ -115,6 +116,7 @@ async function main() {
     await page.goto(UI_BASE);
     await T("input-signin-email").waitFor({ timeout: 40000 });
     await T("input-signin-email").fill(LIVE_EMAIL);
+    await requireLiveTestAccount(); // a test account, or the run stops
     await page.fill('[data-testid="input-signin-password"]', LIVE_PASSWORD);
     await page.keyboard.press("Enter");
     await T("page-dashboard").waitFor({ timeout: 40000 });

@@ -4,7 +4,6 @@ import { answeredAiUnavailable, isAiUnavailableError } from "./ai-unavailable";
 import express, { type Express, type Request } from "express";
 import { fieldPatchBetween } from "../shared/field-patch";
 import { briefingFacts, briefingFingerprint, reconcileBriefing } from "../shared/dashboard-briefing";
-import { isTestDataRow } from "../shared/test-data";
 import { stampSalvageProvenance } from "@shared/asset-salvage";
 import { resolveProfileTypeForCreate, findDuplicate, dedupRecordFromExpense, dedupRecordFromEvent, dedupRecordFromTask, isObligationFieldKey } from "../shared/domain";
 import { shouldAppendClarifyingQuestion, appendClarifyingQuestion } from "@shared/chat-clarify";
@@ -543,6 +542,7 @@ import { resolveOwnerForNewRecord, isOwnerQuestion, OwnerRequiredError, OWNER_RE
 import { findPossibleDuplicates, duplicateQuestion } from "@shared/duplicate-guard";
 import { generateSmartInsights } from "./insights-engine";
 import { requireAdmin, isAdminEmail, resolveUserFromRequest, isUniqueViolation, reauthenticateForDeletion, deleteAuthUser } from "./auth";
+import { accountEnvironmentOf, isTestAccount } from "./account-environment";
 import { ACCOUNT_DELETE_CONFIRMATION } from "@shared/account-deletion";
 
 const isProd = process.env.NODE_ENV === "production";
@@ -1652,7 +1652,7 @@ export async function registerRoutes(
     // on every request (see client/src/lib/queryClient.ts); the Capacitor shell
     // talks to this API cross-origin, so they must be allowed through preflight
     // or those requests fail before the handler ever runs.
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-User-Id, X-Timezone, X-Active-Profile-Ids, X-Data-Version, Idempotency-Key");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-User-Id, X-Timezone, X-Active-Profile-Ids, X-Data-Version, Idempotency-Key, X-Portol-Test-Run");
     // The client READS X-Data-Version off write responses to build its
     // read-your-writes token; without this it is invisible to cross-origin
     // callers (the Capacitor shell) and those writes silently lose the barrier.
@@ -3354,7 +3354,7 @@ export async function registerRoutes(
       let scopedTasks: any[] = await storage.getTasks();
       if (useFilter) scopedTasks = await filterByProfileScope(scopedTasks, ids, cacheUserKey(req as AuthenticatedRequest, "tasks:"));
       const facts = briefingFacts({
-        tasks: scopedTasks.filter((t: any) => !isTestDataRow(t?.title) && !isTestDataRow(t?.description)),
+        tasks: scopedTasks,
         todaysEvents: enhanced?.todaysEvents,
         upcomingBills: fin?.upcomingBills,
         todayISO,
@@ -4837,11 +4837,10 @@ ${JSON.stringify(ctx, null, 2)}`;
     const profileId = req.query.profileId as string | undefined;
     const filterIds = profileIdsParam ? profileIdsParam.split(",").filter(Boolean) : (profileId ? [profileId] : undefined);
     const userId = cacheUserKey(req as AuthenticatedRequest, "stats:");
-    // Rule 27: synthetic QA rows stay out of every total unless the hidden
-    // "show test data" toggle opted in — the same switch /api/dashboard-enhanced
-    // takes, so the lists it reveals add up to the totals it reveals.
-    const includeTestData = String(req.query.includeTestData || "") === "1";
-    const cacheKey = `stats:${userId}:${filterIds?.join(",") || "all"}${includeTestData ? ":test" : ""}`;
+    // Test data is an account or a row's data_environment, never a name: the
+    // storage read layer leaves marked rows out of every read, so the totals
+    // here count exactly what the lists show.
+    const cacheKey = `stats:${userId}:${filterIds?.join(",") || "all"}`;
     const cached = await getCachedShared(cacheKey);
     if (cached) return res.json(cached);
     // PERF 2026-05-30: enable per-request memo so getStats's internal ~10
@@ -4850,7 +4849,7 @@ ${JSON.stringify(ctx, null, 2)}`;
     // memo it should match the bootstrap path's ~1.5s.
     try { (storage as any).enableRequestMemo?.(); } catch {}
     // dedupe: concurrent identical requests share one DB query
-    const stats = await dedupe(cacheKey, () => storage.getStats(undefined, filterIds, includeTestData ? { includeTestData } : undefined));
+    const stats = await dedupe(cacheKey, () => storage.getStats(undefined, filterIds));
     try { (storage as any).disableRequestMemo?.(); } catch {}
     // 60-second cache. cacheBustMiddleware drops it synchronously on any mutation
     // (including AI-driven /api/chat and /api/upload paths), so this cannot serve
@@ -4865,17 +4864,14 @@ ${JSON.stringify(ctx, null, 2)}`;
     const profileId = req.query.profileId as string | undefined;
     const filterIds = profileIdsParam ? profileIdsParam.split(",").filter(Boolean) : (profileId ? [profileId] : undefined);
     const userId = cacheUserKey(req as AuthenticatedRequest, "enhanced:");
-    // The hidden "show test data" toggle: the lists it reveals must add up to
-    // the totals it reveals, so the snapshot takes the same switch.
-    const includeTestData = String(req.query.includeTestData || "") === "1";
-    const cacheKey = `enhanced:${userId}:${filterIds?.join(",") || "all"}${includeTestData ? ":test" : ""}`;
+    const cacheKey = `enhanced:${userId}:${filterIds?.join(",") || "all"}`;
     const cached = await getCachedShared(cacheKey);
     if (cached) return res.json(cached);
     // PERF 2026-05-30: same memo treatment as /api/stats so getDashboardEnhanced's
     // internal fanouts share fetched tables.
     try { (storage as any).enableRequestMemo?.(); } catch {}
     // dedupe: concurrent identical requests share one DB query
-    const data = await dedupe(cacheKey, () => storage.getDashboardEnhanced(undefined, filterIds, includeTestData ? { includeTestData } : undefined));
+    const data = await dedupe(cacheKey, () => storage.getDashboardEnhanced(undefined, filterIds));
     try { (storage as any).disableRequestMemo?.(); } catch {}
     // 60-second cache (same rationale as /api/stats above).
     setCache(cacheKey, data, 60 * 1000);
@@ -8895,6 +8891,12 @@ Rules:
     const doc = await storage.getDocument(req.params.id);
     if (!doc) return res.status(404).json({ error: "Document not found" });
 
+    // A TEST account (account_environments) never sends real e-mail: the
+    // request is answered as sent, marked sandboxed, and nothing leaves.
+    if (await isTestAccount((req as AuthenticatedRequest).userId)) {
+      return res.json({ success: true, sandboxed: true, emailId: null, attached: false });
+    }
+
     const RESEND_KEY = process.env.RESEND_API_KEY;
     if (!RESEND_KEY) {
       console.error('[email] RESEND_API_KEY env var not set');
@@ -12147,6 +12149,25 @@ No emojis. No prose outside the JSON.`,
       if (answeredAiUnavailable(err, res)) return;
       console.error("[api] Delete all data failed:", err.message);
       res.status(500).json({ error: "Failed to delete all data" });
+    }
+  }));
+
+  // ---- Which environment this account is (server/account-environment.ts) ----
+  // The caller's own account_environments row: 'test' for a test account,
+  // 'production' otherwise. Test harnesses ask this right after signing in and
+  // stop before any write unless it says 'test' (tests/helpers/test-account.ts).
+  // `recorded: false` means the table is not in the database yet (the
+  // migration waits for approval): no account is a test account then.
+  app.get("/api/account/environment", asyncHandler(async (req, res) => {
+    const uid = (req as AuthenticatedRequest).userId;
+    if (!uid) return res.status(401).json({ error: "Authentication required", code: "AUTH_REQUIRED" });
+    res.setHeader("Cache-Control", "private, no-store");
+    try {
+      const env = await accountEnvironmentOf(uid);
+      res.json({ environment: env === "test" ? "test" : "production", recorded: env !== "unavailable" });
+    } catch (e: any) {
+      log.error("[account-environment]", e?.message || e);
+      res.status(503).json({ error: "Couldn't read this account's environment.", code: "ACCOUNT_ENVIRONMENT_UNAVAILABLE" });
     }
   }));
 

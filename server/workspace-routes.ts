@@ -156,7 +156,7 @@ export function registerWorkspaceRoutes(app: Express, rateLimit: Limiter): void 
   })));
   app.post("/api/workspace/modes/library", libSafe(async (req, uid) => (await library()).publishMode(uid, str(req.body?.modeId, 40)), 201));
   app.delete("/api/workspace/modes/library/:id", libSafe(async (req, uid) => (await library()).unpublishMode(uid, String(req.params.id))));
-  app.post("/api/workspace/modes/library/:id/install", libSafe(async (req) => (await library()).installMode(String(req.params.id))));
+  app.post("/api/workspace/modes/library/:id/install", libSafe(async (req, uid) => (await library()).installMode(uid, String(req.params.id))));
   app.post("/api/workspace/modes/library/:id/report", libSafe(async (req, uid) => (await library()).reportMode(uid, String(req.params.id))));
 
   app.get("/api/workspace/modes/:id/digest", async (req, res) => {

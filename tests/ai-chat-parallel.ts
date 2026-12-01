@@ -1,5 +1,6 @@
 
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireTestAccount } from "./helpers/test-account";
 /**
  * AI Chat Parallel Test — runs independent tests concurrently
  * Groups sequential tests (create→update→delete) but runs groups in parallel
@@ -17,6 +18,8 @@ async function login(): Promise<string> {
     body: JSON.stringify({ email: LIVE_EMAIL, password: LIVE_PASSWORD }),
   });
   const data = await res.json();
+  // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+  await requireTestAccount(data.session.access_token, { apiBase: API_BASE, email: LIVE_EMAIL });
   return data.session.access_token;
 }
 

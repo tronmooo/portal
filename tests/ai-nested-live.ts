@@ -1,3 +1,4 @@
+import { requireTestAccount } from "./helpers/test-account";
 /**
  * LIVE end-to-end test of the AI chat's nested-asset creation and rollup.
  *
@@ -49,6 +50,8 @@ async function login(): Promise<string> {
   });
   const data = await res.json();
   if (!data.session?.access_token) throw new Error("Login failed: " + JSON.stringify(data));
+  // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+  await requireTestAccount(data.session.access_token, { apiBase: API_BASE, email: TEST_EMAIL });
   return data.session.access_token;
 }
 

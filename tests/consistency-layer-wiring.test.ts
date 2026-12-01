@@ -63,13 +63,13 @@ describe("wiring: one rule, one place", () => {
     expect(routes).toMatch(/findDuplicate\(dedupRecordFromEvent\(parsed\.data\)/);
     expect(routes).toMatch(/findDuplicate\(dedupRecordFromTask\(parsed\.data\)/);
   });
-  it("stats and the dashboard snapshot exclude test rows and future-dated spend", () => {
+  it("stats and the dashboard snapshot exclude test rows (at the storage read layer) and future-dated spend", () => {
     const storage = read("server/supabase-storage.ts");
-    expect(storage).toMatch(/forEnvironment\(expenseSource\.filter/);
+    // Test rows are left out of EVERY read by the storage layer's client, not
+    // by a per-aggregate filter (server/storage-data-environment.ts).
+    expect(storage).toMatch(/this\.supabase = productionRowsOnly\(getSharedSupabaseClient\(/);
     expect(storage).toMatch(/slice\(0, 10\) <= userTodayStats/);
     expect(storage).toMatch(/slice\(0, 10\) <= userTodayEnh/);
-    const mem = read("server/storage.ts");
-    expect(mem).toMatch(/forEnvironment\(allExpenses\.filter/);
   });
   it("a person's Info fields cannot receive a ticket's due date by the manual door", () => {
     const routes = read("server/routes.ts");

@@ -9,7 +9,6 @@ import { computeNetWorth, type OwnershipTables } from "@shared/net-worth";
 import { toMonthlyAmount } from "@shared/obligation-windows";
 import { getUserCurrentMonth } from "@shared/timezone";
 import { monthlySpend, LEDGER_MANUAL, type LedgerSource } from "@shared/expense-ledger";
-import { excludeTestData } from "@shared/test-data";
 
 export interface FinancialSnapshotInput {
   /** EVERY profile — the net-worth model scopes by `selectedIds` itself. */
@@ -20,12 +19,6 @@ export interface FinancialSnapshotInput {
   obligations: readonly any[];
   expenses: readonly any[];
   timezone: string;
-  /**
-   * Rule 27: synthetic QA rows (shared/test-data name patterns) never enter
-   * a total unless the caller opted in — the same switch as
-   * `?includeTestData=1` on the dashboard. Default off.
-   */
-  includeTestData?: boolean;
 }
 
 export function financialSnapshot(input: FinancialSnapshotInput) {
@@ -35,7 +28,7 @@ export function financialSnapshot(input: FinancialSnapshotInput) {
     selectedIds,
     ownership: input.ownership,
   });
-  const monthlySubs = excludeTestData(input.obligations as any[], input.includeTestData)
+  const monthlySubs = (input.obligations as any[])
     .filter((o: any) => o?.status !== "cancelled")
     .reduce((s: number, o: any) => s + toMonthlyAmount(Number(o.amount || 0), o.frequency), 0);
   const month = getUserCurrentMonth(input.timezone);
@@ -43,7 +36,7 @@ export function financialSnapshot(input: FinancialSnapshotInput) {
   // (shared/expense-ledger). The payload says which ledger it is so a
   // connected-account spend figure (server/finance-routes buildSummary,
   // `ledger: "connected"`) is never read as the same number.
-  const thisMonthSpend = monthlySpend(excludeTestData(input.expenses as any[], input.includeTestData), month);
+  const thisMonthSpend = monthlySpend(input.expenses as any[], month);
   const ledger: LedgerSource = LEDGER_MANUAL;
   return { netWorth: nw.netWorth, assets: nw.assets, liabilities: nw.liabilities, monthlySubs, thisMonthSpend, month, ledger };
 }

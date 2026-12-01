@@ -11,6 +11,7 @@
 import { UI_BASE } from "./smoke/fixture/account";
 import { createRequire } from "module";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 // Same loader as the other live UI checks: the project's playwright, else the
 // one preinstalled with the browser.
@@ -43,6 +44,7 @@ const BODY = `(() => ({ pe: document.body.style.pointerEvents, locked: document.
   page.on("pageerror", (e) => errors.push(String(e).slice(0, 120)));
   await page.goto(UI_BASE);
   await page.locator('[data-testid="input-signin-email"]').fill(LIVE_EMAIL);
+  await requireLiveTestAccount(); // a test account, or the run stops
   await page.fill('[data-testid="input-signin-password"]', LIVE_PASSWORD);
   await page.keyboard.press("Enter");
   await page.waitForSelector('[data-testid="page-dashboard"]', { timeout: 30000 });

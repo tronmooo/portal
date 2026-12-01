@@ -68,7 +68,7 @@ import), now passes:
 | 24 | One route resolver | **Added** | `shared/entity-routes.ts routeForEntity(type, id)`; chat receipts, search, notifications (`client/src/lib/notification-route.ts`), dashboard activity, calendar and wellness all use it; the dead `?open=`, `?focus=`, `/documents` links are gone. | `tests/entity-routes.test.ts` |
 | 25 | Internal metadata hidden | **Hardened** | `shared/system-fields.ts` inventory + `isSystemFieldKey`; `isReservedFieldKey` delegates; Developer Mode shows them read‑only. | `tests/system-fields.test.ts` |
 | 26 | Provenance of estimates | **Added** | `ProvenancedValue.isEstimated`; `formatProvenanced` renders `≈`; Wellness and tracker badges mark estimated distance/calories. | `tests/estimation-engine.test.ts`, `tests/wellness-readout.test.ts` |
-| 27 | Test data isolated | **Existing (hardened)** | Separate fixture account + name patterns (`shared/test-data.ts`); `/api/stats` and the AI finance snapshot now exclude test rows unless `includeTestData`. No `is_test` column was added. | `tests/test-data-filter.test.ts` |
+| 27 | Test data isolated | **Structural (2026-12-01)** | A test ACCOUNT (`account_environments`, `server/account-environment.ts`) or a row's `data_environment` = 'test' (excluded from every read by the storage layer, `server/storage-data-environment.ts`). No name patterns. Cross-account surfaces (mode library, e-mail, bank connections) read the account flag; harnesses stop unless the account is 'test'. | `tests/test-data-structural-guard.test.ts`, `tests/test-data-storage-filter.test.ts`, `tests/net-worth-test-data-agreement.test.ts`, `tests/test-run-header-boundary.test.ts` |
 | 28 | One profile collection for pickers | **Added** | Shared `PERSON_TYPES` / offerable helper; the Calendar picker's nonexistent `entityType` filter (always empty) is fixed; pickers dedupe by id. | `tests/profile-pickers-canonical.test.tsx` |
 | 29/30 | Four states, error ≠ empty | **Added** | Eleven error‑swallowing `queryFn`s removed; `numOrUnknown` renders "—" + retry on error. | `tests/dashboard-error-not-zero.dom.test.tsx` |
 | 31 | AI retrieves, doesn't reconstruct | **Existing** | `shared/fact-lookup.ts` Tier‑1, `server/finance-ai-tools.ts`, `shared/loan-facts.ts`; now also `getRecordTemporalStatus`. | `tests/fact-lookup.test.ts` |
@@ -165,9 +165,9 @@ The "Permanent regression rules" from the brief map to:
 
 ## Deliberately not added
 
-- **`is_test` column** (Rule 27): the fixture account is already a separate
-  workspace and totals exclude test‑patterned rows by default; a column across
-  every table would be a wide schema change for no additional isolation.
+- *(Superseded 2026-12-01)* Rule 27 is now structural: `account_environments`
+  plus a `data_environment` column (migrations/20261201_test_data_environment.sql);
+  the name patterns are gone.
 - **Merging the manual and connected ledgers** (Rule 15): both are canonical
   for what they record; surfaces now declare which ledger they report.
 - **Query‑time pushdown for every list route** (Rule 7): the storage layer

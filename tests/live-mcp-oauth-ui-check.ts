@@ -24,6 +24,7 @@ import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
 import { chromium, t, type Surface } from "./helpers/live-browser";
 import { runWorkflowCheck } from "./helpers/live-workflow";
 import { MCP_URL, callTool, form, mcp, send, toolText } from "./helpers/mcp-live";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 /** The "app": a local address that records what the browser is sent back with. */
 async function listen() {
@@ -99,6 +100,7 @@ runWorkflowCheck("live-mcp-oauth-ui-check", async ({ tag, check, call, cleanup, 
     }
     await email.waitFor({ timeout: 30000 });
     await email.fill(LIVE_EMAIL);
+    await requireLiveTestAccount(); // a test account, or the run stops
     await page.fill(t("input-signin-password"), LIVE_PASSWORD);
     await press(t("button-signin"));
     await page.waitForSelector(t("oauth-client-name"), { timeout: 40000 });

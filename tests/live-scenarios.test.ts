@@ -18,6 +18,7 @@ import { SMOKE_EMAIL, SMOKE_PASSWORD, API_BASE } from "./smoke/fixture/account";
 import { fetchWithRateLimitRetry, createVersionTracker } from "./smoke/fixture/api";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { budgetCategoryKey } from "../shared/budget-ledger";
+import { requireTestAccount } from "./helpers/test-account";
 
 // The DEDICATED smoke account — the one the contract suite already mutates and
 // resets — never a person's account. This used to default to a real login
@@ -97,6 +98,8 @@ describe("live scenarios: Bob / Jane / Mike", () => {
     const res = await api("POST", "/auth/signin", { email: EMAIL, password: PASSWORD }, "signin");
     expect(res.ok, `signin failed: ${JSON.stringify(res.data)}`).toBe(true);
     TOKEN = res.data?.session?.access_token;
+    // A test run writes only into a TEST account (tests/helpers/test-account.ts).
+    await requireTestAccount(TOKEN, { apiBase: BASE, email: EMAIL });
     expect(TOKEN).toBeTruthy();
     // One gate at a time on this account: a contract run starting now would
     // wipe Bob/Jane/Mike mid-scenario (gate-lock.ts).

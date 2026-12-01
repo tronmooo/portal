@@ -19,6 +19,7 @@ import { api } from "./smoke/fixture/api";
 import { UI_BASE } from "./smoke/fixture/account";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "./helpers/live-account";
+import { requireLiveTestAccount } from "./helpers/test-account";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const API_ORIGIN = process.env.LIVE_API_ORIGIN || "";
@@ -114,6 +115,7 @@ async function main() {
       }
       await email.waitFor({ timeout: 30000 });
       await email.fill(LIVE_EMAIL);
+      await requireLiveTestAccount(); // a test account, or the run stops
       await page.fill(t("input-signin-password"), LIVE_PASSWORD);
       await page.tap(t("button-signin"));
       await page.waitForSelector(t("page-dashboard"), { timeout: 30000 });

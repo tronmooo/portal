@@ -601,11 +601,10 @@ describe("ExecutiveBriefing", () => {
     expect(screen.getByTestId("exec-attention-clear").textContent).toContain("You're all caught up");
   });
 
-  it("hides QA bills and collapses the duplicate-bill pair (2026-07-29 report)", async () => {
+  it("collapses the duplicate-bill pair (2026-07-29 report)", async () => {
     const bills = [
       { id: "b1", name: "Verizon Phone Bill payment", amount: 86.5, daysUntil: 3, status: "upcoming" },
       { id: "b2", name: "Phone Bill payment", amount: 86.5, daysUntil: 3, status: "upcoming" },
-      { id: "b3", name: "QA Test Subscription", amount: 15.99, daysUntil: 5, status: "upcoming" },
       { id: "b4", name: "rent the 1st", amount: 2500, daysUntil: 1, status: "upcoming" },
       { id: "b5", name: "rent", amount: 300, daysUntil: 6, status: "upcoming" },
     ];
@@ -614,8 +613,6 @@ describe("ExecutiveBriefing", () => {
       expiringDocuments: [],
     }));
     const all = screen.getByTestId("executive-briefing").textContent || "";
-    // Hide-test-data defaults ON — the QA subscription must not render.
-    expect(all).not.toContain("QA Test Subscription");
     // Same-amount name-nested pair renders once, keeping the specific name.
     expect((all.match(/Phone Bill payment/g) || []).length).toBe(1);
     expect(all).toContain("Verizon Phone Bill payment");

@@ -2645,6 +2645,53 @@ clients; MCP resources and prompts; server-sent notifications; file upload;
 profile limits for account-wide data; Claude, ChatGPT, Cursor and VS Code were
 not run against it (they need signed-in accounts or a desktop).
 
+## Test data rules (an account, or a row's data_environment; never a name)
+
+Owner, 2026-12-01: "Test and production data must be distinguished using
+reliable structural metadata and enforced access boundaries, not naming
+conventions or string matching", and "every test account must be
+structurally isolated from real accounts, regardless of whether a request
+identifies itself as a test". (The smoke account's net-worth tile read
+$175,000 beside a popup and graph reading $0: three name-pattern classifiers
+applied to some figures and not others.)
+**TD1. The boundary is the account.** `account_environments` (one row per
+test account, service-role writes, own-row read;
+`migrations/20261201_test_data_environment.sql`) says which accounts are test
+accounts (`accountEnvironmentOf`, `server/account-environment.ts`;
+`GET /api/account/environment` answers the caller's own). Inside ANY account
+its records are its records: the smoke account's seed counts in the smoke
+account's own totals.
+**TD2. A legacy row is marked, not named.** `data_environment`
+('production' | 'test', NOT NULL default 'production') on profiles, expenses,
+incomes, tasks, events, trackers, habits, goals, journal_entries, documents
+and artifacts. The storage layer's client (`productionRowsOnly`,
+`server/storage-data-environment.ts`, wrapped in the `SupabaseStorage`
+constructor) leaves 'test' rows out of EVERY read — lists and totals alike —
+so no consumer filters anything. Before the migration the column is missing
+and every row reads as production. No file outside the storage layer reads
+the column; no `TEST_PATTERNS` / `isTestDataRow` / "show test data" /
+`includeTestData` ever again.
+**TD3. Cross-account surfaces read the account flag, never a request
+property.** The AI mode library lists, installs and takes reports only within
+the caller's environment (`author_environment`; the database's report count
+joins `account_environments`, so test reports never hide a real entry). A test
+account's document e-mail is a no-op (`sandboxed: true`) and it cannot open a
+LIVE bank connection (`isTestAccount`). A new surface that crosses accounts or
+reaches outside one does the same.
+**TD4. Harnesses stop before writing unless the account is 'test'.** Every
+sign-in in `tests/` and `scripts/` goes through `requireTestAccount` /
+`requireLiveTestAccount` / `signInTestAccount` (`tests/helpers/test-account.ts`;
+`getSmokeToken` does it). Every harness request also sends
+`X-Portol-Test-Run`, and the server refuses such a write into a production
+account (403 `TEST_RUN_ON_PRODUCTION_ACCOUNT`) — a second check, not the
+boundary.
+*Guards:* `tests/test-data-structural-guard.test.ts` (no name classifier, the
+column only in the storage layer, the library's reads, every sign-in checked),
+`tests/test-data-storage-filter.test.ts`, `tests/net-worth-test-data-agreement.test.ts`
+(dashboard, Finance snapshot, net-worth history, AI snapshot and stats agree
+through the real routes and the real `SupabaseStorage`),
+`tests/test-run-header-boundary.test.ts`, `tests/ai-mode-library.test.ts`.
+
 ## Data and credentials
 
 - This repository is **public**. Never commit a password, token or real
