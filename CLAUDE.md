@@ -375,21 +375,27 @@ and compute no change of their own. The daily `net_worth_snapshots` rows are
 an audit log (`?source=recorded`), never what a screen compares.
 **NW2. Rebuilt from the records.** An item counts from its acquisition /
 origination date, not its entry date (unknown → it was always there); an
-asset's value is its last valuation on or before the day; a debt's balance is
-today's plus the principal of every later payment (reversals add back); an
-ownership share walks recorded changes back (setup on the day an item was
-entered is not a change). So a long-owned item entered today, a deleted
+asset's value is its last valuation on or before the day; an account's is
+its last `balanceHistory` entry on or before the day (`balanceHistory`,
+`shared/finance-accounts.ts`), so a loan payment debited from checking offsets
+the debt it paid down (verifier, 2026-12-01: carried back flat, paying a loan
+read as a gain); a debt's balance is today's plus the principal of every later
+payment (reversals add back); an ownership share walks recorded changes back
+(owners set on the SAME day an item was entered are setup, not a change). So a long-owned item entered today, a deleted
 duplicate and a corrected balance move nothing; a purchase, a valuation or a
 loan dated inside the period moves it in full, however large. The change's
-`breakdown` (valuation, debt paid, new assets, new debt, ownership) sums to
-the cent to its delta.
+`breakdown` (valuation, cash & accounts, debt paid, new assets, new debt,
+ownership) sums to the cent to its delta.
 **NW3. Invariant.** The series' today is the live net worth for the scope;
 each range's first drawn point is its starting balance.
 **NW4. Insufficient history.** A start whose balance sheet is more than half
 carried back past what was recorded (`MAX_ASSUMED_SHARE`), or with no
 evidence at all, is `status: "insufficient-history"`: no %, no $, the words
 "Insufficient history". A % needs a start of at least $1 with the same sign.
-A failed read (ledger, valuations, ownership history) is an error (Rule 7).
+A failed read (ledger, valuations, ownership history) is an error IN PLACE of
+the figure (Rule 7): `financeSnapshot.netWorthChange = { status: "error" }`
+(`netWorthChangeForSnapshot`) and screens say "Couldn't load" with a retry;
+the dashboard and today's totals still load; the history route answers 500.
 *Guards:* `tests/net-worth-history.test.ts`, `tests/net-worth-history-route.test.ts`,
 `tests/net-worth-history.dom.test.tsx`.
 

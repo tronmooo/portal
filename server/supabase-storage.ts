@@ -97,7 +97,7 @@ import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/leg
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
 import { trackerIdentityKey } from "../shared/tracker-identity";
 import { seriesFromEvents, seriesFromIncomes } from "../shared/calendar-adapters";
-import { balanceSheetLines, netWorthChangesFrom } from "./net-worth-history";
+import { balanceSheetLines, netWorthChangeForSnapshot } from "./net-worth-history";
 import { rulesFromAll, seriesFromDateRules, daysBetweenISO, normalizeEntityDateFields, EXPIRY_RULE_TYPES, isDocumentAttentionRule, documentExpirationDate } from "../shared/date-rules";
 import { deleteProfileFields, mergeFieldWrite } from "../shared/profile-field-identity";
 import { generateSeriesOccurrences } from "../shared/calendar-occurrences";
@@ -8642,16 +8642,12 @@ export class SupabaseStorage implements IStorage {
     // snapshot rows, which mixed real changes with bookkeeping (a house owned
     // since 2015 entered today read as growth; re-entered records read
     // "▼75% this month", 2026-11-30). Reads throw on failure (Rule 7).
-    const [nwHistories, nwPayments, nwOwnership] = await Promise.all([
-      this.listAssetValuationHistories(),
-      this.getAllLiabilityPayments(),
-      this.getOwnershipHistory(),
-    ]);
-    const netWorthChanges = netWorthChangesFrom({
+    // A failed read is an error IN PLACE of the change (Rule 7) — never a
+    // failed dashboard, and never a history drawn without its ledger. Today's
+    // totals above do not depend on it.
+    const netWorthChange = await netWorthChangeForSnapshot(this, {
       profiles: allProfiles as any[], assetLinks: allAssetLinks as any[], liabilityLinks: allLiabLinks as any[],
-      valuationHistories: nwHistories, payments: nwPayments, ownershipHistory: nwOwnership, timezone: this._timezone,
     }, fpIds, today);
-    const netWorthChange = netWorthChanges.month;
 
     // Loans and cards in Bills & Payments (shared/debt-payments-timeline). A
     // debt is in scope when its owner chain is — parent plus every party on
@@ -8711,7 +8707,7 @@ export class SupabaseStorage implements IStorage {
         // history", and what moved it). Every surface reads this one figure.
         netWorthChange,
         // The month-end starting balance of that change, for older readers.
-        netWorthBaseline: { date: netWorthChange.start, netWorth: netWorthChange.startNetWorth, reconstructed: true, status: netWorthChange.status },
+        netWorthBaseline: netWorthChange.status === "error" ? null : { date: netWorthChange.start, netWorth: netWorthChange.startNetWorth, reconstructed: true, status: netWorthChange.status },
         projectedIncome,
         // The totals ARE the sums of the breakdown rows (one balance sheet).
         // `subscription` is never an asset (BUG-NW-1); recurring service bills
@@ -9047,6 +9043,7 @@ export class SupabaseStorage implements IStorage {
     await this.setPreference(valuationKey(profileId), JSON.stringify(record));
     const history = appendValuationHistory(await this.getAssetValuationHistory(profileId), record);
     await this.setPreference(valuationHistoryKey(profileId), JSON.stringify(history));
+    this.dropMemo("listAssetValuationHistories");
   }
   async touchAssetValuation(profileId: string, record: import("@shared/valuation/types").ValuationRecord): Promise<void> {
     await this.setPreference(valuationKey(profileId), JSON.stringify(record));
@@ -9073,16 +9070,20 @@ export class SupabaseStorage implements IStorage {
     return out;
   }
   async listAssetValuationHistories() {
-    const prefix = valuationHistoryKey("");
-    const { data, error } = await this.supabase.from("preferences").select("key,value")
-      .eq("user_id", this.userId).like("key", `${prefix}%`);
-    if (error) throw error;
-    const out: Record<string, import("@shared/valuation/types").ValuationHistoryEntry[]> = {};
-    for (const row of data || []) {
-      const rows = readValuationHistory(row.value);
-      if (rows.length > 0) out[String(row.key).slice(prefix.length)] = rows;
-    }
-    return out;
+    // Memoized per request (net-worth history reads it for the snapshot and
+    // the history route in one bootstrap).
+    return this.memo("listAssetValuationHistories", async () => {
+      const prefix = valuationHistoryKey("");
+      const { data, error } = await this.supabase.from("preferences").select("key,value")
+        .eq("user_id", this.userId).like("key", `${prefix}%`);
+      if (error) throw error;
+      const out: Record<string, import("@shared/valuation/types").ValuationHistoryEntry[]> = {};
+      for (const row of data || []) {
+        const rows = readValuationHistory(row.value);
+        if (rows.length > 0) out[String(row.key).slice(prefix.length)] = rows;
+      }
+      return out;
+    });
   }
 
   // ---- Record details (shared/record-details) ----
@@ -10339,6 +10340,25 @@ export class SupabaseStorage implements IStorage {
     // A malformed id can match nothing, so answer that rather than widening.
     if ((opts?.subjectId && !isPostgrestSafe(opts.subjectId)) ||
         (opts?.counterpartyId && !isPostgrestSafe(opts.counterpartyId))) return [];
+    // The whole history (no filter, no limit) is paged — PostgREST answers at
+    // most 1,000 rows, which dropped the oldest changes — and memoized per
+    // request (the net-worth history reads it twice in one bootstrap).
+    if (!opts?.subjectId && !opts?.counterpartyId && !opts?.limit) {
+      return this.memo("getOwnershipHistory:all", async () => {
+        const out: OwnershipHistoryEntry[] = [];
+        const PAGE = 1000;
+        for (let from = 0; ; from += PAGE) {
+          const { data, error } = await this.supabase.from("ownership_history").select("*").eq("user_id", this.userId)
+            .order("changed_at", { ascending: false }).order("id", { ascending: true })
+            .range(from, from + PAGE - 1);
+          if (error) throw error;
+          const rows = data || [];
+          for (const r of rows) out.push(this.rowToOwnershipHistory(r));
+          if (rows.length < PAGE) break;
+        }
+        return out;
+      });
+    }
     let q = this.supabase.from("ownership_history").select("*").eq("user_id", this.userId)
       .order("changed_at", { ascending: false });
     if (opts?.subjectId && opts?.counterpartyId) {
@@ -10355,6 +10375,7 @@ export class SupabaseStorage implements IStorage {
   }
 
   async recordOwnershipHistory(entry: Omit<OwnershipHistoryEntry, "id" | "changedAt">): Promise<OwnershipHistoryEntry> {
+    this.dropMemo("getOwnershipHistory:all");
     const id = randomUUID();
     const row = {
       id, user_id: this.userId,

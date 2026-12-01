@@ -108,6 +108,27 @@ describe("Net Worth popup", () => {
   });
 });
 
+describe("a change the server could not compute (Rule 7)", () => {
+  it("the popup says Couldn't load with a retry, and still shows the net worth", async () => {
+    payloads.enhanced = snapshot({ status: "error", message: "Couldn't load the net worth history" });
+    payloads.history = { source: "reconstructed", today: "2026-11-20", rows: [], changes: null };
+    mount();
+    const box = await screen.findByTestId("nw-month-change-error");
+    expect(box.textContent).toContain("Couldn't load");
+    expect(box.querySelector("button")?.textContent).toBe("Retry");
+    expect(screen.queryByText(/Insufficient history/)).toBeNull();
+    expect(screen.getAllByText("$350,000").length).toBeGreaterThan(0);
+  });
+
+  it("the Finance card says Couldn't load, not a %", () => {
+    render(
+      <MoneyOverview netWorth={350_000} assets={360_000} liabilities={10_000} momPct={null} nwChangeFailed nwSeries={[]}
+        cashIn={0} cashOut={0} spendMtd={0} spendTrendPct={null} budgets={[]} assetBreakdown={[]} liabilityBreakdown={[]} monthLabel="Nov" {...({} as any)} />,
+    );
+    expect(screen.getByTestId("money-networth").textContent).toContain("Couldn't load");
+  });
+});
+
 describe("Finance Net Worth card", () => {
   it("reads Insufficient history instead of a month %", () => {
     render(

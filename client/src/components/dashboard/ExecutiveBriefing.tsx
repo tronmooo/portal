@@ -25,7 +25,7 @@ import { sumMonthIncomeNow, UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation
 import { setEventOccurrence } from "@/lib/event-occurrence";
 import { isDoneToday } from "@shared/task-counts";
 import { relativeTimeShort, elapsedDays } from "@shared/relative-time";
-import { isInsufficient } from "@/lib/net-worth-history";
+import { isInsufficient, changeFailed, CHANGE_FAILED_LABEL } from "@/lib/net-worth-history";
 import { INSUFFICIENT_HISTORY_LABEL } from "@shared/net-worth-history";
 import { useState, useEffect, useMemo, useRef, type ReactNode, type Dispatch, type SetStateAction } from "react";
 import { useLocation } from "wouter";
@@ -1161,6 +1161,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   const nwTrend = useMemo(() => {
     const c = snap?.netWorthChange;
     if (!c) return null;
+    if (changeFailed(c)) return { insufficient: true as const, pct: null, delta: null, up: true, label: CHANGE_FAILED_LABEL };
     if (isInsufficient(c) || c.delta == null) return { insufficient: true as const, pct: null, delta: null, up: true, label: INSUFFICIENT_HISTORY_LABEL };
     return { insufficient: false as const, pct: c.pct as number | null, delta: c.delta as number | null, up: c.delta >= 0, label: String(c.label) };
   }, [snap?.netWorthChange]);
@@ -1618,7 +1619,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
     // QA 2026-09-18: a history that began this month is not a month of growth
     // — the shared rule labels it "since Sep 3" / "since first entry".
     ? (nwTrend.insufficient
-      ? INSUFFICIENT_HISTORY_LABEL
+      ? nwTrend.label
       : nwTrend.pct != null
         ? <DeltaChip
             pct={Number((nwTrend.up ? Math.abs(nwTrend.pct) : -Math.abs(nwTrend.pct)).toFixed(1))}

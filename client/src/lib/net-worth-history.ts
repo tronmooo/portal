@@ -35,22 +35,32 @@ export function readNetWorthHistory(data: unknown): NetWorthHistoryView | undefi
   return { points, changes, today: typeof obj?.today === "string" ? obj.today : null };
 }
 
-export function isInsufficient(c: Pick<NetWorthChangeResult, "status"> | null | undefined): boolean {
-  return !!c && c.status !== "ok";
+/** The change is insufficient history (NOT a failed read — see changeFailed). */
+export function isInsufficient(c: { status?: string } | null | undefined): boolean {
+  return !!c && c.status === "insufficient-history";
 }
+
+/** The server could not compute the change (a read failed): "Couldn't load", never a zero (Rule 7). */
+export function changeFailed(c: { status?: string } | null | undefined): boolean {
+  return !!c && c.status === "error";
+}
+
+export const CHANGE_FAILED_LABEL = "Couldn't load";
 
 const usd = (n: number) => `$${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
 const signed = (n: number) => `${n >= 0 ? "+" : "−"}${usd(n)}`;
 
 /** "+$1,200 this month" / "Insufficient history". */
-export function changeCaption(c: NetWorthChangeResult | null | undefined): string | null {
+export function changeCaption(c: NetWorthChangeResult | { status: "error" } | null | undefined): string | null {
   if (!c) return null;
-  if (isInsufficient(c) || c.delta == null) return INSUFFICIENT_HISTORY_LABEL;
-  return `${signed(c.delta)} ${c.label}`;
+  if (changeFailed(c)) return CHANGE_FAILED_LABEL;
+  if (c.status !== "ok" || (c as NetWorthChangeResult).delta == null) return INSUFFICIENT_HISTORY_LABEL;
+  const ok = c as NetWorthChangeResult;
+  return `${signed(ok.delta as number)} ${ok.label}`;
 }
 
 /** "Valuation +$X · Debt paid +$Y · New assets +$Z" — zeros omitted; empty when nothing moved. */
-export function breakdownLine(c: NetWorthChangeResult | null | undefined): string {
-  if (!c || isInsufficient(c)) return "";
-  return breakdownParts(c.breakdown).map((p) => `${p.label} ${signed(p.amount)}`).join(" · ");
+export function breakdownLine(c: NetWorthChangeResult | { status: "error" } | null | undefined): string {
+  if (!c || c.status !== "ok") return "";
+  return breakdownParts((c as NetWorthChangeResult).breakdown).map((p) => `${p.label} ${signed(p.amount)}`).join(" · ");
 }
