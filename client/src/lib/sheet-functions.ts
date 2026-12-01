@@ -15,6 +15,7 @@
 //
 // Names match exactly (case-insensitive); fuzzy match falls back to substring.
 
+import { netWorthFromTotals } from "@shared/net-worth";
 import { sumMonthIncomeNow } from "@shared/obligation-windows";
 import { BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { localTodayISO } from "@/lib/dates";
@@ -115,7 +116,7 @@ export function useSheetSnapshot(enabled: boolean = true): Snapshot {
         });
 
         setSnap({
-          netWorth: assets - liabilities,
+          netWorth: netWorthFromTotals(assets, liabilities),
           assets, liabilities,
           monthlySpend, monthlyIncome,
           budgets, trackers, goals,

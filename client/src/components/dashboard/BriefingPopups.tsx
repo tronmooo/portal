@@ -36,8 +36,6 @@ import { StatTile } from "@/components/tracker-detail";
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatMoney } from "@/lib/format";
 import { useProfileScope } from "@/hooks/useProfileScope";
-import { useShowTestData } from "@/lib/showTestData";
-import { isTestDataRow } from "@shared/test-data";
 import { dateRuleVerbs } from "@shared/date-rules";
 import { allBillsRows } from "@shared/bills-all-tab";
 import { routeForEntity } from "@shared/entity-routes";
@@ -319,7 +317,6 @@ export function BillsView({ bills, onViewAll }: { bills?: any[]; onViewAll?: () 
   // (navigation out of the view is the caller's business — see onViewAll)
   const scope = useProfileScope();
   const scopeParam = scope.mode === "selected" && scope.selectedIds.length > 0 ? `?profileIds=${scope.selectedIds.join(",")}` : "";
-  const showTestData = useShowTestData();
   // Self-fetch fallback for the full-page route — same cache slot the
   // dashboard fills, so on the happy path this is a cache hit.
   const { data: enhanced } = useQuery<any>({
@@ -329,9 +326,8 @@ export function BillsView({ bills, onViewAll }: { bills?: any[]; onViewAll?: () 
     staleTime: 30_000,
   });
   const sourceBills = useMemo(
-    () => bills ?? dedupeBills((enhanced?.financeSnapshot?.upcomingBills || [])
-      .filter((b: any) => showTestData || !isTestDataRow(b?.name))),
-    [bills, enhanced, showTestData]);
+    () => bills ?? dedupeBills(enhanced?.financeSnapshot?.upcomingBills || []),
+    [bills, enhanced]);
   const { data: obligationsRaw } = useQuery<any[]>({ queryKey: ["/api/obligations"], staleTime: 30_000 });
   const obById = useMemo(() => new Map((Array.isArray(obligationsRaw) ? obligationsRaw : []).map((o: any) => [o.id, o])), [obligationsRaw]);
   const [editId, setEditId] = useState<string | null>(null);

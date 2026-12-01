@@ -14,8 +14,6 @@ import { formatApiError } from "@/lib/formatError";
 import { normalizeFilter } from "@/lib/filter-utils";
 import { isDoneToday } from "@shared/task-counts";
 import { parseQuickTaskText } from "@shared/quick-add";
-import { isTestDataRow } from "@shared/test-data";
-import { useShowTestData } from "@/lib/showTestData";
 import {
   RECUR_PRESETS, parseRecurrence, recurrenceToTags, isRecurring as isRecurringRule,
   nextOccurrence as nextRecurOccurrence, seriesEnded, humanSummary, freqToUnit,
@@ -157,13 +155,7 @@ export function TasksPopup({ open, onClose, filterIds = [], filterMode = "everyo
     enabled: open,
   });
   const isLoading = isPending;
-  // Same test-data preference the dashboard header toggle drives — QA/AUDIT
-  // rows stay out of the popup unless "Show test data" is on.
-  const showTestData = useShowTestData();
-  const tasks = useMemo(
-    () => showTestData ? tasksRaw : tasksRaw.filter((t: any) => !isTestDataRow(t.title) && !isTestDataRow(t.description)),
-    [tasksRaw, showTestData],
-  );
+  const tasks = tasksRaw;
 
   const createMutation = useMutation({
     mutationFn: (payload: Record<string, any>) => apiRequest("POST", "/api/tasks", { status: "todo", priority: "medium", ...payload }).then(r => r.json()),
@@ -1380,13 +1372,7 @@ export function HabitsPopup({ open, onClose, filterIds = [], filterMode = "every
     enabled: open,
   });
   const isLoading = habitsLoading;
-  // Hide QA/AUDIT habits unless the header "Show test data" toggle is on —
-  // keeps the popup's counts/streaks in step with the executive tab.
-  const showTestData = useShowTestData();
-  const habits = useMemo(
-    () => showTestData ? habitsRaw : habitsRaw.filter((h: any) => !isTestDataRow(h.name)),
-    [habitsRaw, showTestData],
-  );
+  const habits = habitsRaw;
 
   // Optimistically bump stats.habitCompletionRate so the dashboard
   // donut ring jumps to 100% the instant the user marks every habit
