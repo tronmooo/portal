@@ -1340,6 +1340,13 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
   // (integrity run, ui-planning.event, 2026-11-28). A press that arrives
   // within a double-click's span of a close belongs to that button.
   const formClosedAt = useRef(0);
+  // A dialog opened from the options menu opens once the menu has closed.
+  // Opened in the same tap, the menu's modal layer and the dialog's overlap,
+  // and Radix's one saved copy of <body>'s pointer-events can come back as
+  // "none" after the dialog closes: every tap on the app was dead (isolated
+  // CI, 2026-12-01, phone: "Add event", then Cancel). The global net is
+  // lib/pointer-events-guard.ts.
+  const openAfterMenu = (open: () => void) => { window.setTimeout(open, 0); };
   const pressFollowsClose = () => Date.now() - formClosedAt.current < GRID_PRESS_AFTER_CLOSE_MS;
   const [detailItem, setDetailItem] = useState<CalendarTimelineItem | null>(null);
   const [editEvent, setEditEvent] = useState<CalendarEvent | null>(null);
@@ -1750,7 +1757,7 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
             <DropdownMenuItem onSelect={goToday} data-testid="menu-today">
               <CalendarCheck className="h-4 w-4 mr-2" /> Go to today
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setAddOpen(true)} data-testid="menu-add-event">
+            <DropdownMenuItem onSelect={() => openAfterMenu(() => setAddOpen(true))} data-testid="menu-add-event">
               <Plus className="h-4 w-4 mr-2" /> Add event
             </DropdownMenuItem>
 {gcalConnected && (
@@ -1759,7 +1766,7 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
             </DropdownMenuItem>
             )}
             {/* Calendar Manager: create and manage recurring events, bills, tasks and reminders. */}
-            <DropdownMenuItem onSelect={() => setManagerOpen(true)} data-testid="btn-calendar-manager">
+            <DropdownMenuItem onSelect={() => openAfterMenu(() => setManagerOpen(true))} data-testid="btn-calendar-manager">
               <Settings2 className="h-4 w-4 mr-2" /> Calendar Manager
             </DropdownMenuItem>
           </DropdownMenuContent>

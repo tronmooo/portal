@@ -47,6 +47,7 @@ export default defineConfig({
       'tests/commit-date-input.dom.test.tsx',
       'tests/qa-2026-11-24-date-edits-persist.dom.test.tsx',
       'tests/swipe-guard.dom.test.tsx',
+      'tests/pointer-events-guard.dom.test.tsx',
       'tests/recurring-occurrence-actions.test.ts',
       'tests/calendar-detail-redesign.dom.test.tsx',
       'tests/record-details.test.ts',
