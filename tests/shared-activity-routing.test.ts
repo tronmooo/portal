@@ -9,8 +9,12 @@
 // Detection is deterministic; the write is the model's, steered by a [ROUTER]
 // line. So this pins both halves: the shape is recognised, and the directive
 // names every participant and asks for one entry each.
+//
+// 2026-12-01: the detection is shared/profile-attribution.ts — the one reading
+// of who each clause belongs to, used by every AI door — and the directive is
+// its [WHO] block. These are the same sentences, held to the same answers.
 import { describe, it, expect, vi } from "vitest";
-import { extractSharedActivities } from "@shared/content-routing";
+import { planAttribution, attributionDirective } from "@shared/profile-attribution";
 
 vi.mock("../server/storage", () => ({
   storage: new Proxy({ _timezone: "America/Los_Angeles" } as Record<string, any>, {
@@ -31,20 +35,21 @@ const REPORTED =
   "Sarah ate some grilled chicken, rice, and broccoli afterward and drank a bottle of water. " +
   "I also did 25 push-ups when we got home. create a task me to buy more chicken this week.";
 
-describe("extractSharedActivities", () => {
+const shared = (msg: string) => planAttribution({ message: msg, profiles: PROFILES }).clauses.filter((c) => c.shared);
+
+describe("a joint subject is several participants", () => {
   it("reads a joint subject as several participants", () => {
-    const cases: Array<[string, string[], boolean]> = [
-      ["Sarah and I played soccer for 30 minutes", ["Sarah"], true],
-      ["Sarah and I both played soccer", ["Sarah"], true],
-      ["Me and Sarah went for a run", ["Sarah"], true],
-      ["Sarah, Jane and I ran 3 miles", ["Sarah", "Jane"], true],
-      ["Sarah and Robert played tennis", ["Sarah", "Robert"], false],
+    const cases: Array<[string, string[]]> = [
+      ["Sarah and I played soccer for 30 minutes", ["p-self", "p-sarah"]],
+      ["Sarah and I both played soccer", ["p-self", "p-sarah"]],
+      ["Me and Sarah went for a run", ["p-self", "p-sarah"]],
+      ["Sarah, Jane and I ran 3 miles", ["p-self", "p-sarah", "p-jane"]],
+      ["Sarah and Jane played tennis", ["p-sarah", "p-jane"]],
     ];
-    for (const [msg, names, self] of cases) {
-      const [hit] = extractSharedActivities(msg);
+    for (const [msg, ids] of cases) {
+      const [hit] = shared(msg);
       expect(hit, msg).toBeTruthy();
-      expect(hit.names, msg).toEqual(names);
-      expect(hit.includesSelf, msg).toBe(self);
+      expect([...hit.ownerIds].sort(), msg).toEqual([...ids].sort());
     }
   });
 
@@ -55,47 +60,37 @@ describe("extractSharedActivities", () => {
       "log grilled chicken and rice for Sarah",
       "I drank 24 oz of water and did 25 push-ups",
       "Sarah's soccer practice is at 4",
+      "Grilled Chicken and Rice go together",
+      "Mallory and I played soccer",
     ]) {
-      expect(extractSharedActivities(msg), msg).toEqual([]);
+      expect(shared(msg), msg).toEqual([]);
     }
   });
 
-  it("finds the soccer clause inside the full reported message", () => {
-    const hits = extractSharedActivities(REPORTED);
-    expect(hits).toHaveLength(1);
-    expect(hits[0].clause).toMatch(/played soccer/);
-    expect(hits[0].names).toEqual(["Sarah"]);
-    expect(hits[0].includesSelf).toBe(true);
+  it("reads the full reported message clause by clause", () => {
+    const plan = planAttribution({ message: REPORTED, profiles: PROFILES });
+    expect(plan.clauses.map((c) => [c.text.slice(0, 24), c.ownerIds])).toEqual([
+      ["I ran 2 miles this morni", ["p-self"]],
+      ["Sarah and I played socce", ["p-self", "p-sarah"]],
+      ["Sarah ate some grilled c", ["p-sarah"]],
+      ["I also did 25 push-ups w", ["p-self"]],
+      ["create a task me to buy ", ["p-self"]],
+    ]);
   });
 });
 
-describe("the router directive tells the model to write one entry per participant", () => {
-  it("names both participants for the reported message", async () => {
-    const { buildContentRoutingDirective } = await import("../server/ai-engine");
-    const directive = buildContentRoutingDirective(REPORTED, PROFILES) || "";
-    expect(directive).toContain("SHARED ACTIVITY");
+describe("the [WHO] directive tells the model to write one entry per participant", () => {
+  it("names both participants for the reported message", () => {
+    const directive = attributionDirective(planAttribution({ message: REPORTED, profiles: PROFILES })) || "";
     // The profile's real name, not the nickname the user typed.
-    expect(directive).toContain('forProfile:"Sarah Miller"');
-    expect(directive).toMatch(/you and Sarah Miller/);
-    expect(directive).toMatch(/one entry per participant/);
+    expect(directive).toContain('"Sarah and I played soccer for 30 minutes this afternoon, pretty high intensity" → the user (no forProfile) AND Sarah Miller (forProfile:"Sarah Miller") — a SEPARATE entry for EACH person');
+    expect(directive).toContain('"Sarah ate some grilled chicken, rice, and broccoli afterward and drank a bottle of water" → Sarah Miller (forProfile:"Sarah Miller")');
   });
 
-  it("says nothing when the joint subject is not made of real profiles", async () => {
-    const { buildContentRoutingDirective } = await import("../server/ai-engine");
-    const directive = buildContentRoutingDirective("Grilled Chicken and Rice go together", PROFILES) || "";
-    expect(directive).not.toContain("SHARED ACTIVITY");
-    // …and an unknown person is not invented into a participant either.
-    const unknown = buildContentRoutingDirective("Mallory and I played soccer", PROFILES) || "";
-    expect(unknown).not.toContain("SHARED ACTIVITY");
-  });
-
-  it("handles a shared activity between two OTHER people, with no user entry", async () => {
-    const { buildContentRoutingDirective } = await import("../server/ai-engine");
-    const directive = buildContentRoutingDirective("Sarah and Jane played tennis for an hour", PROFILES) || "";
-    expect(directive).toContain("SHARED ACTIVITY");
-    expect(directive).toContain('forProfile:"Sarah Miller"');
-    expect(directive).toContain('forProfile:"Jane QA"');
-    expect(directive).not.toMatch(/one more for the user/);
+  it("handles a shared activity between two OTHER people, with no user entry", () => {
+    const directive = attributionDirective(planAttribution({ message: "Sarah and Jane played tennis for an hour", profiles: PROFILES })) || "";
+    expect(directive).toContain('Sarah Miller (forProfile:"Sarah Miller") AND Jane QA (forProfile:"Jane QA") — a SEPARATE entry for EACH person');
+    expect(directive).not.toMatch(/→ the user/);
   });
 });
 

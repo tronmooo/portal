@@ -48,3 +48,14 @@ export function getActiveProfileId(): string | null {
 export function runWithActiveScope<T>(ids: readonly (string | null | undefined)[] | null | undefined, fn: () => T): T {
   return activeScopeContext.run({ activeProfileIds: clean(ids) }, fn);
 }
+
+/**
+ * Run `fn` with NO dashboard scope. An AI turn writes what the user's WORDS
+ * attribute (shared/profile-attribution.ts); whose dashboard happens to be
+ * open is not an owner (owner, 2026-12-01). With the scope empty, every
+ * writer underneath — the storage layer's owner default included — falls
+ * back to the user.
+ */
+export function runWithoutDashboardScope<T>(fn: () => T): T {
+  return activeScopeContext.run({ activeProfileIds: [] }, fn);
+}

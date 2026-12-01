@@ -356,6 +356,34 @@ green. After a push to `main`:
     *Guards:* `tests/profile-creation-rules.test.ts`,
     `tests/profile-suggestion-card.dom.test.tsx`.
 
+14. **The words decide whose it is; the open dashboard never does.** (Owner,
+    2026-12-01: "Log Yoga" typed while Jane's dashboard was open was saved as
+    "Logged yoga for Jane QA".) Every AI door — the chat, a scanned label —
+    runs with NO dashboard scope (`isAiAttributionPath` in the auth
+    middleware, `runWithoutDashboardScope` around the turn), so what the words
+    do not give to someone is the user's (`aiDefaultOwner` is self). Who each
+    clause belongs to is ONE reading, `planAttribution`
+    (`shared/profile-attribution.ts`): "I/me" is the user; a name or a known
+    relation ("my wife", from the profile's `relationship`) is that person;
+    "she/he/they" is the one person identified in the message, else in the
+    last user turn that named anyone (a recorded gender may narrow it, a name
+    never does); "we/both" is the user and everyone identified; anything else
+    is ambiguous and ASKED about, never saved. Everything that decides an
+    owner reads that plan: the [WHO] directive to the model, the check before
+    each owned write (`checkWriteAttribution` → `attribution` violation: a
+    person the words do not name, the wrong half of "she played golf, and I
+    ran", an unclear "she"; money may always stay with the user — who paid is
+    not who it was about), the shared-activity fan-out (a clause with two
+    owners gets one entry EACH, food and water included unless it was
+    "split"; never a body measurement — `planSharedActivityFanout`), one more
+    round when someone the message names got nothing (`missingAttribution`),
+    the quick paths (they step aside when `involvesOthers`), and the reply's
+    "Recorded for you: … For Jane QA: …" (`attributionReceipt`). Never add a
+    second subject/pronoun parser or read the selected scope in an AI path.
+    Manual forms keep the scope default (their owner is on screen).
+    *Guards:* `tests/profile-attribution.test.ts`, `tests/chat-profile-attribution.test.ts`,
+    `tests/shared-activity-fanout.test.ts`, `tests/shared-activity-routing.test.ts`.
+
 ## Net worth history (one rebuilt series; bookkeeping is never a change)
 
 Owner, 2026-12-01: "Distinguish actual changes in net worth from changes

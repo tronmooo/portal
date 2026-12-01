@@ -21,7 +21,20 @@ import { propagateDocumentFieldChange } from "./document-provenance";
 import { storage } from "./storage";
 import { loadNetWorthHistorySources, netWorthItemsFrom } from "./net-worth-history";
 import { change as netWorthChangeBetween, shiftDay as nwShiftDay, breakdownParts as nwBreakdownParts } from "@shared/net-worth-history";
-import { getActiveProfileId } from "./active-scope-context";
+import { runWithoutDashboardScope } from "./active-scope-context";
+import {
+  planAttribution,
+  attributionDirective,
+  checkWriteAttribution,
+  missingAttribution,
+  missingAttributionInstruction,
+  attributionReceipt,
+  writeDescriptor,
+  OWNED_WRITE_TOOLS,
+  type AttributionPlan,
+  type AttributedWrite,
+  type WriteOwner,
+} from "@shared/profile-attribution";
 import { OWNER_UNKNOWN_MESSAGE } from "@shared/owner-resolution";
 import { findPossibleDuplicates, duplicateQuestion } from "@shared/duplicate-guard";
 import {
@@ -29,7 +42,7 @@ import {
   upsertJournalEntry, syncDateRulesForEntity,
 } from "./content-service";
 import { findActionableTime } from "@shared/temporal-rules";
-import { classifyContent, routeContent, checkContentRouting, isStructured, extractSharedActivities, type ContentClassification } from "@shared/content-routing";
+import { classifyContent, routeContent, checkContentRouting, isStructured, type ContentClassification } from "@shared/content-routing";
 import { planSharedActivityFanout, type FanoutWrite } from "@shared/shared-activity";
 import type { ChatMutation, ParsedAction, RecurrencePattern } from "@shared/schema";
 import { classifyTrackerAutoCreate } from "@shared/expense-shaped";
@@ -260,6 +273,7 @@ import {
   staleReplayViolation,
   movedExistingViolation,
   notReportedViolation,
+  attributionViolation,
   findDuplicateCreateInTurn,
   duplicateCreateViolation,
   recordTurnCreate,
@@ -427,23 +441,14 @@ function aiUserTimezone(): string {
 }
 
 /**
- * Rule 6 — the profile a create defaults to when the user names nobody.
- *
- * The ACTIVE profile (the scope chip the user can see, carried by
- * server/active-scope-context: the auth middleware sets it from
- * X-Active-Profile-Ids, the chat route may set it with runWithActiveScope)
- * wins over self. Only an empty scope ("Everyone") falls back to self, because
- * the speaker is the user. Never first / last-used / cached — those are how a
- * record lands on the wrong person.
+ * The profile an AI create defaults to when the user's words name nobody: the
+ * USER (owner, 2026-12-01: "All AI commands must default to the main user's
+ * profile, regardless of which person's dashboard is currently selected").
+ * Who else a message is about is read from the words alone
+ * (shared/profile-attribution.ts) — never the open dashboard, and never
+ * first / last-used / cached.
  */
 function aiDefaultOwner<T extends { id: string; type?: string | null }>(profiles: ReadonlyArray<T>): T | undefined {
-  try {
-    const activeId = getActiveProfileId();
-    if (activeId) {
-      const active = profiles.find(p => p.id === activeId);
-      if (active) return active;
-    }
-  } catch { /* outside a request: no active scope */ }
   return profiles.find(p => p.type === "self");
 }
 
@@ -997,8 +1002,6 @@ export interface ClassifyCaptureContext {
   profiles?: Array<{ id: string; name: string; type?: string }>;
   /** The "Self" profile id — used as the default owner when unclear. */
   selfProfileId?: string | null;
-  /** The single ACTIVE profile id (Rule 6): the default owner before self. */
-  activeProfileId?: string | null;
   /** Recent capture/chat snippets for disambiguation (optional). */
   recentContext?: string;
 }
@@ -1018,8 +1021,8 @@ function heuristicClassify(rawInput: string, ctx?: ClassifyCaptureContext): Capt
   else if (/\bnote\b|\bthought\b|\bidea\b/.test(lower)) type = "note";
 
   // Owner heuristic: scan first 80 chars for a profile name (other than self).
-  // Rule 6: the active profile, else self — never anything else.
-  let ownerProfileId: string | null = ctx?.activeProfileId ?? ctx?.selfProfileId ?? null;
+  // Nobody named: the user (shared/profile-attribution.ts) — never the open dashboard.
+  let ownerProfileId: string | null = ctx?.selfProfileId ?? null;
   let ownerName: string | null = null;
   if (ctx?.profiles?.length) {
     const head = text.slice(0, 80).toLowerCase();
@@ -1059,13 +1062,11 @@ export async function classifyCapture(
   ctx?: ClassifyCaptureContext
 ): Promise<CaptureClassification> {
   const text = (rawInput || "").trim();
-  // Rule 6: the caller's active profile (from the request context when the
-  // caller did not pass one) is the default owner; self only under "Everyone".
-  ctx = { ...(ctx || {}), activeProfileId: ctx?.activeProfileId ?? getActiveProfileId() };
+  // Nobody named: the user. The open dashboard never decides (shared/profile-attribution.ts).
   if (!text) {
     return {
       type: "unknown",
-      ownerProfileId: ctx?.activeProfileId ?? ctx?.selfProfileId ?? null,
+      ownerProfileId: ctx?.selfProfileId ?? null,
       ownerName: null,
       title: "",
       structuredData: {},
@@ -1088,7 +1089,7 @@ USER INPUT:
 ${text}
 """
 
-${profileList ? `KNOWN PROFILES (people, pets, vehicles, assets, etc.):\n${profileList}\n` : ""}${ctx?.selfProfileId ? `SELF PROFILE ID: ${ctx.selfProfileId}\n` : ""}${ctx?.activeProfileId ? `ACTIVE PROFILE ID (the default owner when the text names nobody): ${ctx.activeProfileId}\n` : ""}${ctx?.recentContext ? `\nRECENT CONTEXT:\n${ctx.recentContext}\n` : ""}
+${profileList ? `KNOWN PROFILES (people, pets, vehicles, assets, etc.):\n${profileList}\n` : ""}${ctx?.selfProfileId ? `SELF PROFILE ID: ${ctx.selfProfileId}\n` : ""}${ctx?.recentContext ? `\nRECENT CONTEXT:\n${ctx.recentContext}\n` : ""}
 Return ONLY a JSON object with this shape (no markdown, no commentary):
 {
   "type": "<short snake_case label describing what this is — e.g. expense, tracker_entry, task, event, note, recipe, workout, trip, medical_record, idea — pick whatever fits best, NOT limited to a fixed list>",
@@ -1129,9 +1130,9 @@ RULES (CRITICAL):
     let ownerProfileId: string | null = null;
     if (typeof parsed.ownerProfileId === "string" && parsed.ownerProfileId.trim() && parsed.ownerProfileId !== "null") {
       ownerProfileId = parsed.ownerProfileId.trim();
-    } else if (ctx?.activeProfileId || ctx?.selfProfileId) {
-      // Rule 6: the active profile when one is selected, else Self.
-      ownerProfileId = ctx.activeProfileId || ctx.selfProfileId || null;
+    } else if (ctx?.selfProfileId) {
+      // Nobody named: the user (shared/profile-attribution.ts).
+      ownerProfileId = ctx.selfProfileId;
     }
     const ownerName = typeof parsed.ownerName === "string" ? parsed.ownerName : null;
     const title = typeof parsed.title === "string" && parsed.title.trim()
@@ -1728,21 +1729,15 @@ async function tryFastPath(message: string, userId?: string): Promise<FastPathRe
     return { matched: false, reply: "", actions: [], results: [] };
   }
 
-  // PROFILE DETECTION: If message starts with a non-self profile name, bail to AI.
-  // The AI path has robust profile resolution (tracker ownership, forProfile routing).
-  // Fast-path has zero profile awareness, so any profile-prefixed message must go to AI.
+  // WHOSE IS IT? The quick lanes file everything under the user. A message
+  // that is about anyone else — named anywhere, a "she", a "we", "my wife" —
+  // goes to the model, where every write is checked against the one reading
+  // of who it belongs to (shared/profile-attribution.ts).
   try {
     const profiles = await storage.getProfiles();
-    const nonSelfProfiles = profiles.filter(p => p.type !== "self" && p.name.length >= 2);
-    // Sort longest name first to avoid "Rex" matching before "Rex Jr."
-    nonSelfProfiles.sort((a, b) => b.name.length - a.name.length);
-    for (const p of nonSelfProfiles) {
-      const nameLC = p.name.toLowerCase();
-      // Check: "Rex ran...", "Rex's weight...", "mom ran...", "Mom's bp..."
-      if (lower.startsWith(nameLC + " ") || lower.startsWith(nameLC + "'") || lower.startsWith(nameLC + "\u2019")) {
-        logger.info("ai", `Fast-path bail: message starts with profile "${p.name}" — routing to AI for profile-aware handling`);
-        return { matched: false, reply: "", actions: [], results: [] };
-      }
+    if (planAttribution({ message, profiles: profiles as any[] }).involvesOthers) {
+      logger.info("ai", "Fast-path bail: the message is about someone other than the user — routing to AI for attribution");
+      return { matched: false, reply: "", actions: [], results: [] };
     }
   } catch { /* if profile fetch fails, continue with fast-path */ }
 
@@ -16812,28 +16807,9 @@ export function buildContentRoutingDirective(userMessage: string, profiles?: Arr
     );
   }
 
-  // ── SHARED ACTIVITIES ──────────────────────────────────────────────────
-  // "Sarah and I played soccer for 30 minutes" is TWO records, one per
-  // participant. Reported 2026-09-02: it produced one, on the user's tracker,
-  // and the other person's history simply lost the afternoon. The single-owner
-  // hint above cannot see a joint subject — it only ever looked for "for
-  // Robert" or "Robert's …" — so the activity defaulted to the user in
-  // silence. Names are confirmed against real profiles here, so a capitalized
-  // phrase that is not a person ("Grilled Chicken and Rice") says nothing.
-  for (const shared of extractSharedActivities(userMessage)) {
-    const matched = shared.names
-      .map((n) => matchProfileByName(profiles || [], n))
-      .filter((p): p is { id: string; name: string; type?: string } => !!p);
-    if (matched.length === 0) continue;
-    const participants = [...(shared.includesSelf ? ["you"] : []), ...matched.map((p) => p.name)];
-    if (participants.length < 2) continue;
-    lines.push(
-      `[ROUTER] SHARED ACTIVITY — "${shared.clause.slice(0, 80)}" names ${participants.length} participants: ${participants.join(" and ")}. ` +
-      `They ALL did it. Write it SEPARATELY for EACH one — ${matched.map((p) => `log_tracker_entry(..., forProfile:"${p.name}")`).join(" and ")}` +
-      `${shared.includesSelf ? " and one more for the user (no forProfile)" : ""} — same activity, same values, one entry per participant. ` +
-      `A single entry for a shared activity silently loses the other person's record.`,
-    );
-  }
+  // Shared activities ("Sarah and I both played soccer") and every other
+  // question of WHO are the [WHO] directive's (shared/profile-attribution.ts),
+  // appended beside this one.
 
   const owners = Array.from(new Set(plan.actions.map((a) => a.profileHint).filter(Boolean))) as string[];
   const knownOwners = owners.filter((o) => !isUnprofiled(o));
@@ -17458,9 +17434,6 @@ function synthesizeMutations(actions: ParsedAction[]): ChatMutation[] | undefine
 
 export interface ProcessMessageOptions {
   profileFilterIds?: string[];
-  /** Rule 6: the profile(s) selected in the UI. Exactly one → the default
-   *  owner for anything this turn creates that names no one else. */
-  activeProfileIds?: string[];
   debug?: boolean;
   onEvent?: (ev: ChatStreamEvent) => void;
   turnId?: string;
@@ -17641,10 +17614,13 @@ export async function processMessage(userMessage: string, conversationHistory?: 
   if (turnScope.allowedMutations === "none") {
     logger.info("ai", `[turn ${turnId.slice(0, 8)}] scope READ — mutations disabled (${turnScope.reason})`);
   }
-  return runWithMutationScope(
+  // The open dashboard never owns what the chat writes: the whole turn runs
+  // with no dashboard scope, so a record the words do not attribute to
+  // someone is the user's (shared/profile-attribution.ts).
+  return runWithoutDashboardScope(() => runWithMutationScope(
     { intent: turnScope.intent, allowedMutations: turnScope.allowedMutations, turnId, requestId, userId },
     () => processMessageInner(userMessage, conversationHistory, userId, { ...options, turnId, requestId }, turnScope),
-  );
+  ));
 }
 
 async function processMessageInner(userMessage: string, conversationHistory: Array<{ role: "user" | "assistant"; content: string }> | undefined, userId: string | undefined, options: ProcessMessageOptions | undefined, turnScope: TurnScope): Promise<{
@@ -18480,12 +18456,28 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
   // When no filter ids arrive, behavior is unchanged.
   const allProfiles = profiles;
   const selfProfileId = allProfiles.find((p: any) => p.type === "self")?.id || '';
-  // Scope enforcement (shared/domain/ownership): the UI selection is the
-  // default scope; a question that NAMES another person switches to them and
-  // one that asks for Everyone widens. Bob never receives Jane's records unless
-  // he asked for Jane. The resolved scope is what the context below is cut to.
-  const uiSelection = (options?.profileFilterIds || []).filter((id: any) => typeof id === "string" && id.length > 0);
-  const requestedScope = resolveRequestedScope({ message: userMessage, selectedProfileIds: uiSelection, profiles: allProfiles });
+  // Scope (shared/domain/ownership): the chat answers for the USER and for
+  // whoever the words name — never for whichever dashboard happens to be open
+  // (owner, 2026-12-01; shared/profile-attribution.ts). The UI selection the
+  // client still sends (`profileFilterIds`) is deliberately not read: a
+  // question that NAMES someone narrows to them, one that asks for Everyone
+  // widens, and anything else sees the account as the user does.
+  const requestedScope = resolveRequestedScope({ message: userMessage, selectedProfileIds: [], profiles: allProfiles });
+  // WHO each part of this message belongs to — the one reading every AI
+  // write below is checked against (shared/profile-attribution.ts).
+  const attribution: AttributionPlan = planAttribution({ message: userMessage, profiles: allProfiles as any[], history: conversationHistory || [] });
+  // The person a tool call would file its record under: the user when it
+  // names nobody (or "me"); null for a thing (an asset, a vehicle) or a name
+  // that does not resolve to one person — other gates own those.
+  const writeOwnerFor = (input: Record<string, any> | null | undefined): WriteOwner | null => {
+    const selfP = (allProfiles as any[]).find((p: any) => p?.type === "self");
+    const raw = String(input?.forProfile ?? input?.profileName ?? "").trim();
+    if (!raw || /^(?:me|myself|self|i|mine|my|user|you)$/i.test(raw)) return selfP ? { id: selfP.id, name: selfP.name, isSelf: true } : null;
+    let m: any;
+    try { m = matchProfileByName(allProfiles as any[], raw); } catch { return null; }
+    if (!m || !["self", "person", "pet"].includes(String(m.type))) return null;
+    return { id: m.id, name: m.name, isSelf: m.type === "self" };
+  };
   const profileFilterIds = requestedScope.profileIds;
   if (profileFilterIds.length > 0) {
     // The link tables feed both the entity rule (co-ownership widens the
@@ -18924,7 +18916,9 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
   // cannabis, shower, bathroom, chores, meds, …) routes to the two-phase
   // bulk path: one extraction call, then every operation executed
   // independently. Falls through to the normal agentic loop on any failure.
-  if (shouldUseBulkPath(userMessage)) {
+  // A recap about other people too goes through the loop, where each write is
+  // checked against who the message says it belongs to (profile-attribution).
+  if (shouldUseBulkPath(userMessage) && !attribution.involvesOthers) {
     try {
       const bulk = await runBulkLogPath(userMessage, userId, chatModel, {
         trackerNames: (trackers || []).map((t: any) => String(t.name)).filter(Boolean),
@@ -19023,7 +19017,9 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
       resolveReferent(userMessage, conversationHistory || [], referentCandidates),
     );
 
-    const directives = [contentDirective, journalReadDirective, referentDirective].filter(Boolean).join("\n\n");
+    // WHO each part of the message belongs to (shared/profile-attribution.ts).
+    const whoDirective = attributionDirective(attribution);
+    const directives = [contentDirective, journalReadDirective, referentDirective, whoDirective].filter(Boolean).join("\n\n");
     const userTurnText = directives ? `${userMessage}\n\n${directives}` : userMessage;
 
     const lastCarried = messages[messages.length - 1];
@@ -19055,6 +19051,10 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     // recap (QA 2026-09-18 BUG-04: a recap that saw one round under-counted).
     const turnRecapOps: RecapOp[] = [];
     const trackerWritesThisTurn: FanoutWrite[] = [];
+    // Every owned write that landed, with whose it is (shared/profile-attribution.ts).
+    const attributedWrites: AttributedWrite[] = [];
+    // One more round when a person the message names got nothing.
+    let attributionRetried = false;
     const richCharts: ChartSpec[] = [];
     const richTables: TableSpec[] = [];
     let richReport: ReportSpec | undefined;
@@ -19288,6 +19288,20 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           textReply = "";
           continue;
         }
+        // "Jane and I ate pizza, she played golf": a person the message names
+        // got NO record while the turn recorded other things. One more round,
+        // told exactly which parts and for whom (shared/profile-attribution.ts).
+        if (toolUses.length === 0 && !attributionRetried && turnScope.allowedMutations !== "none") {
+          const gaps = missingAttribution(attribution, attributedWrites, allProfiles as any[]);
+          if (gaps.length > 0) {
+            attributionRetried = true;
+            logger.warn("ai", `[turn ${turnId.slice(0, 8)}] nothing recorded for ${gaps.length} attributed part(s) — one more round`);
+            messages.push({ role: "assistant", content: response.content as any });
+            messages.push({ role: "user", content: missingAttributionInstruction(attribution, gaps, allProfiles as any[]) });
+            textReply = "";
+            continue;
+          }
+        }
         // The retry instruction is ours, not the person's. A model that
         // answers IT ("I didn't claim the request was done… no tool call is
         // needed… I can try `delete_budget`") is not answering them.
@@ -19429,6 +19443,24 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
                   detail: { tool: toolUse.name, label, why },
                 });
                 return notReportedViolation(toolUse.name, why);
+              }
+            }
+            // ── WHOSE IS IT? ─────────────────────────────────────────────
+            // The owner the call names must be the one the message gives
+            // (shared/profile-attribution.ts): never a person the words do
+            // not identify (the open dashboard), never the wrong half of
+            // "she played golf, and I ran", and a "she" that could be two
+            // people is asked about, not saved.
+            if (OWNED_WRITE_TOOLS.has(toolUse.name)) {
+              const who = checkWriteAttribution(attribution, toolUse.name, input, writeOwnerFor(input), allProfiles as any[]);
+              if (who) {
+                logIntegrity({
+                  kind: "ai_wrong_owner",
+                  message: `model called ${toolUse.name} for an owner the message does not give (${who.code}) — refused before execution`,
+                  userId, turnId, requestId: options?.requestId,
+                  detail: { tool: toolUse.name, label, code: who.code, expected: who.expected },
+                });
+                return attributionViolation(toolUse.name, who.error);
               }
             }
             // ── A NEW STATEMENT DOES NOT MOVE WHAT EXISTS ────────────────
@@ -19775,6 +19807,9 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
                 ...(sourceMessageId ? { _sourceMessageId: sourceMessageId } : {}),
               },
             };
+            if (OWNED_WRITE_TOOLS.has(toolUse.name)) {
+              attributedWrites.push({ tool: toolUse.name, ownerId: ownerInfo?.id || selfProfileId, descriptor: writeDescriptor(inp) });
+            }
             // Every tracker entry this turn wrote, for the shared-activity
             // fan-out after the loop. Recorded under the name the tool was
             // ASKED for, which is what the fan-out matches clauses against.
@@ -20013,7 +20048,11 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           && allOperations.every((o) => o.status === "ok" || o.status === "deduped")
           && roundOps.filter((o) => o.status === "ok").length >= Math.max(1, countActionClauses(userMessage))
           && [...roundMeta.values()].every((m) => !(m.result as any)?.categoryNote)
-          && !/\?/.test(roundText);
+          && !/\?/.test(roundText)
+          // Other people in the message: the model's own reply says who got
+          // what (the [WHO] directive asks it to), and the confirmation below
+          // adds anything the fan-out wrote after it.
+          && !attribution.involvesOthers;
         if (eligible) {
           const recapOps: RecapOp[] = turnRecapOps.slice();
           textReply = buildTurnRecap(recapOps);
@@ -20023,6 +20062,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
       }
     }
 
+    let fanoutWrote = false;
     // ── SHARED ACTIVITY FAN-OUT (2026-09-02) ──────────────────────────────
     // "Sarah and I both played soccer" is TWO entries. Telling the model that
     // was not enough — the user reported the same single entry again — so the
@@ -20033,18 +20073,17 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     // profile's own weight, height and history recompute it (see
     // shared/shared-activity.ts).
     try {
-      const selfP = (profiles || []).find((p: any) => p?.type === "self");
+      // (fanoutWrote is read by the confirmation below.)
+      // The clauses and their owners are the turn's attribution plan
+      // (shared/profile-attribution.ts) — the same reading the model was given.
       const fanout = planSharedActivityFanout({
-        userMessage,
+        plan: attribution,
         writes: trackerWritesThisTurn,
-        resolveName: (name) => {
-          // Two people with this name: no fan-out target (the tool path asks).
-          let m: any;
-          try { m = matchProfileByName((profiles || []) as any[], name); }
-          catch (e) { if (!(e instanceof AmbiguousProfileError)) throw e; return null; }
+        participant: (id) => {
+          const m: any = (allProfiles as any[]).find((p: any) => p?.id === id);
           return m ? { id: m.id, name: m.name, weightKg: profileWeightKg(m) } : null;
         },
-        selfProfile: selfP ? { id: selfP.id, name: selfP.name, weightKg: profileWeightKg(selfP) } : null,
+        profiles: allProfiles as any[],
       });
       for (const plan of fanout) {
         logger.info("ai", `[turn ${turnId.slice(0, 8)}] shared-activity fan-out: ${plan.trackerName} for ${plan.forProfile}`);
@@ -20090,11 +20129,14 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
             ...(raw?.trackerId ? { _trackerId: raw.trackerId } : {}),
             _ownerName: plan.forProfile,
             _ownerProfileId: plan.participantId,
+            _ownerIsSelf: plan.participantId === selfProfileId,
+            _tool: "log_tracker_entry",
             _turnId: turnId,
             ...(sourceMessageId ? { _sourceMessageId: sourceMessageId } : {}),
           },
         } as ParsedAction);
         allResults.push(fanResult);
+        fanoutWrote = true;
         allOperations.push({
           index: allOperations.length,
           raw: `log_tracker_entry ${plan.trackerName} (${plan.forProfile})`,
@@ -20112,6 +20154,28 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     } catch (e: any) {
       logger.warn("ai", `Shared-activity fan-out failed (non-fatal): ${e?.message || e}`);
     }
+
+    // ── FOR WHOM ──────────────────────────────────────────────────────────
+    // "Confirm what was recorded and for whom" (owner, 2026-12-01). When this
+    // turn wrote anything for someone other than the user, the reply names
+    // each person and what landed for them — from the stored writes, not
+    // the model's sentence (shared/profile-attribution.ts).
+    try {
+      const receipt = attributionReceipt(
+        textReply,
+        allActions
+          .filter((a: any) => OWNED_WRITE_TOOLS.has(String(a?.data?._tool || "")))
+          .map((a: any) => ({
+            ownerId: a.data?._ownerProfileId ?? null,
+            ownerName: a.data?._ownerName ?? null,
+            label: String(a.data?.item || a.data?.values?.item || a.data?.food || a.data?.values?.food || a.data?.trackerName || a.data?.title || a.data?.description || a.data?.name || "").trim(),
+          })),
+        attribution.self,
+        // The server wrote entries the model's reply never saw: always say so.
+        { force: fanoutWrote },
+      );
+      if (receipt) textReply = textReply ? `${textReply.trim()}\n\n${receipt}` : receipt;
+    } catch { /* the confirmation never breaks a turn */ }
 
     // Bug #48: track tool-level failures from this entire chat turn so we can
     // (a) avoid an over-confident "Done" summary when some calls failed and
