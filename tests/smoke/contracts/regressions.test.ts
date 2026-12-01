@@ -11,6 +11,8 @@
  * If the same bug recurs (a "regression"), do NOT add a second entry. Investigate
  * why the original assertion didn't catch it and strengthen it instead.
  */
+// The smoke seed is test data (`SMOKE_` names, shared/test-data): a total
+// counts it only on `includeTestData=1`, so every summary read here asks.
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -97,12 +99,12 @@ describe("contract: regressions", () => {
       // The /stats endpoint exposes upcomingObligations (count) computed
       // with the canonical 30-day window. A 7-day window would not include
       // an obligation due 14 days out.
-      const stats: any = expectOk(await api("GET", "/stats"));
+      const stats: any = expectOk(await api("GET", "/stats?includeTestData=1"));
       expect(typeof stats.upcomingObligations, JSON.stringify(stats).slice(0, 200)).toBe("number");
       expect(stats.upcomingObligations, `stats=${JSON.stringify(stats).slice(0, 200)}`).toBeGreaterThanOrEqual(1);
       // /api/dashboard-enhanced also exposes the same window via
       // financeSnapshot.upcomingBills (an array of recently-due obligations).
-      const enh: any = expectOk(await api("GET", "/dashboard-enhanced"));
+      const enh: any = expectOk(await api("GET", "/dashboard-enhanced?includeTestData=1"));
       const ub: any[] = enh?.financeSnapshot?.upcomingBills || [];
       // Confirm the array form (dashboard popup) also includes a 14-day-out row.
       const found = ub.some(b => Number(b?.daysUntil ?? 99) >= 7 && Number(b?.daysUntil ?? 99) <= 30);
@@ -127,7 +129,7 @@ describe("contract: regressions", () => {
   //   server computes the same canonical fields the client now uses.
   // ─────────────────────────────────────────────────────────────────────
   it("BUG-20260528-asset-resolver-duplication: smoke house value visible on /api/dashboard-enhanced", async () => {
-    const enh: any = expectOk(await api("GET", "/dashboard-enhanced"));
+    const enh: any = expectOk(await api("GET", "/dashboard-enhanced?includeTestData=1"));
     const snap = enh?.financeSnapshot || {};
     expect(
       Number(snap.totalAssetValue || 0),
@@ -150,8 +152,8 @@ describe("contract: regressions", () => {
   //   whether any income is weekly/biweekly.
   // ─────────────────────────────────────────────────────────────────────
   it("BUG-20260528-monthly-multipliers: stats and dashboard agree on monthly income", async () => {
-    const stats: any = expectOk(await api("GET", "/stats"));
-    const enh: any = expectOk(await api("GET", "/dashboard-enhanced"));
+    const stats: any = expectOk(await api("GET", "/stats?includeTestData=1"));
+    const enh: any = expectOk(await api("GET", "/dashboard-enhanced?includeTestData=1"));
     const fromStats = Number(stats.monthlyIncome || 0);
     const fromDash = Number(enh?.financeSnapshot?.totalMonthlyIncome || 0);
     expect(Number.isFinite(fromStats), `stats.monthlyIncome=${stats.monthlyIncome}`).toBe(true);
@@ -212,7 +214,7 @@ describe("contract: regressions", () => {
   //   sourced from the DB rather than fabricated client-side.
   // ─────────────────────────────────────────────────────────────────────
   it("BUG-20260528-fabricated-sparkline: API exposes no synthesized net-worth history", async () => {
-    const enh: any = expectOk(await api("GET", "/dashboard-enhanced"));
+    const enh: any = expectOk(await api("GET", "/dashboard-enhanced?includeTestData=1"));
     // The server must not return a fabricated historical series. If a
     // legitimate series is ever added it should live under a clearly
     // named key (`netWorthHistory`) and contain DB-sourced entries.
@@ -393,9 +395,9 @@ describe("contract: regressions", () => {
   //   and >= 0.
   // ──────────────────────────────────────────────────────────────────────────
   it("BUG-20260528-networth-filter-leakage: filtered totalAssetValue is server-canonical", async () => {
-    const unfiltered: any = expectOk(await api("GET", "/dashboard-enhanced"));
+    const unfiltered: any = expectOk(await api("GET", "/dashboard-enhanced?includeTestData=1"));
     const filtered: any = expectOk(
-      await api("GET", `/dashboard-enhanced?profileIds=${encodeURIComponent(fixture.selfId)}`),
+      await api("GET", `/dashboard-enhanced?profileIds=${encodeURIComponent(fixture.selfId)}&includeTestData=1`),
     );
     const unfilteredTotal = unfiltered?.financeSnapshot?.totalAssetValue ?? 0;
     const filteredTotal = filtered?.financeSnapshot?.totalAssetValue ?? 0;
@@ -409,7 +411,7 @@ describe("contract: regressions", () => {
     ).toBeLessThanOrEqual(unfilteredTotal + 0.01);
     // monthlySpend tile and stats must agree on the same filter.
     const statsFiltered: any = expectOk(
-      await api("GET", `/stats?profileIds=${encodeURIComponent(fixture.selfId)}`),
+      await api("GET", `/stats?profileIds=${encodeURIComponent(fixture.selfId)}&includeTestData=1`),
     );
     const enhSpend = filtered?.financeSnapshot?.totalMonthlySpend ?? 0;
     const statsSpend = statsFiltered?.monthlySpend ?? 0;

@@ -209,6 +209,8 @@ import {
   Music,
   Bike,
 } from "lucide-react";
+import { withTestDataParam, testDataKeyPart } from "@/lib/test-data-query";
+import { useShowTestData } from "@/lib/showTestData";
 import { Fragment, useState, useRef, useEffect, useMemo } from "react";
 
 // Keyboard activation helper for non-<button> clickable elements (a11y):
@@ -5450,9 +5452,10 @@ export default function TrackersPage() {
   // hit, not a round trip. It is unioned into the visibility rule below — never
   // subtracted from it — so the two surfaces can only agree more, never less.
   const enhancedParam = filterMode === "selected" && filterIds.length > 0 ? `?profileIds=${filterIds.join(",")}` : "";
+  const showTestDataForScope = useShowTestData();
   const { data: enhancedForScope } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds],
-    queryFn: () => apiRequest("GET", `/api/dashboard-enhanced${enhancedParam}`).then(r => r.json()),
+    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, ...testDataKeyPart(showTestDataForScope)],
+    queryFn: () => apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${enhancedParam}`, showTestDataForScope)).then(r => r.json()),
   });
   const serverScopedAssetIds = useMemo(() => {
     const rows = enhancedForScope?.financeSnapshot?.assetBreakdown;

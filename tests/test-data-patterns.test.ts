@@ -18,6 +18,13 @@ describe("real people's words are never test data", () => {
     "W2_2024", "W2_2024.pdf", "W2 2024", "Audit test results", "Audit the garage", "Audited 2023 return",
     "AUDIT 2024 notes", "Quarterly taxes", "Groceries", "Mike's House", "Ford F150 2025",
     "Internet bill_qa", "my_qa_notes", "Test QA process", "Coffee",
+    // The smoke seed's OLD names: ordinary words a real person uses ("Smoke
+    // House" BBQ, "Smoke Coffee" roasters) — the seed is SMOKE_… now.
+    "Smoke House", "Smoke Coffee", "Smoke Gas", "Smoke Car", "Smoke Weight", "Smoke Mortgage", "Smoke Self",
+    "Smoke Task: file tax docs",
+    // Shapes close to a past QA row, but a person's.
+    "Canon PIXMA QA123", "AUDIT2024_taxes", "AUDIT202410_Bob_exp", "Router_QA", "Test Kitchen QA",
+    "Printer paper QA778", "QA Testing lab fee",
   ])("%s", (name) => {
     expect(isTestDataRow(name)).toBe(false);
     expect(isTestEntity({ name })).toBe(false);
@@ -38,12 +45,11 @@ function smokeSeedNames(): string[] {
 describe("every fixture name the repo writes is test data", () => {
   it("the smoke seed, read from tests/smoke/fixture/seed.ts", () => {
     const names = smokeSeedNames();
-    // The seed's own list: if this fails, a seed name changed — update
-    // SMOKE_SEED_NAMES in shared/test-data.ts with it.
+    // The seed's own list: every name is SMOKE_… (shared/test-data `/^SMOKE_/`).
     expect(names.sort()).toEqual([
-      "Smoke Car", "Smoke Child", "Smoke Coffee", "Smoke Event: dentist", "Smoke Gas", "Smoke Groceries",
-      "Smoke House", "Smoke Internet Bill", "Smoke Mortgage", "Smoke Self", "Smoke Spouse",
-      "Smoke Task: file tax docs", "Smoke Weight",
+      "SMOKE_Car", "SMOKE_Child", "SMOKE_Coffee", "SMOKE_Event: dentist", "SMOKE_Gas", "SMOKE_Groceries",
+      "SMOKE_House", "SMOKE_Internet Bill", "SMOKE_Mortgage", "SMOKE_Self", "SMOKE_Spouse",
+      "SMOKE_Task: file tax docs", "SMOKE_Weight",
     ]);
     for (const n of names) expect(isTestDataRow(n), n).toBe(true);
   });

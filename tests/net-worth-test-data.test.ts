@@ -26,8 +26,8 @@ const self = { id: "self-1", type: "self", name: "Me", fields: {}, createdAt: "2
 const car = { id: "car-1", type: "vehicle", name: "Car", fields: { currentValue: 20_000 }, createdAt: "2026-02-01T18:00:00Z" };
 // The smoke account's rows. The house was BOUGHT this month, so with test
 // data shown it is a real change ("new assets"); hidden, it is nothing.
-const smokeHouse = { id: "sh-1", type: "property", name: "Smoke House", fields: { currentValue: 300_000, purchaseDate: "2026-11-10", purchasePrice: 300_000 }, createdAt: "2026-11-10T18:00:00Z" };
-const smokeMortgage = { id: "sm-1", type: "liability", type_key: "mortgage", name: "Smoke Mortgage", fields: { currentBalance: 125_000, originationDate: "2026-11-10" }, createdAt: "2026-11-10T18:00:00Z" };
+const smokeHouse = { id: "sh-1", type: "property", name: "SMOKE_House", fields: { currentValue: 300_000, purchaseDate: "2026-11-10", purchasePrice: 300_000 }, createdAt: "2026-11-10T18:00:00Z" };
+const smokeMortgage = { id: "sm-1", type: "liability", type_key: "mortgage", name: "SMOKE_Mortgage", fields: { currentBalance: 125_000, originationDate: "2026-11-10" }, createdAt: "2026-11-10T18:00:00Z" };
 const PROFILES = [self, car, smokeHouse, smokeMortgage];
 
 async function boot(profiles: any[]) {
@@ -102,7 +102,7 @@ describe("without includeTestData a test-patterned holding is in no figure", () 
 describe("with includeTestData it is in every figure", () => {
   it("totals and breakdown count it", () => {
     const t = snapshotTotals(true);
-    expect(t.names.sort()).toEqual(["Car", "Smoke House", "Smoke Mortgage"]);
+    expect(t.names.sort()).toEqual(["Car", "SMOKE_House", "SMOKE_Mortgage"]);
     expect(t).toMatchObject({ totalAssetValue: 320_000, totalLiabilities: 125_000, netWorth: 195_000 });
   });
 
@@ -139,5 +139,14 @@ describe("the finance snapshot takes the same switch for its totals and its chan
     const route = src.slice(src.indexOf('app.get("/api/net-worth/history"'), src.indexOf("// ---- Dashboard Bootstrap"));
     expect(route).toMatch(/String\(req\.query\.includeTestData \|\| ""\) === "1"/);
     expect(route).toMatch(/netWorthHistoryFor\(storage, [^)]*\{ includeTestData \}\)/);
+  });
+});
+
+describe("chat's net-worth line takes the same rule (Rule 1)", () => {
+  it("financialSnapshot leaves a test-patterned holding out unless includeTestData", async () => {
+    const { financialSnapshot } = await import("../server/ai-financial-snapshot");
+    const input = { allProfiles: PROFILES, obligations: [], expenses: [], timezone: "America/Los_Angeles" };
+    expect(financialSnapshot(input)).toMatchObject({ assets: 20_000, liabilities: 0, netWorth: snapshotTotals(false).netWorth });
+    expect(financialSnapshot({ ...input, includeTestData: true })).toMatchObject({ assets: 320_000, liabilities: 125_000, netWorth: snapshotTotals(true).netWorth });
   });
 });

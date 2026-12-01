@@ -47,9 +47,9 @@ import { getUserToday } from "../shared/timezone";
 const TZ = "America/Los_Angeles";
 const self = { id: "self-1", type: "self", name: "Me", fields: {}, createdAt: "2025-01-02T18:00:00Z" };
 const car = { id: "car-1", type: "vehicle", name: "Car", fields: { currentValue: 20_000 }, createdAt: "2025-02-01T18:00:00Z" };
-// The smoke account's rows (shared/test-data /^SMOKE[_ ]/i).
-const smokeHouse = { id: "sh-1", type: "property", name: "Smoke House", fields: { currentValue: 300_000 }, createdAt: "2025-02-01T18:00:00Z" };
-const smokeMortgage = { id: "sm-1", type: "liability", type_key: "mortgage", name: "Smoke Mortgage", fields: { currentBalance: 125_000 }, createdAt: "2025-02-01T18:00:00Z" };
+// The smoke account's rows (shared/test-data /^SMOKE_/).
+const smokeHouse = { id: "sh-1", type: "property", name: "SMOKE_House", fields: { currentValue: 300_000 }, createdAt: "2025-02-01T18:00:00Z" };
+const smokeMortgage = { id: "sm-1", type: "liability", type_key: "mortgage", name: "SMOKE_Mortgage", fields: { currentBalance: 125_000 }, createdAt: "2025-02-01T18:00:00Z" };
 const PROFILES = [self, car, smokeHouse, smokeMortgage];
 const SRC = { profiles: PROFILES, assetLinks: [], liabilityLinks: [], valuationHistories: {}, payments: [], ownershipHistory: [], timezone: TZ };
 

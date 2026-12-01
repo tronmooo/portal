@@ -26,37 +26,32 @@
 // shapes) is never mistaken for test junk.
 // 2026-12-01: these patterns decide what is left out of a person's NET WORTH
 // and every other total by default, so a pattern that catches ordinary words
-// silently drops real money ("Smoke detector", "W2_2024", "QA test kit").
-// Each one is the exact shape a fixture, script or past run WRITES — case
-// included — never a word a person might type. The smoke account's seed
-// (tests/smoke/fixture/seed.ts) is matched by its exact names. A new fixture
-// name is added here with the file that writes it, and to
+// silently drops real money ("Smoke detector", "Smoke House BBQ", "W2_2024",
+// "QA test kit", "Router_QA"). Each one is the exact shape a fixture, script
+// or past QA run WROTE — case included — never a word a person might type.
+// The smoke seed (tests/smoke/fixture/seed.ts) names everything `SMOKE_…`.
+// A new fixture name is added here with the file that writes it, and to
 // tests/test-data-patterns.test.ts (which also lists the real-world names
 // that must never match).
-const SMOKE_SEED_NAMES = [
-  "Self", "Spouse", "Child", "House", "Car", "Mortgage",
-  "Groceries", "Gas", "Coffee", "Internet Bill", "Weight",
-];
 const TEST_PATTERNS: RegExp[] = [
-  /^AUDIT[0-9A-F]{4,}_/,          // AUDIT4C9B25_Bob_exp (run id + underscore)
+  // AUDIT<6 hex, at least one letter>_<Owner>_<kind>: "AUDIT4C9B25_Bob_exp",
+  // "AUDIT24F7D7_Self_obl" — never "AUDIT2024_taxes".
+  /^AUDIT(?![0-9]{6}_)[0-9A-F]{6}_[A-Z][a-z]+_[a-z]+$/,
   /^AUDIT[ _-]?TEST\b/,           // "AUDIT TEST TASK — please delete" (capitals)
   /^QAMULTI[0-9]/,                // QAMULTI389053_asset_bob_kayak
   /^QASCALE/,
   /^W2_\d{6,}_/,                  // W2_1780532176_Hsub — never a "W2_2024" form
-  /^SMOKE_/,                      // SMOKE_Spouse
-  new RegExp(`^Smoke (?:${SMOKE_SEED_NAMES.join("|")})$`), // the smoke seed, exactly
-  /^Smoke (?:Task|Event): /,      // seed task/event titles ("Smoke Task: file tax docs")
+  /^SMOKE_/,                      // the smoke seed and SMOKE_ rows: "SMOKE_House", "SMOKE_Task: …"
   /^QA_TEST/,                     // QA_TEST_Coffee
   // "QA Test Expense EDITED", "QA Test Daily Habit" — the nouns the QA runs wrote.
   /^QA Test (?:Task|Subscription|Event|Report|Person|Expense|Daily Habit|Loan|Coffee|Car)\b/,
   /^EMPTYPROBE_QA/,
   /__qa[_a-z0-9]*__/,             // __qa_e2e__, __qa_cascade_test__
   /__aichat_audit/,               // __aichat_audit_cfd4d673__
-  /\bTest Expense QA\b/,
-  /[A-Za-z0-9]_QA$/,              // "Internet bill_QA" (a trailing _QA token)
-  / QA\d{3,}$/,                   // "Buy printer paper QA778" (QA + run number, at the end)
+  /^Internet bill_QA$/,           // the one "_QA"-suffixed row seen — never "Router_QA"
+  /^Buy printer paper QA\d{3,}$/, // "Buy printer paper QA778" — never "Canon PIXMA QA123"
   /^Test QA Task\b/,              // "Test QA Task"
-  /^Test [A-Z][A-Za-z]* QA$/,     // "Test Habit QA", "Test Laptop QA"
+  /^Test (?:Habit|Laptop|Expense) QA$/, // "Test Habit QA" — never "Test Kitchen QA"
 ];
 
 /**

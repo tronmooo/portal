@@ -28,39 +28,44 @@ import { api, expectOk } from "./api";
 // `ui-profiles.asset-delete` saw total assets fall 81,500 for a 2,525 delete
 // while the seeded house was re-estimated (500,000 -> 886,500 the same day).
 // Gates that test valuation make their own tracked asset.
+// Every name here is in the `SMOKE_` form: it is test data
+// (shared/test-data `/^SMOKE_/`), left out of a person's totals by default and
+// counted only on `includeTestData=1` — which is how the contracts read it.
+// It used to read "Smoke House" etc., which a real user's BBQ smokehouse
+// could share (2026-12-01).
 export const FIXTURE = {
-  selfName: "Smoke Self",
-  people: ["Smoke Spouse", "Smoke Child"],
+  selfName: "SMOKE_Self",
+  people: ["SMOKE_Spouse", "SMOKE_Child"],
   asset: {
-    name: "Smoke House",
+    name: "SMOKE_House",
     type: "property",
     fields: { currentValue: 500000, address: "123 Test Lane", valuationMode: "manual" },
   },
   vehicle: {
-    name: "Smoke Car",
+    name: "SMOKE_Car",
     type: "vehicle",
     fields: { currentValue: 25000, year: 2024, make: "Test", model: "Sedan", valuationMode: "manual" },
   },
   liability: {
-    name: "Smoke Mortgage",
+    name: "SMOKE_Mortgage",
     type: "loan",
     fields: { currentBalance: 350000, interestRate: 6.5, monthlyPayment: 2200 },
   },
   expenses: [
     // Categories must match server allow-list (see invariants.test.ts ALLOWED_EXPENSE_CATEGORIES)
-    { description: "Smoke Groceries", amount: 120, category: "food",      date: "2026-05-01" },
-    { description: "Smoke Gas",       amount:  50, category: "transport", date: "2026-05-10" },
-    { description: "Smoke Coffee",    amount:  15, category: "food",      date: "2026-05-15" },
+    { description: "SMOKE_Groceries", amount: 120, category: "food",      date: "2026-05-01" },
+    { description: "SMOKE_Gas",       amount:  50, category: "transport", date: "2026-05-10" },
+    { description: "SMOKE_Coffee",    amount:  15, category: "food",      date: "2026-05-15" },
   ],
   obligation: {
-    name: "Smoke Internet Bill",
+    name: "SMOKE_Internet Bill",
     amount: 75,
     frequency: "monthly",
     nextDueDate: "2026-06-15",
     category: "utilities",
   },
   tracker: {
-    name: "Smoke Weight",
+    name: "SMOKE_Weight",
     category: "health",
     unit: "lbs",
     entries: [
@@ -69,12 +74,12 @@ export const FIXTURE = {
     ],
   },
   task: {
-    title: "Smoke Task: file tax docs",
+    title: "SMOKE_Task: file tax docs",
     priority: "medium",
     status: "todo",
   },
   event: {
-    title: "Smoke Event: dentist",
+    title: "SMOKE_Event: dentist",
     date: "2026-06-20",
     time: "10:00",
   },

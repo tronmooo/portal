@@ -9,6 +9,8 @@
  * If any future refactor brings back the three-systems disagreement, this
  * test fails before the push reaches CI.
  */
+// The smoke seed is test data (`SMOKE_` names, shared/test-data): a total
+// counts it only on `includeTestData=1`, so every summary read here asks.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { api } from "../fixture/api";
 import { ensureSeeded } from "../fixture/setup";
@@ -154,8 +156,8 @@ describe("contract: ownership guardrail (BUG-20260528-ownership-three-systems)",
     // an expense, not an asset — but the same invariant applies: filtering
     // dashboard to a profile that doesn't own anything must show smaller
     // totals than filtering to a profile that does.
-    const dashSelf = await api<any>("GET", `/dashboard-enhanced?profileIds=${fixture.selfId}`);
-    const dashOther = await api<any>("GET", `/dashboard-enhanced?profileIds=${fixture.peopleIds[0]}`);
+    const dashSelf = await api<any>("GET", `/dashboard-enhanced?profileIds=${fixture.selfId}&includeTestData=1`);
+    const dashOther = await api<any>("GET", `/dashboard-enhanced?profileIds=${fixture.peopleIds[0]}&includeTestData=1`);
     expect(dashSelf.ok && dashOther.ok, "dashboard endpoints must succeed").toBe(true);
 
     // Self owns the smoke house ($500k) and the smoke car ($25k); the other

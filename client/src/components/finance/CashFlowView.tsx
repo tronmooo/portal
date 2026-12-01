@@ -19,6 +19,8 @@ import { useQuery } from "@tanstack/react-query";
 import { apiRequest, BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { toMonthlyAmount, sumMonthIncomeToDateNow } from "@shared/obligation-windows";
 import { CashFlowWaterfallPopup } from "@/components/finance/MoneyPopups";
+import { withTestDataParam, testDataKeyPart } from "@/lib/test-data-query";
+import { useShowTestData } from "@/lib/showTestData";
 
 export function CashFlowView({ open, onOpenChange, filterMode, filterIds }: {
   open: boolean;
@@ -27,12 +29,13 @@ export function CashFlowView({ open, onOpenChange, filterMode, filterIds }: {
   filterIds: string[];
 }) {
   const param = filterMode === "selected" && filterIds.length > 0 ? `?profileIds=${filterIds.join(",")}` : "";
+  const showTestData = useShowTestData();
 
   // Same cache slots the dashboard/bootstrap already fill — on the happy path
   // opening this popup issues zero new requests.
   const { data: enhanced } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds],
-    queryFn: async () => (await apiRequest("GET", `/api/dashboard-enhanced${param}`)).json(),
+    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, ...testDataKeyPart(showTestData)],
+    queryFn: async () => (await apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${param}`, showTestData))).json(),
     enabled: open,
     staleTime: 30_000,
   });

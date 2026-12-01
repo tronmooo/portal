@@ -767,9 +767,10 @@ export function BudgetPopup({
   });
   const budgets: BudgetRow[] = budgetsResp?.budgets ?? [];
 
+  const showTestDataBudget = useShowTestData();
   const { data: enhancedRes } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, "budget"],
-    queryFn: async () => (await apiRequest("GET", `/api/dashboard-enhanced${param}`)).json(),
+    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, "budget", ...testDataKeyPart(showTestDataBudget)],
+    queryFn: async () => (await apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${param}`, showTestDataBudget))).json(),
     enabled: open,
   });
 

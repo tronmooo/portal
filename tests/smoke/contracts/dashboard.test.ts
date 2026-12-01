@@ -12,6 +12,8 @@
  * If either response shape changes, fix the assertion *and* update the UI
  * consumers — never weaken the test.
  */
+// The smoke seed is test data (`SMOKE_` names, shared/test-data): a total
+// counts it only on `includeTestData=1`, so every summary read here asks.
 import { describe, it, expect, beforeAll } from "vitest";
 import { api, expectOk } from "../fixture/api";
 import { ensureSeeded } from "../fixture/setup";
@@ -26,20 +28,20 @@ beforeAll(async () => {
 
 describe("contract: dashboard math", () => {
   it("DASH-01: financeSnapshot.totalAssetValue >= sum of fixture asset values", async () => {
-    const dash = expectOk(await api<any>("GET", "/dashboard-enhanced"));
+    const dash = expectOk(await api<any>("GET", "/dashboard-enhanced?includeTestData=1"));
     const totalAssets = Number(dash?.financeSnapshot?.totalAssetValue ?? -1);
     const expectedMin = FIXTURE.asset.fields.currentValue + FIXTURE.vehicle.fields.currentValue;
     expect(totalAssets, "missing financeSnapshot.totalAssetValue").toBeGreaterThanOrEqual(expectedMin);
   });
 
   it("DASH-02: financeSnapshot.totalLiabilities >= fixture mortgage balance", async () => {
-    const dash = expectOk(await api<any>("GET", "/dashboard-enhanced"));
+    const dash = expectOk(await api<any>("GET", "/dashboard-enhanced?includeTestData=1"));
     const totalLiabilities = Number(dash?.financeSnapshot?.totalLiabilities ?? -1);
     expect(totalLiabilities).toBeGreaterThanOrEqual(FIXTURE.liability.fields.currentBalance);
   });
 
   it("DASH-03: derived net worth (assets - liabilities) is finite and reflects fixture", async () => {
-    const dash = expectOk(await api<any>("GET", "/dashboard-enhanced"));
+    const dash = expectOk(await api<any>("GET", "/dashboard-enhanced?includeTestData=1"));
     const assets = Number(dash?.financeSnapshot?.totalAssetValue ?? 0);
     const liab = Number(dash?.financeSnapshot?.totalLiabilities ?? 0);
     const net = assets - liab;
@@ -54,7 +56,7 @@ describe("contract: dashboard math", () => {
   });
 
   it("DASH-04: /api/stats.monthlySpend equals sum of current-month expenses", async () => {
-    const stats = expectOk(await api<any>("GET", "/stats"));
+    const stats = expectOk(await api<any>("GET", "/stats?includeTestData=1"));
     const expenses = expectOk(await api<any[]>("GET", "/expenses")) as any[];
     const now = new Date();
     const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -65,8 +67,8 @@ describe("contract: dashboard math", () => {
   });
 
   it("DASH-05: financeSnapshot.spendByCategory sums equal monthlySpend", async () => {
-    const dash = expectOk(await api<any>("GET", "/dashboard-enhanced"));
-    const stats = expectOk(await api<any>("GET", "/stats"));
+    const dash = expectOk(await api<any>("GET", "/dashboard-enhanced?includeTestData=1"));
+    const stats = expectOk(await api<any>("GET", "/stats?includeTestData=1"));
     const catMap = dash?.financeSnapshot?.spendByCategory ?? {};
     const catSum = Object.values(catMap).reduce((a: number, v: any) => a + Number(v), 0);
     const monthly = Number(stats.monthlySpend ?? 0);

@@ -87,7 +87,7 @@ export function scopeShare(fpIds: readonly string[] | undefined, itemId: string,
 export interface BalanceSheetOptions {
   /**
    * `?includeTestData=1` — the client's "show test data" preference. Without
-   * it a test-patterned holding (shared/test-data: "SMOKE House", "QA_TEST…")
+   * it a test-patterned holding (shared/test-data: "SMOKE_House", "QA_TEST…")
    * is in NO figure: not today's totals, not the breakdown, not the history,
    * not a change. (2026-12-01: the hub tile counted the smoke account's
    * $175,000 while the popup, which hid those rows, read $0 over a graph at

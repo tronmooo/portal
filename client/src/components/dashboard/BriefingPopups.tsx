@@ -41,6 +41,7 @@ import { isTestDataRow } from "@shared/test-data";
 import { dateRuleVerbs } from "@shared/date-rules";
 import { allBillsRows } from "@shared/bills-all-tab";
 import { routeForEntity } from "@shared/entity-routes";
+import { withTestDataParam, testDataKeyPart } from "@/lib/test-data-query";
 
 // ── Shared date/format helpers ───────────────────────────────────────────────
 function fmtDate(d?: string | null): string {
@@ -323,8 +324,8 @@ export function BillsView({ bills, onViewAll }: { bills?: any[]; onViewAll?: () 
   // Self-fetch fallback for the full-page route — same cache slot the
   // dashboard fills, so on the happy path this is a cache hit.
   const { data: enhanced } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", scope.mode, ...scope.selectedIds],
-    queryFn: async () => (await apiRequest("GET", `/api/dashboard-enhanced${scopeParam}`)).json(),
+    queryKey: ["/api/dashboard-enhanced", scope.mode, ...scope.selectedIds, ...testDataKeyPart(showTestData)],
+    queryFn: async () => (await apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${scopeParam}`, showTestData))).json(),
     enabled: bills === undefined,
     staleTime: 30_000,
   });

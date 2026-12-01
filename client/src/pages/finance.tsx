@@ -16,6 +16,7 @@ import { matchesExpenseSearch, sortExpenses, findDuplicateExpense, type ExpenseS
 import { guessExpenseCategory } from "@shared/expense-category-guess";
 import { isTestEntity } from "@shared/test-data";
 import { useShowTestData } from "@/lib/showTestData";
+import { withTestDataParam, testDataKeyPart } from "@/lib/test-data-query";
 import { formatMoney, formatListDate } from "@/lib/format";
 import { parseHighlight, stripHighlight, HIGHLIGHT_MS } from "@shared/record-highlight";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -202,11 +203,11 @@ export default function FinancePage() {
   // whole page on a cold serverless recompute. staleTime + mutation-driven
   // invalidation (every write invalidates these keys) already keep them fresh.
   const { data: enhanced } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, ...(showTestData ? ["test"] : [])],
+    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, ...testDataKeyPart(showTestData)],
     // The snapshot skips synthetic QA rows unless the hidden toggle is on —
     // the same rule the expense list applies — so Spend never counts a row
     // the list doesn't show.
-    queryFn: () => apiRequest("GET", `/api/dashboard-enhanced${profileParam}${showTestData ? `${profileParam ? "&" : "?"}includeTestData=1` : ""}`).then(r => r.json()),
+    queryFn: () => apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${profileParam}`, showTestData)).then(r => r.json()),
   });
   const { data: expenses, isLoading, error, refetch } = useQuery<Expense[]>({
     queryKey: ["/api/expenses", filterMode, ...filterIds],
@@ -890,8 +891,10 @@ export default function FinancePage() {
   // Net worth over time, rebuilt by the server from the records
   // (shared/net-worth-history) — the sparkline's last point is today's total.
   const { data: nwHistory } = useQuery<any>({
-    queryKey: ["/api/net-worth/history", filterMode, ...filterIds],
-    queryFn: () => apiRequest("GET", `/api/net-worth/history${profileParam}${profileParam ? "&" : "?"}lookbackDays=120`).then(r => r.json()),
+    // The same test-data choice as the snapshot above (NW5), or the headline
+    // and the sparkline are two balance sheets.
+    queryKey: ["/api/net-worth/history", filterMode, ...filterIds, ...testDataKeyPart(showTestData)],
+    queryFn: () => apiRequest("GET", withTestDataParam(`/api/net-worth/history${profileParam}${profileParam ? "&" : "?"}lookbackDays=120`, showTestData)).then(r => r.json()),
   });
 
   // The Finance Bills card and popup have no Pay button (owner 2026-11-21):
