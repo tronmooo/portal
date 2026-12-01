@@ -125,6 +125,32 @@ describe("AG2 — one net worth (Rule 1)", () => {
   });
 });
 
+describe("AG4 — one profile scope (Rule 9, R6)", () => {
+  it("chat's per-person summaries, tables, charts and reports scope through passesProfileFilter", () => {
+    // 2026-12-01: these filtered `linkedProfiles.includes(id)`, so "my tasks"
+    // in chat left out the unassigned tasks the Tasks screen shows, and a
+    // bill on Sam's car was not Sam's. They now share the screens' rule.
+    const src = code("server/ai-engine.ts");
+    const body = (start: string) => {
+      const a = src.indexOf(start);
+      expect(a, start).toBeGreaterThan(-1);
+      const b = src.indexOf("\nasync function ", a + start.length);
+      return src.slice(a, b === -1 ? undefined : b);
+    };
+    const bodies = [
+      body("async function buildChartSpec("),
+      body("async function buildTableSpec("),
+      body("async function buildReportSpec("),
+    ];
+    for (const b of bodies) {
+      expect(b).toMatch(/chatScopeFor\(/);
+      expect(b).not.toMatch(/linkedProfiles[^;\n]*\.includes\(/);
+    }
+    expect(src).not.toMatch(/includes\(filterProfileId/);
+    expect(src).toMatch(/async function chatScopeFor[\s\S]{0,400}passesProfileFilter\(/);
+  });
+});
+
 describe("AG3 — the integrity register is current", () => {
   const register = read("docs/INTEGRITY_REGISTER.md");
   const vitestConfig = read("vitest.config.ts");

@@ -134,10 +134,17 @@ tasks (2026-11-09).
 **Root cause.** Lists and totals each re-implemented "does this row belong to
 the selected people".
 
-**Safeguard.** One scoping rule, `shared/profile-filter.ts`; one owner writer,
+**Seen again.** 2026-12-01: chat's summaries, tables, charts and reports
+filtered "for Sam" with `linkedProfiles.includes(id)`, so a bill on Sam's car
+was not Sam's and unowned records were nobody's; a failed owner-link read was
+taken as "no owners".
+
+**Safeguard.** One scoping rule, `shared/profile-filter.ts`, for screens and
+chat alike (`chatScopeFor` in `server/ai-engine.ts`); one owner writer,
 `server/ownership-writer.ts`; owner defaults through `shared/owner-resolution.ts`.
 
-**Guard.** `tests/profile-filter.test.ts`, `tests/owner-resolution.test.ts`,
+**Guard.** `tests/architecture-guards.test.ts` (AG4), `tests/chat-scope-agreement.test.ts`,
+`tests/profile-filter.test.ts`, `tests/owner-resolution.test.ts`,
 `tests/sync-rules-filters.test.ts`.
 
 ### R7. A stale or partial write over newer data
