@@ -10,6 +10,7 @@
 //   AI chat's financial snapshot                → financialSnapshot()
 //   graph + chat's query_net_worth_history      → GET /api/net-worth/history (today's point)
 //   chat home tile + spreadsheet NETWORTH()     → netWorthFromTotals over the snapshot totals
+//   chat's per-person figure (one person)       → SupabaseStorage.getProfileAssetValue
 //
 // and checked over a household with joint ownership, a nested asset, a loan,
 // a card, an account, and a TEST-LOOKING NAME (a name never hides a row —
@@ -26,6 +27,7 @@ import { balanceSheetLines } from "../server/net-worth-history";
 import { computeNetWorth, netWorthFromTotals } from "../shared/net-worth";
 import { financialSnapshot } from "../server/ai-financial-snapshot";
 import { netWorthView } from "../client/src/lib/net-worth-view";
+import { SupabaseStorage } from "../server/supabase-storage";
 
 const TODAY = "2026-11-20";
 let seq = 0;
@@ -118,13 +120,23 @@ async function surfaces(w: World, ids: string[]) {
   h = await boot(w.profiles, w.assetLinks, w.liabilityLinks);
   const r = await h.get(`/api/net-worth/history?lookbackDays=35${ids.length ? `&profileIds=${ids.join(",")}` : ""}`);
   expect(r.status).toBe(200);
-  return {
+  const out: Record<string, number> = {
     "dashboard tile / Finance (snapshot)": dashboardTile.netWorth,
     "household view (computeNetWorth)": household.netWorth,
     "AI chat financial snapshot": aiChat.netWorth,
     "graph + chat history (today's point)": r.data.rows[0].netWorth,
     "chat home tile / spreadsheet": netWorthFromTotals(dashboardTile.totalAssets, dashboardTile.totalLiabilities),
-  } as Record<string, number>;
+  };
+  // Chat's read tools report one person's share through the storage's own
+  // method — the real code, over the same world.
+  if (ids.length === 1) {
+    const st: any = Object.create(SupabaseStorage.prototype);
+    st.getProfiles = async () => w.profiles;
+    st.getAssetPartyLinks = async () => w.assetLinks;
+    st.getLiabilityProfileLinks = async () => w.liabilityLinks;
+    out["chat per-person figure (getProfileAssetValue)"] = (await st.getProfileAssetValue(ids[0])).netValue;
+  }
+  return out;
 }
 
 async function expectAgreement(w: World, step: string) {

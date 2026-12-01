@@ -213,52 +213,109 @@ export function balanceSheetFromSnapshot(
   return { assets, liabilities, totalAssets, totalLiabilities, netWorth: netWorthFromTotals(totalAssets, totalLiabilities) };
 }
 
-// ----- Ownership shares -----
-// Index the link tables once per call so a 200-profile walk stays O(n).
-function indexLinks(
+// ----- The balance sheet: ONE engine -----
+// Every net-worth figure — the server finance snapshot (dashboard tile,
+// Finance), the household view, the AI chat snapshot, net worth over time —
+// is drawn from these lines. Until 2026-12-01 the server had its own copy
+// (`balanceSheetLines` in server/net-worth-history.ts) beside
+// `computeNetWorth` here; they agreed on every tested case but differed on a
+// link with no percentage (100 there, 0 here). Now there is one, and a link
+// with no percentage is the column's default, 100.
+
+/** One owner link as the API returns it (asset_party_links / liability_profile_links). */
+export type LinkRow = { id?: string; partyProfileId: string; ownershipPercentage?: number | string | null; role?: string | null };
+
+/** Index the link tables once per call so a 200-profile walk stays O(n). */
+export function indexOwnerLinks(
   rows: ReadonlyArray<any> | null | undefined,
   itemKey: "assetProfileId" | "liabilityProfileId",
-): Map<string, OwnershipLink[]> {
-  const out = new Map<string, OwnershipLink[]>();
+): Map<string, LinkRow[]> {
+  const out = new Map<string, LinkRow[]>();
   for (const r of rows || []) {
     const itemId = r?.[itemKey];
     const partyId = r?.partyProfileId;
     if (typeof itemId !== "string" || !itemId) continue;
     if (typeof partyId !== "string" || !partyId) continue;
-    const link: OwnershipLink = {
-      partyProfileId: partyId,
-      ownershipPercentage: Number(r.ownershipPercentage ?? 0),
-      role: r.role ?? undefined,
-    };
-    const list = out.get(itemId);
-    if (list) list.push(link);
-    else out.set(itemId, [link]);
+    const list = out.get(itemId) || [];
+    list.push({ id: r.id, partyProfileId: partyId, ownershipPercentage: r.ownershipPercentage, role: r.role });
+    out.set(itemId, list);
   }
   return out;
 }
 
+/** Owner links as the ownership model reads them; no percentage = 100 (the column default). */
+export function toOwnershipLinks(links: ReadonlyArray<LinkRow> | null | undefined): OwnershipLink[] {
+  return (links || []).map((l) => ({
+    partyProfileId: l.partyProfileId,
+    ownershipPercentage: Number(l.ownershipPercentage ?? 100),
+    role: (l.role ?? undefined) as any,
+  }));
+}
+
 /**
- * The percentage of an item attributable to the active scope. Mirrors the
- * server finance snapshot's `shareForAsset` / `shareForLiability` exactly:
- *
- *   - no filter ("everyone")           → 100% (household total)
- *   - the item itself is selected      → 100% (you asked for that item)
- *   - otherwise                        → the selected parties' combined share,
- *                                        defaulting to Self-owns-100% when the
- *                                        item has no explicit owner links
- *
- * Returns 100 when no link tables were supplied, preserving the pre-ownership
- * behaviour for callers that only ever compute household totals.
+ * The scope's share (0–100) of one item:
+ *   - no scope ("everyone")        → 100 (household total)
+ *   - the item itself is selected → 100 (you asked for that item)
+ *   - otherwise                    → the selected parties' combined share,
+ *                                    Self-owns-100% when it has no owner links
  */
-function shareForItem(
-  p: any,
-  ctx: NetWorthContext,
-  links: Map<string, OwnershipLink[]>,
+export function scopeShare(
+  scopeIds: readonly string[] | undefined,
+  itemId: string,
+  links: OwnershipLink[] | undefined | null,
+  selfId: string | null | undefined,
 ): number {
-  const active = ctx.mode === "selected" && ctx.selectedIds.length > 0;
-  if (!active) return 100;
-  if (ctx.selectedIds.includes(p?.id)) return 100;
-  return shareForParties(ctx.selectedIds, links.get(p?.id) || null, ctx.ownership?.selfProfileId ?? null);
+  if (!scopeIds || scopeIds.length === 0) return 100;
+  if (scopeIds.includes(itemId)) return 100;
+  return shareForParties([...scopeIds], links || null, selfId ?? null);
+}
+
+export type BalanceSheetLine = NetWorthRow;
+
+export interface BalanceSheetLines {
+  assets: BalanceSheetLine[];
+  liabilities: BalanceSheetLine[];
+  selfId: string | null;
+  assetLinksBy: Map<string, LinkRow[]>;
+  liabLinksBy: Map<string, LinkRow[]>;
+}
+
+/**
+ * The balance sheet for a scope: every asset and net-worth debt with a value,
+ * its gross figure and the scope's share. Lines with share 0 are included
+ * (they may have been someone's earlier — net worth over time needs them);
+ * every current figure keeps share > 0.
+ */
+export function balanceSheetLines(
+  profiles: ReadonlyArray<any>,
+  assetLinks: ReadonlyArray<any> | null | undefined,
+  liabilityLinks: ReadonlyArray<any> | null | undefined,
+  scopeIds: readonly string[] | undefined,
+  selfIdOverride?: string | null,
+): BalanceSheetLines {
+  const selfId = selfIdOverride ?? (profiles || []).find((p: any) => p?.type === "self")?.id ?? null;
+  const assetLinksBy = indexOwnerLinks(assetLinks, "assetProfileId");
+  const liabLinksBy = indexOwnerLinks(liabilityLinks, "liabilityProfileId");
+  const assets: BalanceSheetLine[] = [];
+  const liabilities: BalanceSheetLine[] = [];
+  for (const p of profiles || []) {
+    if (isAssetProfile(p)) {
+      // I7: the PROFILE, never bare fields — the loan rule needs its type.
+      const gross = resolveAssetValue(p);
+      if (gross > 0) {
+        const share = scopeShare(scopeIds, p.id, toOwnershipLinks(assetLinksBy.get(p.id)), selfId);
+        assets.push({ id: p.id, name: p.name, type: p.type, grossValue: gross, share, value: gross * share / 100, profile: p });
+      }
+    }
+    if (isNetWorthLiabilityProfile(p)) {
+      const gross = resolveLiabilityBalance(p);
+      if (gross > 0) {
+        const share = scopeShare(scopeIds, p.id, toOwnershipLinks(liabLinksBy.get(p.id)), selfId);
+        liabilities.push({ id: p.id, name: p.name, type: p.type, grossValue: gross, share, value: gross * share / 100, profile: p });
+      }
+    }
+  }
+  return { assets, liabilities, selfId, assetLinksBy, liabLinksBy };
 }
 
 /**
@@ -271,56 +328,32 @@ function shareForItem(
  * the per-person figures silently disagree with the Finance tab.
  */
 export function computeNetWorth(profiles: any[], ctx: NetWorthContext): NetWorthResult {
-  const assetProfiles: any[] = [];
-  const liabilityProfiles: any[] = [];
-  const assetRows: NetWorthRow[] = [];
-  const liabilityRows: NetWorthRow[] = [];
-  let assets = 0;
-  let liabilities = 0;
-
+  const active = ctx.mode === "selected" && ctx.selectedIds.length > 0;
   const hasTables = !!(ctx.ownership && (ctx.ownership.assetLinks || ctx.ownership.liabilityLinks));
-  const assetLinkIndex = indexLinks(ctx.ownership?.assetLinks, "assetProfileId");
-  const liabLinkIndex = indexLinks(ctx.ownership?.liabilityLinks, "liabilityProfileId");
-
-  for (const p of profiles || []) {
-    // With ownership tables present, the SHARE decides membership — exactly the
-    // rule the server's finance snapshot uses (an item you own 0% of is not
-    // yours, whatever it is nested under). Without them we fall back to the
-    // legacy parent/co-owner scope gate at whole value, which is only right for
-    // an unfiltered household total.
-    if (!hasTables && !isProfileInNetWorthScope(p, ctx)) continue;
-
-    if (isAssetProfile(p)) {
-      const gross = resolveAssetValue(p);
-      const share = gross > 0 ? shareForItem(p, ctx, assetLinkIndex) : 0;
-      const value = (gross * share) / 100;
-      if (gross > 0 && share > 0) {
-        assets += value;
-        assetProfiles.push(p);
-        assetRows.push({ id: p.id, name: p.name, type: p.type, grossValue: gross, share, value, profile: p });
-      }
-    }
-    if (isNetWorthLiabilityProfile(p)) {
-      const gross = resolveLiabilityBalance(p);
-      const share = gross > 0 ? shareForItem(p, ctx, liabLinkIndex) : 0;
-      const value = (gross * share) / 100;
-      if (gross > 0 && share > 0) {
-        liabilities += value;
-        liabilityProfiles.push(p);
-        liabilityRows.push({ id: p.id, name: p.name, type: p.type, grossValue: gross, share, value, profile: p });
-      }
-    }
-  }
-
-  assetRows.sort((a, b) => b.value - a.value);
-  liabilityRows.sort((a, b) => b.value - a.value);
-
+  // With ownership tables present, the SHARE decides membership — the same
+  // balance sheet the server's finance snapshot draws. Without them we fall
+  // back to the legacy parent/co-owner scope gate at whole value, which is
+  // only right for an unfiltered household total.
+  const inScope = hasTables ? profiles || [] : (profiles || []).filter((p) => isProfileInNetWorthScope(p, ctx));
+  const sheet = balanceSheetLines(
+    inScope,
+    hasTables ? ctx.ownership!.assetLinks : null,
+    hasTables ? ctx.ownership!.liabilityLinks : null,
+    hasTables && active ? ctx.selectedIds : undefined,
+    ctx.ownership?.selfProfileId ?? undefined,
+  );
+  const held = sheet.assets.filter((r) => r.share > 0);
+  const owed = sheet.liabilities.filter((r) => r.share > 0);
+  const assets = held.reduce((s, r) => s + r.value, 0);
+  const liabilities = owed.reduce((s, r) => s + r.value, 0);
+  const assetRows = [...held].sort((a, b) => b.value - a.value);
+  const liabilityRows = [...owed].sort((a, b) => b.value - a.value);
   return {
     assets,
     liabilities,
-    netWorth: assets - liabilities,
-    assetProfiles,
-    liabilityProfiles,
+    netWorth: netWorthFromTotals(assets, liabilities),
+    assetProfiles: held.map((r) => r.profile),
+    liabilityProfiles: owed.map((r) => r.profile),
     assetRows,
     liabilityRows,
   };
