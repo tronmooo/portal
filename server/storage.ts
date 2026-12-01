@@ -486,6 +486,8 @@ export interface IStorage {
   /** Cross-instance cache coherence (migration 010). Optional: MemStorage has no instances. */
   getDataVersion?(): Promise<number>;
   getRecentLiabilityPayments?(limit?: number): Promise<any[]>;
+  /** Every liability_payments row of the account (the net-worth history ledger). Throws on a failed read. */
+  getAllLiabilityPayments(): Promise<import("@shared/schema").LiabilityPayment[]>;
   bumpDataVersion?(): Promise<number>;
   getDataVersions?(): Promise<Record<string, number>>;
   bumpDataVersions?(domains?: string[]): Promise<Record<string, number>>;
@@ -3315,6 +3317,7 @@ export class MemStorage implements IStorage {
   async recordOwnershipHistory(_entry: any): Promise<any> { return { id: "mem", changedAt: new Date().toISOString(), ..._entry }; }
   async deleteOwnershipHistoryEntry(_id: string) { return false; }
   async getLiabilityPayments(_id: string) { return []; }
+  async getAllLiabilityPayments() { return [] as any[]; }
   async getLiabilityPayment(_id: string) { return undefined; }
   async createLiabilityPayment(_data: any): Promise<any> { throw new Error("MemStorage: liability payments not implemented"); }
   async updateLiabilityPayment(_id: string, _data: any): Promise<any> { return undefined; }

@@ -53,7 +53,7 @@ const APPRAISAL_KEYS: Array<{ key: string; dateKeys: string[]; label: string }> 
   { key: "assessedValue", dateKeys: ["assessmentDate", "assessedAt", "taxYear"], label: "Assessed value" },
   { key: "insuredValue", dateKeys: ["policyStartDate", "insuredAt"], label: "Insured value" },
 ];
-const PURCHASE_PRICE_KEYS = ["purchasePrice", "purchase_price", "costBasis", "cost_basis", "originalPrice", "original_price", "pricePaid", "cost"];
+export const PURCHASE_PRICE_KEYS = ["purchasePrice", "purchase_price", "costBasis", "cost_basis", "originalPrice", "original_price", "pricePaid", "cost"];
 const PURCHASE_DATE_KEYS = ["purchaseDate", "purchase_date", "acquiredDate", "acquired", "dateAcquired", "boughtOn", "purchasedOn"];
 const QUANTITY_KEYS = ["shares", "quantity", "units", "qty", "coins", "holdings", "sharesHeld", "unitsHeld", "amountHeld"];
 const SYMBOL_KEYS = ["ticker", "symbol", "tickerSymbol", "ticker_symbol", "pair", "cryptoSymbol", "coin"];

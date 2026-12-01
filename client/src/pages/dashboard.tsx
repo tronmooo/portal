@@ -7,6 +7,7 @@ import { formatApiError } from "@/lib/formatError";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest, BROWSER_TIMEZONE } from "@/lib/queryClient";
+import { readNetWorthHistory } from "@/lib/net-worth-history";
 import { useAuth } from "@/lib/auth";
 import { invalidateDomain, invalidateDomains, patchQueries, dropUpcomingBillFromDashboard } from "@/lib/cache-bus";
 import { withFullLimit } from "@/lib/list-limit";
@@ -737,36 +738,27 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
   const histUrl = leading
     ? `/api/net-worth/history${leading}&lookbackDays=120`
     : `/api/net-worth/history?lookbackDays=120`;
-  const { data: nwHistory = [] } = useQuery<any[]>({
+  const { data: nwHistory } = useQuery<any>({
     queryKey: ["/api/net-worth/history", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", histUrl).then(r => r.json()),
     staleTime: 60_000,
   });
+  // The server's rebuilt series (shared/net-worth-history), oldest → newest.
   const nwSeries = useMemo(() => {
-    const rows = Array.isArray(nwHistory) ? [...nwHistory] : [];
-    rows.sort((a, b) => String(a.snapshotDate).localeCompare(String(b.snapshotDate)));
-    const pts = rows.map((r: any) => Number(r.netWorth) || 0);
+    const pts = (readNetWorthHistory(nwHistory)?.points ?? []).map((r) => r.netWorth);
     // Pin the last point to the live net worth so the line agrees with the headline.
     if (pts.length === 0) return [netWorth];
     pts[pts.length - 1] = netWorth;
     return pts;
   }, [nwHistory, netWorth]);
+  // This month's change is the server's (financeSnapshot.netWorthChange): no
+  // figure at all when the month's start cannot honestly be measured — the
+  // first and last points of a graph are not a month-over-month change.
   const nwTrend = useMemo(() => {
-    if (nwSeries.length < 2) return null;
-    const first = nwSeries[0], last = nwSeries[nwSeries.length - 1];
-    if (!isFinite(first) || !isFinite(last)) return null;
-    const delta = last - first;
-    if (delta === 0) return null;
-    // BUG-4: a month-over-month % is only meaningful when the baseline is a
-    // non-trivial amount AND the series doesn't cross zero. A near-zero baseline
-    // divides into an absurd percentage, and a sign flip (e.g. +$1 → -$32k) makes
-    // "% change" nonsensical (it reads as "-109.9%"). In those cases show the
-    // dollar delta instead of a misleading percentage.
-    const baselineTooSmall = Math.abs(first) < 1;
-    const signFlipped = (first < 0) !== (last < 0);
-    const pct = baselineTooSmall || signFlipped ? null : (delta / Math.abs(first)) * 100;
-    return { pct, up: delta >= 0, delta };
-  }, [nwSeries]);
+    const c = enhanced?.financeSnapshot?.netWorthChange;
+    if (!c || c.status !== "ok" || c.delta == null || c.delta === 0) return null;
+    return { pct: c.pct as number | null, up: c.delta >= 0, delta: c.delta as number };
+  }, [enhanced?.financeSnapshot?.netWorthChange]);
   const nwPath = useMemo(() => {
     const s = nwSeries.length >= 2 ? nwSeries : [netWorth, netWorth];
     const min = Math.min(...s), max = Math.max(...s), span = (max - min) || 1;
@@ -2338,7 +2330,7 @@ function KeyFindingsSection({
     queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", `/api/dashboard-enhanced${profileParam}`).then(r => r.json()),
   });
-  const { data: networthHistory = [] } = useQuery<any[]>({
+  const { data: networthHistoryRaw } = useQuery<any>({
     queryKey: ["/api/net-worth/history", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", `/api/net-worth/history?lookbackDays=120${profileParam ? `&profileIds=${filterIds.join(",")}` : ""}`).then(r => r.json()),
   });
@@ -2350,6 +2342,13 @@ function KeyFindingsSection({
   // everyone-aggregate). Until each of those endpoints exposes per-profile
   // filtering, hide them from the findings computation when scoped. Trackers
   // already have linkedProfiles-based filtering inside computeKeyFindings.
+  // The quarter finding reads the rebuilt series, and only when the quarter's
+  // start can honestly be measured (shared/net-worth-history).
+  const networthHistory = useMemo(() => {
+    const h = readNetWorthHistory(networthHistoryRaw);
+    if (!h || (h.changes && h.changes["3m"]?.status !== "ok")) return [];
+    return h.points.map((p) => ({ snapshotDate: p.snapshotDate, netWorth: p.netWorth }));
+  }, [networthHistoryRaw]);
   const scoped = filterIds.length > 0;
   const findings = useMemo(() => computeKeyFindings({
     trackers,

@@ -25,7 +25,8 @@ import { sumMonthIncomeNow, UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation
 import { setEventOccurrence } from "@/lib/event-occurrence";
 import { isDoneToday } from "@shared/task-counts";
 import { relativeTimeShort, elapsedDays } from "@shared/relative-time";
-import { netWorthChange } from "@shared/net-worth-change";
+import { isInsufficient } from "@/lib/net-worth-history";
+import { INSUFFICIENT_HISTORY_LABEL } from "@shared/net-worth-history";
 import { useState, useEffect, useMemo, useRef, type ReactNode, type Dispatch, type SetStateAction } from "react";
 import { useLocation } from "wouter";
 import { routeForEntity } from "@shared/entity-routes";
@@ -893,16 +894,6 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
     queryFn: () => apiRequest("GET", `/api/incomes${param}`).then(r => r.json()),
     staleTime: 60_000,
   });
-  // Net-worth history for the overview bar's month-over-month movement.
-  const { data: nwHistory = [] } = useQuery<any[]>({
-    queryKey: ["/api/net-worth/history", mode, ...ids, "exec"],
-    enabled: ready,
-    queryFn: () => apiRequest("GET", param
-      ? `/api/net-worth/history${param}&lookbackDays=35`
-      : "/api/net-worth/history?lookbackDays=35",
-    ).then(r => r.json()), // Rule 29: a failure stays an error, never a cached-as-success []
-    staleTime: 5 * 60_000,
-  });
 
   // The Documents card's library view: the three most recently added
   // documents plus the total (X-Total-Count). Metadata only — the list route
@@ -1163,13 +1154,16 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // truth (same numbers the hub strip and Net Worth popup trust).
   const snap = enhanced?.financeSnapshot;
   const netWorth = snap != null ? (snap.totalAssetValue ?? 0) - (snap.totalLiabilities ?? 0) : null;
-  // ONE month-over-month rule (shared/net-worth-change): the Finance page,
-  // this card and the Net Worth popup read the same baseline, so they can no
-  // longer disagree (1201.1% vs 1241.7% on the same account).
+  // ONE change in net worth (shared/net-worth-history, computed by the
+  // server from the records): the Finance page, this card and the Net Worth
+  // popup read the same figure — "Insufficient history" when the start of the
+  // month cannot honestly be measured.
   const nwTrend = useMemo(() => {
-    const c = netWorthChange(Array.isArray(nwHistory) ? nwHistory : [], netWorth, todayStr, snap?.netWorthBaseline ?? null);
-    return c ? { pct: c.pct, delta: c.delta, up: c.up, monthly: c.monthly, baselineDate: c.baselineDate, label: c.label } : null;
-  }, [nwHistory, netWorth, todayStr, snap?.netWorthBaseline]);
+    const c = snap?.netWorthChange;
+    if (!c) return null;
+    if (isInsufficient(c) || c.delta == null) return { insufficient: true as const, pct: null, delta: null, up: true, label: INSUFFICIENT_HISTORY_LABEL };
+    return { insufficient: false as const, pct: c.pct as number | null, delta: c.delta as number | null, up: c.delta >= 0, label: String(c.label) };
+  }, [snap?.netWorthChange]);
 
   // Cash flow — mirrors HubKpiStrip/HeroKPISection exactly: monthly income
   // minus (month expenses + monthlyized active obligations).
@@ -1623,8 +1617,8 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   const nwSub: ReactNode = nwTrend
     // QA 2026-09-18: a history that began this month is not a month of growth
     // — the shared rule labels it "since Sep 3" / "since first entry".
-    ? (nwTrend.pct == null && nwTrend.delta == null
-      ? "no change yet"
+    ? (nwTrend.insufficient
+      ? INSUFFICIENT_HISTORY_LABEL
       : nwTrend.pct != null
         ? <DeltaChip
             pct={Number((nwTrend.up ? Math.abs(nwTrend.pct) : -Math.abs(nwTrend.pct)).toFixed(1))}

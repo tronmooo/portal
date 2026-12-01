@@ -19,6 +19,8 @@ import { deleteDocumentEverywhere } from "./document-deletion";
 import { nameLooselyMatches } from "@shared/name-match";
 import { propagateDocumentFieldChange } from "./document-provenance";
 import { storage } from "./storage";
+import { loadNetWorthHistorySources, netWorthItemsFrom } from "./net-worth-history";
+import { change as netWorthChangeBetween, shiftDay as nwShiftDay, breakdownParts as nwBreakdownParts } from "@shared/net-worth-history";
 import { getActiveProfileId } from "./active-scope-context";
 import { OWNER_UNKNOWN_MESSAGE } from "@shared/owner-resolution";
 import { findPossibleDuplicates, duplicateQuestion } from "@shared/duplicate-guard";
@@ -4460,7 +4462,7 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
   },
   {
     name: "query_net_worth_history",
-    description: "Answer 'why did my net worth change today' / 'how did Bob's net worth change'. Reads the daily net-worth snapshot history and compares today's snapshot to a prior day. Use this for net-worth-over-time questions; it does NOT list transactions.",
+    description: "Answer 'why did my net worth change today' / 'how did Bob's net worth change'. Rebuilds net worth over time from the records (valuations, loan payments, purchase dates, ownership changes) and says what moved it, or that there is insufficient history. Use this for net-worth-over-time questions; it does NOT list transactions.",
     input_schema: {
       type: "object" as const,
       properties: {
@@ -10643,37 +10645,37 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     }
 
     case "query_net_worth_history": {
-      // W4-5: compare today's net-worth snapshot to a prior day.
-      const lookbackDays = Number(input.lookbackDays) > 0 ? Number(input.lookbackDays) : 1;
+      // The SAME series and change() the graph and the dashboard read
+      // (server/net-worth-history -> shared/net-worth-history), never the raw
+      // daily snapshot rows: those are "what was entered that day", and
+      // comparing them called entering a long-owned house "growth".
+      const lookbackDays = Number(input.lookbackDays) > 0 ? Math.min(1825, Math.floor(Number(input.lookbackDays))) : 1;
       let nwProfileId: string | undefined;
-      let nwName: string | undefined = input.forProfile && String(input.forProfile).trim() ? String(input.forProfile).trim() : undefined;
+      const nwName: string | undefined = input.forProfile && String(input.forProfile).trim() ? String(input.forProfile).trim() : undefined;
       if (nwName) {
         const profiles = await storage.getProfiles();
         const matched = matchProfileByName(profiles, nwName);
-        if (matched) nwProfileId = matched.id;
+        if (!matched) return { error: `No profile named "${nwName}" was found.` };
+        nwProfileId = matched.id;
       }
-      const history = await storage.getNetWorthHistory(nwProfileId, lookbackDays);
       const who = nwName ? `${nwName}'s` : "your";
-      if (history.length === 0) {
-        return { history: [], message: `No net-worth snapshots exist yet for ${who} net worth. The daily snapshot job has not recorded a value — once it runs, day-over-day changes can be compared.` };
-      }
-      const latest = history[0];
-      if (history.length === 1) {
+      const src = await loadNetWorthHistorySources(storage);
+      const today = getUserToday(src.timezone);
+      const items = netWorthItemsFrom(src, nwProfileId ? [nwProfileId] : undefined);
+      const start = nwShiftDay(today, -lookbackDays);
+      const c = netWorthChangeBetween(items, start, today, { label: `since ${start}` });
+      const money = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(Math.round(n)).toLocaleString()}`;
+      const now = `${who} net worth today is ${money(c.endNetWorth)}`;
+      if (c.status !== "ok") {
         return {
-          history,
-          latest,
-          message: `Today is the first snapshot of ${who} net worth ($${Math.round(latest.netWorth).toLocaleString()}) — there is no prior day to compare against yet. Check back tomorrow for a day-over-day change.`,
+          status: c.status, today, start, netWorth: c.endNetWorth, change: c,
+          message: `${now}. Insufficient history to say how it changed since ${start}: most of what is on file was entered after that day with no earlier valuations or payments recorded, so an earlier figure would be a guess, not a measurement.`,
         };
       }
-      const prior = history[history.length - 1];
-      const delta = latest.netWorth - prior.netWorth;
-      const sign = delta >= 0 ? "+" : "-";
+      const parts = nwBreakdownParts(c.breakdown).map((p) => `${p.label} ${p.amount >= 0 ? "+" : "-"}${money(Math.abs(p.amount))}`);
       return {
-        history,
-        latest,
-        prior,
-        delta,
-        message: `${who} net worth was $${Math.round(prior.netWorth).toLocaleString()} on ${prior.snapshotDate} and $${Math.round(latest.netWorth).toLocaleString()} on ${latest.snapshotDate} — a change of ${sign}$${Math.abs(Math.round(delta)).toLocaleString()}. This is snapshot-based; for the exact transactions behind the change, ask to show ${who} activity since ${prior.snapshotDate}.`,
+        status: c.status, today, start, netWorth: c.endNetWorth, change: c,
+        message: `${now}, ${c.delta! >= 0 ? "up" : "down"} ${money(Math.abs(c.delta!))}${c.pct != null ? ` (${c.pct >= 0 ? "+" : ""}${c.pct.toFixed(1)}%)` : ""} from ${money(c.startNetWorth)} on ${start}.${parts.length > 0 ? ` What moved it: ${parts.join(", ")}.` : " Nothing on file moved it."}`,
       };
     }
 

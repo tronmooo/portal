@@ -356,6 +356,43 @@ green. After a push to `main`:
     *Guards:* `tests/profile-creation-rules.test.ts`,
     `tests/profile-suggestion-card.dom.test.tsx`.
 
+## Net worth history (one rebuilt series; bookkeeping is never a change)
+
+Owner, 2026-12-01: "Distinguish actual changes in net worth from changes
+caused by adding previously owned assets, correcting balances, deleting
+duplicate records or importing historical information … display
+'Insufficient history' rather than a misleading percentage." (2026-11-30:
+re-entered records read "▼75% this month" against a stored snapshot row.)
+**NW1. One source.** Every net-worth-over-time figure — the popup graph and
+each range's $ / %, the dashboard, Executive and Finance "this month", chat's
+`query_net_worth_history` — is `shared/net-worth-history.ts` (`valueAt`,
+`change`, `rangeChanges`, `buildNetWorthHistory`) over items built by
+`server/net-worth-history.ts` from the SAME share-aware balance sheet the
+finance snapshot draws (`balanceSheetLines`; I7). Served as
+`financeSnapshot.netWorthChange` and `GET /api/net-worth/history`
+(`{ rows, changes }`). Screens read it (`client/src/lib/net-worth-history.ts`)
+and compute no change of their own. The daily `net_worth_snapshots` rows are
+an audit log (`?source=recorded`), never what a screen compares.
+**NW2. Rebuilt from the records.** An item counts from its acquisition /
+origination date, not its entry date (unknown → it was always there); an
+asset's value is its last valuation on or before the day; a debt's balance is
+today's plus the principal of every later payment (reversals add back); an
+ownership share walks recorded changes back (setup on the day an item was
+entered is not a change). So a long-owned item entered today, a deleted
+duplicate and a corrected balance move nothing; a purchase, a valuation or a
+loan dated inside the period moves it in full, however large. The change's
+`breakdown` (valuation, debt paid, new assets, new debt, ownership) sums to
+the cent to its delta.
+**NW3. Invariant.** The series' today is the live net worth for the scope;
+each range's first drawn point is its starting balance.
+**NW4. Insufficient history.** A start whose balance sheet is more than half
+carried back past what was recorded (`MAX_ASSUMED_SHARE`), or with no
+evidence at all, is `status: "insufficient-history"`: no %, no $, the words
+"Insufficient history". A % needs a start of at least $1 with the same sign.
+A failed read (ledger, valuations, ownership history) is an error (Rule 7).
+*Guards:* `tests/net-worth-history.test.ts`, `tests/net-worth-history-route.test.ts`,
+`tests/net-worth-history.dom.test.tsx`.
+
 ## Liability rules (a debt reads the same everywhere, and a confirmed change is a stored change)
 
 Every rule below is a bug the owner hit in one session (Liabilities tutorial,
