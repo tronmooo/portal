@@ -21,6 +21,8 @@
 //
 // Reads still ride the SAME shared TanStack Query keys as the Trackers grid and
 // the dashboard, so anything logged anywhere still shows up here.
+import { prefsKeyForOwner } from "@shared/exec-dashboard-owner";
+import { WELLNESS_PREFS_KEY } from "@shared/wellness-dashboards";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useProfileScope } from "@/hooks/useProfileScope";
@@ -76,7 +78,7 @@ export default function WellnessPage() {
     queryKey: ["/api/documents", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", withFullLimit(`/api/documents${profileParam}`)).then((r) => r.json()),
   });
-  const { data: profiles = [] } = useQuery<Profile[]>({
+  const { data: profiles = [], isPending: profilesPending } = useQuery<Profile[]>({
     queryKey: ["/api/profiles"],
     queryFn: () => apiRequest("GET", "/api/profiles").then((r) => r.json()),
   });
@@ -91,6 +93,11 @@ export default function WellnessPage() {
     filterMode === "selected" ? filterIds : [],
   );
   const subjectId = subject?.id ?? null;
+  // Whose saved Wellness layout to load (owner, 2026-12-01: each profile has
+  // its own): yours for you, the subject's own row for anyone else, and none
+  // while the profile list that says who that is has not arrived.
+  const wellnessPrefsKey = filterMode === "selected" && filterIds.length > 0 && profilesPending ? null
+    : prefsKeyForOwner(WELLNESS_PREFS_KEY, subject && !subjectIsSelf ? { kind: "profile", profileId: String(subject.id) } : { kind: "self" });
   // Stable per subject, so the dashboard's memoised cards do not recompute on every render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const ownedBySubject = useMemo(() => (linked?: string[] | null) => belongsToSubject(linked, subject, subjectIsSelf), [subjectId, subjectIsSelf]);
@@ -225,6 +232,7 @@ export default function WellnessPage() {
 
       <WellnessDashboard
         subjectName={subject && !subjectIsSelf ? subject.name : null}
+        prefsKey={wellnessPrefsKey}
         metrics={metrics}
         trackers={myTrackers}
         loaded={trackersQuery.data !== undefined}

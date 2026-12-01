@@ -1642,7 +1642,10 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
       empty: activityItems.length === 0 },
   ];
   // The user's own choice of cards and order (Customize; shared/exec-card-prefs).
-  const { prefs: savedCardPrefs, boards: execBoards, setBoards: setExecBoards, loaded: cardPrefsLoaded } = useExecCardPrefs(ready);
+  // The dashboard of whoever the profile scope shows: each profile has its
+  // own layout, widgets and order (owner, 2026-12-01; shared/exec-dashboard-owner).
+  const { prefs: savedCardPrefs, boards: execBoards, setBoards: setExecBoards, loaded: cardPrefsLoaded, key: execPrefsKey, ownerLabel: execOwnerLabel } =
+    useExecCardPrefs(ready, { mode, ids });
   // Arrange mode: the tab draws a DRAFT of the layout while the controls move
   // and resize cards; Save writes it as one preference row, Cancel drops it.
   const arranging = useExecArrangeActive();
@@ -1655,8 +1658,15 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
     else setArrangeDraft(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arranging]);
-  // Leaving the tab ends arrange mode without writing.
+  // Leaving the tab ends arrange mode without writing — and so does switching
+  // to another profile's dashboard: a draft is one owner's, never carried over.
   useEffect(() => () => stopExecArrange(), []);
+  const arrangeKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (arranging && arrangeKey.current == null) arrangeKey.current = execPrefsKey;
+    if (!arranging) arrangeKey.current = null;
+    else if (arrangeKey.current !== execPrefsKey) { stopExecArrange(); arrangeKey.current = null; }
+  }, [arranging, execPrefsKey]);
   const cardPrefs = arranging && arrangeDraft ? arrangeDraft : savedCardPrefs;
   const cardSize = (id: string): ExecCardSize | null => cardPrefs.sizes[id] ?? null;
   const cardOn = (id: string) => isExecCardVisible(cardPrefs, id as ExecCardId) || openedCards.has(id);
@@ -1683,7 +1693,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
     if (!arrangeDraft) { stopExecArrange(); return; }
     setArrangeSaving(true);
     try {
-      await setExecBoards(withActiveExecPrefs(execBoards, arrangeDraft));
+      await setExecBoards(withActiveExecPrefs(execBoards, arrangeDraft), arrangeKey.current ?? execPrefsKey);
       stopExecArrange();
     } catch {
       toast({ title: "Couldn't save the layout", description: "Your arrangement is still here — try Save again.", variant: "destructive" });
@@ -1849,7 +1859,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
             <div className="sticky top-2 z-20 mb-2 bubble px-3 py-2 flex flex-wrap items-center gap-2 ring-2 ring-primary/40" data-testid="exec-arrange-bar" data-swipe-ignore>
               <div className="flex-1 min-w-[180px]">
                 <p className="text-[13px] font-bold leading-tight">Arranging your cards</p>
-                <p className="text-[11px] text-muted-foreground leading-tight">‹ › move a card · L M S sets its size · the eye hides it. Nothing is saved until Save.</p>
+                <p className="text-[11px] text-muted-foreground leading-tight">‹ › move a card · L M S sets its size · the eye hides it. Saves to {execOwnerLabel} only, when you press Save.</p>
               </div>
               <button type="button" onClick={() => stopExecArrange()} disabled={arrangeSaving}
                 className="rounded-xl border border-border px-3 py-1.5 text-[13px] font-semibold text-muted-foreground hover:bg-muted"

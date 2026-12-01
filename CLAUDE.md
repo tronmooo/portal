@@ -336,6 +336,22 @@ test rows too (`findTrackerIdByOwnerAndName`).
    list" opens the card's list popup; a row for one record still opens that
    record. Titles are not buttons while arranging. A new card names its chart.
    *Guards:* `tests/exec-visuals.test.ts`, `tests/exec-visuals.dom.test.tsx`.
+   **Each profile has its own dashboard** (owner, 2026-12-01: "When I switch
+   the profile filter to someone else, the dashboard should automatically load
+   their saved presets … customizing one profile must never overwrite another
+   profile's settings"; "that's included the wellness tab"). The owner is read
+   from the scope by ONE rule (`dashboardOwnerFor`, `shared/exec-dashboard-owner.ts`):
+   exactly one selected profile that is not your Self is THAT profile's
+   dashboard; Everyone, your own Self or several people is yours. Each owner
+   is its own preference row (`prefsKeyForOwner`): yours stays
+   `exec_card_prefs` / `wellness_card_prefs`, anyone else's is
+   `<row>:profile:<id>`. A profile with no row starts from the default layout,
+   never from yours; while Self is not known a single selection reads nothing
+   (`unknown`) rather than flash one person's layout over another's. Customize
+   and Arrange write ONLY the row they were opened for (`setBoards(next, to)`),
+   say whose it is ("Changes apply to Jane's dashboard only"), and Arrange ends
+   if the profile changes. Switching profiles writes nothing (Rule 3).
+   *Guards:* `tests/exec-dashboard-owner.test.ts`, `tests/exec-dashboard-per-profile.dom.test.tsx`.
    **Several dashboards, one set of cards** (`shared/exec-dashboards.ts`;
    owner, 2026-11-22: "different customizations for different types of
    executive dashboards"). A dashboard is a named LAYOUT — what shows, order,

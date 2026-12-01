@@ -29,6 +29,7 @@ import {
   activeWellnessBoard, hiddenWellnessCards, setActiveWellnessBoard, visibleWellnessCards, wellnessCardSize, wellnessCardTitle,
   type WellnessCardId,
 } from "@shared/wellness-dashboards";
+import { WELLNESS_PREFS_KEY } from "@shared/wellness-dashboards";
 import { RANGE_LABEL, RANGE_WORDS, WELLNESS_RANGES, type WellnessRange } from "@shared/wellness-period";
 import {
   activitySummary, healthGoals, moodSummary, nutritionLines, overviewTiles, periodInsights, sleepLines, symptomRows, trendRows, vitalGraphs,
@@ -49,6 +50,8 @@ import { WellnessCustomizeDialog, WellnessWidgetCardBody, useWellnessPrefs, well
 export interface WellnessDashboardProps {
   /** Whose data this is, when it is not the account holder's. */
   subjectName?: string | null;
+  /** Whose saved layout this is (each profile has its own; null while not known). */
+  prefsKey?: string | null;
   metrics: Map<string, MetricSeries>;
   /** The subject's trackers. */
   trackers: any[];
@@ -97,7 +100,9 @@ function useList(endpoint: string, enabled: boolean, mode: string, ids: string[]
 }
 
 export function WellnessDashboard(p: WellnessDashboardProps) {
-  const { boards, loaded: prefsLoaded, setBoards } = useWellnessPrefs();
+  const prefsKey = p.prefsKey === undefined ? WELLNESS_PREFS_KEY : p.prefsKey;
+  const { boards, loaded: prefsLoaded, setBoards } = useWellnessPrefs(true, prefsKey);
+  const ownerLabel = p.subjectName ? `${p.subjectName}${/s$/i.test(p.subjectName) ? "'" : "'s"} dashboard` : "your dashboard";
   // The picked range is the view's, kept in the URL (`#/wellness?range=7d`) so a
   // reload keeps it — never in storage or on the account (H4, Rule 4).
   const [picked, setPickedState] = useState<WellnessRange | null>(() => readRangeFromLocation());
@@ -296,7 +301,8 @@ export function WellnessDashboard(p: WellnessDashboardProps) {
         </>
       )}
 
-      <WellnessCustomizeDialog open={customize} onClose={() => setCustomize(false)} data={data} lists={lists} range={range} todayISO={p.todayISO} />
+      <WellnessCustomizeDialog open={customize} onClose={() => setCustomize(false)} data={data} lists={lists} range={range} todayISO={p.todayISO}
+        prefsKey={prefsKey} ownerLabel={ownerLabel} />
     </div>
   );
 }
