@@ -730,6 +730,7 @@ export default defineConfig({
       // Routes no test drove (2026-11-30): the real auth gate, cron secret and admin gate.
       'tests/account-access-routes.test.ts',
       'tests/cron-routes.test.ts',
+      'tests/autopay-month-start.test.ts',
       'tests/reset-password-page.dom.test.tsx',
     ],
     exclude: ['**/node_modules/**', '**/dist/**', 'tests/full-suite.test.ts', 'tests/critical-flows.test.ts', 'tests/api-e2e.test.ts', 'tests/e2e-dashboard-filters.test.ts'],

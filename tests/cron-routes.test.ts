@@ -68,10 +68,14 @@ function billStorage(profiles: any[], extra: Record<string, any> = {}) {
 }
 
 const TODAY = getUserToday("America/Los_Angeles");
-/** A monthly bill on Auto Pay whose occurrence falls due today. */
+/** A monthly bill on Auto Pay whose occurrence falls due today. Its first
+ *  payment is today: with no origin, the cycle a month back is an unsettled
+ *  occurrence still owed whenever it is within the 30-day grace (on the 1st
+ *  after a 30-day month, Mar 1–3), and Auto Pay rightly records THAT one first
+ *  — the scan then read November 1 on December 1 (CI, 2026-12-01). */
 const billDueToday = (id: string, name: string, amount: number) => ({
   id, name, type: "liability", type_key: "phone_plan", parentProfileId: "me",
-  fields: { amount, frequency: "monthly", dueDate: TODAY, autopay: true, autoPay: true, autoRecordSince: "2020-01-01" },
+  fields: { amount, frequency: "monthly", dueDate: TODAY, firstPaymentDate: TODAY, autopay: true, autoPay: true, autoRecordSince: "2020-01-01" },
 });
 
 // ── The gate, for every cron route ──────────────────────────────────────────
