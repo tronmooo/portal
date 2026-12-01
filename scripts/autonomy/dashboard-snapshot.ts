@@ -312,51 +312,63 @@ type BaselineEntry = { canonical?: string; guard?: string; violations?: { file: 
  * next step.
  */
 export function buildArchitecture(curatedRows: Row[], baseline: Record<string, BaselineEntry> | null): Table {
+  // Only the baseline file can say a concept is guarded: a curated row's own
+  // status/source/violations are never trusted (review of PR 142).
   const byConcept = new Map<string, Row>();
-  for (const r of curatedRows) byConcept.set(String(r.concept), { ...r });
-  if (baseline) {
-    for (const [concept, b] of Object.entries(baseline)) {
-      const prev = byConcept.get(concept) ?? { concept, work: "", next_step: "" };
-      const n = Array.isArray(b?.violations) ? b.violations.length : 0;
-      byConcept.set(concept, {
-        ...prev,
-        concept,
-        canonical: b?.canonical ?? prev.canonical ?? "",
-        guard: b?.guard ?? prev.guard ?? "",
-        violations: n,
-        status: n === 0 ? "enforced" : "ratcheting",
-        source: "ci baseline",
-      });
-    }
+  for (const r of curatedRows) {
+    const n = Number(r.violations ?? 0);
+    if (!Number.isFinite(n) || n < 0) throw new Error(`architecture: curated row "${r.concept}" has a violations value that is not a count`);
+    byConcept.set(String(r.concept), {
+      concept: r.concept ?? "", canonical: r.canonical ?? "", guard: "", violations: n,
+      status: "unguarded", source: "audit", work: r.work ?? "", next_step: r.next_step ?? "",
+    });
   }
-  const rows = [...byConcept.values()].map((r) => ({
-    concept: r.concept ?? "",
-    canonical: r.canonical ?? "",
-    guard: r.guard ?? "",
-    violations: Number(r.violations ?? 0),
-    status: r.source === "ci baseline" ? r.status : "unguarded",
-    source: r.source === "ci baseline" ? "ci baseline" : "audit",
-    work: r.work ?? "",
-    next_step: r.next_step ?? "",
-  }));
-  rows.sort((a, b) => (b.violations as number) - (a.violations as number));
+  for (const [concept, b] of Object.entries(baseline ?? {})) {
+    const prev = byConcept.get(concept);
+    const n = b.violations!.length;
+    byConcept.set(concept, {
+      concept,
+      canonical: b.canonical ?? prev?.canonical ?? "",
+      guard: b.guard ?? "",
+      violations: n,
+      status: n === 0 ? "enforced" : "ratcheting",
+      source: "ci baseline",
+      work: prev?.work ?? "",
+      next_step: prev?.next_step ?? "",
+    });
+  }
+  const rows = [...byConcept.values()].sort((a, b) => (b.violations as number) - (a.violations as number));
   const total = rows.reduce((n, r) => n + (r.violations as number), 0);
   return {
     rows,
     meta: [
       { label: "Open violations", value: String(total) },
-      { label: "Concepts enforced by CI", value: `${rows.filter((r) => r.status !== "unguarded").length} of ${rows.length}` },
+      { label: "Concepts guarded by CI", value: `${rows.filter((r) => r.source === "ci baseline").length} of ${rows.length}` },
       { label: "Baseline file", value: baseline ? "tests/fixtures/single-implementation-baseline.json" : "not merged yet (audit counts)" },
     ],
   };
 }
 
-function readBaseline(root: string): Record<string, BaselineEntry> | null {
-  try {
-    return JSON.parse(readFileSync(path.join(root, "tests/fixtures/single-implementation-baseline.json"), "utf8"));
-  } catch {
-    return null;
+/** Throws on anything but the documented shape: a bad baseline must fail the build, never read as "enforced". */
+export function parseBaseline(text: string): Record<string, BaselineEntry> {
+  const j = JSON.parse(text);
+  if (!j || typeof j !== "object" || Array.isArray(j)) throw new Error("baseline: top level must be an object keyed by concept");
+  for (const [concept, b] of Object.entries(j)) {
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(concept)) throw new Error(`baseline: concept id "${concept}" is not kebab-case`);
+    if (!b || typeof b !== "object" || !Array.isArray((b as any).violations)) throw new Error(`baseline: "${concept}" has no violations array`);
   }
+  return j;
+}
+
+function readBaseline(root: string): Record<string, BaselineEntry> | null {
+  let text: string;
+  try {
+    text = readFileSync(path.join(root, "tests/fixtures/single-implementation-baseline.json"), "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+  return parseBaseline(text);
 }
 
 export function build(opts: { root: string; github: boolean; now?: string; verifications?: Verification[] }): { snapshot: Record<string, unknown>; notes: string[] } {

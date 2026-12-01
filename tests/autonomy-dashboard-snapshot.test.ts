@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { applyVerifications, build, buildArchitecture, productionRunRows, parseWorkflowMatrix, TABLE_COLUMNS, validate } from "../scripts/autonomy/dashboard-snapshot";
+import { applyVerifications, build, buildArchitecture, parseBaseline, productionRunRows, parseWorkflowMatrix, TABLE_COLUMNS, validate } from "../scripts/autonomy/dashboard-snapshot";
 
 const root = path.resolve(__dirname, "..");
 const matrix = readFileSync(path.join(root, "docs/WORKFLOW_MATRIX.md"), "utf8");
@@ -153,7 +153,7 @@ describe("architecture table (owner's integrity mandate, 2026-12-01)", () => {
       ["net-worth", "unguarded", "audit", 19],
       ["navigation", "unguarded", "audit", 0],
     ]);
-    expect(t.meta.find((m) => m.label === "Concepts enforced by CI")?.value).toBe("0 of 2");
+    expect(t.meta.find((m) => m.label === "Concepts guarded by CI")?.value).toBe("0 of 2");
   });
   it("the baseline's violation list decides count, guard and status; curated keeps the work in flight", () => {
     const t = buildArchitecture(curated, {
@@ -166,5 +166,19 @@ describe("architecture table (owner's integrity mandate, 2026-12-01)", () => {
     expect(t.rows.find((r) => r.concept === "navigation")).toMatchObject({ status: "unguarded" });
     expect(t.meta.find((m) => m.label === "Open violations")?.value).toBe("2");
     validate({ ...build({ root: path.resolve(__dirname, ".."), github: false }).snapshot, architecture: t } as any);
+  });
+  it("a curated row can never claim CI enforcement on its own", () => {
+    const t = buildArchitecture([{ concept: "x", canonical: "", guard: "g", violations: 0, status: "enforced", source: "ci baseline", work: "", next_step: "" }], null);
+    expect(t.rows[0]).toMatchObject({ status: "unguarded", source: "audit", guard: "" });
+    expect(() => buildArchitecture([{ concept: "y", violations: "lots" } as any], null)).toThrow(/not a count/);
+  });
+  it("a malformed baseline fails the build instead of reading as enforced", () => {
+    expect(() => parseBaseline('{"net-worth": null}')).toThrow(/no violations array/);
+    expect(() => parseBaseline('{"net-worth": {"violations": 3}}')).toThrow(/no violations array/);
+    expect(() => parseBaseline('[{"violations": []}]')).toThrow(/top level/);
+    expect(() => parseBaseline('"x"')).toThrow(/top level/);
+    expect(() => parseBaseline('{"Net Worth": {"violations": []}}')).toThrow(/kebab-case/);
+    expect(() => parseBaseline("{not json")).toThrow();
+    expect(Object.keys(parseBaseline('{"net-worth": {"violations": []}}'))).toEqual(["net-worth"]);
   });
 });
