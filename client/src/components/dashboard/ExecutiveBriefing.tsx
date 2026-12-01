@@ -31,6 +31,7 @@ import { useLocation } from "wouter";
 import { routeForEntity } from "@shared/entity-routes";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient, recoverWedgedQueries, BROWSER_TIMEZONE } from "@/lib/queryClient";
+import { localDayOf } from "@shared/timezone";
 import { invalidateDomain } from "@/lib/cache-bus";
 import { useToast } from "@/hooks/use-toast";
 import { useDocSnoozeMap } from "@/lib/docSnooze";
@@ -1232,7 +1233,10 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // The last seven days (today included) a habit was scheduled, and how many
   // of them were kept. A day before the habit existed is not a missed day.
   const habitWeek = (h: any): { done: number; due: number } => {
-    const born = String(h?.createdAt || "").slice(0, 10);
+    // The day it was created in the user's zone: createdAt is a UTC instant,
+    // and its first ten characters are tomorrow every US evening, which read
+    // "0 / 0 days" for a habit made today (2026-12-01).
+    const born = localDayOf(h?.createdAt, BROWSER_TIMEZONE) || "";
     let due = 0, done = 0;
     for (let k = 0; k < 7; k++) {
       const day = ymdMinus(todayStr, k);
@@ -2156,7 +2160,16 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                 Upcoming payments
               </p>
               {billsDueSoon.length === 0 ? (
-                <p className="text-[12px] text-muted-foreground">{UPCOMING_BILLS_EMPTY_COPY}.</p>
+                <p className="text-[12px] text-muted-foreground" data-testid="exec-money-bills-empty">
+                  {UPCOMING_BILLS_EMPTY_COPY}
+                  {/* A profile filter can hide every bill (Rule 4): a bill
+                      nobody owns is the account holder's, so with another
+                      person selected it is hidden here while Finance and chat
+                      (unfiltered) list it. Say so, never a bare "nothing". */}
+                  {mode === "selected" && ids.length > 0
+                    ? " for the selected profiles. A profile filter is on — other people's bills are hidden, not deleted."
+                    : "."}
+                </p>
               ) : (
                 <div className={LIST}>
                   {billsDueSoon.slice(0, CARD_ROWS).map((b: any) => {
