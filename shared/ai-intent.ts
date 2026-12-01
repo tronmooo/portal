@@ -229,13 +229,14 @@ const ENTITY_RULES: Array<{ entity: IntentEntity; re: RegExp; weight: number }> 
   { entity: "task", re: /\btasks?\b|\bto-?dos?\b|\bchores?\b/, weight: 0.95 },
   { entity: "goal", re: /\bgoals?\b|\bprojects?\b|\btargets?\b/, weight: 0.9 },
   { entity: "tracker", re: /\btrackers?\b/, weight: 0.95 },
-  // A money ACCOUNT is a profile (create_account / update_account_balance).
-  // Without this, "Create a savings account … with a balance of $2,500" was
-  // read as an expense by its "$", and the telemetry called the correct
-  // create_account call an entity_mismatch (production, 2026-11-27/28).
-  // Named account kinds only: "my account" alone is too loose, and the earliest
-  // noun still wins, so "I spent $30 from my checking account" stays an expense.
-  { entity: "profile", re: /\b(?:checking|savings|bank|brokerage|retirement|investment|money[-\s]market|hsa|401\(?k\)?|ira|roth)\s+accounts?\b|\b(?:account|accounts)\s+balances?\b|\bbalance\s+of\s+my\b/, weight: 0.9 },
+  // A money ACCOUNT is a profile (create_account / update_account_balance) —
+  // but only when the account itself is the object of the verb. Without this,
+  // "Create a savings account … with a balance of $2,500" read as an expense
+  // by its "$" and telemetry flagged the correct create_account call
+  // (production, 2026-11-27/28). A bare "my checking account … $35 fee, log
+  // it" stays an expense: the parse also steers the prompt and the reply check
+  // (review of PR 122), so a loose rule would mislabel ordinary spending.
+  { entity: "profile", re: /\b(?:create|open|add|set\s+up|start)\s+(?:a|an|my|new|another)?\s*(?:new\s+)?(?:[\w"'.&-]+\s+){0,3}?(?:checking|savings|bank|brokerage|retirement|investment|money[-\s]market|hsa|401\(?k\)?|ira|roth)\s+accounts?\b|\b(?:update|set|change|correct)\s+(?:the\s+)?(?:balance\s+of\s+my\b|my\s+(?:[\w"'.&-]+\s+){0,4}?(?:account\s+)?balance\b)/, weight: 0.9 },
   { entity: "expense", re: /\bexpenses?\b|\bspent\b|\bpurchases?\b|\$\s?\d/, weight: 0.85 },
   { entity: "income", re: /\bincomes?\b|\bpaychecks?\b|\bgot\s+paid\b/, weight: 0.85 },
   { entity: "document", re: /\bdocuments?\b|\bfiles?\b|\breceipts?\b/, weight: 0.85 },
