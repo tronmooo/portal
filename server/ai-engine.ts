@@ -15141,12 +15141,13 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         if (!list || list.length === 0 || !list.every((x: unknown) => typeof x === "string" && x.trim())) {
           return { found: false, message: "documentIds must be a list of document ids as text (search_documents returns them)." };
         }
-        const ids: string[] = [...new Set((list as string[]).map((x) => x.trim()))].slice(0, 6);
+        // Matched first, cut to six after: a real id late in a long list is not "no document".
+        const ids: string[] = [...new Set((list as string[]).map((x) => x.trim()))].slice(0, 200);
         idList = ids;
         const byId = new Map(candidates.map((d: any) => [d.id, d]));
-        missingIds = ids.filter((id) => !byId.has(id));
-        if (missingIds.length === ids.length) return { found: false, message: "No document has any of those ids." };
-        candidates = ids.filter((id) => byId.has(id)).map((id) => byId.get(id));
+        missingIds = ids.filter((id) => !byId.has(id)).slice(0, 20);
+        candidates = ids.filter((id) => byId.has(id)).map((id) => byId.get(id)).slice(0, 6);
+        if (candidates.length === 0) return { found: false, message: "No document has any of those ids." };
         input = { ...input, query: "", profileName: undefined, documentType: undefined };
       }
 

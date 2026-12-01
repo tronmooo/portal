@@ -2552,8 +2552,17 @@ profile-specific … Do not expose permanent public URLs"). Photos and IDs; a
 PDF ONE PAGE AT A TIME (`pdfPageForModel`, `server/document-image.ts`: pdf.js
 on a native canvas, outside the bundle with trace hints in `api/ai.js`, its
 fonts copied beside the chunks by `script/build-vercel.ts`; without them the
-page is "not available", never a blank sheet; bounded in bytes, time and
-embedded-image size); several documents (`documentIds`, or `max` with a query;
+page is "not available", never a blank sheet). **A PDF is somebody else's
+program, so it is never drawn in the server's own process**: the page is
+drawn by a separate `node` process (`PDF_CHILD`, handed the bytes on stdin and
+NONE of the server's environment) that the server kills past
+`PDF_RENDER_TIMEOUT_MS` or `PDF_RENDER_MEMORY_LIMIT`, one page at a time per
+instance. (Independent verification, 2026-12-01, before release: a 663-byte
+PDF whose drawing calls itself held the server's event loop for ten minutes —
+no timer could fire to stop it — and an 11 KB one inflated to gigabytes.)
+What comes back is checked like any file (a JPEG by its first bytes), and a
+page whose image was left out for its size says so (`incomplete`). Never move
+pdf.js, or any other parser of a stored file that can loop, back in-process; several documents (`documentIds`, or `max` with a query;
 at most `DOCUMENT_VIEW_MAX`, pictures smaller when they share an answer, an id
 that is no document NAMED in `notFoundIds`); each document's name, kind and
 its own dates (`documentViewInfo`, `server/document-view.ts`: the date rules,

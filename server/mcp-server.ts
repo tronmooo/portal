@@ -318,7 +318,8 @@ export function documentResult(result: any, baseUrl: string): McpToolResult {
       ...v,
       openInPortol: linkFor(v.id),
       picture: sent
-        ? { attached: true, image: images.length, kind: f.kind, mimeType: f.mimeType, bytes: f.bytes, ...(f.pageCount ? { page: f.page, pageCount: f.pageCount } : {}) }
+        ? { attached: true, image: images.length, kind: f.kind, mimeType: f.mimeType, bytes: f.bytes, ...(f.pageCount ? { page: f.page, pageCount: f.pageCount } : {}),
+            ...(f.incomplete === true ? { incomplete: true, incompleteNote: "Part of this page is not shown (an image in it is too large to draw). Open the document in Portol to see all of it." } : {}) }
         : { attached: false, kind: f?.kind || "other", reason: String(f?.reason || "no picture was read"), ...(f?.pageCount ? { pageCount: f.pageCount } : {}) },
     };
   });

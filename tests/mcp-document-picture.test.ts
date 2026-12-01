@@ -446,3 +446,53 @@ describe("a connection limited to some profiles sees only their documents (M12)"
     expect(both.structuredContent.documents.map((d: any) => d.id).sort()).toEqual(["d-ada", "d-bram"]);
   }, 60_000);
 });
+
+describe("a PDF is somebody else's program: it is drawn in a process that can be stopped (M12)", () => {
+  const fixture = (name: string) => readFileSync(join(__dirname, "fixtures/hostile-pdf", name));
+  /** The longest this process's own event loop was held up while `fn` ran. */
+  async function withLag<T>(fn: () => Promise<T>): Promise<{ value: T; lag: number; ms: number }> {
+    let lag = 0, last = Date.now();
+    const tick = setInterval(() => { const now = Date.now(); lag = Math.max(lag, now - last - 25); last = now; }, 25);
+    const t0 = Date.now();
+    try { return { value: await fn(), lag, ms: Date.now() - t0 }; } finally { clearInterval(tick); }
+  }
+
+  it("a drawing that calls itself, nested 'billion laughs' forms and a stream that inflates to gigabytes are stopped — the server stays awake", async () => {
+    const { pdfPageForModel, PDF_RENDER_TIMEOUT_MS } = await import("../server/document-image");
+    // 663 bytes that hung the whole server for ten minutes; 3 KB that took 3 GB; 11 KB that inflate to 4 GB.
+    const [selfRef, laughs, bomb] = await Promise.all(["form_selfrec.pdf", "form_laughs.pdf", "bomb_ops_4gb_dbl.pdf"].map((f) =>
+      withLag(() => pdfPageForModel(fixture(f), 1))));
+    for (const [name, r] of [["self-calling form", selfRef], ["nested forms", laughs], ["inflating stream", bomb]] as const) {
+      expect(r.value.ok, name).toBe(false);
+      expect((r.value as any).reason, name).toMatch(/took too long to draw|too heavy to preview|could not be drawn|busy drawing/);
+      // Queued one behind the other, each inside its own bound.
+      expect(r.ms, name).toBeLessThan(3 * PDF_RENDER_TIMEOUT_MS + 6_000);
+      // The event loop of THIS process was never held: a timer could always fire.
+      expect(r.lag, name).toBeLessThan(1_000);
+    }
+    // And the next ordinary PDF is drawn as usual.
+    const ok = await pdfPageForModel(await makePdf(1), 1);
+    expect(ok.ok).toBe(true);
+  }, 120_000);
+
+  it("the drawing process is handed none of the server's environment", () => {
+    const src = readFileSync(join(__dirname, "../server/document-image.ts"), "utf8");
+    const spawnAt = src.indexOf("spawn(process.execPath");
+    expect(spawnAt).toBeGreaterThan(-1);
+    const call = src.slice(spawnAt, src.indexOf("windowsHide", spawnAt));
+    expect(call).toMatch(/env: \{ PATH:/);
+    expect(call).not.toMatch(/\.\.\.process\.env|env: process\.env/);
+    // pdf.js never runs in the server's own process.
+    expect(src).not.toMatch(/await import\([^)]*pdfName/);
+    expect(src.slice(0, src.indexOf("const PDF_CHILD"))).not.toMatch(/pdfjs-dist\/legacy/);
+  });
+
+  it("a page whose image is too large to draw is shown with what is missing said, not passed off as whole", async () => {
+    h = await startHarness({ documents: [seedDoc("pdf-big-image", "Big scan", "other", "application/pdf", fixture("img7k_gray49mp.pdf"))] });
+    const r = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "x", documentId: "pdf-big-image" }));
+    const pic = r.data.result.structuredContent.documents[0].picture;
+    expect(pic.attached).toBe(true);
+    expect(pic.incomplete).toBe(true);
+    expect(pic.incompleteNote).toMatch(/not shown/);
+  }, 60_000);
+});

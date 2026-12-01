@@ -116,7 +116,7 @@ const PAGE = String.raw`<!DOCTYPE html>
   }
   function clean(raw, images) {
     if (!raw || typeof raw !== "object") return null;
-    var id = str(raw.id, 80);
+    var id = typeof raw.id === "string" ? raw.id : "";
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return null;
     var p = raw.picture && typeof raw.picture === "object" ? raw.picture : {};
     var idx = Number(p.image), src = p.attached === true && idx >= 1 && idx <= images.length ? images[idx - 1] : null;
@@ -133,6 +133,7 @@ const PAGE = String.raw`<!DOCTYPE html>
       kind: p.kind === "pdf" ? "pdf" : p.kind === "photo" ? "photo" : "other",
       pages: pages >= 1 && pages <= 100000 ? pages : 0, page: page >= 1 ? page : 1,
       reason: src ? "" : str(p.reason, 160) || (p.attached === true ? "the picture did not arrive" : "no picture"),
+      partial: p.incomplete === true,
       small: false,
     };
   }
@@ -152,7 +153,7 @@ const PAGE = String.raw`<!DOCTYPE html>
       var got = take(result), fresh = null;
       for (var i = 0; i < got.docs.length; i++) if (got.docs[i].id === doc.id) fresh = got.docs[i];
       busy = false;
-      if (fresh && fresh.src) { doc.src = fresh.src; doc.page = fresh.page; doc.pages = fresh.pages || doc.pages; doc.kind = fresh.kind; doc.reason = ""; doc.small = false; if (fresh.dates.length) doc.dates = fresh.dates; }
+      if (fresh && fresh.src) { doc.partial = fresh.partial; doc.src = fresh.src; doc.page = fresh.page; doc.pages = fresh.pages || doc.pages; doc.kind = fresh.kind; doc.reason = ""; doc.small = false; if (fresh.dates.length) doc.dates = fresh.dates; }
       else notice = fresh && fresh.reason ? "Couldn't show that: " + fresh.reason + "." : "Couldn't load that just now.";
       render();
     }, function () { busy = false; notice = "Couldn't load that just now."; render(); });
@@ -196,6 +197,7 @@ const PAGE = String.raw`<!DOCTYPE html>
       pager.appendChild(prev); pager.appendChild(el("span", "", busy ? "Loading…" : "Page " + doc.page + " of " + doc.pages)); pager.appendChild(next);
       box.appendChild(pager);
     } else if (busy) box.appendChild(el("p", "count", "Loading…"));
+    if (doc.partial && doc.src) box.appendChild(el("p", "count", "Part of this page is not shown here. Open it in Portol to see all of it."));
     if (notice) box.appendChild(el("p", "count", notice));
     if (doc.dates.length) {
       var ul = el("ul", "dates");
