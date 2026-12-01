@@ -424,7 +424,9 @@ function withoutWords(phrase: string): Set<string> {
   return out;
 }
 
-const COOKING_WORDS = new Set(["baked", "grilled", "roasted", "broiled", "boiled", "steamed", "seared", "sauteed", "poached", "braised", "stewed"]);
+/** A record of the cooked food, however it names the method ("pan-broiled crumbles", "dry heat"). */
+const COOKED_RECORD_RE = /\b(cooked|roasted|grilled|baked|boiled|broiled|pan-broiled|pan-fried|braised|stewed|steamed|dry heat|moist heat)\b/i;
+const COOKING_WORDS = new Set(["cooked", "baked", "grilled", "roasted", "broiled", "boiled", "steamed", "seared", "sauteed", "poached", "braised", "stewed"]);
 
 /** How well a candidate's name explains the phrase, 0–1. The fallback when no chooser is available. */
 export function scoreCandidate(phrase: string, c: SourceCandidate): number {
@@ -435,7 +437,7 @@ export function scoreCandidate(phrase: string, c: SourceCandidate): number {
   const have = new Set([...nameTok, ...foodTokens(c.brand || "")]);
   // "baked", "grilled", "roasted" in the user's words are what a reference
   // record calls "cooked" ("Fish, cod, Atlantic, cooked, dry heat").
-  const cookedRecord = have.has("cooked");
+  const cookedRecord = COOKED_RECORD_RE.test(c.name);
   const hit = q.filter((t) => have.has(t) || (cookedRecord && COOKING_WORDS.has(t))).length;
   const coverage = hit / q.length;
   const precision = hit / Math.max(1, new Set(nameTok).size);
@@ -660,7 +662,7 @@ export async function modelChoose(asks: Array<{ ask: SourceAsk; candidates: Sour
 function coversEveryWord(phrase: string, c: SourceCandidate): boolean {
   const without = withoutWords(phrase);
   const have = new Set(foodTokens(`${c.name} ${c.brand || ""}`));
-  const cooked = have.has("cooked");
+  const cooked = COOKED_RECORD_RE.test(c.name);
   return foodTokens(phrase.replace(NEGATION_RE, " ")).filter((t) => !without.has(t)).every((t) => have.has(t) || (cooked && COOKING_WORDS.has(t)));
 }
 
@@ -780,7 +782,14 @@ export async function resolveFromSources(asks: SourceAsk[], deps: SourceDeps = {
     const isReference = (c: SourceCandidate) => c.provider === "fdc" && c.dataType !== "Branded";
     // "Fits" means the record accounts for every food word: "Stacy's Simply
     // Naked pita chips" is not the reference set's plain pita chips.
-    const pool = ask.maybeBranded && all.some((c) => isReference(c) && coversEveryWord(ask.phrase, c) && scoreCandidate(ask.phrase, c) >= 0.45) ? all.filter(isReference) : all;
+    const fits = (c: SourceCandidate) => isReference(c) && coversEveryWord(ask.phrase, c) && scoreCandidate(ask.phrase, c) >= 0.45;
+    const refPool = ask.maybeBranded && all.some(fits) ? all.filter(isReference) : all;
+    // A measured reference record (Foundation, SR Legacy) over a survey
+    // composite when one fits every word: the survey's "Fish, cod, baked or
+    // broiled" is cod as typically prepared, with fat added (126 kcal/100 g
+    // for 105). Production, 2026-12-01: 180 g of baked cod stored as 227 kcal.
+    const measured = (c: SourceCandidate) => c.provider === "fdc" && (c.dataType === "SR Legacy" || c.dataType === "Foundation");
+    const pool = !ask.branded && refPool.some((c) => measured(c) && fits(c)) ? refPool.filter((c) => c.dataType !== "Survey (FNDDS)") : refPool;
     const candidates = pool
       .map((c) => ({ c, s: scoreCandidate(ask.phrase, c) }))
       .sort((a, b) => b.s - a.s || rank(a.c) - rank(b.c))

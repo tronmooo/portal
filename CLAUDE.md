@@ -1583,7 +1583,7 @@ took 1.5–3 s longer. The model NAMES the food, brand, amount and preparation;
 figures come from a label, the table, a database record, or a labelled
 estimate. Do not add a tool parameter that carries the model's figures for
 the server to multiply. A database record is checked against the figure
-already on the entry: under 40% or over 250% of it is the wrong record and is
+already on the entry: under half or over double it is the wrong record and is
 dropped (`plausibleAgainst`). USDA's reference search is POSTed (a query
 string holding "Survey (FNDDS)" was refused 5 times in 12) and an HTML error
 page is retried; with no chooser model a record must cover every food word

@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { api, getSmokeToken, fetchWithRateLimitRetry } from "./smoke/fixture/api";
 import { API_BASE, UI_BASE } from "./smoke/fixture/account";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
-import { isNutritionTrackerLike, canonicalNutrientKey } from "../shared/nutrition-enrichment";
+import { isNutritionTrackerLike, canonicalNutrientKey, NUTRITION_FIRST_ESTIMATE_NOTE } from "../shared/nutrition-enrichment";
 
 interface Case {
   id: string;
@@ -158,7 +158,8 @@ async function runCase(c: Case): Promise<void> {
     // The reply may not contradict what was stored.
     const kcal = String(Math.round(got.calories ?? sumOf(food, "calories")));
     const spoken = reply.replace(/,/g, "");
-    if (food.length === 1 && /\d\s*(kcal|calories|cal\b)/i.test(spoken) && Number(kcal) > 0 && !spoken.includes(kcal) && !spoken.includes(String(got.calories))) {
+    // A reply that says its figures are a first estimate being looked up is not contradicted by the lookup.
+    if (food.length === 1 && !spoken.includes(NUTRITION_FIRST_ESTIMATE_NOTE.replace(/,/g, "")) && /\d\s*(kcal|calories|cal\b)/i.test(spoken) && Number(kcal) > 0 && !spoken.includes(kcal) && !spoken.includes(String(got.calories))) {
       why.push(`the reply quotes calories other than the stored ${kcal}`);
     }
     // A label picture with no amount stated must say it assumed a serving.

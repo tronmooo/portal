@@ -46,7 +46,7 @@ import { generateTitle } from "./content-title";
 import { createWriteJournal, writeJournalContext, type WriteJournal } from "./write-journal";
 import { enrichNutritionEntry, rescaleNutritionEntry, forgetEnrichmentMode } from "./nutrition-enrichment";
 import { enrichItem, type EnrichmentTarget } from "./item-enrichment";
-import { isNutritionTrackerLike } from "@shared/nutrition-enrichment";
+import { isNutritionTrackerLike, NUTRITION_FIRST_ESTIMATE_NOTE } from "@shared/nutrition-enrichment";
 import { getValuationSnapshot, refreshValuation, isValuableProfile, getValuationStatus } from "./valuation/service";
 import { computeLifecycles } from "./asset-lifecycle-service";
 import { isAutoValuationEnabled } from "@shared/valuation/context";
@@ -2214,6 +2214,13 @@ export async function registerRoutes(
           if ((r as any)._itemEnrichment) { pending.push((r as any)._itemEnrichment); delete (r as any)._itemEnrichment; }
         }
         if (pending.length > 0) (result as any).pendingEnrichment = pending;
+        // The figures in the reply are the first estimate; the lookup that
+        // follows may store others. The reply says so rather than stating as
+        // settled a number the entry will not keep (production, 2026-12-01:
+        // "219 kcal" in the reply beside a stored 206.5 in a third of logs).
+        if (pending.some((p) => p?.target === "trackerEntry") && typeof (result as any).reply === "string" && /\d\s*(kcal|calories)\b/i.test((result as any).reply)) {
+          (result as any).reply = `${(result as any).reply.trimEnd()}\n\n${NUTRITION_FIRST_ESTIMATE_NOTE}`;
+        }
       } catch { /* an enrichment candidate is never worth a failed reply */ }
       if (idem) setIdem(userId, idem, { status: "done", result, expires: Date.now() + IDEM_TTL_MS });
 

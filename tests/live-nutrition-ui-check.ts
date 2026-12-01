@@ -108,7 +108,7 @@ async function main() {
     const quinoa = rows.find((r) => /quinoa/i.test(String(r.entry.values?.item)));
     const src = String(quinoa?.entry.computed?.nutrition?.components?.[0]?.source || "none");
     check(!!quinoa && Math.abs(Number(quinoa.entry.values.calories) - 180) <= 9, `2. quinoa stored as ${quinoa?.entry.values.calories} kcal (USDA #168917: 180) — source: ${src.slice(0, 90)}`);
-    check(!!quinoa && has(r2, Math.round(Number(quinoa.entry.values.calories))), `   the reply on screen quotes the stored calories (${r2.replace(/\s+/g, " ").slice(0, 150)})`);
+    check(!!quinoa && (has(r2, Math.round(Number(quinoa.entry.values.calories))) || r2.includes("first estimate")), `   the reply on screen quotes the stored calories, or says its figures are a first estimate being looked up (${r2.replace(/\s+/g, " ").slice(0, 150)})`);
 
     // 3 — a nutrition label through the Scan label dialog
     await T("button-scan-label").tap();
