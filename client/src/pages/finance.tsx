@@ -58,7 +58,7 @@ import { sumExpenses, spendByCategory, savingsRatePct, monthlySpend } from "@sha
 import { loanPayoff, loanStoredTermMonths } from "@shared/loan-facts";
 import { apiRequest, queryClient, BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { ActiveFilterNotice } from "@/components/ActiveFilterNotice";
-import { netWorthChange } from "@shared/net-worth-change";
+import { readNetWorthHistory, isInsufficient } from "@/lib/net-worth-history";
 import { LifecycleFinanceSummary } from "@/components/asset/AssetLifecycle";
 import { invalidateDomain, invalidateDomains } from "@/lib/cache-bus";
 import { showUndoToast, recreateDeleted } from "@/lib/undo-delete";
@@ -887,7 +887,9 @@ export default function FinancePage() {
     queryFn: () => apiRequest("GET", `/api/budgets?month=${cfMonth}${profileParam ? `&${profileParam.slice(1)}` : ""}`).then(r => r.json()),
   });
   const budgets: any[] = Array.isArray(budgetData?.budgets) ? budgetData.budgets : (Array.isArray(budgetData) ? budgetData : []);
-  const { data: nwHistory = [] } = useQuery<any[]>({
+  // Net worth over time, rebuilt by the server from the records
+  // (shared/net-worth-history) — the sparkline's last point is today's total.
+  const { data: nwHistory } = useQuery<any>({
     queryKey: ["/api/net-worth/history", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", `/api/net-worth/history${profileParam}${profileParam ? "&" : "?"}lookbackDays=120`).then(r => r.json()),
   });
@@ -1347,16 +1349,14 @@ export default function FinancePage() {
         const liabilities = Number(snap.totalLiabilities || 0);
         const netWorth = assetValue - liabilities;
 
-        // Net-worth trend: the ONE month-over-month rule every surface uses
-        // (shared/net-worth-change) — a real 30-day baseline against the live
-        // total, or no percentage at all.
-        const nwChange = netWorthChange(Array.isArray(nwHistory) ? nwHistory : [], netWorth, new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE }), snap.netWorthBaseline ?? null);
-        const momPct = nwChange?.pct ?? null;
-        // Sparkline points, oldest → newest (history arrives newest-first).
-        const nwSeries = (Array.isArray(nwHistory) ? nwHistory : [])
-          .map((r: any) => Number(r.netWorth ?? r.net_worth ?? 0))
-          .filter((n: number) => Number.isFinite(n))
-          .reverse();
+        // This month's change: the ONE figure every surface shows
+        // (financeSnapshot.netWorthChange, shared/net-worth-history) — a % only
+        // when the month's start can honestly be measured.
+        const nwChange = snap.netWorthChange ?? null;
+        const nwInsufficient = isInsufficient(nwChange);
+        const momPct = nwInsufficient ? null : (nwChange?.pct ?? null);
+        // Sparkline points, oldest → newest.
+        const nwSeries = (readNetWorthHistory(nwHistory)?.points ?? []).map((r) => r.netWorth);
 
         // Cash flow, from the ONE definition the snapshot owns:
         //   IN  = recurring income streams + paychecks actually received
@@ -1436,6 +1436,7 @@ export default function FinancePage() {
             assets={assetValue}
             liabilities={liabilities}
             momPct={momPct}
+            nwInsufficient={nwInsufficient}
             nwSeries={nwSeries}
             cashIn={monthlyIncome}
             cashOut={cashOut}

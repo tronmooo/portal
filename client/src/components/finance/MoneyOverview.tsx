@@ -139,7 +139,9 @@ export function MoneyOverview(props: {
   netWorth: number;
   assets: number;
   liabilities: number;
-  momPct: number | null;          // month-over-month net-worth %
+  momPct: number | null;          // this month's net-worth % (server: financeSnapshot.netWorthChange)
+  /** The month's start cannot honestly be measured: say "Insufficient history", no %. */
+  nwInsufficient?: boolean;
   nwSeries: number[];             // oldest→newest net-worth points
   cashIn: number;
   cashOut: number;
@@ -185,7 +187,7 @@ export function MoneyOverview(props: {
   onCategoryClick?: (category: string) => void;
 }) {
   const {
-    netWorth, assets, liabilities, momPct, nwSeries, cashIn, cashOut, spendMtd,
+    netWorth, assets, liabilities, momPct, nwInsufficient = false, nwSeries, cashIn, cashOut, spendMtd,
     spendTrendPct, incomeMtd = 0, incomeParts, budgets, budgetsStatus = "ready", onRetryBudgets, spendByCategory = {}, alerts = [],
     assetBreakdown, liabilityBreakdown, monthLabel,
     cashTrend = [], spendSeries, incomeSeries, billsSeries,
@@ -215,6 +217,7 @@ export function MoneyOverview(props: {
   // A move that rounds to 0.0% is flat, not a fall: net worth off by four
   // cents used to draw a red ▼ beside "0.0% mo".
   const nwTrend = (() => {
+    if (nwInsufficient) return { trend: "Insufficient history", trendTone: "neutral" as const };
     if (momPct == null) return {} as { trend?: string; trendTone?: "pos" | "neg" | "neutral" };
     const flat = Math.abs(momPct) < 0.05;
     return {

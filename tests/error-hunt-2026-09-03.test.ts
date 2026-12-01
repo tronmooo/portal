@@ -332,12 +332,12 @@ describe("D148: /api/net-worth/history sums the selected profiles' own rows", ()
     h = await boot({ profiles: [{ id: "self-1", type: "self", name: "Me" }, { id: "linda-1", type: "person", name: "Linda" }] }, (storage) => {
       storage.getNetWorthHistory = async (ids: any, days: number) => { asked.push([ids, days]); return [{ snapshotDate: "2026-09-02", assetsTotal: 1, liabilitiesTotal: 0, netWorth: 1 }]; };
     });
-    const r = await h.api("GET", "/api/net-worth/history?profileIds=self-1,linda-1&lookbackDays=35");
+    const r = await h.api("GET", "/api/net-worth/history?source=recorded&profileIds=self-1,linda-1&lookbackDays=35");
     expect(r.status).toBe(200);
     expect(asked).toEqual([[["self-1", "linda-1"], 35]]);
-    await h.api("GET", "/api/net-worth/history?profileId=linda-1");
+    await h.api("GET", "/api/net-worth/history?source=recorded&profileId=linda-1");
     expect(asked[1]).toEqual([["linda-1"], 120]);
-    await h.api("GET", "/api/net-worth/history");
+    await h.api("GET", "/api/net-worth/history?source=recorded");
     expect(asked[2]).toEqual([undefined, 120]);
   });
 });

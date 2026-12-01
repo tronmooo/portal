@@ -16,6 +16,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 const execFileAsync = promisify(execFile);
 import { getUserToday, getUserCurrentMonth, toLocalDateStr, parseLocalDate, parseUserDateTime, zonedTimeToUTC, DEFAULT_TIMEZONE } from "@shared/timezone";
+import { netWorthHistoryFor } from "./net-worth-history";
 import { completeHabitOccurrence, uncompleteHabitOccurrence, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { canonicalTimelineWindow } from "@shared/calendar-window";
 import { passesProfileFilter } from "@shared/profile-filter";
@@ -4881,26 +4882,27 @@ ${JSON.stringify(ctx, null, 2)}`;
     res.json(data);
   }));
 
-  // ---- Net Worth History (powers the dashboard hero trend line + MoM %) ----
-  // The client has long called this endpoint (with a graceful []-fallback) but
-  // it was never registered, so the hero chart had no data. Returns the daily
-  // net-worth snapshot series. When exactly one profile is selected we return
-  // that profile's per-profile series; otherwise the account aggregate.
+  // ---- Net Worth History (the graph and every net-worth change) ----
+  // The series is REBUILT from the records (server/net-worth-history ->
+  // shared/net-worth-history): acquisition dates, valuation histories, the
+  // payment ledger and ownership changes, over the same share-aware balance
+  // sheet as the finance snapshot -- so today's point is the live net worth,
+  // and bookkeeping (a long-owned house entered today, a deleted duplicate, a
+  // corrected balance) is never a change. The answer carries each range's
+  // change (`changes`: month, 1m, 3m, 1y, all) with its correct starting
+  // balance, or "Insufficient history". A failed read is an error (Rule 7).
+  // `?source=recorded` answers the daily snapshot rows as stored -- the audit
+  // log, never what a screen draws. Several ids -> the selection's share.
   app.get("/api/net-worth/history", asyncHandler(async (req, res) => {
     const profileIdsParam = req.query.profileIds as string | undefined;
     const profileId = req.query.profileId as string | undefined;
     const ids = profileIdsParam ? profileIdsParam.split(",").filter(Boolean) : (profileId ? [profileId] : []);
     const lookbackDays = Math.min(400, Math.max(1, parseInt(String(req.query.lookbackDays || "120"), 10) || 120));
-    // Several ids → the storage sums their per-profile rows by day (it used
-    // to answer the account aggregate for any selection larger than one).
-    try {
-      const rows = typeof (storage as any).getNetWorthHistory === "function"
-        ? await (storage as any).getNetWorthHistory(ids.length > 0 ? ids : undefined, lookbackDays)
-        : [];
-      res.json(Array.isArray(rows) ? rows : []);
-    } catch {
-      res.json([]);
+    if (String(req.query.source || "") === "recorded") {
+      const rows = await (storage as any).getNetWorthHistory(ids.length > 0 ? ids : undefined, lookbackDays);
+      return res.json(Array.isArray(rows) ? rows : []);
     }
+    res.json(await netWorthHistoryFor(storage, ids.length > 0 ? ids : undefined, lookbackDays));
   }));
 
   // ---- Dashboard Bootstrap (PERF 2026-05-28) ----
@@ -5011,9 +5013,10 @@ ${JSON.stringify(ctx, null, 2)}`;
       // its own, ungated — so every profile switch fired it in parallel with
       // this bootstrap. It's one indexed read, so folding it in here costs
       // nothing and removes a round trip from the switch. Mirrors GET
-      // /api/net-worth/history exactly: per-profile series only when exactly
-      // one profile is selected, otherwise the account aggregate.
-      const nwProfileId = filterIds && filterIds.length === 1 ? filterIds[0] : undefined;
+      // /api/net-worth/history?lookbackDays=120 exactly (the reconstructed
+      // series for the selection). A failure seeds nothing (Rule 7): the
+      // screen's own request then answers, or errors.
+      const nwFilterIds = filterIds && filterIds.length > 0 ? filterIds : undefined;
       const [stats, profiles, incomes, expensesForBudget, budgets, obligationsAll, assetPartyLinks, liabilityProfileLinks,
         tasksAll, habitsAll, goalsAll, journalAll, eventsAll, documentsAll, trackersAll,
         calendarTimelineAll, notificationsAll, netWorthHistory] = await Promise.all([
@@ -5056,9 +5059,7 @@ ${JSON.stringify(ctx, null, 2)}`;
           ? storage.getCalendarTimeline(bootstrapStart, bootstrapEnd, filterIds).catch(() => [] as any[])
           : Promise.resolve([] as any[]),
         buildNotifications(storage, bootstrapTz).catch(() => [] as any[]),
-        typeof (storage as any).getNetWorthHistory === "function"
-          ? (storage as any).getNetWorthHistory(nwProfileId, 120).catch(() => [] as any[])
-          : Promise.resolve([] as any[]),
+        netWorthHistoryFor(storage, nwFilterIds, 120).catch(() => undefined),
       ]);
 
       const enhanced = cachedEnhanced ?? await dedupe(enhancedCacheKey, async () => {
@@ -5163,7 +5164,8 @@ ${JSON.stringify(ctx, null, 2)}`;
             }),
         // Hero trend-line series (see nwProfileId above). Already scoped by the
         // storage call, so no extra filtering.
-        netWorthHistory: Array.isArray(netWorthHistory) ? netWorthHistory : [],
+        // Absent (not an empty list) when it failed to load — Rule 7.
+        ...(netWorthHistory ? { netWorthHistory } : {}),
         month,
         filterIds: filterIds || [],
       };

@@ -254,34 +254,10 @@ describe("BUG-18 amounts render with two decimals when they have cents", () => {
 });
 
 // ─── Low: net-worth headline, calendar income amount ─────────────────────────
-import { netWorthChange } from "../shared/net-worth-change";
 import { seriesFromIncomes } from "../shared/calendar-adapters";
 
-describe("net-worth change on a history that started this month", () => {
-  it("does not claim a monthly change; labels the delta by its baseline", () => {
-    const c = netWorthChange([{ snapshotDate: "2026-09-03", netWorth: 120000 }], 1608307, "2026-09-18")!;
-    expect(c.monthly).toBe(false);
-    expect(c.pct).toBeNull();
-    expect(c.delta).toBe(1608307 - 120000);
-    expect(c.label).toBe("since Sep 3");
-  });
-
-  it("shows no change at all when the only snapshot is today's", () => {
-    const c = netWorthChange([{ snapshotDate: "2026-09-18", netWorth: 119874 }], 1608307, "2026-09-18")!;
-    expect(c.delta).toBeNull();
-    expect(c.pct).toBeNull();
-    expect(c.label).toBe("since first entry");
-  });
-
-  it("still states a real month-over-month", () => {
-    const c = netWorthChange([
-      { snapshotDate: "2026-08-10", netWorth: 100000 }, { snapshotDate: "2026-09-17", netWorth: 110000 },
-    ], 110000, "2026-09-18")!;
-    expect(c.monthly).toBe(true);
-    expect(c.pct).toBeCloseTo(10, 5);
-    expect(c.label).toBe("this month");
-  });
-});
+// The net-worth change these blocks tested (snapshot-row baselines) was
+// replaced by the rebuilt history: tests/net-worth-history.test.ts.
 
 describe("calendar income series carries its amount", () => {
   it("accepts a numeric string amount", () => {

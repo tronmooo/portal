@@ -11,7 +11,8 @@ import { useConfirmArm } from "@/hooks/useConfirmArm";
 import { useMemo, useState } from "react";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
 import { isInScope as scopeIsInScope, selfIdsFrom, withAncestorOwnerIds } from "@shared/scope";
-import { netWorthChange } from "@shared/net-worth-change";
+import { readNetWorthHistory, changeCaption, breakdownLine, isInsufficient } from "@/lib/net-worth-history";
+import { INSUFFICIENT_HISTORY_LABEL, type NetWorthRangeKey } from "@shared/net-worth-history";
 import { resolveAssetValue, resolveLiabilityBalance } from "@shared/asset-value";
 import { isRecurringBill } from "@shared/liability-types";
 import { sumExpenses, spendByCategory } from "@shared/expense-ledger";
@@ -44,7 +45,7 @@ import { CATEGORY_PALETTE, OTHER_HS } from "@/components/finance/finance-visuals
 import { formatMoneyRound } from "@/lib/format";
 import { BubbleModal } from "@/components/ui/bubble-modal";
 import { TrendChart, DeltaChip } from "@/components/tracker-detail";
-import { dayLabel, daysBetween, shiftDay, type DayPoint } from "@shared/tracker-analytics";
+import { dayLabel, type DayPoint } from "@shared/tracker-analytics";
 
 // P1.2 remediation: the asset/liability value resolvers are imported from
 // @shared/asset-value (the single source of truth) instead of the hand-copied
@@ -238,9 +239,12 @@ export function NetWorthPopup({
     enabled: open,
   });
 
-  // Net-worth history for the trend line + month-over-month delta.
-  const histUrl = param ? `/api/net-worth/history${param}&lookbackDays=120` : `/api/net-worth/history?lookbackDays=120`;
-  const { data: nwHistory = [] } = useQuery<any[]>({
+  // Net worth over time, rebuilt by the server from the records
+  // (shared/net-worth-history): the graph and every range's change come from
+  // this one answer, the "this month" headline from the finance snapshot's
+  // netWorthChange — the same computation.
+  const histUrl = param ? `/api/net-worth/history${param}&lookbackDays=400` : `/api/net-worth/history?lookbackDays=400`;
+  const { data: nwHistory, isError: nwHistoryError } = useQuery<any>({
     queryKey: ["/api/net-worth/history", filterMode, ...filterIds, "popup"],
     queryFn: async () => apiRequest("GET", histUrl).then(r => r.json()),
     enabled: open,
@@ -301,46 +305,30 @@ export function NetWorthPopup({
   );
   const { assets, liabilities, totalAssets: displayTotalA, totalLiabilities: displayTotalL, netWorth } = sheet;
 
-  // Trend series (oldest→newest, one point per snapshot day), pinned to the
-  // live net worth at the end so the chart lands on the headline number.
+  const history = useMemo(() => readNetWorthHistory(nwHistory), [nwHistory]);
+  // The graph: the server's series (oldest → newest). Its last point is today
+  // — the live net worth; it is pinned to the headline only so a row the
+  // test-data switch hides cannot leave the line off the number above it.
   const nwPoints = useMemo<DayPoint[]>(() => {
-    const rows = Array.isArray(nwHistory) ? [...nwHistory] : [];
-    rows.sort((a, b) => String(a.snapshotDate).localeCompare(String(b.snapshotDate)));
-    const pts: DayPoint[] = [];
-    for (const r of rows) {
-      const day = String(r?.snapshotDate || "").slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
-      const value = Number(r.netWorth) || 0;
-      const prev = pts[pts.length - 1];
-      if (prev && prev.day === day) { prev.value = value; continue; }
-      pts.push({ day, label: dayLabel(day), value, entries: 1, entryIds: [] });
-    }
+    const pts: DayPoint[] = (history?.points || []).map((r) => ({ day: r.snapshotDate, label: dayLabel(r.snapshotDate), value: r.netWorth, entries: 1, entryIds: [] }));
     if (pts.length > 0) pts[pts.length - 1] = { ...pts[pts.length - 1], value: netWorth };
     return pts;
-  }, [nwHistory, netWorth]);
-  // ONE month-over-month rule (shared/net-worth-change), same as the Finance
-  // page and the Executive card. BUG-4's guards (trivial or sign-flipping
-  // baseline → $ delta only) live there now.
-  // Today in the user's zone, like the Executive card and the Finance page:
-  // the month the baseline closes is that day's month, not the device's.
-  const nwToday = new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE });
-  const nwTrend = useMemo(() => {
-    const c = netWorthChange(Array.isArray(nwHistory) ? nwHistory : [], netWorth, nwToday, snap?.netWorthBaseline ?? null);
-    return c ? { pct: c.pct, up: c.up, delta: c.delta ?? 0, monthly: c.monthly, baselineDate: c.baselineDate } : null;
-  }, [nwHistory, netWorth, nwToday, snap?.netWorthBaseline]);
+  }, [history, netWorth]);
+  // This month — the figure the dashboard tile and Finance show.
+  const monthChange = snap?.netWorthChange ?? history?.changes?.month ?? null;
 
-  // Time frame over the history already fetched (lookbackDays=120). A range is
-  // offered only when the data spans past it — a "1Y" button over four months
-  // of snapshots would just repeat "All".
-  const [nwRange, setNwRange] = useState<NwRange>("all");
-  const nwSpan = nwPoints.length >= 2 ? daysBetween(nwPoints[0].day, nwPoints[nwPoints.length - 1].day) : 0;
+  // Each range starts at its own starting balance (the server's `changes`),
+  // and the graph is drawn from that same day.
+  const [nwRange, setNwRange] = useState<NetWorthRangeKey>("1m");
   const nwRangeOptions = useMemo(
-    () => [...NW_RANGES.filter((r) => nwSpan > r.days), { value: "all" as NwRange, label: "All", days: Infinity }],
-    [nwSpan],
+    () => NW_RANGES.filter((r) => !!history?.changes?.[r.value]),
+    [history],
   );
   const activeRange = nwRangeOptions.find((r) => r.value === nwRange) ?? nwRangeOptions[nwRangeOptions.length - 1];
-  const nwFrom = activeRange.value !== "all" && nwPoints.length > 0 ? shiftDay(nwPoints[nwPoints.length - 1].day, -activeRange.days) : null;
+  const rangeChange = activeRange ? history?.changes?.[activeRange.value] ?? null : null;
+  const nwFrom = rangeChange?.start ?? null;
   const nwShown = useMemo(() => (nwFrom ? nwPoints.filter((p) => p.day >= nwFrom) : nwPoints), [nwPoints, nwFrom]);
+  const monthBreakdown = breakdownLine(monthChange);
 
   const ratio = displayTotalA > 0 ? Math.min(100, Math.round((displayTotalL / displayTotalA) * 100)) : 0;
   const [tab, setTab] = useState<"assets" | "liabilities">("assets");
@@ -369,20 +357,32 @@ export function NetWorthPopup({
                 {formatMoneyRound(netWorth)}
               </p>
             </div>
-            {nwTrend && (
-              <div className="text-right shrink-0" title={`Change since ${nwTrend.monthly ? "a month ago" : nwTrend.baselineDate || "the first snapshot"}`}>
-                {nwTrend.pct != null && (
-                  <DeltaChip pct={Math.round(nwTrend.pct * 10) / 10} good={nwTrend.up} />
+            {monthChange && (
+              <div className="text-right shrink-0" data-testid="nw-month-change">
+                {isInsufficient(monthChange) ? (
+                  <p className="text-[11px] font-medium text-muted-foreground" title="Most of what is on file was entered this month with no earlier valuations or payments recorded, so an earlier figure would be a guess.">
+                    {INSUFFICIENT_HISTORY_LABEL}
+                  </p>
+                ) : (
+                  <>
+                    {monthChange.pct != null && (
+                      <DeltaChip pct={Math.round(monthChange.pct * 10) / 10} good={(monthChange.delta ?? 0) >= 0} />
+                    )}
+                    <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">{changeCaption(monthChange)}</p>
+                  </>
                 )}
-                <p className="text-[11px] text-muted-foreground mt-1 tabular-nums">
-                  {nwTrend.delta >= 0 ? "+" : "−"}{formatMoneyRound(Math.abs(nwTrend.delta))} {nwTrend.monthly ? "this month" : `since ${nwTrend.baselineDate || "first snapshot"}`}
-                </p>
               </div>
             )}
           </div>
+          {monthBreakdown && (
+            <p className="mt-1 text-[11px] text-muted-foreground tabular-nums" data-testid="nw-breakdown">{monthBreakdown}</p>
+          )}
+          {nwHistoryError && !history && (
+            <p className="mt-2 text-[11px] text-muted-foreground" data-testid="nw-history-error">Couldn't load the net worth history.</p>
+          )}
           {nwPoints.length >= 2 && (
             <div className="mt-3">
-              {nwRangeOptions.length > 1 && (
+              {nwRangeOptions.length > 1 && activeRange && (
                 <TimeRangeSelector
                   value={activeRange.value}
                   options={nwRangeOptions}
@@ -398,8 +398,15 @@ export function NetWorthPopup({
                 unit="$"
                 fromDay={nwFrom}
                 height={150}
-                hs={nwTrend && !nwTrend.up ? "0 80%" : undefined}
+                hs={rangeChange && !isInsufficient(rangeChange) && (rangeChange.delta ?? 0) < 0 ? "0 80%" : undefined}
               />
+              {rangeChange && (
+                <p className="mt-1 text-[11px] text-muted-foreground tabular-nums" data-testid="nw-range-change">
+                  {isInsufficient(rangeChange)
+                    ? `${INSUFFICIENT_HISTORY_LABEL} for this range`
+                    : `${changeCaption(rangeChange)}${rangeChange.pct != null ? ` (${rangeChange.pct >= 0 ? "+" : ""}${rangeChange.pct.toFixed(1)}%)` : ""}`}
+                </p>
+              )}
             </div>
           )}
           {/* Assets vs liabilities split bar */}
@@ -470,11 +477,11 @@ export function NetWorthPopup({
   );
 }
 
-type NwRange = "30d" | "90d" | "1y" | "all";
-const NW_RANGES: ReadonlyArray<{ value: NwRange; label: string; days: number }> = [
-  { value: "30d", label: "30D", days: 30 },
-  { value: "90d", label: "90D", days: 90 },
-  { value: "1y", label: "1Y", days: 365 },
+const NW_RANGES: ReadonlyArray<{ value: NetWorthRangeKey; label: string }> = [
+  { value: "1m", label: "1M" },
+  { value: "3m", label: "3M" },
+  { value: "1y", label: "1Y" },
+  { value: "all", label: "All" },
 ];
 
 function EntityList({

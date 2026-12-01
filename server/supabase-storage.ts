@@ -97,7 +97,7 @@ import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/leg
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
 import { trackerIdentityKey } from "../shared/tracker-identity";
 import { seriesFromEvents, seriesFromIncomes } from "../shared/calendar-adapters";
-import { monthlyNetWorthBaseline, netWorthBaselineItems } from "../shared/net-worth-change";
+import { balanceSheetLines, netWorthChangesFrom } from "./net-worth-history";
 import { rulesFromAll, seriesFromDateRules, daysBetweenISO, normalizeEntityDateFields, EXPIRY_RULE_TYPES, isDocumentAttentionRule, documentExpirationDate } from "../shared/date-rules";
 import { deleteProfileFields, mergeFieldWrite } from "../shared/profile-field-identity";
 import { generateSeriesOccurrences } from "../shared/calendar-occurrences";
@@ -8612,73 +8612,46 @@ export class SupabaseStorage implements IStorage {
     // Source of truth: shared/asset-value.ts. Do NOT inline a local copy of
     // these type sets — drift here silently desyncs dashboard net worth.
     const noFilterBreak = !fpIds || fpIds.length === 0;
-    // Ownership share for the selected filter, via the shared model. An item
-    // with explicit owner links is attributed to those owners; an item with NO
-    // explicit owners is implicitly the main user's (Self owns 100%) — so
-    // filtering to the primary user shows everything that isn't explicitly
-    // someone else's, which is the intended behavior. To attribute an item to
-    // another person, give it an explicit owner. Selecting the asset/liability
-    // profile itself = full value.
-    const shareForAsset = (p: any): number => {
-      if (noFilterBreak) return 100;
-      if (fpIds!.includes(p.id)) return 100;
-      return shareForParties(fpIds!, assetLinksByAsset.get(p.id), selfId);
-    };
-    const shareForLiability = (p: any): number => {
-      if (noFilterBreak) return 100;
-      if (fpIds!.includes(p.id)) return 100;
-      return shareForParties(fpIds!, liabLinksByLiability.get(p.id), selfId);
-    };
-    const assetBreakdown: Array<{ id: string; name: string; type: string; grossValue: number; share: number; value: number }> = [];
-    for (const p of allProfiles) {
-      if (!isAssetProfile(p)) continue;
-      const gross = resolveAssetValue(p);
-      if (gross <= 0) continue;
-      const share = shareForAsset(p);
-      if (share <= 0) continue;
-      // QA 2026-09-18 BUG-13: an account row says what KIND of account it is
-      // (savings / checking / investment) so the Balance Sheet badge does not
-      // read "INVESTMENT" for a savings account filed under that profile type.
-      const accountKind = isAccountProfile(p) ? accountKindOf(p) : undefined;
-      assetBreakdown.push({ id: p.id, name: p.name, type: p.type, ...(accountKind ? { accountKind } : {}), grossValue: gross, share, value: gross * share / 100 });
-    }
+    // ONE balance sheet (server/net-worth-history balanceSheetLines): the
+    // ownership share for the selected filter via the shared model — explicit
+    // owners win, an item with none is Self's at 100%, selecting the item
+    // itself = full value. The net-worth history builds its items from these
+    // same lines, so its "today" IS this total (tests/net-worth-history-route).
+    const sheetLines = balanceSheetLines(allProfiles, allAssetLinks as any[], allLiabLinks as any[], fpIds);
+    const assetBreakdown: Array<{ id: string; name: string; type: string; grossValue: number; share: number; value: number }> = sheetLines.assets
+      .filter((l) => l.share > 0)
+      .map((l) => {
+        // QA 2026-09-18 BUG-13: an account row says what KIND of account it is
+        // (savings / checking / investment) so the Balance Sheet badge does not
+        // read "INVESTMENT" for a savings account filed under that profile type.
+        const accountKind = isAccountProfile(l.profile) ? accountKindOf(l.profile) : undefined;
+        return { id: l.id, name: l.name, type: l.type, ...(accountKind ? { accountKind } : {}), grossValue: l.grossValue, share: l.share, value: l.value };
+      });
     assetBreakdown.sort((a, b) => b.value - a.value);
-    const liabilityBreakdown: Array<{ id: string; name: string; type: string; typeKey: string | null; grossValue: number; share: number; value: number }> = [];
-    for (const p of allProfiles) {
-      // Only real balance-sheet debt. Recurring service bills (utility/streaming/
-      // phone) are tracked as liabilities for Bills/Cash Flow but excluded from the
-      // Net Worth debt total (user decision: "only real debt counts").
-      if (!isNetWorthLiabilityProfile(p)) continue;
-      const gross = resolveLiabilityValue(p.fields);
-      if (gross <= 0) continue;
-      const share = shareForLiability(p);
-      if (share <= 0) continue;
-      // typeKey: the Accounts rollup splits this same list into "Loan
-      // balances" and "Card + credit debt". Reading the breakdown — rather than
-      // re-summing profiles without the ownership rule — is what keeps that
-      // tile equal to the Balance Sheet ($50,151 vs $49,829 was Jane's loan).
-      liabilityBreakdown.push({ id: p.id, name: p.name, type: p.type, typeKey: ((p as any).type_key ?? (p as any).typeKey ?? null), grossValue: gross, share, value: gross * share / 100 });
-    }
+    // Only real balance-sheet debt: recurring service bills are excluded
+    // (isNetWorthLiabilityProfile). typeKey: the Accounts rollup splits this
+    // same list into "Loan balances" and "Card + credit debt".
+    const liabilityBreakdown: Array<{ id: string; name: string; type: string; typeKey: string | null; grossValue: number; share: number; value: number }> = sheetLines.liabilities
+      .filter((l) => l.share > 0)
+      .map((l) => ({ id: l.id, name: l.name, type: l.type, typeKey: ((l.profile as any).type_key ?? (l.profile as any).typeKey ?? null), grossValue: l.grossValue, share: l.share, value: l.value }));
     liabilityBreakdown.sort((a, b) => b.value - a.value);
 
-    // The month-end net-worth baseline every "this month" caption measures
-    // against (shared/net-worth-change): the last snapshot row before the 1st
-    // of this month — never a rolling 30-days-ago row, which made whatever one
-    // day's valuation said the baseline. The row is corrected for items
-    // entered after it was written; with no row that old the items' own values
-    // at the month end are used (monthlyNetWorthBaseline). QA 2026-09-18
-    // F-10: the snapshot table was two days old and half-populated, so a
-    // $1.6M household read "↑ $1,488,253 this month".
-    const netWorthBaseline = await (async () => {
-      try {
-        const [storedRows, histories] = await Promise.all([
-          this.getNetWorthHistory(noFilterBreak ? undefined : fpIds, 75).catch(() => [] as Array<{ snapshotDate: string; netWorth: number }>),
-          this.listAssetValuationHistories().catch(() => ({} as Record<string, Array<{ valuedAt: string; value: number | null }>>)),
-        ]);
-        const items = netWorthBaselineItems(assetBreakdown, liabilityBreakdown, allProfiles, histories);
-        return monthlyNetWorthBaseline(items, storedRows, today);
-      } catch { return null; }
-    })();
+    // Net worth over time (shared/net-worth-history): "this month" and every
+    // other range are rebuilt from the records — acquisition dates, valuation
+    // histories, the payment ledger, ownership changes — never by comparing
+    // snapshot rows, which mixed real changes with bookkeeping (a house owned
+    // since 2015 entered today read as growth; re-entered records read
+    // "▼75% this month", 2026-11-30). Reads throw on failure (Rule 7).
+    const [nwHistories, nwPayments, nwOwnership] = await Promise.all([
+      this.listAssetValuationHistories(),
+      this.getAllLiabilityPayments(),
+      this.getOwnershipHistory(),
+    ]);
+    const netWorthChanges = netWorthChangesFrom({
+      profiles: allProfiles as any[], assetLinks: allAssetLinks as any[], liabilityLinks: allLiabLinks as any[],
+      valuationHistories: nwHistories, payments: nwPayments, ownershipHistory: nwOwnership, timezone: this._timezone,
+    }, fpIds, today);
+    const netWorthChange = netWorthChanges.month;
 
     // Loans and cards in Bills & Payments (shared/debt-payments-timeline). A
     // debt is in scope when its owner chain is — parent plus every party on
@@ -8733,46 +8706,18 @@ export class SupabaseStorage implements IStorage {
         monthlyIncome,
         recurringIncome,
         receivedPaycheckIncome,
-        netWorthBaseline,
+        // This month's change in net worth, rebuilt from the records
+        // (shared/net-worth-history change(): delta, pct or "Insufficient
+        // history", and what moved it). Every surface reads this one figure.
+        netWorthChange,
+        // The month-end starting balance of that change, for older readers.
+        netWorthBaseline: { date: netWorthChange.start, netWorth: netWorthChange.startNetWorth, reconstructed: true, status: netWorthChange.status },
         projectedIncome,
-        totalAssetValue: (() => {
-          // Asset profiles: vehicles, real estate, investments, accounts, generic assets, even loans
-          // (a loan profile may carry the asset's market value separately from its remaining balance).
-          // BUG-NW-1 fix (2026-06-03): `subscription` removed — subscriptions are recurring expenses,
-          // never balance-sheet items. They were leaking $cost into Net Worth via resolveAssetValue's
-          // fields.cost candidate path.
-          // Same ownership-share rule as assetBreakdown (shared model) — keep
-          // the total and the per-row breakdown in lockstep.
-          return allProfiles.reduce((s, p) => {
-            if (!isAssetProfile(p)) return s;
-            const share = shareForAsset(p);
-            if (share <= 0) return s;
-            return s + (resolveAssetValue(p) * share / 100);
-          }, 0);
-        })(),
-        // Liabilities: profiles carrying a loan/remaining balance (financed cars, mortgages,
-        // explicit loans). Obligations (recurring bills) are intentionally excluded — they are
-        // monthly cash-flow items, not balance-sheet liabilities.
-        //
-        // Scope tightening: only iterate profile types that can actually
-        // carry a balance (loan / vehicle / property / asset / account).
-        // The previous version walked EVERY profile (including persons and
-        // pets) and ran the liability resolver on whatever fields they had,
-        // which could double-count fields named things like `balance` or
-        // `amount` that aren't really debts.
-        totalLiabilities: (() => {
-          // 'liability' is the new canonical type (Phase 1+); 'loan' is the legacy
-          // alias kept around for any rows that haven't been migrated yet.
-          // Recurring service bills are excluded here (isNetWorthLiabilityProfile)
-          // — they are monthly cash-flow items, not balance-sheet debt.
-          // Same ownership-share rule as liabilityBreakdown (shared model).
-          return allProfiles.reduce((s, p) => {
-            if (!isNetWorthLiabilityProfile(p)) return s;
-            const share = shareForLiability(p);
-            if (share <= 0) return s;
-            return s + (resolveLiabilityValue(p.fields) * share / 100);
-          }, 0);
-        })(),
+        // The totals ARE the sums of the breakdown rows (one balance sheet).
+        // `subscription` is never an asset (BUG-NW-1); recurring service bills
+        // are never debt (isNetWorthLiabilityProfile).
+        totalAssetValue: assetBreakdown.reduce((s, r) => s + r.value, 0),
+        totalLiabilities: liabilityBreakdown.reduce((s, r) => s + r.value, 0),
         assetBreakdown,
         liabilityBreakdown,
         recentExpenses: allExpenses.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).slice(0, 5).map(e => ({ id: e.id, description: e.description, amount: e.amount, date: e.date, category: e.category })),
@@ -9907,6 +9852,29 @@ export class SupabaseStorage implements IStorage {
    * caching problem and no invalidation would have fixed it: the feed simply
    * did not read this table. One indexed, bounded query.
    */
+  /**
+   * Every payment row of the account, oldest first — the ledger the net-worth
+   * history walks a debt's balance back through (server/net-worth-history).
+   * Throws on a failed read (Rule 7): no ledger is not "no payments".
+   */
+  async getAllLiabilityPayments(): Promise<LiabilityPayment[]> {
+    return this.memo("getAllLiabilityPayments", async () => {
+      const out: LiabilityPayment[] = [];
+      const PAGE = 1000;
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await this.supabase.from("liability_payments")
+          .select("*").eq("user_id", this.userId)
+          .order("payment_date", { ascending: true }).order("id", { ascending: true })
+          .range(from, from + PAGE - 1);
+        if (error) throw error;
+        const rows = data || [];
+        for (const r of rows) out.push(this.rowToLiabilityPayment(r));
+        if (rows.length < PAGE) break;
+      }
+      return out;
+    });
+  }
+
   async getRecentLiabilityPayments(limit: number = 10): Promise<LiabilityPayment[]> {
     const { data, error } = await this.supabase.from("liability_payments")
       .select("*").eq("user_id", this.userId)

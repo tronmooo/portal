@@ -17,7 +17,6 @@ import { describe, it, expect } from "vitest";
 import { impliedMirrorValues } from "../server/habit-completion";
 import { isPersonalRecordTracker, planSharedActivityFanout } from "@shared/shared-activity";
 import { activityHistory } from "@shared/wellness-readout";
-import { netWorthChange } from "@shared/net-worth-change";
 import { computeMissedDoses, hasDoseEvidence } from "@shared/medication-doses";
 import { summarizeTrackerToday } from "@shared/tracker-summary";
 import { sanitizeTrackerEntryValues } from "../server/tracker-entry-guard";
@@ -81,41 +80,8 @@ describe("workout history multiplies reps by sets", () => {
   });
 });
 
-describe("netWorthChange — one month-over-month rule", () => {
-  const today = "2026-09-17";
-  // 2026-12-01: the baseline is the previous month's last row (it was the row
-  // on or before 30 days ago, which moved daily — tests/net-worth-monthly-baseline.test.ts).
-  it("measures against the last snapshot of the previous month, never the oldest row", () => {
-    const c = netWorthChange([
-      { snapshotDate: "2026-06-01", netWorth: 9_400 },     // the first, half-populated total
-      { snapshotDate: "2026-08-15", netWorth: 118_000 },
-      { snapshotDate: "2026-08-20", netWorth: 119_000 },   // last row before Sep 1 → the baseline
-      { snapshotDate: "2026-09-16", netWorth: 121_000 },
-    ], 122_000, today)!;
-    expect(c.monthly).toBe(true);
-    expect(c.baselineDate).toBe("2026-08-20");
-    expect(c.delta).toBe(3_000);
-    expect(c.pct).toBeCloseTo((3_000 / 119_000) * 100, 6);
-  });
-  it("states no percentage when the history is younger than a month", () => {
-    const c = netWorthChange([
-      { snapshotDate: "2026-09-10", netWorth: 9_400 },
-      { snapshotDate: "2026-09-16", netWorth: 121_000 },
-    ], 122_000, today)!;
-    expect(c.monthly).toBe(false);
-    expect(c.pct).toBeNull();
-    expect(c.delta).toBe(122_000 - 9_400);
-  });
-  it("refuses a % on a trivial or sign-flipping baseline", () => {
-    expect(netWorthChange([{ snapshotDate: "2026-08-01", netWorth: 0 }], 5_000, today)!.pct).toBeNull();
-    expect(netWorthChange([{ snapshotDate: "2026-08-01", netWorth: -2_000 }], 5_000, today)!.pct).toBeNull();
-    expect(netWorthChange([], 5_000, today)).toBeNull();
-    expect(netWorthChange([{ snapshotDate: "2026-08-01", netWorth: 100 }], null, today)).toBeNull();
-  });
-  it("accepts the server's snake_case rows too", () => {
-    expect(netWorthChange([{ snapshot_date: "2026-08-01", net_worth: 100 }], 150, today)!.pct).toBeCloseTo(50, 6);
-  });
-});
+// The net-worth change these blocks tested (snapshot-row baselines) was
+// replaced by the rebuilt history: tests/net-worth-history.test.ts.
 
 describe("a dose logged without the adherence word is a dose", () => {
   it("recognises dose evidence", () => {
