@@ -1,6 +1,6 @@
 {
  "_about": "Hand-kept tables of the Project Status dashboard snapshot. Runs edit these rows (docs/autonomy/DASHBOARD.md); scripts/autonomy/dashboard-snapshot.ts adds the tables it can derive and writes the file the dashboard reads. github_ci and prs here are only the fallback when GitHub cannot be read.",
- "_updated_at": "2026-12-01T10:40:00Z",
+ "_updated_at": "2026-12-01T15:20:00Z",
  "features": {
   "rows": [
    {
@@ -390,10 +390,10 @@
    },
    {
     "domain": "Trackers",
-    "status": "partial",
-    "evidence": "records.tracker",
-    "last_verified": "2026-11-27",
-    "issue": "Orphaned live entries; stats vs list count disagree; PR 90 Trackers navigation failure"
+    "status": "verified",
+    "evidence": "records.tracker on production (b1f55d3); orphan cascade live; /api/stats count = list",
+    "last_verified": "2026-11-30",
+    "issue": ""
    },
    {
     "domain": "Documents",
@@ -404,10 +404,10 @@
    },
    {
     "domain": "Artifacts",
-    "status": "partial",
-    "evidence": "records.artifact",
-    "last_verified": "2026-11-27",
-    "issue": "Share-token unique index missing in production"
+    "status": "verified",
+    "evidence": "records.artifact on production (b1f55d3); share-token unique index present",
+    "last_verified": "2026-11-30",
+    "issue": ""
    },
    {
     "domain": "Notes",
@@ -418,17 +418,17 @@
    },
    {
     "domain": "Journal",
-    "status": "partial",
-    "evidence": "records.journal-notes",
-    "last_verified": "2026-11-27",
-    "issue": "PR 90 fixes not live; duplicate journal writes seen 11-29"
+    "status": "verified",
+    "evidence": "records.journal-notes, browser.habit-and-journal on production (b1f55d3); PR 90 live",
+    "last_verified": "2026-11-30",
+    "issue": "Duplicate journal alerts were the smoke account's test runs"
    },
    {
     "domain": "AI modes",
-    "status": "untested",
-    "evidence": "Two-device sync matrix exists only on PR 91 branch (tests/isolated/sync-matrix-check.ts)",
-    "last_verified": "never on production",
-    "issue": "Mode sync across devices is not on production"
+    "status": "verified",
+    "evidence": "chat.ai-mode-talk-and-customize on production; PR 91 (two-device sync) live",
+    "last_verified": "2026-11-30",
+    "issue": ""
    }
   ],
   "meta": [
@@ -444,6 +444,22 @@
  },
  "queue": {
   "rows": [
+   {
+    "priority": "P0",
+    "kind": "Bug",
+    "title": "Net worth history: graph and % from one series rebuilt from the records",
+    "why": "Stored snapshot rows record what was entered each day, so comparing them mixes real change with bookkeeping; the graph read rows while the % read a corrected baseline",
+    "evidence": "Owner request 2026-12-01; shared/net-worth-change.ts; GET /api/net-worth/history",
+    "next_step": "In progress: series from valuation history, payments ledger, ownership history and effective dates; change breakdown; 'Insufficient history'"
+   },
+   {
+    "priority": "P1",
+    "kind": "Bug",
+    "title": "Phone: the Calendar can leave every tap dead (body pointer-events stuck)",
+    "why": "After a calendar sheet closes on a phone, <body> kept pointer-events:none with no overlay open",
+    "evidence": "Isolated CI run 46628790048: ui-planning.event / recurring-event page state bodyPointerEvents 'none'",
+    "next_step": "In progress: reproduce on the isolated stack, fix the component and harden the global guard"
+   },
    {
     "priority": "P1",
     "kind": "Security",
@@ -471,14 +487,6 @@
    {
     "priority": "P2",
     "kind": "Bug",
-    "title": "Owner decision: liability Overview redesign (PR 84)",
-    "why": "The PR's design contradicts the written layout rule L0; needs the owner's word before it is rebuilt",
-    "evidence": "PR 84 review, 2026-11-30",
-    "next_step": "Owner confirms which layout is wanted"
-   },
-   {
-    "priority": "P2",
-    "kind": "Bug",
     "title": "Google Calendar cannot be connected",
     "why": "No OAuth flow exists; sync is now hidden unless connected, so nothing is promised",
     "evidence": "inventory 2026-11-30; server/routes.ts calendar sync",
@@ -490,15 +498,7 @@
     "title": "Building an AI mode takes ~25 s; chat turns up to 18 s",
     "why": "Slowest calls on production",
     "evidence": "production integrity run 2026-11-30 slow-call list",
-    "next_step": "Use the fast model for the builder; stream the proposal"
-   },
-   {
-    "priority": "P2",
-    "kind": "Bug",
-    "title": "Two possible duplicate profiles in one account",
-    "why": "Same name, parent and amount; cannot be proven duplicates from the rows",
-    "evidence": "OPEN_ISSUES 10",
-    "next_step": "Owner or the account holder decides; no automatic merge"
+    "next_step": "Needs a real model to measure a faster builder model's quality (not available in the autonomous sessions)"
    },
    {
     "priority": "P3",
@@ -515,14 +515,6 @@
     "why": "Built server features nobody can reach",
     "evidence": "inventory 2026-11-30",
     "next_step": "Wire or remove"
-   },
-   {
-    "priority": "P3",
-    "kind": "Cleanup",
-    "title": "15 unused indexes, 6 backup tables without primary keys",
-    "why": "Write overhead and clutter",
-    "evidence": "Supabase performance advisor",
-    "next_step": "Review and drop through the migration pipeline"
    },
    {
     "priority": "P2",
@@ -573,6 +565,76 @@
    {
     "date": "2026-12-01",
     "kind": "Deployment",
+    "title": "Sixteen reviewed fixes released (PRs 113-129)",
+    "detail": "Every PR approved by an independent reviewer before merge; portol.me verified after each deploy",
+    "ref": "docs/autonomy/LEDGER.md"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Bug found",
+    "title": "Sodium, caffeine and cholesterol shown in grams",
+    "detail": "Stored in mg; the unit table and the chat's field declaration said g (480 mg read '480 g'); fixed in #129",
+    "ref": "shared/tracker-units.ts"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Fix",
+    "title": "Auto Pay recorded last month's payment on the 1st",
+    "detail": "A bill could owe a cycle from before it existed; the walk now stops at the record's creation day (#120)",
+    "ref": "tests/bill-owes-no-cycle-before-it-existed.test.ts"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Fix",
+    "title": "Phone: Rename hidden under Add field on a person's Info page",
+    "detail": "A long name pushed the pencil under the next control (#118); ui-profiles.person-info PASS on production",
+    "ref": "client/src/components/EditableTitle.tsx"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Fix",
+    "title": "One bill reads the same on chat, Finance, Executive and Needs Attention",
+    "detail": "upcomingBillDate shared by every reader; the Money card names an active profile filter (#115)",
+    "ref": "tests/one-bill-reads-the-same-everywhere.test.ts"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Fix",
+    "title": "Two purchases are two expenses; a plain delete proceeds",
+    "detail": "'two coffees, $5 each' saves two; a model's double call for one purchase is still refused (#117, three reviews)",
+    "ref": "tests/chat-each-purchase-two-expenses.test.ts"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Decision",
+    "title": "Duplicate profiles: no merge",
+    "detail": "Owner: merge only when confidently established; the two candidate pairs cannot be proven duplicates from the rows, so nothing was merged",
+    "ref": "docs/autonomy/OPEN_ISSUES.md"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Decision",
+    "title": "Backup tables and 'unused' indexes kept",
+    "detail": "The backups schema holds the safety copies of earlier repairs; dropping indexes is low value and held for the owner",
+    "ref": "Supabase advisors"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Test run",
+    "title": "Production checks after the releases",
+    "detail": "money.net-worth, bill-cycle, autopay, ui-planning.habit, ui-profiles.person-info 5/5; live-all-pages-check ALL PASS desktop + phone",
+    "ref": "tests/live-all-pages-check.ts"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Bug found",
+    "title": "Calendar on a phone can leave pointer-events stuck",
+    "detail": "Named by the new CI page-state dump (#116); fix in progress",
+    "ref": "tests/integrity/framework.ts"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Deployment",
     "title": "MCP document viewer live",
     "detail": "portol.me 47d2a1f (PRs 111, 112, 128, 130): portol_retrieve_document returns pictures, PDF pages one at a time, several documents, and an MCP App view; all four MCP live checks pass on production",
     "ref": "docs/MCP_SERVER.md"
@@ -608,7 +670,7 @@
    {
     "date": "2026-12-01",
     "kind": "Fix",
-    "title": "Dependency advisories resolved: npm audit 15 \u2192 0",
+    "title": "Dependency advisories resolved: npm audit 15 → 0",
     "detail": "cross-spawn (critical), vite, browserslist, fast-uri and others updated; glob, minimatch and postcss-selector-parser pinned by overrides. The pre-push audit stage passes without a bypass",
     "ref": "package.json"
    },
@@ -637,7 +699,7 @@
     "date": "2026-11-30",
     "kind": "Fix",
     "title": "Version-memo race",
-    "detail": "A version lookup in the air during a write no longer puts the server behind that write (cause of the flaky 'income rose \u2026 got 0')",
+    "detail": "A version lookup in the air during a write no longer puts the server behind that write (cause of the flaky 'income rose … got 0')",
     "ref": "tests/version-lookup-does-not-undo-a-write.test.ts"
    },
    {
@@ -850,9 +912,9 @@
     "kind": "Integrity finding",
     "title": "Second device reads totals inside the 2 s version window",
     "expected": "Totals move by the change at once",
-    "actual": "Tokenless reader answered from the pre-write cache ('rose by 400 \u2014 got 0')",
+    "actual": "Tokenless reader answered from the pre-write cache ('rose by 400 — got 0')",
     "result": "fixed 11-30 (server memo race + scenario waits the documented window), pass on production",
-    "source": "ui-money.account \u00b7 server/routes.ts"
+    "source": "ui-money.account · server/routes.ts"
    },
    {
     "kind": "Chat check",
@@ -860,7 +922,7 @@
     "expected": "December 3",
     "actual": "Filed under January 3",
     "result": "fixed 11-30, guard test; live after deploy",
-    "source": "live-chat-variations \u00b7 shared/chat-date-intent.ts"
+    "source": "live-chat-variations · shared/chat-date-intent.ts"
    },
    {
     "kind": "Database check",
@@ -868,7 +930,7 @@
     "expected": "Genuine duplicates merged",
     "actual": "13 are legitimate same-named records; 2 unprovable; nothing merged",
     "result": "investigated 11-30, no repair",
-    "source": "read-only SQL \u00b7 OPEN_ISSUES 10"
+    "source": "read-only SQL · OPEN_ISSUES 10"
    },
    {
     "kind": "Integrity finding",
@@ -884,7 +946,7 @@
     "expected": "Total assets fall by the deleted asset's 2,525",
     "actual": "Fell 81,500: a seeded auto-valued asset was re-estimated mid-run",
     "result": "fixed 11-30 (test fixture), pass on production",
-    "source": "ui-profiles.asset-delete \u00b7 tests/smoke/fixture/seed.ts"
+    "source": "ui-profiles.asset-delete · tests/smoke/fixture/seed.ts"
    },
    {
     "kind": "Integrity finding",
@@ -892,13 +954,13 @@
     "expected": "A 20,000 loan adds 20,000 to debts only",
     "actual": "Assets also moved by 20,000",
     "result": "fixed 11-27, pass on preview",
-    "source": "money.legacy-loan-counted-once \u00b7 shared/liability-calc.ts"
+    "source": "money.legacy-loan-counted-once · shared/liability-calc.ts"
    },
    {
     "kind": "Integrity finding",
     "title": "Deleting a profile",
     "expected": "Its characteristic values go with it",
-    "actual": "preferences row details:profile:\u2026 survived",
+    "actual": "preferences row details:profile:… survived",
     "result": "fixed 11-27, pass on preview",
     "source": "records.details"
    },
@@ -906,7 +968,7 @@
     "kind": "Integrity finding",
     "title": "Income amount as a list",
     "expected": "POST refused with a reason",
-    "actual": "POST /api/incomes amount:[5] \u2192 201",
+    "actual": "POST /api/incomes amount:[5] → 201",
     "result": "fixed 11-27, pass on preview",
     "source": "hardening.refused-input-writes-nothing"
    },
@@ -914,7 +976,7 @@
     "kind": "Integrity finding",
     "title": "Event with a blank name",
     "expected": "Refused",
-    "actual": "POST /api/events title:'   ' \u2192 201",
+    "actual": "POST /api/events title:'   ' → 201",
     "result": "fixed 11-27, pass on preview",
     "source": "hardening.refused-input-writes-nothing"
    },
@@ -940,7 +1002,7 @@
     "expected": "Answered with a reason within a bound; other requests keep being served",
     "actual": "Server hung 10+ minutes (663-byte file) or ran out of memory",
     "result": "fixed 12-01, pass on production",
-    "source": "independent verifier \u00b7 server/document-image.ts"
+    "source": "independent verifier · server/document-image.ts"
    },
    {
     "kind": "Integrity finding",
@@ -956,7 +1018,7 @@
     "expected": "200",
     "actual": "409 after a 5 s wait",
     "result": "fixed 12-01, pass on production",
-    "source": "tests/live-mcp-check.ts \u00b7 server/mcp-connections.ts"
+    "source": "tests/live-mcp-check.ts · server/mcp-connections.ts"
    },
    {
     "kind": "Integrity finding",
@@ -964,7 +1026,7 @@
     "expected": "Listed in the activity log",
     "actual": "Missing from the log",
     "result": "fixed 12-01, pass on production",
-    "source": "independent verifier \u00b7 shared/mcp-activity.ts"
+    "source": "independent verifier · shared/mcp-activity.ts"
    }
   ],
   "meta": [
@@ -1026,7 +1088,7 @@
    },
    {
     "scenario": "money.bill-cycle",
-    "what": "A recurring bill: next date, pay, undo, skip \u2014 the series keeps its schedule",
+    "what": "A recurring bill: next date, pay, undo, skip — the series keeps its schedule",
     "result": "pass",
     "action_checks": 7,
     "db_checks": 7,
@@ -1074,7 +1136,7 @@
    },
    {
     "scenario": "records.task-lifecycle",
-    "what": "A task: create, edit one field, complete, delete, restore \u2014 list, calendar and counts agree",
+    "what": "A task: create, edit one field, complete, delete, restore — list, calendar and counts agree",
     "result": "pass",
     "action_checks": 3,
     "db_checks": 7,
@@ -1206,7 +1268,7 @@
    },
    {
     "scenario": "hardening.unusual-text-round-trips",
-    "what": "Unusual text (emoji, right-to-left, markup, quotes, very long) is stored exactly or refused \u2014 never mangled, never run",
+    "what": "Unusual text (emoji, right-to-left, markup, quotes, very long) is stored exactly or refused — never mangled, never run",
     "result": "pass",
     "action_checks": 7,
     "db_checks": 11,
@@ -1266,7 +1328,7 @@
    },
    {
     "scenario": "hardening.account-isolation",
-    "what": "Another account cannot read, change or delete this account's records \u2014 through the app or the database",
+    "what": "Another account cannot read, change or delete this account's records — through the app or the database",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 14,
@@ -1338,7 +1400,7 @@
    },
    {
     "scenario": "chat.create-edit-delete",
-    "what": "Chat creates, changes, completes and deletes records \u2014 one row each, and the right row",
+    "what": "Chat creates, changes, completes and deletes records — one row each, and the right row",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 8,
@@ -1458,7 +1520,7 @@
    },
    {
     "scenario": "browser.habit-and-journal",
-    "what": "Habits and the journal by hand (mouse and touch): made, checked, written and deleted \u2014 each stored once",
+    "what": "Habits and the journal by hand (mouse and touch): made, checked, written and deleted — each stored once",
     "result": "pass",
     "action_checks": 4,
     "db_checks": 14,
@@ -1554,7 +1616,7 @@
    },
    {
     "scenario": "chat.habits-goals-trackers",
-    "what": "Chat: habits, goals and trackers \u2014 created, used, changed and removed as rows",
+    "what": "Chat: habits, goals and trackers — created, used, changed and removed as rows",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 14,
@@ -1566,7 +1628,7 @@
    },
    {
     "scenario": "chat.money-records",
-    "what": "Chat: income, budgets, accounts, bills and debts \u2014 the rows, and the totals that follow",
+    "what": "Chat: income, budgets, accounts, bills and debts — the rows, and the totals that follow",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 16,
@@ -1578,7 +1640,7 @@
    },
    {
     "scenario": "chat.notes-artifacts-tasks",
-    "what": "Chat: notes, journal edits, checklists and task changes \u2014 the right row each time",
+    "what": "Chat: notes, journal edits, checklists and task changes — the right row each time",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 15,
@@ -1590,7 +1652,7 @@
    },
    {
     "scenario": "ui-money.account",
-    "what": "A financial account by hand (mouse and touch): added once, edited, removed \u2014 balance, net worth and every list follow without a reload",
+    "what": "A financial account by hand (mouse and touch): added once, edited, removed — balance, net worth and every list follow without a reload",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 16,
@@ -1614,7 +1676,7 @@
    },
    {
     "scenario": "ui-money.income",
-    "what": "Income by hand (mouse and touch): a source added once, edited and deleted; a paycheck marked received \u2014 this month's income follows without a reload",
+    "what": "Income by hand (mouse and touch): a source added once, edited and deleted; a paycheck marked received — this month's income follows without a reload",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 22,
@@ -1626,7 +1688,7 @@
    },
    {
     "scenario": "ui-money.budget",
-    "what": "A budget by hand (mouse and touch): added once, its limit changed, removed \u2014 total, spent and remaining follow without a reload",
+    "what": "A budget by hand (mouse and touch): added once, its limit changed, removed — total, spent and remaining follow without a reload",
     "result": "pass",
     "action_checks": 8,
     "db_checks": 28,
@@ -1638,7 +1700,7 @@
    },
    {
     "scenario": "ui-money.debt",
-    "what": "A loan by hand (mouse and touch): added once, a payment recorded and reversed, its terms edited in place, deleted keeping its paid history \u2014 balance, payoff and",
+    "what": "A loan by hand (mouse and touch): added once, a payment recorded and reversed, its terms edited in place, deleted keeping its paid history — balance, payoff and",
     "result": "pass",
     "action_checks": 6,
     "db_checks": 40,
@@ -1662,7 +1724,7 @@
    },
    {
     "scenario": "ui-money.debt-links",
-    "what": "A loan's collateral by hand (mouse and touch): an asset linked from \"Owners & linked records\" and unlinked with two taps \u2014 stored once, shown on the page, and t",
+    "what": "A loan's collateral by hand (mouse and touch): an asset linked from \"Owners & linked records\" and unlinked with two taps — stored once, shown on the page, and t",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 10,
@@ -1674,7 +1736,7 @@
    },
    {
     "scenario": "ui-planning.event",
-    "what": "A calendar event by hand (mouse and touch): made, renamed, moved and deleted \u2014 stored each time, and on the Calendar and the dashboard without a reload",
+    "what": "A calendar event by hand (mouse and touch): made, renamed, moved and deleted — stored each time, and on the Calendar and the dashboard without a reload",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 16,
@@ -1686,7 +1748,7 @@
    },
    {
     "scenario": "ui-planning.recurring-event",
-    "what": "A weekly event by hand (mouse and touch): the series is moved, one date skipped, one date moved, one date deleted, paused and resumed, ended and deleted \u2014 every",
+    "what": "A weekly event by hand (mouse and touch): the series is moved, one date skipped, one date moved, one date deleted, paused and resumed, ended and deleted — every",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 32,
@@ -1710,7 +1772,7 @@
    },
    {
     "scenario": "ui-planning.habit",
-    "what": "A habit by hand (mouse and touch): checked in and un-checked, renamed, its frequency changed, deleted and restored \u2014 the streak follows the check-ins",
+    "what": "A habit by hand (mouse and touch): checked in and un-checked, renamed, its frequency changed, deleted and restored — the streak follows the check-ins",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 18,
@@ -1722,7 +1784,7 @@
    },
    {
     "scenario": "ui-planning.goal",
-    "what": "A goal by hand (mouse and touch): made, progress logged, edited and deleted \u2014 its percent and the page's totals follow the stored row",
+    "what": "A goal by hand (mouse and touch): made, progress logged, edited and deleted — its percent and the page's totals follow the stored row",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 14,
@@ -1806,7 +1868,7 @@
    },
    {
     "scenario": "ui-records.artifact",
-    "what": "A Word document by hand (mouse and touch): written once, edited, a version restored (two taps), shared and unshared, duplicated, deleted; a checklist ticked \u2014 e",
+    "what": "A Word document by hand (mouse and touch): written once, edited, a version restored (two taps), shared and unshared, duplicated, deleted; a checklist ticked — e",
     "result": "pass",
     "action_checks": 6,
     "db_checks": 38,
@@ -1818,7 +1880,7 @@
    },
    {
     "scenario": "ui-records.detail",
-    "what": "A characteristic by hand (mouse and touch): defined once on /details, its value on a record edited (typed, validated) and removed, renamed and deleted \u2014 usage c",
+    "what": "A characteristic by hand (mouse and touch): defined once on /details, its value on a record edited (typed, validated) and removed, renamed and deleted — usage c",
     "result": "pass",
     "action_checks": 4,
     "db_checks": 26,
@@ -1842,7 +1904,7 @@
    },
    {
     "scenario": "ui-profiles.person-info",
-    "what": "A person's Info page (mouse and touch): rename, add / change / remove a field, Age from the birthday, delete in two steps \u2014 stored, and on every screen without ",
+    "what": "A person's Info page (mouse and touch): rename, add / change / remove a field, Age from the birthday, delete in two steps — stored, and on every screen without ",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 30,
@@ -1902,7 +1964,7 @@
    },
    {
     "scenario": "ui-profiles.settings-export",
-    "what": "Settings \u2192 Export (mouse and touch) downloads a file holding the account's own records, and exporting writes nothing",
+    "what": "Settings → Export (mouse and touch) downloads a file holding the account's own records, and exporting writes nothing",
     "result": "pass",
     "action_checks": 6,
     "db_checks": 10,
@@ -1914,7 +1976,7 @@
    },
    {
     "scenario": "chat-tools.debts",
-    "what": "Chat: a recorded payment removed; a debt linked to its collateral, detached and deleted \u2014 the ledger, the balance and the totals follow",
+    "what": "Chat: a recorded payment removed; a debt linked to its collateral, detached and deleted — the ledger, the balance and the totals follow",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 15,
@@ -1926,7 +1988,7 @@
    },
    {
     "scenario": "chat-tools.debt-payment-changes",
-    "what": "Chat: a recorded payment corrected, and a scheduled instalment marked paid \u2014 the balance moves with the ledger",
+    "what": "Chat: a recorded payment corrected, and a scheduled instalment marked paid — the balance moves with the ledger",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 3,
@@ -1938,7 +2000,7 @@
    },
    {
     "scenario": "chat-tools.assets",
-    "what": "Chat: an asset created on request, revalued, made from an expense and deleted; an account deleted \u2014 the totals count each once",
+    "what": "Chat: an asset created on request, revalued, made from an expense and deleted; an account deleted — the totals count each once",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 12,
@@ -1950,7 +2012,7 @@
    },
    {
     "scenario": "chat-tools.ownership-shares",
-    "what": "Chat: a co-owner added, an asset split and a debt split between two people \u2014 the owner rows hold the shares, and each person counts theirs",
+    "what": "Chat: a co-owner added, an asset split and a debt split between two people — the owner rows hold the shares, and each person counts theirs",
     "result": "pass",
     "action_checks": 2,
     "db_checks": 6,
@@ -1998,7 +2060,7 @@
    },
    {
     "scenario": "chat-tools.notification-read",
-    "what": "Chat: a notification marked read is read in its row \u2014 and still in the bell",
+    "what": "Chat: a notification marked read is read in its row — and still in the bell",
     "result": "pass",
     "action_checks": 1,
     "db_checks": 2,
@@ -2010,7 +2072,7 @@
    },
    {
     "scenario": "chat-tools.dashboard-scope",
-    "what": "Chat: switching whose data the dashboard shows hands the app that scope \u2014 and writes nothing",
+    "what": "Chat: switching whose data the dashboard shows hands the app that scope — and writes nothing",
     "result": "pass",
     "action_checks": 7,
     "db_checks": 6,
@@ -2430,7 +2492,7 @@
    },
    {
     "scenario": "ui-gaps-a.person-tracker-link",
-    "what": "A person's Trackers tab (mouse and touch): unlink a tracker in two steps, link it back once (double press) \u2014 the tracker's owner list in the database follows, t",
+    "what": "A person's Trackers tab (mouse and touch): unlink a tracker in two steps, link it back once (double press) — the tracker's owner list in the database follows, t",
     "result": "pass",
     "action_checks": 8,
     "db_checks": 18,
@@ -2442,7 +2504,7 @@
    },
    {
     "scenario": "ui-gaps-a.document-purge",
-    "what": "An uploaded file purged from the Artifacts tab (mouse and touch): two steps, a dropped request keeps everything, a double press purges once \u2014 the documents row ",
+    "what": "An uploaded file purged from the Artifacts tab (mouse and touch): two steps, a dropped request keeps everything, a double press purges once — the documents row ",
     "result": "skipped",
     "action_checks": 1,
     "db_checks": 0,
@@ -2552,8 +2614,8 @@
     "stored_in": "liability_payments, expenses (interest & fees, tag payment-cost:<id>), profiles.fields.balance",
     "operations": "create, edit, delete, cancel, complete",
     "feeds_count": 5,
-    "feeds": "principal / interest split (interest once a month) \u2192 /profiles/:id (liability Payments tab); chat receipt \u00b7 balance after the payment \u2192 liability header; /linked?tab=liabilities; chat receipt \u00b7 this month's spending (interest only, A4) \u2192 /finance; /dashboard Money card \u00b7 debt principal paid this month \u2192 /finance \u00b7 \"this cycle is paid\" \u2192 Bills & Payments; /calendar",
-    "must_stay_true": "reversing a payment restores the balance and deletes its interest expense \u00b7 a payment Auto Pay recorded becomes 'missed' when reversed (A3) \u00b7 net worth (debt total) follows the balance",
+    "feeds": "principal / interest split (interest once a month) → /profiles/:id (liability Payments tab); chat receipt · balance after the payment → liability header; /linked?tab=liabilities; chat receipt · this month's spending (interest only, A4) → /finance; /dashboard Money card · debt principal paid this month → /finance · \"this cycle is paid\" → Bills & Payments; /calendar",
+    "must_stay_true": "reversing a payment restores the balance and deletes its interest expense · a payment Auto Pay recorded becomes 'missed' when reversed (A3) · net worth (debt total) follows the balance",
     "shown_on": "/profiles/:id/:tab /finance /dashboard /calendar /chat"
    },
    {
@@ -2562,8 +2624,8 @@
     "stored_in": "profiles (type liability, a recurring type_key), liability_payments, expenses (tag payment:<id>), profiles.fields occurrence stamps",
     "operations": "create, edit, delete, reschedule, cancel, complete",
     "feeds_count": 6,
-    "feeds": "next due date (an elapsed date is assumed paid) \u2192 /obligations; /finance Bills & Payments; /dashboard Money card; notification bell \u00b7 calendar occurrences \u2192 /calendar; Executive Timeline \u00b7 what Auto Pay records now \u2192 cron due scan; POST /api/autopay/run \u00b7 payment status (assumed / confirmed / missed) \u2192 liability Payments tab; /finance \u00b7 monthly obligation total \u2192 /finance; /dashboard \u00b7 needs-attention alert (missed, due soon unless quiet Auto Pay) \u2192 /dashboard Needs Attention; bell",
-    "must_stay_true": "paying writes one payment and one expense; undo removes both \u00b7 skipping marks ONE date; the series keeps its schedule \u00b7 a bill never becomes a task (A7) \u00b7 deleting the bill removes it from the calendar and the obligations list",
+    "feeds": "next due date (an elapsed date is assumed paid) → /obligations; /finance Bills & Payments; /dashboard Money card; notification bell · calendar occurrences → /calendar; Executive Timeline · what Auto Pay records now → cron due scan; POST /api/autopay/run · payment status (assumed / confirmed / missed) → liability Payments tab; /finance · monthly obligation total → /finance; /dashboard · needs-attention alert (missed, due soon unless quiet Auto Pay) → /dashboard Needs Attention; bell",
+    "must_stay_true": "paying writes one payment and one expense; undo removes both · skipping marks ONE date; the series keeps its schedule · a bill never becomes a task (A7) · deleting the bill removes it from the calendar and the obligations list",
     "shown_on": "/obligations /finance /dashboard /calendar /profiles/:id/:tab /linked"
    },
    {
@@ -2572,8 +2634,8 @@
     "stored_in": "profiles (type liability + type_key; legacy type loan), liability_profile_links, liability_asset_links",
     "operations": "create, edit, delete, reschedule, transfer, cancel",
     "feeds_count": 6,
-    "feeds": "balance (canonical key) \u2192 everywhere a debt is shown \u00b7 APR as a percent with its unit \u2192 liability header; forms \u00b7 next due date from the payment day \u2192 /linked?tab=liabilities; liability header; /calendar \u00b7 payoff outlook / amortization \u2192 liability Schedule & Cost of Ownership tabs \u00b7 payments left \u2192 liability Overview \u00b7 net worth \u2014 debt side, by ownership share \u2192 /dashboard; /finance; chat home tile",
-    "must_stay_true": "one debt = one record: no separate payment bill (L1) \u00b7 shares per owner (liability_profile_links) drive each person's debt \u00b7 deleting a debt removes its payments, links and calendar dates",
+    "feeds": "balance (canonical key) → everywhere a debt is shown · APR as a percent with its unit → liability header; forms · next due date from the payment day → /linked?tab=liabilities; liability header; /calendar · payoff outlook / amortization → liability Schedule & Cost of Ownership tabs · payments left → liability Overview · net worth — debt side, by ownership share → /dashboard; /finance; chat home tile",
+    "must_stay_true": "one debt = one record: no separate payment bill (L1) · shares per owner (liability_profile_links) drive each person's debt · deleting a debt removes its payments, links and calendar dates",
     "shown_on": "/linked?tab=liabilities /profiles/:id/:tab /finance /dashboard /calendar"
    },
    {
@@ -2582,8 +2644,8 @@
     "stored_in": "profiles (vehicle / property / asset / investment), asset_party_links, ownership_history, profiles.fields valuation + lifecycleAssumptions",
     "operations": "create, edit, delete, transfer, cancel",
     "feeds_count": 8,
-    "feeds": "current value \u2192 asset header; Value card; /linked?tab=assets \u00b7 net worth \u2014 asset side, by ownership share, nested items once \u2192 /dashboard; /finance; chat home tile \u00b7 accumulated & next-12-month depreciation, projection \u2192 Value card; value graph \u00b7 salvage value (the engine's, or the user's own) \u2192 Value card \u00b7 optimal disposal point (never the salvage value) \u2192 Value card; value graph; /calendar \u00b7 recommendation (keep / sell / replace) \u2192 /dashboard Needs Attention; /linked?tab=assets pill; /calendar \u00b7 cost of ownership / repair-vs-replace \u2192 asset Financials tab \u00b7 rollup of nested assets \u2192 asset Contained tab",
-    "must_stay_true": "a nested asset's value is NOT added into its parent (LC3) \u00b7 an expense naming parent and child belongs to the deepest \u00b7 ownership shares must total 100%; a deleted owner's share returns to the others \u00b7 deleting an asset deletes its characteristic values",
+    "feeds": "current value → asset header; Value card; /linked?tab=assets · net worth — asset side, by ownership share, nested items once → /dashboard; /finance; chat home tile · accumulated & next-12-month depreciation, projection → Value card; value graph · salvage value (the engine's, or the user's own) → Value card · optimal disposal point (never the salvage value) → Value card; value graph; /calendar · recommendation (keep / sell / replace) → /dashboard Needs Attention; /linked?tab=assets pill; /calendar · cost of ownership / repair-vs-replace → asset Financials tab · rollup of nested assets → asset Contained tab",
+    "must_stay_true": "a nested asset's value is NOT added into its parent (LC3) · an expense naming parent and child belongs to the deepest · ownership shares must total 100%; a deleted owner's share returns to the others · deleting an asset deletes its characteristic values",
     "shown_on": "/linked?tab=assets /profiles/:id/:tab /dashboard /finance /calendar"
    },
    {
@@ -2592,7 +2654,7 @@
     "stored_in": "profiles (type account), financial_accounts, net_worth_snapshots",
     "operations": "create, edit, delete",
     "feeds_count": 3,
-    "feeds": "balance is the value (never estimated, Rule 10) \u2192 account page \u00b7 asset or debt by account kind \u2192 net worth; /finance \u00b7 net worth history \u2192 /finance; /dashboard",
+    "feeds": "balance is the value (never estimated, Rule 10) → account page · asset or debt by account kind → net worth; /finance · net worth history → /finance; /dashboard",
     "must_stay_true": "a balance change moves net worth by the same amount",
     "shown_on": "/linked?tab=assets /finance /profiles/:id/:tab /dashboard"
    },
@@ -2602,8 +2664,8 @@
     "stored_in": "financial_connections, financial_transactions, financial_transfer_links, finance_imports, financial_transaction_overrides",
     "operations": "create, edit, archive, transfer, cancel, complete",
     "feeds_count": 2,
-    "feeds": "a bank transaction confirms an assumed payment, never a second expense (A5) \u2192 /finance \u00b7 cash flow, income and spending from the ledger \u2192 /finance",
-    "must_stay_true": "an import can be undone as one batch \u00b7 a transfer between own accounts is neither income nor spending",
+    "feeds": "a bank transaction confirms an assumed payment, never a second expense (A5) → /finance · cash flow, income and spending from the ledger → /finance",
+    "must_stay_true": "an import can be undone as one batch · a transfer between own accounts is neither income nor spending",
     "shown_on": "/finance"
    },
    {
@@ -2612,8 +2674,8 @@
     "stored_in": "expenses",
     "operations": "create, edit, delete, restore, transfer, cancel",
     "feeds_count": 5,
-    "feeds": "this month's spending (dated on or before today) \u2192 /finance; /dashboard Money card; chat home tile \u00b7 spending by category (budget keys) \u2192 /finance; budgets \u00b7 budget remaining \u2192 /finance; /dashboard \u00b7 an asset's cost of ownership \u2192 asset Financials tab \u00b7 a profile's related spending \u2192 profile Financials tab",
-    "must_stay_true": "a payment's expense is deleted with the payment \u00b7 deleting an expense of an Auto Pay payment marks it missed (A3) \u00b7 restore brings the same row back",
+    "feeds": "this month's spending (dated on or before today) → /finance; /dashboard Money card; chat home tile · spending by category (budget keys) → /finance; budgets · budget remaining → /finance; /dashboard · an asset's cost of ownership → asset Financials tab · a profile's related spending → profile Financials tab",
+    "must_stay_true": "a payment's expense is deleted with the payment · deleting an expense of an Auto Pay payment marks it missed (A3) · restore brings the same row back",
     "shown_on": "/finance /dashboard /profiles/:id/:tab /chat"
    },
    {
@@ -2622,7 +2684,7 @@
     "stored_in": "incomes, preferences:paychecks / cashflow",
     "operations": "create, edit, delete, complete",
     "feeds_count": 1,
-    "feeds": "monthly / recurring income \u2192 /finance; /dashboard",
+    "feeds": "monthly / recurring income → /finance; /dashboard",
     "must_stay_true": "a possible duplicate is a question (409), not a second row",
     "shown_on": "/finance"
    },
@@ -2632,7 +2694,7 @@
     "stored_in": "preferences:budget:<month>",
     "operations": "create, edit, delete, duplicate",
     "feeds_count": 1,
-    "feeds": "budget total, spent, remaining \u2192 /finance; /dashboard",
+    "feeds": "budget total, spent, remaining → /finance; /dashboard",
     "must_stay_true": "a deleted person's per-person budgets are removed from every month",
     "shown_on": "/finance"
    },
@@ -2642,8 +2704,8 @@
     "stored_in": "tasks, entity_links",
     "operations": "create, edit, delete, restore, reschedule, transfer, cancel, complete",
     "feeds_count": 4,
-    "feeds": "calendar item (only when it has a due date) \u2192 /calendar; Executive Timeline \u00b7 counts by day (due, late, done) \u2192 /dashboard; chat home; AI summary \u00b7 occurrence done / skipped / moved \u2192 /tasks; /calendar \u00b7 next occurrence of a repeating task \u2192 /tasks",
-    "must_stay_true": "completing a repeating task makes exactly one next occurrence \u00b7 a skip marks one date; later dates stay (O1) \u00b7 a deleted owner is removed from linkedProfiles",
+    "feeds": "calendar item (only when it has a due date) → /calendar; Executive Timeline · counts by day (due, late, done) → /dashboard; chat home; AI summary · occurrence done / skipped / moved → /tasks; /calendar · next occurrence of a repeating task → /tasks",
+    "must_stay_true": "completing a repeating task makes exactly one next occurrence · a skip marks one date; later dates stay (O1) · a deleted owner is removed from linkedProfiles",
     "shown_on": "/tasks /calendar /dashboard /chat /profiles/:id/:tab"
    },
    {
@@ -2652,8 +2714,8 @@
     "stored_in": "events",
     "operations": "create, edit, delete, restore, archive, reschedule, cancel, complete",
     "feeds_count": 4,
-    "feeds": "occurrences of a series \u2192 /calendar; Executive Timeline; /dashboard today's events \u00b7 span carried when the start moves \u2192 /calendar \u00b7 occurrence history \u2192 calendar item detail \u00b7 owner label on a dated item \u2192 /calendar; /dashboard",
-    "must_stay_true": "deleting a series removes every occurrence \u00b7 a profile created later re-owns that person's birthday events",
+    "feeds": "occurrences of a series → /calendar; Executive Timeline; /dashboard today's events · span carried when the start moves → /calendar · occurrence history → calendar item detail · owner label on a dated item → /calendar; /dashboard",
+    "must_stay_true": "deleting a series removes every occurrence · a profile created later re-owns that person's birthday events",
     "shown_on": "/calendar /dashboard /chat"
    },
    {
@@ -2662,8 +2724,8 @@
     "stored_in": "habits, habit_checkins, trackers (linked tracker)",
     "operations": "create, edit, delete, restore, cancel, complete",
     "feeds_count": 2,
-    "feeds": "current / longest streak \u2192 /habits; /dashboard; /wellness \u00b7 completion rate \u2192 /dashboard",
-    "must_stay_true": "one check-in per day \u00b7 deleting a habit deletes its linked tracker (schema: trackers.linked_habit_id) \u00b7 restore keeps the check-ins",
+    "feeds": "current / longest streak → /habits; /dashboard; /wellness · completion rate → /dashboard",
+    "must_stay_true": "one check-in per day · deleting a habit deletes its linked tracker (schema: trackers.linked_habit_id) · restore keeps the check-ins",
     "shown_on": "/habits /dashboard /wellness /calendar"
    },
    {
@@ -2672,7 +2734,7 @@
     "stored_in": "goals, entity_links",
     "operations": "create, edit, delete, restore",
     "feeds_count": 1,
-    "feeds": "progress toward the target \u2192 /goals; /dashboard",
+    "feeds": "progress toward the target → /goals; /dashboard",
     "must_stay_true": "a goal linked to a tracker or habit reads its progress from it",
     "shown_on": "/goals /dashboard"
    },
@@ -2682,7 +2744,7 @@
     "stored_in": "tracker_entries",
     "operations": "create, edit, delete, reschedule, cancel",
     "feeds_count": 3,
-    "feeds": "derived pace / speed / calories, re-derived on edit \u2192 tracker history; tracker card \u00b7 a period's total or last reading \u2192 /wellness; chat home tiles \u00b7 one food = one entry \u2192 Nutrition tracker",
+    "feeds": "derived pace / speed / calories, re-derived on edit → tracker history; tracker card · a period's total or last reading → /wellness; chat home tiles · one food = one entry → Nutrition tracker",
     "must_stay_true": "entries go with their tracker",
     "shown_on": "/trackers /wellness /chat /profiles/:id/:tab"
    },
@@ -2692,8 +2754,8 @@
     "stored_in": "trackers",
     "operations": "create, edit, delete",
     "feeds_count": 2,
-    "feeds": "one tracker per owner + name \u2192 /trackers \u00b7 Wellness tiles, trends, widgets \u2192 /wellness",
-    "must_stay_true": "deleting a tracker deletes its entries \u00b7 a deleted owner's trackers go with them",
+    "feeds": "one tracker per owner + name → /trackers · Wellness tiles, trends, widgets → /wellness",
+    "must_stay_true": "deleting a tracker deletes its entries · a deleted owner's trackers go with them",
     "shown_on": "/trackers /wellness /profiles/:id/:tab"
    },
    {
@@ -2702,8 +2764,8 @@
     "stored_in": "documents, storage bucket",
     "operations": "create, edit, delete, restore, archive, transfer",
     "feeds_count": 2,
-    "feeds": "expiration alert (from the dated fields, superseded by a newer document) \u2192 /dashboard Needs Attention; bell; /calendar \u00b7 alert id shared by the row and its alert \u2192 bell; dismissed list",
-    "must_stay_true": "delete \u2192 Trash \u2192 restore or purge \u00b7 a deleted document raises no alert",
+    "feeds": "expiration alert (from the dated fields, superseded by a newer document) → /dashboard Needs Attention; bell; /calendar · alert id shared by the row and its alert → bell; dismissed list",
+    "must_stay_true": "delete → Trash → restore or purge · a deleted document raises no alert",
     "shown_on": "/artifacts /documents/:id /dashboard /profiles/:id/:tab"
    },
    {
@@ -2712,8 +2774,8 @@
     "stored_in": "artifacts (type note), preferences:versions:note:<id>",
     "operations": "create, edit, delete, restore",
     "feeds_count": 2,
-    "feeds": "version history (one per sitting) \u2192 Notes workspace \u00b7 category / favourite \u2192 Notes workspace; /artifacts",
-    "must_stay_true": "deleting a note empties its versions \u00b7 the same text saved twice is one note",
+    "feeds": "version history (one per sitting) → Notes workspace · category / favourite → Notes workspace; /artifacts",
+    "must_stay_true": "deleting a note empties its versions · the same text saved twice is one note",
     "shown_on": "/workspace/notes /artifacts /chat"
    },
    {
@@ -2722,7 +2784,7 @@
     "stored_in": "journal_entries, preferences:versions:journal:<id>",
     "operations": "create, edit, delete, cancel",
     "feeds_count": 4,
-    "feeds": "mood (picked or detected) \u2192 /journal; /wellness \u00b7 title \u2192 /journal \u00b7 energy / stress trends \u2192 Journal workspace Trends \u00b7 journal streak \u2192 /dashboard",
+    "feeds": "mood (picked or detected) → /journal; /wellness · title → /journal · energy / stress trends → Journal workspace Trends · journal streak → /dashboard",
     "must_stay_true": "several entries a day; a save never overwrites another entry (J1)",
     "shown_on": "/journal /workspace/journal /wellness /chat"
    },
@@ -2732,8 +2794,8 @@
     "stored_in": "artifacts, chat_artifacts, preferences:versions:document:<id>",
     "operations": "create, edit, delete, restore, duplicate, transfer, cancel, complete",
     "feeds_count": 2,
-    "feeds": "counts by kind (one filter pipeline) \u2192 /artifacts \u00b7 public view-only copy \u2192 /share/:token",
-    "must_stay_true": "a duplicate is independent of its original \u00b7 turning sharing off kills the link",
+    "feeds": "counts by kind (one filter pipeline) → /artifacts · public view-only copy → /share/:token",
+    "must_stay_true": "a duplicate is independent of its original · turning sharing off kills the link",
     "shown_on": "/artifacts /editor/:id /workspace/word /share/:token /chat"
    },
    {
@@ -2742,8 +2804,8 @@
     "stored_in": "preferences:detail_definitions, preferences:details:<type>:<id>",
     "operations": "create, edit, delete",
     "feeds_count": 1,
-    "feeds": "flags and report filters (one comparison) \u2192 /details; record pages",
-    "must_stay_true": "one definition per name across records \u00b7 deleting a record deletes its values \u00b7 deleting a definition deletes every value under it",
+    "feeds": "flags and report filters (one comparison) → /details; record pages",
+    "must_stay_true": "one definition per name across records · deleting a record deletes its values · deleting a definition deletes every value under it",
     "shown_on": "/details /profiles/:id/:tab /documents/:id"
    },
    {
@@ -2752,7 +2814,7 @@
     "stored_in": "preferences (exec_card_prefs, wellness_card_prefs, dismissed_notifications, alert snoozes, workspace_ai_access), user_notifications",
     "operations": "create, edit, restore, cancel, complete",
     "feeds_count": 3,
-    "feeds": "Next Important \u2192 /dashboard \u00b7 briefing facts the AI summary is held to \u2192 /dashboard \u00b7 dismissed alerts (one store, restorable) \u2192 bell; /dashboard",
+    "feeds": "Next Important → /dashboard · briefing facts the AI summary is held to → /dashboard · dismissed alerts (one store, restorable) → bell; /dashboard",
     "must_stay_true": "a layout is one preference row; opening Customize writes nothing",
     "shown_on": "/dashboard /wellness /settings"
    },
@@ -2772,8 +2834,8 @@
     "stored_in": "profiles, entity_links, domains / domain_entries",
     "operations": "create, edit, delete, transfer, cancel",
     "feeds_count": 3,
-    "feeds": "profile scope (who a list is for) \u2192 every list \u00b7 age from the birthday \u2192 profile Info \u00b7 AI summary (stale when its fingerprint changes) \u2192 profile page",
-    "must_stay_true": "deleting a person: sole-owned records go, shared ones drop the owner, ownership shares return, budgets and characteristic values are removed \u00b7 a failed cascade keeps the profile (Rule 9) \u00b7 a name in chat is not permission to create a profile (Rule 13)",
+    "feeds": "profile scope (who a list is for) → every list · age from the birthday → profile Info · AI summary (stale when its fingerprint changes) → profile page",
+    "must_stay_true": "deleting a person: sole-owned records go, shared ones drop the owner, ownership shares return, budgets and characteristic values are removed · a failed cascade keeps the profile (Rule 9) · a name in chat is not permission to create a profile (Rule 13)",
     "shown_on": "/profiles /profiles/:id/info /profiles/:id/:tab"
    },
    {
@@ -2782,8 +2844,8 @@
     "stored_in": "ai_chat_runs, ai_action_log, ai_bulk_plans",
     "operations": "create, edit, cancel, complete",
     "feeds_count": 1,
-    "feeds": "the confirmation line is read back from the saved record \u2192 /chat",
-    "must_stay_true": "a read-only turn writes nothing \u00b7 undo reverses the last recorded action",
+    "feeds": "the confirmation line is read back from the saved record → /chat",
+    "must_stay_true": "a read-only turn writes nothing · undo reverses the last recorded action",
     "shown_on": "/chat"
    },
    {
@@ -2802,8 +2864,8 @@
     "stored_in": "preferences (ai_modes, the mode library, each mode's AI memory row)",
     "operations": "create, edit, delete, duplicate",
     "feeds_count": 1,
-    "feeds": "a mode's cards and charts \u2192 /workspace/modes",
-    "must_stay_true": "a mode's log tab saves an entry to its tracker \u00b7 deleting a mode leaves the person's records alone",
+    "feeds": "a mode's cards and charts → /workspace/modes",
+    "must_stay_true": "a mode's log tab saves an entry to its tracker · deleting a mode leaves the person's records alone",
     "shown_on": "/workspace/modes /workspace/mode"
    }
   ],
