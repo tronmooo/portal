@@ -162,3 +162,48 @@ describe("guard: the chat context has one task line, and it is never a cut list"
     expect(src).not.toMatch(/`Active Tasks:/);
   });
 });
+
+describe("the owner's second message: \"Mark off the task that I petted my dog\"", () => {
+  let storage: MemStorage;
+  let USER: string;
+  let walkId: string;
+  let taskId: string;
+  beforeEach(async () => {
+    storage = new MemStorage();
+    USER = `user-pet-dog-b-${++seq}`;
+    walkId = ((await run(storage, () => executeTool("create_habit", {
+      name: "Walk the Dog", dailyTarget: 2, __userMessage: "create a habit to walk the dog twice a day",
+    }, USER))) as any).id;
+    taskId = (await run(storage, () => storage.createTask({ title: "Pet my dog", status: "todo", priority: "medium" } as any))).id;
+  });
+  const walkCount = async () =>
+    habitDayProgress((await run(storage, () => storage.getHabit(walkId))) as any, getUserToday(DEFAULT_TIMEZONE)).completed;
+
+  it("a past tense names the task (\"petted\" → \"Pet my dog\")", () => {
+    expect(taskNamedOverHabit({
+      habitName: "Walk the Dog", name: "Walk the Dog",
+      message: "Mark off the task that I petted my dog",
+      tasks: [{ id: "t1", title: "Pet my dog", status: "todo" }],
+    })?.id).toBe("t1");
+  });
+
+  for (const name of ["Walk the Dog", "Pet my dog", "dog"]) {
+    it(`completes the task, not the habit (model passed "${name}")`, async () => {
+      const res = await run(storage, () => executeTool("checkin_habit", {
+        name, __userMessage: "Mark off the task that I petted my dog",
+      }, USER)) as any;
+      expect(res.error).toBeUndefined();
+      expect(res.resolvedAs).toBe("task");
+      expect((await run(storage, () => storage.getTask(taskId)))?.status).toBe("done");
+      expect(await walkCount()).toBe(0);
+    });
+  }
+
+  it("\"task\" with no matching task touches no habit", async () => {
+    const res = await run(storage, () => executeTool("checkin_habit", {
+      name: "Walk the Dog", __userMessage: "mark off the task walk the dog",
+    }, USER)) as any;
+    expect(res.code).toBe("WRONG_ENTITY_KIND");
+    expect(await walkCount()).toBe(0);
+  });
+});

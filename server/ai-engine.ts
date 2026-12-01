@@ -12705,14 +12705,30 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // (shared/named-task-over-habit.ts): "Pet my dog" is the open task of
       // that name, never the "Walk the Dog" habit (2026-12-01). An explicit
       // "habit" in the message still keeps this on habits.
-      if (explicitKind(checkinMsg) !== "habit") {
+      // The word "task" is a hard constraint (shared/entity-resolution.ts
+      // explicitKind): "Mark off the task that I petted my dog" checked in
+      // "Walk the Dog" 2 of 2 on production (2026-12-01). With it, no habit is
+      // touched here — the task is completed, or the reply says none matched.
+      const saidKind = explicitKind(checkinMsg);
+      if (saidKind !== "habit") {
         const openTasks = (await storage.getTasks()).filter((t: any) => t.status !== "done");
         const named = taskNamedOverHabit({
-          habitName: habit?.name ?? "",
+          habitName: saidKind === "task" ? "" : (habit?.name ?? ""),
           name: String(input.name || ""),
           message: checkinMsg,
           tasks: openTasks as any[],
-        });
+        }) ?? (saidKind === "task"
+          ? (() => {
+              const ranked = rankByName(openTasks as any[], String(input.name || ""), (t: any) => t.title || "");
+              return ranked.length === 1 ? ranked[0] : null;
+            })()
+          : null);
+        if (!named && saidKind === "task") {
+          return {
+            error: `The user said "task", so no habit was checked in. No single open task matched "${input.name || ""}" — call complete_task with the task's title (query_tasks lists them). Do NOT check in a habit and do NOT create anything.`,
+            code: "WRONG_ENTITY_KIND",
+          };
+        }
         if (named) {
           const done = await executeTool("complete_task", {
             title: named.title,

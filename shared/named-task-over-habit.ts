@@ -45,15 +45,21 @@ export function taskNamedOverHabit<T extends TaskLike>(args: {
     if (habitWords.every((w) => said.has(w))) return null;
   }
 
+  // A title is named when every one of its words is in what was said, in any
+  // tense: "I petted my dog" names "Pet my dog" (2026-12-01, the owner's
+  // second message — a literal phrase match missed it).
+  const saidMsg = new Set(habitTokens(msg));
+  const saidName = new Set(habitTokens(name));
   const byTitle = new Map<string, T>();
   for (const t of args.tasks) {
     if (String(t?.status || "").trim().toLowerCase() === "done") continue;
     const title = normalizeHabitText(t?.title);
-    // A one-short-word title ("Eat") is too easily part of any sentence.
-    if (!title || (title.split(" ").length < 2 && title.length < 5)) continue;
-    if (title === name || containsPhrase(name, title) || containsPhrase(msg, title)) {
-      if (!byTitle.has(title)) byTitle.set(title, t);
-    }
+    const words = habitTokens(title);
+    // A title of one short word ("Eat") is too easily part of any sentence.
+    if (!title || words.length === 0 || (words.length < 2 && words[0].length < 4)) continue;
+    const named = title === name || containsPhrase(name, title) || containsPhrase(msg, title)
+      || words.every((w) => saidMsg.has(w)) || (!msg && words.every((w) => saidName.has(w)));
+    if (named && !byTitle.has(title)) byTitle.set(title, t);
   }
   // Two different titles both named in full: not this rule's to choose.
   return byTitle.size === 1 ? [...byTitle.values()][0] : null;
