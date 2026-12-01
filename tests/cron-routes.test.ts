@@ -69,9 +69,14 @@ function billStorage(profiles: any[], extra: Record<string, any> = {}) {
 
 const TODAY = getUserToday("America/Los_Angeles");
 /** A monthly bill on Auto Pay whose occurrence falls due today. */
+// The series STARTS today. Without a start, "Auto Pay on since 2020" and no
+// stamp for last month read as a cycle that was never settled, and the engine
+// catches it up when it is inside the 30-day grace — which is every day of a
+// month that follows a 30-day month (this test went red on 2026-12-01: the
+// payment was dated 2026-11-01).
 const billDueToday = (id: string, name: string, amount: number) => ({
   id, name, type: "liability", type_key: "phone_plan", parentProfileId: "me",
-  fields: { amount, frequency: "monthly", dueDate: TODAY, autopay: true, autoPay: true, autoRecordSince: "2020-01-01" },
+  fields: { amount, frequency: "monthly", dueDate: TODAY, startDate: TODAY, autopay: true, autoPay: true, autoRecordSince: "2020-01-01" },
 });
 
 // ── The gate, for every cron route ──────────────────────────────────────────
