@@ -65,6 +65,12 @@ export function sanitizeTrackerEntryValues(
   fields: ReadonlyArray<TrackerFieldish> | null | undefined,
   rawValues: Record<string, any> | null | undefined,
   tracker?: TrackerContext | null,
+  /** An EDIT may take every value off an entry: the entry itself (it
+   *  happened, at that time) is the record, like a field-less occurrence
+   *  tracker's tap. Owner, 2026-12-01: removing the values of "Walk the Dog"
+   *  and saving answered "400: At least one value is required" — "no red
+   *  message needed". A new entry with no value is still refused. */
+  opts?: { allowEmpty?: boolean },
 ): GuardResult {
   const values: Record<string, any> = { ...(rawValues || {}) };
 
@@ -100,14 +106,14 @@ export function sanitizeTrackerEntryValues(
     const v = values[k];
     return v !== null && v !== undefined && v !== "" && !(typeof v === "number" && isNaN(v));
   });
-  if (meaningful.length > 0 && !hasValue) {
+  if (meaningful.length > 0 && !hasValue && !opts?.allowEmpty) {
     return { values, error: "At least one value is required. Cannot log an empty entry." };
   }
   // No keys at all on a tracker that HAS fields is the same empty entry: the
   // POST route accepted `{ values: {} }` and stored a row with nothing in it.
   // (A field-less occurrence tracker — "Meditation", logged by the tap — keeps
   // logging `{}`; the row itself is the record there.)
-  if (meaningful.length === 0 && Array.isArray(fields) && fields.length > 0) {
+  if (meaningful.length === 0 && Array.isArray(fields) && fields.length > 0 && !opts?.allowEmpty) {
     return { values, error: "At least one value is required. Cannot log an empty entry." };
   }
 

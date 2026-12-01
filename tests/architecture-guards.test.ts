@@ -125,6 +125,52 @@ describe("AG2 — one net worth (Rule 1)", () => {
   });
 });
 
+describe("AG4 — one profile scope (Rule 9, R6)", () => {
+  it("chat's per-person summaries, tables, charts and reports scope through passesProfileFilter", () => {
+    // 2026-12-01: these filtered `linkedProfiles.includes(id)`, so "my tasks"
+    // in chat left out the unassigned tasks the Tasks screen shows, and a
+    // bill on Sam's car was not Sam's. They now share the screens' rule.
+    const src = code("server/ai-engine.ts");
+    const body = (start: string) => {
+      const a = src.indexOf(start);
+      expect(a, start).toBeGreaterThan(-1);
+      const b = src.indexOf("\nasync function ", a + start.length);
+      return src.slice(a, b === -1 ? undefined : b);
+    };
+    const bodies = [
+      body("async function buildChartSpec("),
+      body("async function buildTableSpec("),
+      body("async function buildReportSpec("),
+    ];
+    for (const b of bodies) {
+      expect(b).toMatch(/chatScopeFor\(/);
+      expect(b).not.toMatch(/linkedProfiles[^;\n]*\.includes\(/);
+    }
+    expect(src).not.toMatch(/includes\(filterProfileId/);
+    expect(src).toMatch(/async function chatScopeFor[\s\S]{0,400}passesProfileFilter\(/);
+  });
+});
+
+describe("AG5 — one monthly cost of a bill", () => {
+  it("the cadence table (weekly 52/12, biweekly 26/12 …) is written once, in shared/obligation-windows.ts", () => {
+    // 2026-12-01: profile-detail had weekly × 4.345 and daily × 30.44 and two
+    // more local tables; trackers.tsx one inline; chat summed bills with no
+    // cadence at all. Now: toMonthlyAmount / monthlyEquivalent.
+    const re = /\b52\s*\/\s*12\b|\b26\s*\/\s*12\b|\b4\.3(?:3|45)\b|\b2\.17\b/;
+    const owners = new Set(["shared/obligation-windows.ts"]);
+    const hits = APP_FILES.filter((f) => !owners.has(f) && re.test(code(f)));
+    expect(hits).toEqual([]);
+  });
+
+  it("every monthly-bills total is monthlyObligationsTotal (active bills, monthly equivalent)", () => {
+    for (const f of ["server/supabase-storage.ts", "server/storage.ts", "server/ai-engine.ts", "client/src/pages/profile-detail.tsx"]) {
+      expect(code(f), f).toMatch(/monthlyObligationsTotal\(/);
+      // An obligations total is never a bare sum of amounts.
+      expect(code(f), f).not.toMatch(/obligations\.(?:filter\([^;]*\)\s*\.)?reduce\(\s*\(\s*\w+\s*,\s*\w+\s*\)\s*=>\s*\w+\s*\+\s*(?:toMonthly\w*\(|\w+\.amount\b)/);
+    }
+  });
+});
+
 describe("AG3 — the integrity register is current", () => {
   const register = read("docs/INTEGRITY_REGISTER.md");
   const vitestConfig = read("vitest.config.ts");
