@@ -133,8 +133,9 @@ async function run(browser: any, surface: Surface, undo: Array<() => Promise<unk
     await page.evaluate(() => { window.location.hash = "#/tasks"; });
     await page.waitForSelector(t("page-tasks"), { timeout: 30000 });
     if (made[0]) {
-      await page.locator(`[data-testid^="tasks-group-rows-"] ${t(`card-task-${made[0].id}`)}`).first().waitFor({ state: "detached", timeout: 15000 });
-      check(true, L("Tasks no longer lists it among the open tasks, without a reload"));
+      // The board keeps today's completions on Today, struck through.
+      await page.locator(`${t(`card-task-${made[0].id}`)}[data-done="true"]`).first().waitFor({ timeout: 15000 });
+      check(true, L("Tasks shows it Completed, without a reload"));
     }
     const p = s.problems();
     check(p.length === 0, L(`Chat: no script or server error${p.length ? ` — ${p.join("; ")}` : ""}`));

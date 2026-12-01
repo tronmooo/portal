@@ -67,9 +67,11 @@ function renderTasks() {
 
 /** Completed tasks are folded per section; the toggle names how many it holds. */
 function showCompleted() {
-  const toggle = screen.getByTestId("tasks-group-done-toggle-mine");
-  expect(toggle.textContent).toContain("Show 1 completed");
+  // Completed tasks are on the All tab once asked for (the Tasks board, 2026-12-01).
   expect(screen.queryByText("Buy milk")).toBeNull();
+  fireEvent.click(screen.getByTestId("tasks-tab-all"));
+  const toggle = screen.getByTestId("tasks-show-done");
+  expect(toggle.textContent).toContain("Show 1 completed");
   fireEvent.click(toggle);
 }
 

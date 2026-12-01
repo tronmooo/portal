@@ -72,8 +72,11 @@ describe("Rule 4 guard: every scoped EmptyState declares its scope", () => {
 
   it("the Tasks page's own list empty states disclose the scope", () => {
     const src = fs.readFileSync(path.join(ROOT, "pages/tasks.tsx"), "utf8");
-    // The per-tab empty state (Mine / Assets / Liabilities with nothing in it).
-    expect(src).toMatch(/<EmptyState key=\{def\.kind\} scope="global"[\s\S]*?"No personal tasks"/);
+    // A board tab with nothing in it names the scope that hides tasks
+    // (TaskBoard's empty state, fed `scopeHidden`).
+    expect(src).toMatch(/scopeHidden=\{hiddenByScope > 0 \? \{ count: hiddenByScope/);
+    const board = fs.readFileSync(path.join(ROOT, "components/tasks/TaskBoard.tsx"), "utf8");
+    expect(board).toMatch(/hidden by the \{scopeHidden\.label\} filter, not deleted/);
     // "Nothing on your list" is reached only when the scope hides nothing.
     expect(src).toMatch(/visibleTasks\.length === 0 && hiddenByScope > 0 \?[\s\S]*?<FilteredEmptyState/);
   });

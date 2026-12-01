@@ -88,12 +88,15 @@ describe("F-25: summary tiles come from the loaded list", () => {
     expect(taskSummaryTiles([], today, "UTC")).toEqual({ overdue: 0, dueToday: 0, upcoming: 0, doneToday: 0 });
   });
 
-  it("the page renders the tiles as plain values, not a count-up from 0", () => {
-    const src = require("fs").readFileSync(require("path").resolve(__dirname, "../client/src/pages/tasks.tsx"), "utf8");
-    const band = src.slice(src.indexOf('data-testid="tasks-summary"'), src.indexOf("Tab filters"));
-    expect(band).not.toContain("countTo=");
-    expect(band).toContain("taskSummary.doneToday");
-    expect(src).toContain("taskSummaryTiles(profileFilteredTasks");
+  it("the board's numbers are plain values from the loaded list, not a count-up from 0", () => {
+    // The summary tiles became the board's tab counts and Today ring
+    // (owner's design, 2026-12-01): ONE calculation, shared/task-board's
+    // buildBoard over the same list the rows are cut from.
+    const src = require("fs").readFileSync(require("path").resolve(__dirname, "../client/src/components/tasks/TaskBoard.tsx"), "utf8");
+    expect(src).not.toContain("countTo=");
+    expect(src).toContain("buildBoard({ tasks");
+    expect(src).toContain("board.counts[key]");
+    expect(src).toContain("board.ring.done");
   });
 });
 
@@ -181,7 +184,10 @@ describe("F-29: retired migrated reminders fold away", () => {
   it("the Tasks page applies both", () => {
     const src = require("fs").readFileSync(require("path").resolve(__dirname, "../client/src/pages/tasks.tsx"), "utf8");
     expect(src).toContain("isRetiredMigratedReminderTask(t, todayStr)");
-    expect(src).toContain("userTags(task.tags).filter(tag => !isMigrationTag(tag))");
+    // The board's rows carry no tag chips (owner's design, 2026-12-01); the
+    // editor's tag box lists only the person's labels (userTags), never the
+    // migration's or the repeat rule's bookkeeping.
+    expect(src).toContain("userTags(task.tags ?? []).join");
   });
 });
 
@@ -193,13 +199,14 @@ describe("F-30: inline row edits", () => {
     expect(nextPriority("high")).toBe("low");
     expect(nextPriority(undefined)).toBe("high");
   });
-  it("the row carries a due-date picker and a priority control", () => {
+  it("the date and the priority are changed in the task's editor", () => {
+    // The board's row is the owner's design (2026-12-01): check, title, kind,
+    // badge, chevron — the chevron opens the editor, where the due date and
+    // the priority are edited and a half-typed date is refused, never sent.
     const src = require("fs").readFileSync(require("path").resolve(__dirname, "../client/src/pages/tasks.tsx"), "utf8");
-    expect(src).toContain("input-task-due-inline-${task.id}");
-    expect(src).toContain("btn-task-priority-${task.id}");
-    // A whole day only, through CommitDateInput; "" clears (2026-11-24: the
-    // plain onChange sent the first typed year digit, and null failed the schema).
-    expect(src).toContain("patchMutation.mutate({ dueDate: day })");
+    expect(src).toContain('data-testid="input-task-due-date"');
+    expect(src).toContain('data-testid="select-task-priority"');
+    expect(src).toContain('dateInputState(dueInputRef.current) === "partial"');
   });
 });
 

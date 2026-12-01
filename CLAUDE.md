@@ -1619,31 +1619,43 @@ and links back to the one date (`onEditOnly`). (QA, 2026-11-24: December 8
 was tapped and Edit opened a form dated December 1, with nothing for the 8th.)
 **O5. History is derived** (`shared/occurrence-history.ts`) from the marks
 and rows the series already has (Rule 5). No stored outcome table.
-**O7. A repeating task is a routine; one Done is one date** (owner,
-2026-12-01: "I literally pressed it and it's still there" — one tap completed
-Dec 1, next week's row took its place unticked, and two more taps completed
-Dec 8 and Dec 15). The Tasks page lists repeating tasks in their own Routines
-section (`RoutinesSection`, `client/src/components/tasks/RoutinesSection.tsx`),
-never among one-time tasks: the rule, the date "Done" counts for (the open
-row's scheduled date — the nearest one), when it was last done, and Done /
-Skip. A Done names the date and the next one (`routineCompletionMessage`,
-`shared/routine-completion.ts`) and the card has no button until the next
-date has loaded. The storage layer refuses to complete an occurrence a
-completion created moments ago before its date has come
+**O7. The Tasks page is the owner's board; a repeating task's tick is one
+date** (owner, 2026-12-01, a picture: "This is what I want the tasks module to
+look like … everything is connected"; earlier the same day: "I literally
+pressed it and it's still there" — one tap completed Dec 1, next week's row
+took its place unticked, and two more taps completed Dec 8 and Dec 15). The
+page is ONE board (`TaskBoard`, `client/src/components/tasks/TaskBoard.tsx`):
+tabs Today / Due Soon / Recurring / Assets / Liabilities / All with their open
+counts, the "done / total Today" ring, the side list All Tasks / One-Time /
+Recurring / Asset Tasks / Liability Tasks, and one row per item — check, icon,
+title, "Kind • detail", status badge, repeat mark, chevron. What each row says
+and where it belongs is `shared/task-board.ts` (`buildBoard`, `filterByKind`):
+Today is the agenda (late, today, the next `DUE_SOON_DAYS`, undated, done
+today, today's habits); the ring is only what is due today. Today's habits are
+rows too, ticked through the habit check-in queue (`lib/habit-checkin-queue`).
+A ticked row STAYS, struck through and "Completed", for the visit (`keep`): a
+tick never makes a row vanish under the finger. A repeating task's tick counts
+for its scheduled date and says the next (`routineCompletionMessage`,
+`shared/routine-completion.ts`); the storage layer refuses to complete an
+occurrence a completion created moments ago before its date has come
 (`checkRoutineCompletion`, 409 `ROUTINE_JUST_COMPLETED`, both storages), so
-the page, a swipe, chat and MCP all hold it. Chat's `complete_task` answers a
-routine with `routine` (completedFor, nextDate, message) and the model
-confirms with that message, never its own date math.
+the board, chat and MCP all hold it. Ticking a bill's reminder offers the bill
+and records no payment (A1). The chevron opens the editor: Repeats (a new
+task's `recur:` tag; an existing one's rule through `/schedule`, O3), Skip one
+date (O1), Open what it is tied to, Delete (asks first, Undo). Chat's
+`complete_task` answers a routine with `routine` (completedFor, nextDate,
+message) and the model confirms with that message.
 **There is ONE Tasks screen** (owner, 2026-12-01: "Why is there two different
 versions here? There should only be one version"): the Tasks page
-(`pages/tasks.tsx`). The dashboard's Tasks popup (a second task manager with its
-own tabs and completion) is gone; every Tasks tile, card row, "View all tasks"
-and the calendar's task link open the page through `openTasksPage`
-(`client/src/lib/open-tasks.ts`), landing on one task with
-`?highlight=task:<id>`. The page carries the popup's "I want to…" quick add
-(`QuickAddTask`). Never add a second task list or editor beside it.
-*Guards:* `tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
-`tests/tasks-routines.dom.test.tsx`, `tests/one-tasks-screen.test.ts`.
+(`pages/tasks.tsx`). The dashboard's Tasks popup is gone; every Tasks tile,
+card row, "View all tasks" and the calendar's task link open the page through
+`openTasksPage` (`client/src/lib/open-tasks.ts`), landing on one task with
+`?highlight=task:<id>` (the board opens on All for it). The page carries the
+"I want to…" quick add (`QuickAddTask`). Never add a second task list or
+editor beside it.
+*Guards:* `tests/task-board.test.ts`, `tests/tasks-board.dom.test.tsx`,
+`tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
+`tests/one-tasks-screen.test.ts`.
 **O6. Edit happens where the schedule lives** (`editsInPlace`): an event and
 a task are edited in the sheet; a bill, a profile's birthday and a document
 date open their source. The edit form has a Save button (owner's design); it

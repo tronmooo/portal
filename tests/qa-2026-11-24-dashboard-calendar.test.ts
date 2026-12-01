@@ -143,7 +143,9 @@ describe("1 · a date that is still being typed", () => {
     // The dashboard's Tasks popup (a second task editor) is gone — one Tasks
     // screen, 2026-12-01; the page below is the task editor.
     const page = read("client/src/pages/tasks.tsx");
-    expect(page).toContain("<CommitDateInput");
+    // The row's inline date (a CommitDateInput) went with the owner's board
+    // design (2026-12-01); the editor's date saves on submit and refuses a
+    // half-typed one.
     expect(page).toContain('dateInputState(dueInputRef.current) === "partial"');
     expect(read("client/src/components/QuickCreateFab.tsx")).toContain('dateInputState(dueRef.current) === "partial"');
   });
