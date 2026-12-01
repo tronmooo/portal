@@ -26,6 +26,21 @@ afterEach(cleanup);
 const noop = () => {};
 
 describe("MoneyPopups", () => {
+  it("CashFlowWaterfallPopup counts the month's expected income against the bills still due (owner, 2026-12-01)", () => {
+    // Dec 1: $9,750/mo of income set up, nothing received yet, $50 spent,
+    // $1,296 of bills still due. It read "−$1,346" and "Money in $0".
+    render(<CashFlowWaterfallPopup open onOpenChange={noop} monthLabel="DEC"
+      cashIn={0} expectedIn={9750} spendMtd={50} recurringOut={1296}
+      incomes={[{ id: "i1", name: "Northwind Logistics", amount: 105000, frequency: "yearly" }]}
+      spendByCategory={{ shopping: 50 }} />);
+    const el = screen.getByTestId("popup-cashflow-waterfall");
+    expect(el.textContent).toContain("+$8,404");
+    expect(el.textContent).not.toContain("−$1,346");
+    expect(el.textContent).toContain("$0 received · $9,750 still expected");
+    expect(el.textContent).toContain("$50 spent · $1,296 bills still due");
+    expect(screen.getByTestId("cashflow-so-far").textContent).toContain("+$0 in · −$50 out");
+  });
+
   it("CashFlowWaterfallPopup renders the waterfall with in/recurring/one-time/net", () => {
     render(<CashFlowWaterfallPopup open onOpenChange={noop} monthLabel="JUL"
       cashIn={35500} spendMtd={789} recurringOut={6822}
