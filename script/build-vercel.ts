@@ -1,7 +1,7 @@
 import { build as esbuild } from "esbuild";
 import { CONTENT_SECURITY_POLICY } from "../server/security-headers";
 import { build as viteBuild } from "vite";
-import { rm, mkdir, cp, readFile, writeFile } from "fs/promises";
+import { rm, mkdir, cp, readFile, writeFile, readdir } from "fs/promises";
 import { existsSync } from "fs";
 
 async function buildForVercel() {
@@ -150,6 +150,25 @@ export async function __traceSharp() { return import("sharp"); }
   // beside the chunks they ship through the functions' includeFiles glob.
   await cp("node_modules/pdfjs-dist/standard_fonts", "api/chunks/pdf-fonts", { recursive: true });
   await cp("node_modules/pdfjs-dist/cmaps", "api/chunks/pdf-cmaps", { recursive: true });
+
+  // The PDF drawing process's own runtime, as a folder it can run from
+  // (server/document-image.ts pdfEnvironment). The trace hints in api/ai.js
+  // were not enough: on the first deploy the function had no pdfjs-dist beside
+  // it ("PDF previews unavailable", production, 2026-12-01). These files are
+  // few and known, so they are placed, not traced: pdf.js and its worker, the
+  // canvas package, and the canvas binary for this machine (the build machine
+  // and the function are the same platform).
+  const rt = "api/chunks/pdf-runtime/node_modules";
+  await mkdir(`${rt}/pdfjs-dist/legacy/build`, { recursive: true });
+  await cp("node_modules/pdfjs-dist/package.json", `${rt}/pdfjs-dist/package.json`);
+  for (const f of ["pdf.mjs", "pdf.worker.mjs"]) await cp(`node_modules/pdfjs-dist/legacy/build/${f}`, `${rt}/pdfjs-dist/legacy/build/${f}`);
+  await mkdir(`${rt}/@napi-rs`, { recursive: true });
+  // Only the binary for this machine's C library (the other is ~30 MB of dead weight in both functions).
+  const glibc = !!(process.report?.getReport() as any)?.header?.glibcVersionRuntime;
+  for (const name of await readdir("node_modules/@napi-rs")) {
+    if (name.startsWith("canvas-") && name.endsWith(glibc ? "-musl" : "-gnu")) continue;
+    if (name === "canvas" || name.startsWith("canvas-")) await cp(`node_modules/@napi-rs/${name}`, `${rt}/@napi-rs/${name}`, { recursive: true, dereference: true });
+  }
 
   // 3. Copy static files to public/ for Vercel
   console.log("Preparing deployment directory...");
