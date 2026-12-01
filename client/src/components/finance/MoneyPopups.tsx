@@ -60,15 +60,31 @@ const ROSE = "350 80% 58%", VIOLET = "262 80% 66%", INDIGO = "234 85% 68%";
 // ═════════════════════════════════════════════════════════════════════════════
 
 export function CashFlowWaterfallPopup({
-  open, onOpenChange, monthLabel, cashIn, spendMtd, recurringOut, incomes, spendByCategory, debtPrincipalPaid = 0,
+  open, onOpenChange, monthLabel, cashIn: receivedIn, spendMtd, recurringOut, incomes, spendByCategory, debtPrincipalPaid = 0,
+  expectedIn = null,
 }: {
   open: boolean; onOpenChange: (o: boolean) => void; monthLabel: string;
-  cashIn: number; spendMtd: number; recurringOut: number;
+  /** Income RECEIVED this month to date. */
+  cashIn: number; spendMtd: number;
+  /** Bills still due through the END of the month — a projection. */
+  recurringOut: number;
+  /**
+   * The month's EXPECTED income (`financeSnapshot.projectedIncome`). OUT
+   * counts every bill still due this month, so IN must count the income
+   * still expected this month too, or a month read "−$1,346" on the 1st with
+   * $9,750 of income set up (owner, 2026-12-01). Received and spent so far
+   * are still shown, labelled as such.
+   */
+  expectedIn?: number | null;
   /** Loan / card principal paid this month: cash that left, but not spending. */
   debtPrincipalPaid?: number;
   incomes: any[]; spendByCategory: Record<string, number>;
 }) {
   const cashOut = spendMtd + recurringOut;
+  // Like with like: the month's income (received + still expected) against
+  // the month's outflow (spent + still due).
+  const cashIn = expectedIn != null && Number.isFinite(expectedIn) ? Math.max(receivedIn, expectedIn) : receivedIn;
+  const stillExpected = Math.max(0, cashIn - receivedIn);
   const net = cashIn - cashOut;
   const sky = "hsl(203 92% 60%)";
 
@@ -105,7 +121,9 @@ export function CashFlowWaterfallPopup({
       title={`Cash Flow · ${monthLabel}`} icon={Waves} accent={SKY}>
       <PopupHero accent={SKY} value={signed(net)}
         valueTone={net >= 0 ? sky : "hsl(38 96% 54%)"}
-        caption={<>how money moved<br />through this month</>} />
+        caption={stillExpected > 0 || recurringOut > 0
+          ? <span data-testid="cashflow-so-far">expected for {monthLabel}<br />so far: +{formatMoneyRound(receivedIn)} in · −{formatMoneyRound(spendMtd)} out</span>
+          : <>how money moved<br />through this month</>} />
 
       <div className="space-y-3">
         {/* Waterfall */}
@@ -152,7 +170,9 @@ export function CashFlowWaterfallPopup({
         {/* Money in / money out side-by-side */}
         <div className="grid grid-cols-2 gap-3">
           <div className="min-w-0 space-y-2">
-            <StatTile label="Money in" value={formatMoneyRound(cashIn)} basis={`received · ${monthLabel} to date`}
+            <StatTile label="Money in" value={formatMoneyRound(cashIn)} basis={stillExpected > 0
+                ? `${formatMoneyRound(receivedIn)} received · ${formatMoneyRound(stillExpected)} still expected`
+                : `received · ${monthLabel} to date`}
               icon={ArrowDownToLine} hs="155 65%" i={0} />
             <div className="px-1">
               <p className="micro-label text-muted-foreground mb-1.5">Sources · per month</p>
@@ -169,7 +189,9 @@ export function CashFlowWaterfallPopup({
             </div>
           </div>
           <div className="min-w-0 space-y-2">
-            <StatTile label="Money out" value={formatMoneyRound(cashOut)} basis={`recurring + one-time · ${monthLabel}`}
+            <StatTile label="Money out" value={formatMoneyRound(cashOut)} basis={recurringOut > 0
+                ? `${formatMoneyRound(spendMtd)} spent · ${formatMoneyRound(recurringOut)} bills still due`
+                : `spent · ${monthLabel} to date`}
               icon={ArrowUpFromLine} hs="0 72%" i={1} />
             <div className="px-1">
               <p className="micro-label text-muted-foreground mb-1.5">Where it went · {monthLabel}</p>

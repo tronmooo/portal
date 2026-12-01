@@ -40,6 +40,7 @@ export default defineConfig({
       'tests/edit-profile-dialog-save.dom.test.tsx',
       'tests/bills-all-tab.dom.test.tsx',
       'tests/chat-tool-sweep-2026-11-24.test.ts',
+      'tests/chat-log-not-replayed.test.ts',
       'tests/scope-ready.dom.test.ts',
       'tests/warm-profile-detail.test.ts',
       'tests/schema-expectations.test.ts',
