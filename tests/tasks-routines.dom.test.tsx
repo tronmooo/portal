@@ -128,3 +128,43 @@ describe("Tasks page: routines are their own section", () => {
     await waitFor(() => expect(screen.getByTestId("routine-when-mow-1").textContent).toBe("Due today"));
   });
 });
+
+describe("Tasks page: the quick add (I want to…)", () => {
+  it("Enter files a one-time task, reading a date out of the words", async () => {
+    const posts: any[] = [];
+    const realFetch = (globalThis.fetch as any);
+    vi.stubGlobal("fetch", vi.fn(async (input: any, init?: any) => {
+      const p = String(input).replace(/^https?:\/\/[^/]+/, "").split("?")[0];
+      if (String(init?.method || "").toUpperCase() === "POST" && p === "/api/tasks") {
+        const body = JSON.parse(init.body);
+        posts.push(body);
+        return json({ id: "new-1", ...body });
+      }
+      return realFetch(input, init);
+    }));
+    renderTasks();
+    const box = await screen.findByTestId("input-quick-task") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "Call the plumber tomorrow" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(posts.length).toBe(1));
+    expect(posts[0].title).toBe("Call the plumber");
+    expect(posts[0].dueDate).toBe("2026-12-02");
+    expect(posts[0].tags).toBeUndefined();
+    await waitFor(() => expect(toasts.map(t => t.title)).toContain('"Call the plumber" added'));
+    expect(box.value).toBe("");
+  });
+
+  it("a failed save puts what was typed back in the box", async () => {
+    const realFetch = (globalThis.fetch as any);
+    vi.stubGlobal("fetch", vi.fn(async (input: any, init?: any) => {
+      if (String(init?.method || "").toUpperCase() === "POST") return json({ error: "Server busy" }, 500);
+      return realFetch(input, init);
+    }));
+    renderTasks();
+    const box = await screen.findByTestId("input-quick-task") as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "Buy stamps" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(box.value).toBe("Buy stamps"));
+    expect(toasts.map(t => t.title)).toContain("Couldn't add the task");
+  });
+});

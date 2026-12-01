@@ -24,6 +24,7 @@ import {
 import { isRecurring, humanSummary, parseRecurrence, scheduledDateOf, userTags } from "@shared/recurrence";
 import { splitRoutines, isRoutine } from "@shared/routine-completion";
 import { RoutinesSection } from "@/components/tasks/RoutinesSection";
+import { QuickAddTask } from "@/components/tasks/QuickAddTask";
 import { isMigrationTag, isRetiredMigratedReminderTask } from "@shared/legacy-reminder-tasks";
 import { invalidateDomain } from "@/lib/cache-bus";
 import { withFullLimit } from "@/lib/list-limit";
@@ -1135,6 +1136,10 @@ export default function TasksPage() {
           );
         })}
       </div>
+
+      {/* "I want to…": the quick add (it lived in the dashboard's old Tasks
+          popup; there is one Tasks screen now — lib/open-tasks). */}
+      <QuickAddTask />
 
       {/* Tab filters: what the tasks are about. Counts are open tasks. */}
       <div className="flex items-stretch gap-0.5 rounded-full p-1 bg-muted/60 dark:bg-foreground/5 ring-1 ring-inset ring-border/50" data-testid="task-tab-filters">
