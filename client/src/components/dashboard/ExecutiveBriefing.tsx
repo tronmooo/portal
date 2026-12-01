@@ -2160,7 +2160,16 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                 Upcoming payments
               </p>
               {billsDueSoon.length === 0 ? (
-                <p className="text-[12px] text-muted-foreground">{UPCOMING_BILLS_EMPTY_COPY}.</p>
+                <p className="text-[12px] text-muted-foreground" data-testid="exec-money-bills-empty">
+                  {UPCOMING_BILLS_EMPTY_COPY}
+                  {/* A profile filter can hide every bill (Rule 4): a bill
+                      nobody owns is the account holder's, so with another
+                      person selected it is hidden here while Finance and chat
+                      (unfiltered) list it. Say so, never a bare "nothing". */}
+                  {mode === "selected" && ids.length > 0
+                    ? " for the selected profiles. A profile filter is on — other people's bills are hidden, not deleted."
+                    : "."}
+                </p>
               ) : (
                 <div className={LIST}>
                   {billsDueSoon.slice(0, CARD_ROWS).map((b: any) => {

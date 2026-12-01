@@ -83,17 +83,19 @@ describe("workout history multiplies reps by sets", () => {
 
 describe("netWorthChange — one month-over-month rule", () => {
   const today = "2026-09-17";
-  it("measures against the snapshot on or before 30 days ago, never the oldest row", () => {
+  // 2026-12-01: the baseline is the previous month's last row (it was the row
+  // on or before 30 days ago, which moved daily — tests/net-worth-monthly-baseline.test.ts).
+  it("measures against the last snapshot of the previous month, never the oldest row", () => {
     const c = netWorthChange([
       { snapshotDate: "2026-06-01", netWorth: 9_400 },     // the first, half-populated total
-      { snapshotDate: "2026-08-15", netWorth: 118_000 },   // ≤ Aug 18 → the baseline
-      { snapshotDate: "2026-08-20", netWorth: 119_000 },
+      { snapshotDate: "2026-08-15", netWorth: 118_000 },
+      { snapshotDate: "2026-08-20", netWorth: 119_000 },   // last row before Sep 1 → the baseline
       { snapshotDate: "2026-09-16", netWorth: 121_000 },
     ], 122_000, today)!;
     expect(c.monthly).toBe(true);
-    expect(c.baselineDate).toBe("2026-08-15");
-    expect(c.delta).toBe(4_000);
-    expect(c.pct).toBeCloseTo((4_000 / 118_000) * 100, 6);
+    expect(c.baselineDate).toBe("2026-08-20");
+    expect(c.delta).toBe(3_000);
+    expect(c.pct).toBeCloseTo((3_000 / 119_000) * 100, 6);
   });
   it("states no percentage when the history is younger than a month", () => {
     const c = netWorthChange([
