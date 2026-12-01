@@ -75,6 +75,7 @@ import {
 import { TimeRangeSelector } from "@/components/ui/time-range";
 import { accentScope, tone, SectionTitle } from "@/components/tracker-detail";
 import { CategoryBreakdown, FINANCE_HS, rankSlices, trendMonths, periodLabel, axisDollars } from "@/components/finance/finance-visuals";
+import { netWorthFromTotals } from "@shared/net-worth";
 
 // The Expenses card's date range. A view of the list held in page state —
 // never persisted (rule 4), and named in the ActiveFilterNotice when it hides rows.
@@ -1343,7 +1344,7 @@ export default function FinancePage() {
         const ymNowTop = new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE }).slice(0, 7);
         const assetValue = Number(snap.totalAssetValue || 0);
         const liabilities = Number(snap.totalLiabilities || 0);
-        const netWorth = assetValue - liabilities;
+        const netWorth = netWorthFromTotals(assetValue, liabilities);
 
         // This month's change: the ONE figure every surface shows
         // (financeSnapshot.netWorthChange, shared/net-worth-history) — a % only
