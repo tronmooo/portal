@@ -10,8 +10,6 @@
 // Every read here throws on a failed query (Rule 7): a history drawn without
 // the payment ledger would call every payment "the balance was always this".
 
-import { resolveAssetValue, resolveLiabilityValue, isAssetProfile, isNetWorthLiabilityProfile } from "../shared/asset-value";
-import { shareForParties, type OwnershipLink } from "../shared/ownership-model";
 import { isAccountProfile, balanceHistory } from "../shared/finance-accounts";
 import { billsServicingDebt } from "../shared/liability-types";
 import { acquisitionDateOf } from "../shared/net-worth-change";
@@ -48,75 +46,10 @@ function dayIn(tz: string, memo: Map<string, string | null>, value: unknown): st
 }
 
 
-export interface BalanceSheetLine {
-  id: string;
-  name: string;
-  type: string;
-  grossValue: number;
-  share: number;
-  value: number;
-  profile: any;
-}
-
-type LinkRow = { id?: string; partyProfileId?: string | null; ownershipPercentage?: number | string | null; role?: string | null };
-
-function indexLinks(rows: ReadonlyArray<any> | null | undefined, itemKey: "assetProfileId" | "liabilityProfileId"): Map<string, Array<LinkRow & { partyProfileId: string }>> {
-  const out = new Map<string, Array<LinkRow & { partyProfileId: string }>>();
-  for (const l of rows || []) {
-    const item = l?.[itemKey]; const party = l?.partyProfileId;
-    if (!item || !party) continue;
-    const list = out.get(item) || [];
-    list.push({ id: l.id, partyProfileId: party, ownershipPercentage: l.ownershipPercentage, role: l.role });
-    out.set(item, list);
-  }
-  return out;
-}
-
-const toOwnership = (links: ReadonlyArray<LinkRow & { partyProfileId: string }>): OwnershipLink[] =>
-  links.map((l) => ({ partyProfileId: l.partyProfileId, ownershipPercentage: Number(l.ownershipPercentage ?? 100), role: l.role as any }));
-
-/** The scope's share (0–100) of one item, given its owner links. */
-export function scopeShare(fpIds: readonly string[] | undefined, itemId: string, links: OwnershipLink[] | undefined, selfId: string | null | undefined): number {
-  if (!fpIds || fpIds.length === 0) return 100;
-  if (fpIds.includes(itemId)) return 100;
-  return shareForParties([...fpIds], links || null, selfId ?? null);
-}
-
-/**
- * The balance sheet for a scope: every asset and net-worth debt with a value,
- * its gross figure and the scope's share. Lines with share 0 are included
- * (they may have been someone's earlier); the finance snapshot keeps share > 0.
- */
-export function balanceSheetLines(
-  profiles: ReadonlyArray<any>,
-  assetLinks: ReadonlyArray<any> | null | undefined,
-  liabilityLinks: ReadonlyArray<any> | null | undefined,
-  fpIds: readonly string[] | undefined,
-): { assets: BalanceSheetLine[]; liabilities: BalanceSheetLine[]; selfId: string | null; assetLinksBy: ReturnType<typeof indexLinks>; liabLinksBy: ReturnType<typeof indexLinks> } {
-  const selfId = (profiles || []).find((p: any) => p?.type === "self")?.id ?? null;
-  const assetLinksBy = indexLinks(assetLinks, "assetProfileId");
-  const liabLinksBy = indexLinks(liabilityLinks, "liabilityProfileId");
-  const assets: BalanceSheetLine[] = [];
-  const liabilities: BalanceSheetLine[] = [];
-  for (const p of profiles || []) {
-    if (isAssetProfile(p)) {
-      // I7: the PROFILE, never bare fields — the loan rule needs its type.
-      const gross = resolveAssetValue(p);
-      if (gross > 0) {
-        const share = scopeShare(fpIds, p.id, toOwnership(assetLinksBy.get(p.id) || []), selfId);
-        assets.push({ id: p.id, name: p.name, type: p.type, grossValue: gross, share, value: gross * share / 100, profile: p });
-      }
-    }
-    if (isNetWorthLiabilityProfile(p)) {
-      const gross = resolveLiabilityValue(p);
-      if (gross > 0) {
-        const share = scopeShare(fpIds, p.id, toOwnership(liabLinksBy.get(p.id) || []), selfId);
-        liabilities.push({ id: p.id, name: p.name, type: p.type, grossValue: gross, share, value: gross * share / 100, profile: p });
-      }
-    }
-  }
-  return { assets, liabilities, selfId, assetLinksBy, liabLinksBy };
-}
+// The balance sheet is shared/net-worth.ts's — one engine for the finance
+// snapshot, the household view, the AI chat and this history.
+export { balanceSheetLines, scopeShare, type BalanceSheetLine } from "../shared/net-worth";
+import { balanceSheetLines, scopeShare, type LinkRow } from "../shared/net-worth";
 
 export interface NetWorthHistorySources {
   profiles: any[];
