@@ -372,6 +372,19 @@ test rows too (`findTrackerIdByOwnerAndName`).
     mph" in its history row while the card said 9:20.)
     *Guard:* `tests/tracker-entry-rederive.test.ts`.
 
+11c. **A quick log carries the details of the last entry.** What a new
+    entry leaves blank is filled at the one write (`logEntry`, both storages)
+    by `fillEntryDefaults` (`shared/entry-defaults.ts`) from the OWNER's last
+    entry on that tracker: a descriptor ("walk") and a count are carried,
+    calories / distance / steps are scaled by the primary amount (0.5 mi and
+    43 cal in 10 min → 1 mi and 86 cal in 20 min); a reading, free text, a
+    food and a habit's mirrored tick never are. What was filled is
+    `computed.defaults`; editing the amount rescales a filled figure the person
+    left alone (`rescaleDefaultsOnEdit`). No door (chips, form, chat, MCP)
+    fills values on its own. (Owner, 2026-12-01: "+10 min" on Walk the Dog
+    stored only the minutes.)
+    *Guard:* `tests/entry-defaults.test.ts`.
+
 11a. **One food = one entry.** Every separate food or drink the user reports
     is its own Nutrition entry with its own numbers ("a banana and a
     doughnut" = two). The chat prompt asks the model for one log per food,
