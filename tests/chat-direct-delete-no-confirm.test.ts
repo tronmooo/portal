@@ -78,7 +78,7 @@ describe("what counts as a direct delete and a confirmation question", () => {
       'Delete the last entry in my "Pushups T123" tracker',
       'Delete the "Side gig" income',
       "please remove my coffee entry from today",
-      "Can you get rid of the gym tracker?",
+      "Can you get rid of the gym tracker",
       "ok, delete the dentist event",
     ]) expect(isDirectDeleteRequest(m), m).toBe(true);
   });
@@ -106,6 +106,17 @@ describe("what counts as a direct delete and a confirmation question", () => {
       "delete Bob Smith",
     ]) expect(isDirectDeleteRequest(m), m).toBe(false);
   });
+  it("a message that offers a choice or points at one of several keeps the question (re-review, 2026-12-01)", () => {
+    for (const m of [
+      "delete the budget for groceries or the one for gas?",
+      "delete either the gas budget or the groceries budget",
+      "Can you get rid of the gym tracker?",
+      "delete the expense I added twice",
+      "delete the duplicate expense",
+      "remove the other coffee entry",
+      "delete one of the coffee expenses",
+    ]) expect(isDirectDeleteRequest(m), m).toBe(false);
+  });
   it("a yes/no confirmation is caught; a question about which one is not", () => {
     expect(isDeleteConfirmationQuestion("I found today's entry (25 reps). Shall I go ahead?")).toBe(true);
     expect(isDeleteConfirmationQuestion("Do you want me to delete the Education budget ($200)?")).toBe(true);
@@ -118,6 +129,11 @@ describe("what counts as a direct delete and a confirmation question", () => {
     expect(isDeleteConfirmationQuestion("I found 2 matches for coffee today. Shall I delete both?")).toBe(false);
     expect(isDeleteConfirmationQuestion("I found 3 entries from today. Shall I go ahead?")).toBe(false);
     expect(isDeleteConfirmationQuestion("Should I delete all of them?")).toBe(false);
+    // several candidates however they are worded
+    expect(isDeleteConfirmationQuestion("You have two coffee expenses today, $5 and $6. Want me to delete the $6 one?")).toBe(false);
+    expect(isDeleteConfirmationQuestion("There are two coffee expenses. Shall I delete the newer one?")).toBe(false);
+    expect(isDeleteConfirmationQuestion("I see a $5 coffee on Nov 29 and a $5 coffee on Nov 30. Shall I delete it?")).toBe(false);
+    expect(isDeleteConfirmationQuestion("Your gym entry from today is $5. Shall I go ahead?")).toBe(true);
   });
   it("a delete tool that already answered (candidates, not found) leaves the question alone", () => {
     const base = { message: "Delete my education budget", reply: "Shall I go ahead and delete it?" };
@@ -127,6 +143,11 @@ describe("what counts as a direct delete and a confirmation question", () => {
 });
 
 describe("the extra round is only for one named record", () => {
+  it("'delete the duplicate expense' answered with two candidates is left alone", () => {
+    for (const message of ["delete the expense I added twice", "delete the duplicate expense"]) {
+      expect(asksToConfirmRequestedDelete({ message, reply: "You have two coffee expenses today, $5 and $6. Want me to delete the $6 one?", destructiveToolRan: false }), message).toBe(false);
+    }
+  });
   it("'Cancel my Netflix' answered with 'delete or end date?' is left alone", () => {
     expect(asksToConfirmRequestedDelete({ message: "Cancel my Netflix", reply: "Do you want me to delete the Netflix bill, or set an end date?", destructiveToolRan: false })).toBe(false);
   });

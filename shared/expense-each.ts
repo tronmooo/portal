@@ -51,6 +51,9 @@ const PEOPLE_RE = /\b(?:us|them|you|we|people|persons|friends?|guys|kids|adults|
 /** A weight or measure is an amount of one purchase. */
 const MEASURE_RE = /^(?:lbs?|pounds?|kgs?|kilos?|kilograms?|oz|ounces?|g|grams?|gallons?|gal|liters?|litres?|l|ml|quarts?|pints?|cups?|feet|foot|ft|yards?|yds?|meters?|metres?|m|inches?|in|miles?|mi|hours?|hrs?|minutes?|mins?|days?|nights?|weeks?|months?|sq|square|cubic)\b/i;
 
+/** A counted phrase that joins things: "coffees and a muffin", "bagels plus donuts". */
+const LIST_IN_NOUN_RE = /\b(?:and|plus|or)\b|[&+,]/i;
+
 /** Every "<count> <things> … $<price> each" the user wrote that is a run of purchases. */
 export function eachPurchasesIn(message: string): EachPurchase[] {
   const text = String(message || "").toLowerCase();
@@ -59,8 +62,15 @@ export function eachPurchasesIn(message: string): EachPurchase[] {
   for (const m of text.matchAll(EACH_RE)) {
     const rawCount = m[1];
     const count = /^\d+$/.test(rawCount) ? Number(rawCount) : COUNT_WORDS[rawCount];
-    const noun = String(m[2] || "").trim();
+    let noun = String(m[2] || "").trim();
     const unit = Number(m[3]);
+    // "Each" over a LIST ("2 coffees and a muffin, $5 each", "3 bagels and 2
+    // coffees, $4 each") names more than one thing: which ones cost the
+    // price is a guess, so nothing in the message is claimed (verifier,
+    // 2026-12-01: a muffin was counted as a second coffee).
+    if (/(?:\band|\bplus|&|,|\+)\s*$/.test(text.slice(0, m.index)) || LIST_IN_NOUN_RE.test(noun)) return [];
+    // "two coffees with oat milk": what was counted is the coffees.
+    noun = noun.replace(/\s+with\b.*$/, "").trim();
     if (!count || count < 2 || count > MAX_EACH_COUNT) continue;
     if (!noun || PEOPLE_RE.test(noun) || MEASURE_RE.test(noun)) continue;
     if (!(unit > 0)) continue;

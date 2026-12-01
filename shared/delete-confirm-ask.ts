@@ -23,7 +23,11 @@
 //   · the reply must be a yes/no confirmation about one record ("Shall I go
 //     ahead?", "Do you want me to delete it?", "Are you sure?"), never a
 //     question about WHICH record or WHAT to do ("which one", " or ", a list
-//     of choices, "I found 2 matches", "both").
+//     of choices, "I found 2 matches", "both", two amounts or dates, "the $6
+//     one");
+//   · a message that itself offers a choice or points at one of several
+//     ("… or …", a question, "the expense I added twice", "the duplicate")
+//     keeps the question. When in doubt the turn is left alone.
 
 const DELETE_VERB =
   "delete|remove|erase|trash|discard|drop|scrap|purge|wipe|get\\s+rid\\s+of|take\\s+(?:off|out)";
@@ -53,13 +57,19 @@ const CONFIRM_ASK_RE =
 const WHICH_RE = /\bwhich\b|\s(?:or|either)\s|^\s*(?:\d+[.)]|[-*•])\s+\S/im;
 /** A reply about several records ("I found 2 matches", "delete both?"). */
 const SEVERAL_REPLY_RE =
-  /\b(?:both|all\s+(?:of\s+)?(?:them|these|those|\d+)|these|those|several|multiple|(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:matches|matching|entries|records|items|budgets|expenses|incomes|events|tasks|notes|trackers|bills|habits|goals|results|of\s+them))\b/i;
+  /\b(?:both|all\s+(?:of\s+)?(?:them|these|those|\d+)|these|those|several|multiple|others?|duplicates?|(?:\d+|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[\w$.'’-]+\s+){0,2}(?:matches|matching|entries|records|items|budgets|expenses|incomes|events|tasks|notes|trackers|bills|habits|goals|results|payments|transactions|readings|logs|of\s+them))\b|\bthe\s+\S+\s+one\b/i;
+const MONEY_G = /\$\s?\d[\d,]*(?:\.\d+)?/g;
+const DATE_G = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b(?:today|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
+const distinct = (text: string, re: RegExp) => new Set((text.match(re) || []).map((x) => x.toLowerCase().replace(/\s+/g, " "))).size;
+/** A message that offers a choice or points at one of several ("the expense I added twice"). */
+const CHOICE_IN_MESSAGE_RE = /\s(?:or|either)\s|\?\s*$|\b(?:twice|duplicates?|duplicated|the\s+other|one\s+of|another|again|extra)\b/i;
 
 /** True when the person's message is itself a plain request to delete ONE record. */
 export function isDirectDeleteRequest(message: unknown): boolean {
   const text = String(message ?? "").trim();
   if (!text || ADVICE_RE.test(text) || NEGATION_RE.test(text)) return false;
   if (!DIRECT_DELETE_RE.test(text)) return false;
+  if (CHOICE_IN_MESSAGE_RE.test(stripQuoted(text))) return false;
   const unquoted = stripQuoted(text);
   if (MANY_RE.test(unquoted)) return false;
   return ONE_RECORD_RE.test(unquoted);
@@ -70,6 +80,8 @@ export function isDeleteConfirmationQuestion(reply: unknown): boolean {
   const text = String(reply ?? "");
   if (!text.includes("?")) return false;
   if (WHICH_RE.test(text) || SEVERAL_REPLY_RE.test(text)) return false;
+  // Two amounts or two dates: the reply is weighing candidates, whatever its wording.
+  if (distinct(text, MONEY_G) >= 2 || distinct(text, DATE_G) >= 2) return false;
   return CONFIRM_ASK_RE.test(text);
 }
 

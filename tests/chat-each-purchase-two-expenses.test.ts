@@ -111,6 +111,23 @@ describe("splitting a round's create_expense calls", () => {
     expect(splitEachExpenseCalls([call(7)], "Two coffees, $5 each").size).toBe(0);
     expect(splitEachExpenseCalls([call(5)], "a coffee for $5").size).toBe(0);
   });
+  it("'each' over a list of things claims nothing: no phantom purchase (re-review, 2026-12-01)", () => {
+    for (const m of [
+      "2 coffees and a muffin, $5 each",
+      "3 bagels and 2 coffees, $4 each",
+      "two coffees plus a donut, $3 each",
+      "a sandwich, 2 coffees, $5 each",
+    ]) expect(eachPurchasesIn(m), m).toEqual([]);
+    // the model's calls for the coffees-and-muffin message are run as sent
+    const coffee10 = { name: "create_expense", input: { description: "Coffee", amount: 10 } };
+    const muffin5 = { name: "create_expense", input: { description: "Muffin", amount: 5 } };
+    expect(splitEachExpenseCalls([coffee10, muffin5], "2 coffees and a muffin, $5 each").size).toBe(0);
+    expect(expenseRepeatAllowance("2 coffees and a muffin, $5 each", muffin5.input)).toBe(1);
+    expect(expenseRepeatAllowance("2 coffees and a muffin, $5 each", { description: "Coffee", amount: 5 })).toBe(1);
+    // "with" describes the counted thing; it does not add one
+    expect(eachPurchasesIn("two coffees with oat milk, $5 each")).toMatchObject([{ count: 2, unit: 5, noun: "coffees" }]);
+  });
+
   it("an expense that is not the counted thing is never split", () => {
     const bagel = { name: "create_expense", input: { description: "Bagel", amount: 5 } };
     expect(splitEachExpenseCalls([bagel], "Two coffees, $5 each, and a bagel for $5").size).toBe(0);
