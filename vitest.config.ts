@@ -13,6 +13,7 @@ export default defineConfig({
     include: [
       'tests/db-migration-safety.test.ts',
       'tests/profile-tree-deleted-root.test.ts',
+      'tests/bill-owes-no-cycle-before-it-existed.test.ts',
       'tests/chat-bill-next-date.test.ts',
       'tests/profile-alerts-section.dom.test.tsx',
       'tests/chat-pr59-rebuilt.test.ts',

@@ -2944,7 +2944,7 @@ export async function registerRoutes(
                   // The shared rule corrects a stored date that was rolled
                   // forward over an unpaid cycle, so the reminder and the
                   // autopay name the occurrence still owed (F-16).
-                  const dueKey = currentBillDueDate(f, todayISO);
+                  const dueKey = currentBillDueDate(f, todayISO, (bill as any).createdAt ?? (bill as any).created_at);
                   const due = dueKey ? effectiveDueDate(f, dueKey) : dueKey;
                   // A reminder whose occurrence was paid or skipped, or that the
                   // schedule has already rolled past, is finished. Closing it

@@ -312,7 +312,7 @@ export function isPausedBillFields(fields: any): boolean {
  * The result is the OCCURRENCE (anchor) key, exactly like `readDueDate`, so
  * callers keep applying `effectiveDueDate` for a rescheduled occurrence.
  */
-export function currentBillDueDate(fields: any, todayISO: string): string {
+export function currentBillDueDate(fields: any, todayISO: string, createdAt?: string | null): string {
   const f = fields || {};
   const stored = readDueDate(f);
   const today = String(todayISO || "").slice(0, 10);
@@ -331,6 +331,10 @@ export function currentBillDueDate(fields: any, todayISO: string): string {
   // past it has run out of real occurrences.
   const origin = String(f.firstPaymentDate ?? f.first_payment_date ?? f.startDate ?? f.start_date ?? "").slice(0, 10);
   const hasOrigin = DAY_RE.test(origin);
+  // Nor before the record existed: a bill added on Nov 25 with its first due
+  // date on Dec 10 (no start date given) owes no "Nov 10" (2026-12-01).
+  const created = String(createdAt ?? "").slice(0, 10);
+  const hasCreated = DAY_RE.test(created);
   let cur = stored;
   let owed = "";
   // Bounded like `advanceLiabilityDueDate`: the grace window ends the walk long
@@ -339,6 +343,7 @@ export function currentBillDueDate(fields: any, todayISO: string): string {
     const prev = retreat(cur, rule);
     if (!DAY_RE.test(prev) || prev >= cur) break; // non-retreating rule
     if (hasOrigin && prev < origin) break;
+    if (hasCreated && prev < created) break;
     // Out of the grace window (or not actually past): older misses are history.
     if (!isWithinOverdueGrace(prev, today)) break;
     // A paid or skipped cycle closes the walk: the cycle after it is genuinely
