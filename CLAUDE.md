@@ -439,6 +439,8 @@ test rows too (`findTrackerIdByOwnerAndName`).
     Manual forms keep the scope default (their owner is on screen).
     *Guards:* `tests/profile-attribution.test.ts`, `tests/chat-profile-attribution.test.ts`,
     `tests/shared-activity-fanout.test.ts`, `tests/shared-activity-routing.test.ts`.
+    *Live check (production, smoke account, real model, a person's dashboard
+    selected):* `npx tsx tests/live-profile-attribution-check.ts`.
 
 ## Net worth history (one rebuilt series; bookkeeping is never a change)
 
