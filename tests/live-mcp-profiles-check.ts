@@ -104,6 +104,31 @@ runWorkflowCheck("live-mcp-profiles-check", async ({ tag, check, call, cleanup, 
   const stray = after.tasks.filter((t) => String(t.title).includes(`${tag} for the other`));
   check(stray.every((t) => !(t.linkedProfiles || []).includes(b)), `a task asked "for" the other person is not filed under them (${stray.length} made)`);
 
+  section("documents: its own person's are shown, the other person's are not there");
+  {
+    const sharp = (await import("sharp")).default;
+    const card = async (c: string) => (await sharp({ create: { width: 600, height: 380, channels: 3, background: c } }).png().toBuffer()).toString("base64");
+    const docA = await call("POST", "/documents", { name: `${markA} card ${tag}`, type: "insurance_card", mimeType: "image/png", fileData: await card("#cc3300"), linkedProfiles: [a] });
+    const docB = await call("POST", "/documents", { name: `${markB} card ${tag}`, type: "insurance_card", mimeType: "image/png", fileData: await card("#0033cc"), linkedProfiles: [b] });
+    check(docA.status < 300 && docB.status < 300 && !!docA.data?.id && !!docB.data?.id, `each person has a document with a picture (${docA.status}, ${docB.status})`);
+    const idA = docA.data?.id as string, idB = docB.data?.id as string;
+    cleanup(async () => { for (const id of [idA, idB]) if (id) await call("DELETE", `/documents/${id}`); });
+    const linked = (await listOf("/documents")).filter((d) => d.id === idA || d.id === idB);
+    check(linked.length === 2 && linked.every((d) => (d.linkedProfiles || []).length === 1), `each document belongs to its person (${linked.map((d) => (d.linkedProfiles || []).join("/")).join(", ")})`);
+    check(tools.includes("portol_retrieve_document"), "the limited key is offered the document viewer's tool");
+    const mine = await callTool(token, "portol_retrieve_document", { query: "card", max: 6 });
+    const mineIds = (mine.data?.result?.structuredContent?.documents ?? []).map((d: any) => d.id);
+    check(mineIds.includes(idA) && !mineIds.includes(idB) && (mine.data?.result?.content ?? []).filter((x: any) => x.type === "image").length === mineIds.length, `by words it shows its own person's document with its picture, and not the other's (${mineIds.length} shown)`);
+    for (const [how, args] of [["by id", { query: "x", documentId: idB }], ["in a list", { query: "x", documentIds: [idB] }], ["by name", { query: `${markB} card ${tag}` }]] as const) {
+      const r = await callTool(token, "portol_retrieve_document", args);
+      const ids = (r.data?.result?.structuredContent?.documents ?? []).map((d: any) => d.id);
+      check(!ids.includes(idB) && !toolText(r).includes(markB), `the other person's document ${how}: not shown, no picture, not named (${(r.data?.result?.content ?? []).map((x: any) => x.type).join(",")})`);
+    }
+    const mixed = await callTool(token, "portol_retrieve_document", { query: "x", documentIds: [idB, idA] });
+    const msc = mixed.data?.result?.structuredContent;
+    check((msc?.documents ?? []).map((d: any) => d.id).join(",") === idA && (msc?.notFoundIds ?? []).join(",") === idB && (mixed.data?.result?.content ?? []).filter((x: any) => x.type === "image").length === 1, "asked for both, it gets its own and is told the other id is no document");
+  }
+
   section("its own person's records work");
   const own = await callTool(token, "portol_create_task", { title: `${markA} added ${tag}` });
   check(own.data?.result?.isError === false, `it can add a task (${toolText(own).slice(0, 80)})`);

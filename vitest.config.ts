@@ -12,6 +12,8 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/db-migration-safety.test.ts',
+      'tests/history-value-unit.test.ts',
+      'tests/profile-tree-deleted-root.test.ts',
       'tests/bill-owes-no-cycle-before-it-existed.test.ts',
       'tests/chat-bill-next-date.test.ts',
       'tests/profile-alerts-section.dom.test.tsx',
@@ -34,6 +36,7 @@ export default defineConfig({
       'tests/profile-term-fields.test.ts',
       'tests/qa-2026-11-24b-findings.dom.test.tsx',
       'tests/bills-timeline-debts.test.ts',
+      'tests/one-bill-reads-the-same-everywhere.test.ts',
       'tests/edit-profile-dialog-save.dom.test.tsx',
       'tests/bills-all-tab.dom.test.tsx',
       'tests/chat-tool-sweep-2026-11-24.test.ts',
@@ -122,6 +125,7 @@ export default defineConfig({
       'tests/mcp-document-picture.test.ts',
       'tests/mcp-permissions.test.ts',
       'tests/mcp-connections-and-oauth.test.ts',
+      'tests/oauth-token-revoke-mcp-delete-routes.test.ts',
       'tests/mcp-access-scope.test.ts',
       'tests/mcp-connected-apps.dom.test.tsx',
       'tests/mcp-official-client.test.ts',
@@ -493,6 +497,8 @@ export default defineConfig({
       'tests/tracker-create-no-duplicates.test.ts',
       'tests/one-food-one-entry.test.ts',
       'tests/chat-one-food-one-entry.test.ts',
+      'tests/chat-each-purchase-two-expenses.test.ts',
+      'tests/chat-direct-delete-no-confirm.test.ts',
       'tests/live-gate-rate-limit.test.ts',
       'tests/live-gate-read-your-writes.test.ts',
       'tests/intent-plan-activity-reports.test.ts',
@@ -568,6 +574,7 @@ export default defineConfig({
       'tests/qa-2026-09-18-profiles.test.ts',
       // QA 2026-09-18: money — net worth change baseline, income MTD, paychecks, expenses, formatting.
       'tests/qa-2026-09-18-money-networth.test.ts',
+      'tests/net-worth-monthly-baseline.test.ts',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent
       // valuationMode always means auto; manual gathers nothing anywhere.

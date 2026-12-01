@@ -16,11 +16,15 @@ export interface FakeSupabase {
   fail: Record<string, { message: string; code?: string }>;
   /** Every query that ran: table and operation. */
   log: Array<{ table: string; op: "select" | "insert" | "update" | "delete" }>;
+  /** Tables whose inserted rows get an `id` when they carry none (as a uuid default
+   *  column would). Empty by default, so a test reading rows back sees what was sent. */
+  autoId: Set<string>;
   from: (table: string) => any;
 }
 
 export function makeFakeSupabase(seed: Record<string, any[]> = {}): FakeSupabase {
-  const db: FakeSupabase = { tables: {}, fail: {}, log: [], from: () => undefined };
+  const db: FakeSupabase = { tables: {}, fail: {}, log: [], autoId: new Set(), from: () => undefined };
+  let nextId = 0;
   for (const [k, v] of Object.entries(seed)) db.tables[k] = v.map((r) => ({ ...r }));
 
   db.from = (table: string) => {
@@ -41,6 +45,7 @@ export function makeFakeSupabase(seed: Record<string, any[]> = {}): FakeSupabase
       let out: any[];
       if (op === "insert") {
         out = (Array.isArray(payload) ? payload : [payload]).map((r) => ({ ...r }));
+        if (db.autoId.has(table)) for (const r of out) if (r.id == null) r.id = `${table}-${++nextId}`;
         rows().push(...out);
       } else if (op === "update") {
         out = rows().filter(match);

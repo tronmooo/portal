@@ -61,7 +61,10 @@ const FIELD_UNIT: Array<[RegExp, string]> = [
   [/(heartrate|^hr$|bpm|pulse|restingheartrate)/, "bpm"],
   [/(glucose|bloodsugar|bloodglucose|a1c)/, "mg/dL"],
   [/(spo2|oxygen|saturation)/, "%"],
-  [/(carb|protein|^fat$|sugar|fiber|sodium|cholesterol|caffeine)/, "g"],
+  // Milligram nutrients first: they are stored in mg (NUTRIENT_UNITS,
+  // shared/nutrition-enrichment). "480 g" of sodium was shown for 480 mg.
+  [/(sodium|cholesterol|caffeine)/, "mg"],
+  [/(carb|protein|^fat$|sugar|fiber)/, "g"],
   [/(calorie|kcal|^cal$|caloriesburned)/, "kcal"],
   [/(mile|distance)/, "mi"],
   [/(^km$|kilometer)/, "km"],
@@ -133,6 +136,8 @@ function primaryFieldName(t: UnitTrackerLike): string | null {
  *
  * @param fieldName  which field's unit to resolve; omitted → the primary field.
  */
+const MG_NUTRIENT_FIELD = /^(sodium|cholesterol|caffeine)$/;
+
 export function resolveTrackerUnit(t: UnitTrackerLike, fieldName?: string): string {
   const fields = t.fields || [];
   const primary = primaryFieldName(t);
@@ -140,8 +145,11 @@ export function resolveTrackerUnit(t: UnitTrackerLike, fieldName?: string): stri
   const field = fields.find((f) => norm(f.name) === norm(targetName));
   const isPrimary = !targetName || !primary || norm(targetName) === norm(primary);
 
-  // 1. Declared field unit — authoritative.
+  // 1. Declared field unit — authoritative, except the one known-wrong
+  // declaration: the chat path declared sodium / cholesterol / caffeine as "g"
+  // while every value written is in mg (corrected 2026-12-01).
   const declared = (field?.unit ?? "").trim();
+  if (declared === "g" && MG_NUTRIENT_FIELD.test(norm(targetName))) return "mg";
   if (declared) return declared;
 
   // 2. Adherence: no physical unit, ever.

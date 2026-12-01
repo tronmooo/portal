@@ -34,6 +34,7 @@ import { classifyTrackerAutoCreate } from "@shared/expense-shaped";
 import { classifyNutritionAutoCreate, isNutritionTrackerName } from "@shared/nutrition-shaped";
 import { rescaleNutritionEntry, enrichNutritionEntry } from "./nutrition-enrichment";
 import { splitCombinedFoodLog } from "./meal-split";
+import { splitEachExpenseCalls, expenseRepeatAllowance } from "@shared/expense-each";
 import { planTrackerEntryCandidate, planProfileCandidate, planObligationCandidate, enrichItem } from "./item-enrichment";
 import { recapLine, describeSources, VERIFICATION_LABEL, verificationOf, isNutritionTrackerLike } from "@shared/nutrition-enrichment";
 import { findNutritionEntry, removeNutritionComponent, replaceNutritionFood } from "./nutrition-edits";
@@ -269,6 +270,7 @@ import { pleasantryReply } from "@shared/chat-pleasantry";
 import { recordsAnOccurrence, whyNotReported } from "@shared/not-reported";
 import { toUserFacingError, stripInternalText, isInternalDirective } from "@shared/ai-message-kinds";
 import { existsClaimForAnotherName, existsClaimRetryInstruction } from "@shared/exists-claim";
+import { asksToConfirmRequestedDelete, deleteConfirmRetryInstruction } from "@shared/delete-confirm-ask";
 import { checkClaims, shouldRetryUnbackedWriteClaim, isRetryBackTalk, UNBACKED_WRITE_RETRY_INSTRUCTION, honestFailureReply, groundedSummary, describeMismatch, stripStaleCapabilityClaims, type ExecutedOperation } from "@shared/ai-claim-check";
 import { recordChatFailure, REFUSED_BEFORE_EXECUTION } from "./ai-failure-log";
 import { detectMoodFromText } from "@shared/mood-detect";
@@ -5840,6 +5842,9 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
       properties: {
         query: { type: "string", description: "Natural language description of the document to find" },
         documentId: { type: "string", description: "The document's id, when it is already known (search_documents returns it): that exact document is returned, whatever the query says." },
+        documentIds: { type: "array", items: { type: "string" }, description: "Several documents by id, shown together in this order (at most 6)." },
+        max: { type: "number", description: "How many matching documents to show together (1-6, default 1). Use more than 1 only when the person asked for several, e.g. 'show me all my insurance cards'." },
+        page: { type: "number", description: "For a PDF: which page to show (default 1). Only with a single document." },
         profileName: { type: "string", description: "Name of the person/entity who owns the document (e.g., 'Mom', 'Max', 'Tesla')" },
         documentType: { type: "string", description: "Document type filter (drivers_license, medical_report, insurance_card, passport, etc.)" },
       },
@@ -6391,6 +6396,7 @@ BEHAVIOR:
   Wording like "$20/mo", "/month", "monthly", or "every month" ALWAYS means recurring: call create_obligation, never create_expense.
   EXCEPTION — honor an explicit "expense": if the user literally says "expense", "log an expense", "add a ... expense", or "one-time", create_expense EVEN for a subscription-category item (e.g. "add a $19.99 subscription expense for Apple TV" → create_expense, category:"subscription", NOT an obligation). Only route to create_obligation when the user's phrasing for THAT item signals recurrence (/mo, monthly, every month) AND they did not call it an expense.
   MULTI-ACTION MESSAGES: judge each item on ITS OWN phrasing. A recurring item elsewhere in the message (e.g. a phone bill "every month", a task "every two weeks") does NOT make an unrelated one-time expense ("$47.82 grocery", "$19.99 Apple TV") recurring — still create_expense for those.
+- SEVERAL OF THE SAME PURCHASE: "Two coffees, $5 each" is TWO create_expense calls of $5 — one per purchase, never one $5 or one $10 expense. Identical purchases are legitimate; each is its own expense.
 - EXPENSE TO ASSET: When the user says a logged expense is really an asset ("that laptop I expensed is an asset", "track my $1200 camera as an asset"), call convert_expense_to_asset — it moves the purchase price and date onto a new asset profile and removes the duplicate expense. Do NOT call create_profile + delete_expense separately.
 - REFUNDS: When the user gets money back on a prior purchase ("I got refunded $40 for the shoes", "returned the headphones"), call refund_expense with the original expense description and the refund amount (omit amount for a full refund). Do NOT log a new positive expense for a refund.
 - EVENT NAMING: ALWAYS include the full detail in event titles. "Meeting with Dr. Chan" not "Meeting". "Tesla Model 3 Oil Change" not "Oil Change". Preserve names, entities, and context in all titles.
@@ -10122,8 +10128,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
               // Heuristic unit inference — pick the most common physical unit
               // for the field name. No match → leave unit empty.
               let unit: string | undefined;
-              if (/(sugar|fiber|protein|carb|fat|sodium|cholesterol|caffeine)/.test(lc)) unit = "g";
-              else if (/(potassium|calcium|iron|magnesium|zinc|vitamin)/.test(lc)) unit = "mg";
+              // Sodium, cholesterol and caffeine are milligrams (NUTRIENT_UNITS);
+              // declaring them "g" put "480 g" of sodium on the tracker screens.
+              if (/(sodium|cholesterol|caffeine|potassium|calcium|iron|magnesium|zinc|vitamin)/.test(lc)) unit = "mg";
+              else if (/(sugar|fiber|protein|carb|fat)/.test(lc)) unit = "g";
               else if (/calorie|kcal/.test(lc)) unit = "kcal";
               else if (/water|hydration|fluid|oz/.test(lc)) unit = "oz";
               else if (/duration|minutes|time/.test(lc)) unit = "min";
@@ -15129,6 +15137,24 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         if (candidates.length === 0) return { found: false, message: "No document has that id." };
         input = { ...input, query: "", profileName: undefined, documentType: undefined };
       }
+      // Several documents by their ids, in the order asked. Ids that are not
+      // documents this caller can read are named, never silently skipped.
+      let idList: string[] | null = null;
+      let missingIds: string[] = [];
+      if (input.documentIds !== undefined && input.documentIds !== null && typeof input.documentId !== "string") {
+        const list = Array.isArray(input.documentIds) ? input.documentIds : null;
+        if (!list || list.length === 0 || !list.every((x: unknown) => typeof x === "string" && x.trim())) {
+          return { found: false, message: "documentIds must be a list of document ids as text (search_documents returns them)." };
+        }
+        // Matched first, cut to six after: a real id late in a long list is not "no document".
+        const ids: string[] = [...new Set((list as string[]).map((x) => x.trim()))].slice(0, 200);
+        idList = ids;
+        const byId = new Map(candidates.map((d: any) => [d.id, d]));
+        missingIds = ids.filter((id) => !byId.has(id)).slice(0, 20);
+        candidates = ids.filter((id) => byId.has(id)).map((id) => byId.get(id)).slice(0, 6);
+        if (candidates.length === 0) return { found: false, message: "No document has any of those ids." };
+        input = { ...input, query: "", profileName: undefined, documentType: undefined };
+      }
 
       // Filter by profile if specified
       if (input.profileName) {
@@ -15174,25 +15200,26 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
 
       if (candidates.length === 0) return { found: false, message: "No matching documents found." };
       // Nothing to go by (no words, no id, no owner, no type): not "the newest document".
-      if (!input.documentId && !safeLC(input.query || "").trim() && !input.profileName && !input.documentType) {
+      if (!input.documentId && !idList && !safeLC(input.query || "").trim() && !input.profileName && !input.documentType) {
         return { found: false, message: "Say which document: a few words about it, or its documentId." };
       }
 
       // Return top match — use __LAZY_LOAD__ so client fetches file on-demand
       // (avoids embedding multi-MB base64 in the AI JSON response which can blow up Vercel limits)
       const doc = candidates[0];
+      const metaOf = (d: any) => ({
+        id: d.id,
+        name: d.name,
+        type: d.type,
+        mimeType: d.mimeType,
+        extractedData: d.extractedData,
+        linkedProfiles: d.linkedProfiles,
+        tags: d.tags,
+        hasFileData: true,
+      });
       const answer: Record<string, any> = {
         found: true,
-        document: {
-          id: doc.id,
-          name: doc.name,
-          type: doc.type,
-          mimeType: doc.mimeType,
-          extractedData: doc.extractedData,
-          linkedProfiles: doc.linkedProfiles,
-          tags: doc.tags,
-          hasFileData: true,
-        },
+        document: metaOf(doc),
         documentPreview: {
           id: doc.id,
           name: doc.name,
@@ -15200,26 +15227,23 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           data: "__LAZY_LOAD__",
         },
         totalMatches: candidates.length,
+        ...(missingIds.length ? { notFoundIds: missingIds } : {}),
       };
-      // A door that can show a picture (MCP; set by the server, never by the
-      // caller) gets the document's own picture, sized for a model. The bytes
-      // are read through storage like every other read, so the connection's
-      // grant decides (Documents). A failed read is said, never an empty file.
+      // A door that can show documents (MCP; set by the server, never by the
+      // caller) gets each one's picture — a photo, or one page of a PDF — and
+      // what to print beside it. The bytes are read through storage like every
+      // other read, so the connection's grant decides (Documents, and its
+      // profile limit). A failed read is said, never an empty file.
       if ((input as any)[INCLUDE_DOCUMENT_FILE] === true) {
-        try {
-          const file = await storage.getDocumentFile(doc.id);
-          if (!file || !file.buffer || file.buffer.length === 0) {
-            answer.document.hasFileData = false;
-            answer.__file = { ok: false, reason: "no file is stored with this document, only its details" };
-          } else {
-            const { imageForModel } = await import("./document-image");
-            answer.__file = await imageForModel(file.buffer, file.mimeType || doc.mimeType);
-          }
-        } catch (e: any) {
-          if (e && typeof e === "object" && /^MCP_/.test(String(e.code))) throw e;
-          console.error("[retrieve_document] file read failed:", e?.message || e);
-          answer.__file = { ok: false, reason: "the file could not be read just now" };
-        }
+        const { DOCUMENT_VIEW_MAX, documentPictures, documentViewInfo } = await import("./document-view");
+        const asked = Math.floor(Number(input.max));
+        const several = idList ? candidates.length : Number.isFinite(asked) ? Math.min(DOCUMENT_VIEW_MAX, Math.max(1, asked)) : 1;
+        const shown = candidates.slice(0, Math.min(several, DOCUMENT_VIEW_MAX));
+        if (shown.length > 1) answer.documents = shown.map(metaOf);
+        answer.__view = shown.map(documentViewInfo);
+        answer.__files = await documentPictures(shown, (id) => storage.getDocumentFile(id), { page: input.page });
+        const first = answer.__files[0];
+        if (first && !first.ok && /no file is stored/.test(String(first.reason))) answer.document.hasFileData = false;
       }
       return answer;
     }
@@ -17294,6 +17318,19 @@ async function runBulkLogPath(
     }
     ops = perFood;
   }
+  // Each purchase = one expense (shared/expense-each.ts), as in the tool loop.
+  {
+    const perPurchase = splitEachExpenseCalls(ops.map((o) => ({ name: o.tool, input: o.input as Record<string, any> })), userMessage);
+    if (perPurchase.size > 0) {
+      const expanded: ExtractedOperation[] = [];
+      ops.forEach((op, k) => {
+        const parts = perPurchase.get(k);
+        if (!parts) expanded.push(op);
+        else for (const input of parts) expanded.push({ ...op, input });
+      });
+      ops = expanded;
+    }
+  }
 
   // ── Phase B: execute every operation independently ──
   const startedAt = Date.now();
@@ -19023,6 +19060,8 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     let documentPreview: { id: string; name: string; mimeType: string; data: string } | undefined;
     const documentPreviews: Array<{ id: string; name: string; mimeType: string; data: string }> = [];
     let iterations = 0;
+    // "Two coffees, $5 each" claims already expanded this turn (shared/expense-each.ts).
+    const eachExpenseClaims = new Set<string>();
     let totalToolCalls = 0;
     const MAX_ITERATIONS = 15; // Each iteration is a full AI round-trip; increased to handle 10+ action messages
     const MAX_TOOL_CALLS = 60; // Safety limit on total tool executions per message (50-action messages + reads)
@@ -19040,6 +19079,8 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     let ranOutOfTime = false;
     // One retry when the model claims a write without calling a tool.
     let unbackedWriteRetried = false;
+    // One more round when the model asked to confirm a delete the user asked for outright (shared/delete-confirm-ask.ts).
+    let deleteConfirmRetried = false;
     // Envelope verification context — one per chat turn; memoizes the user's
     // profile-id set across all tool calls in the turn (see server/ai-envelope).
     const turnVerifyCtx = buildTurnVerifyContext(storage);
@@ -19156,6 +19197,26 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
         parts.forEach((input, n) => toolUses.push({ ...t, id: ids[n], input }));
         logger.info("ai", `One food = one entry: split "${String((t.input as any)?.values?.item || "").slice(0, 80)}" into ${parts.length} entries`);
       }
+      // TWO PURCHASES = TWO EXPENSES (owner, 2026-11-30; I14): "Two coffees,
+      // $5 each" answered with ONE create_expense runs as one call per
+      // purchase. The model gets one result under the id it sent (merged below).
+      const splitEachCalls = new Map<string, string[]>();
+      {
+        const perPurchase = splitEachExpenseCalls(toolUses.map((t) => ({ name: t.name, input: t.input as Record<string, any> })), userMessage, eachExpenseClaims);
+        if (perPurchase.size > 0) {
+          const expanded: Anthropic.Messages.ToolUseBlock[] = [];
+          toolUses.forEach((t, k) => {
+            const parts = perPurchase.get(k);
+            if (!parts) { expanded.push(t); return; }
+            const ids = parts.map((_, n) => `${t.id}::each${n + 1}`);
+            splitEachCalls.set(t.id, ids);
+            parts.forEach((input, n) => expanded.push({ ...t, id: ids[n], input }));
+            logger.info("ai", `Each purchase = one expense: "${String((t.input as any)?.description || "").slice(0, 60)}" runs as ${parts.length} expenses of $${parts[0].amount}`);
+          });
+          toolUses.length = 0;
+          toolUses.push(...expanded);
+        }
+      }
 
       // Structured trace log — surfaces in Vercel logs so we can SEE what
       // Claude did on every chat turn. Critical for diagnosing "processing
@@ -19203,6 +19264,25 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           logger.warn("ai", `[turn ${turnId.slice(0, 8)}] reply said "${otherName.slice(0, 40)}" already exists, a name the user never gave — retrying. msg="${(userMessage || "").slice(0, 80)}"`);
           messages.push({ role: "assistant", content: response.content as any });
           messages.push({ role: "user", content: existsClaimRetryInstruction(otherName) });
+          textReply = "";
+          continue;
+        }
+        // "Delete my education budget" answered "...Shall I go ahead?" with no
+        // tool run: the message WAS the confirmation (shared/delete-confirm-ask.ts).
+        if (
+          toolUses.length === 0 &&
+          !deleteConfirmRetried &&
+          turnScope.allowedMutations !== "none" &&
+          asksToConfirmRequestedDelete({
+            message: userMessage,
+            reply: textReply,
+            destructiveToolRan: allOperations.some((o) => isDestructiveToolCall(o.tool, null)),
+          })
+        ) {
+          deleteConfirmRetried = true;
+          logger.warn("ai", `[turn ${turnId.slice(0, 8)}] reply asked to confirm a delete the user asked for directly — retrying with the message as the confirmation. msg="${(userMessage || "").slice(0, 80)}"`);
+          messages.push({ role: "assistant", content: response.content as any });
+          messages.push({ role: "user", content: deleteConfirmRetryInstruction(userMessage) });
           textReply = "";
           continue;
         }
@@ -19368,7 +19448,11 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
             }
             // One request creates ONE record: a second create of the same
             // name this turn is fan-out, not work.
-            const dupCreate = findDuplicateCreateInTurn(toolUse.name, input, turnCreates);
+            // "Two coffees, $5 each" asks for two "Coffee" expenses; the
+            // allowance is the count the message states, never more (I14).
+            const dupCreate = findDuplicateCreateInTurn(toolUse.name, input, turnCreates, {
+              allowedSameName: toolUse.name === "create_expense" ? expenseRepeatAllowance(userMessage, input) : 1,
+            });
             if (dupCreate) return duplicateCreateViolation(toolUse.name, label, dupCreate);
             return null;
           })();
@@ -19853,22 +19937,23 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
         for (let k = 0; k < allOperations.length; k++) allOperations[k].index = k;
         // A call split per food answers the model under the id IT sent: one
         // tool_result, listing every entry that was written.
-        for (const [originalId, partIds] of splitFoodCalls) {
-          const parts = toolResults.filter((r) => partIds.includes(r.tool_use_id));
-          if (parts.length === 0) continue;
-          const at = toolResults.indexOf(parts[0]);
-          const parsed = parts.map((r) => { try { return JSON.parse(String(r.content)); } catch { return String(r.content); } });
-          for (const r of parts) toolResults.splice(toolResults.indexOf(r), 1);
-          toolResults.splice(at, 0, {
-            type: "tool_result",
-            tool_use_id: originalId,
-            content: JSON.stringify({
-              note: "One food = one entry: each food in this call was saved as its OWN entry. Do not log any of them again, and describe them as separate entries.",
-              foods: parsed,
-            }),
-            is_error: parts.every((r) => r.is_error === true),
-          });
-        }
+        const mergeSplit = (splits: Map<string, string[]>, note: string, listKey: string) => {
+          for (const [originalId, partIds] of splits) {
+            const parts = toolResults.filter((r) => partIds.includes(r.tool_use_id));
+            if (parts.length === 0) continue;
+            const at = toolResults.indexOf(parts[0]);
+            const parsed = parts.map((r) => { try { return JSON.parse(String(r.content)); } catch { return String(r.content); } });
+            for (const r of parts) toolResults.splice(toolResults.indexOf(r), 1);
+            toolResults.splice(at, 0, {
+              type: "tool_result",
+              tool_use_id: originalId,
+              content: JSON.stringify({ note, [listKey]: parsed }),
+              is_error: parts.every((r) => r.is_error === true),
+            });
+          }
+        };
+        mergeSplit(splitFoodCalls, "One food = one entry: each food in this call was saved as its OWN entry. Do not log any of them again, and describe them as separate entries.", "foods");
+        mergeSplit(splitEachCalls, "Each purchase = one expense: the user bought several at that price each, so each one was saved as its OWN expense. Do not log any of them again; describe them as separate expenses (e.g. \"2 expenses of $5\").", "expenses");
       }
 
       // Add assistant response + tool results to messages for next iteration

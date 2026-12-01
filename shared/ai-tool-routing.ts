@@ -502,6 +502,13 @@ export function findDuplicateCreateInTurn(
   toolName: string,
   input: Record<string, any> | undefined | null,
   priorCreates: TurnCreate[],
+  /**
+   * How many records of this name the user's message itself asks for. One by
+   * default; "Two coffees, $5 each" allows two "Coffee" expenses
+   * (shared/expense-each.ts expenseRepeatAllowance) and the third is refused
+   * like any other fan-out — the model's own double call stays caught.
+   */
+  opts: { allowedSameName?: number } = {},
 ): TurnCreate | null {
   if (toolOperation(toolName) !== "create") return null;
   if (ENTRY_APPEND_TOOLS.has(toolName)) return null;
@@ -510,11 +517,11 @@ export function findDuplicateCreateInTurn(
   const key = createNameKey(toolTargetLabel(input));
   if (!key) return null;
   const owner = ownerScopeKey(input);
-  return (
-    priorCreates.find(
-      (c) => c.key === key && c.owner === owner && areEntitiesCompatible(c.entity, entity),
-    ) ?? null
+  const same = priorCreates.filter(
+    (c) => c.key === key && c.owner === owner && areEntitiesCompatible(c.entity, entity),
   );
+  const allowed = Math.max(1, Math.floor(opts.allowedSameName ?? 1));
+  return same.length >= allowed ? same[0] : null;
 }
 
 export function recordTurnCreate(toolName: string, input: Record<string, any> | undefined | null): TurnCreate | null {

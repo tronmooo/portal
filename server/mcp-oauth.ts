@@ -205,6 +205,8 @@ export function registerOAuthRoutes(app: Express, rateLimit: RateLimit): void {
     const body = req.body && typeof req.body === "object" ? req.body : {};
     try {
       const grantType = String(body.grant_type ?? "");
+      // RFC 6749 §5.2: a missing parameter is invalid_request; unsupported_grant_type is for one named but not offered.
+      if (!grantType) throw new OAuthError("invalid_request", "grant_type is required.");
       if (grantType === "authorization_code") {
         const out = await exchangeAuthorizationCode(
           { code: body.code, verifier: body.code_verifier, clientId: body.client_id, redirectUri: body.redirect_uri },
@@ -228,6 +230,8 @@ export function registerOAuthRoutes(app: Express, rateLimit: RateLimit): void {
     openCors(res); noStore(res);
     if (rateLimit(`oauth-revoke:${req.ip}`, 60)) return res.status(429).json({ error: "temporarily_unavailable" });
     const body = req.body && typeof req.body === "object" ? req.body : {};
+    // RFC 7009 §2.1: `token` is required — a request without one is malformed (an UNKNOWN token is still 200, below).
+    if (!String(body.token ?? "").trim()) return res.status(400).json({ error: "invalid_request", error_description: "token is required." });
     try {
       const out = await revokeByToken(body.token, storeForAccount, isSupabaseStorage());
       if (out) {

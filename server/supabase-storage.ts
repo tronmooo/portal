@@ -97,7 +97,7 @@ import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/leg
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
 import { trackerIdentityKey } from "../shared/tracker-identity";
 import { seriesFromEvents, seriesFromIncomes } from "../shared/calendar-adapters";
-import { reconstructNetWorthBaseline, acquisitionDateOf, type BaselineItem } from "../shared/net-worth-change";
+import { monthlyNetWorthBaseline, netWorthBaselineItems } from "../shared/net-worth-change";
 import { rulesFromAll, seriesFromDateRules, daysBetweenISO, normalizeEntityDateFields, EXPIRY_RULE_TYPES, isDocumentAttentionRule, documentExpirationDate } from "../shared/date-rules";
 import { deleteProfileFields, mergeFieldWrite } from "../shared/profile-field-identity";
 import { generateSeriesOccurrences } from "../shared/calendar-occurrences";
@@ -142,8 +142,8 @@ import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
 import { isTestEntity } from "../shared/test-data";
-import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isUpcomingBill, isActiveObligation, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
-import { buildBillsTimeline, rollBillsForward } from "../shared/bills-timeline";
+import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
+import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "../shared/bills-timeline";
 import { isAutoPayOn, autoPayRemindersOn, withAutoPaySince } from "../shared/autopay";
 
 /** `YYYY-MM` → the first day of the following month (`YYYY-MM-01`). */
@@ -8131,7 +8131,9 @@ export class SupabaseStorage implements IStorage {
     // One predicate (shared/obligation-windows.ts) for this tile AND the
     // popup rows in getDashboardEnhanced — same window, same status rule —
     // so the KPI count always equals the list length (ARCHITECTURE §10.1).
-    const upcomingObs = obligations.filter(o => isUpcomingBill(o, now));
+    // …and by the bill's NEXT date (shared/bills-timeline `upcomingBillDate`):
+    // the stored date of a recurring bill can be months stale (A7).
+    const upcomingObs = obligations.filter(o => upcomingBillDate(o as any, todayStr2) != null);
     // BUG-20260528-monthly-multipliers: previously used truncated 4.33/2.17.
     // Now uses exact fractions via shared toMonthlyAmount so this total
     // matches the Finance page and dashboard-enhanced.
@@ -8515,7 +8517,7 @@ export class SupabaseStorage implements IStorage {
     // Money card, its Bills panel, the KPI strip — names what is coming, not a
     // months-old occurrence ("Spotify Premium · 115d overdue", 2026-11-22).
     const rolledObligations = rollBillsForward(allObligations as any[], today) as typeof allObligations;
-    const upcomingBills = rolledObligations.filter(o => isUpcomingBill(o, now)).sort((a, b) => new Date(a.nextDueDate).getTime() - new Date(b.nextDueDate).getTime()).map(o => {
+    const upcomingBills = rolledObligations.filter(o => upcomingBillDate(o as any, today) != null).sort((a, b) => new Date(a.nextDueDate).getTime() - new Date(b.nextDueDate).getTime()).map(o => {
       // Whole calendar days between the user's today and the due DATE — no
       // instants. `new Date("YYYY-MM-DD")` is UTC midnight, so a bill due
       // today read as "overdue" from 5 pm Pacific onward.
@@ -8659,39 +8661,22 @@ export class SupabaseStorage implements IStorage {
     }
     liabilityBreakdown.sort((a, b) => b.value - a.value);
 
-    // The 30-day net-worth baseline every "this month" caption measures
-    // against (shared/net-worth-change). The stored snapshot row is corrected
-    // for items entered after it was written; with no row that old the items'
-    // own values at the cutoff are used. QA 2026-09-18 F-10: the snapshot
-    // table was two days old and half-populated, so a $1.6M household read
-    // "↑ $1,488,253 this month".
+    // The month-end net-worth baseline every "this month" caption measures
+    // against (shared/net-worth-change): the last snapshot row before the 1st
+    // of this month — never a rolling 30-days-ago row, which made whatever one
+    // day's valuation said the baseline. The row is corrected for items
+    // entered after it was written; with no row that old the items' own values
+    // at the month end are used (monthlyNetWorthBaseline). QA 2026-09-18
+    // F-10: the snapshot table was two days old and half-populated, so a
+    // $1.6M household read "↑ $1,488,253 this month".
     const netWorthBaseline = await (async () => {
       try {
-        const cutoff = tzAddDays(today, -30);
         const [storedRows, histories] = await Promise.all([
-          this.getNetWorthHistory(noFilterBreak ? undefined : fpIds, 60).catch(() => [] as Array<{ snapshotDate: string; netWorth: number }>),
+          this.getNetWorthHistory(noFilterBreak ? undefined : fpIds, 75).catch(() => [] as Array<{ snapshotDate: string; netWorth: number }>),
           this.listAssetValuationHistories().catch(() => ({} as Record<string, Array<{ valuedAt: string; value: number | null }>>)),
         ]);
-        const onOrBefore = storedRows.filter(r => String(r.snapshotDate).slice(0, 10) <= cutoff)
-          .sort((a, b) => String(a.snapshotDate).localeCompare(String(b.snapshotDate)));
-        const storedRow = onOrBefore.length > 0 ? onOrBefore[onOrBefore.length - 1] : null;
-        const byId = new Map(allProfiles.map(p => [p.id, p] as const));
-        const items: BaselineItem[] = [
-          ...assetBreakdown.map(row => {
-            const p: any = byId.get(row.id);
-            return {
-              value: row.value, sign: 1 as const,
-              createdAt: p?.createdAt ?? null,
-              acquiredOn: acquisitionDateOf(p?.fields),
-              history: (histories[row.id] || []).map(h => ({ date: h.valuedAt, value: h.value == null ? null : h.value * row.share / 100 })),
-            };
-          }),
-          ...liabilityBreakdown.map(row => {
-            const p: any = byId.get(row.id);
-            return { value: row.value, sign: -1 as const, createdAt: p?.createdAt ?? null, acquiredOn: acquisitionDateOf(p?.fields) };
-          }),
-        ];
-        return reconstructNetWorthBaseline(items, cutoff, storedRow);
+        const items = netWorthBaselineItems(assetBreakdown, liabilityBreakdown, allProfiles, histories);
+        return monthlyNetWorthBaseline(items, storedRows, today);
       } catch { return null; }
     })();
 
@@ -9200,6 +9185,11 @@ export class SupabaseStorage implements IStorage {
     } else {
       await this.supabase.from("preferences").insert({ user_id: this.userId, key, value });
     }
+  }
+
+  async deletePreference(key: string): Promise<void> {
+    const { error } = await this.supabase.from("preferences").delete().eq("user_id", this.userId).eq("key", key);
+    if (error) throw error;
   }
 
   // ============================================================

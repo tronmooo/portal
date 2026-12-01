@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { buildProfileTree } from "./profile-tree";
 import { answeredAiUnavailable, isAiUnavailableError } from "./ai-unavailable";
 import express, { type Express, type Request } from "express";
 import { fieldPatchBetween } from "../shared/field-patch";
@@ -234,7 +235,7 @@ import { buildOverviewSpec, isOverviewEntity } from "./overview-engine";
 import { resolveAssetValue, resolveLiabilityValue, resolveMonthlyPayment, canonicalObligationStatus } from "./supabase-storage";
 import { withAssetSummaryShape, ASSET_SUMMARY_TYPES, ASSET_SUMMARY_FAST_MODEL, ASSET_SUMMARY_MAX_TOKENS, ASSET_SUMMARY_OUTPUT_RULE, slimAssetSummaryData } from "@shared/asset-summary-prompt";
 import { computeAiSensitiveStripKeys, deepStripKeys } from "./ai-summary-sanitizer";
-import { shownOccurrenceToPay, rollBillsForward } from "@shared/bills-timeline";
+import { shownOccurrenceToPay, rollBillsForward, upcomingBillDate } from "@shared/bills-timeline";
 import { buildWidgetFromPrompt } from "./exec-widget-builder";
 import { buildWellnessWidgetsFromPrompt, outlineTrackers } from "./wellness-widget-builder";
 import { buildNotifications, mergeDismissedNotifications, restoreDismissedNotifications, listDismissedAlerts } from "./notification-service";
@@ -5531,64 +5532,12 @@ ${JSON.stringify(ctx, null, 2)}`;
       return res.status(404).json({ error: "Not found" });
     }
 
-    // Fetch all profiles once (user-scoped) then build tree in memory
+    // Fetch all profiles once (user-scoped) then build the tree in memory
+    // (server/profile-tree.ts). A root deleted since getProfile read it is
+    // not in this list: that is a 404, never a 500.
     const allProfiles = await storage.getProfiles();
-
-    // Index parent→children once so the depth-first walk is O(N) instead of
-    // O(N²). For a corpus of 1000 profiles this drops the rollup-tree-fetch
-    // from ~4M comparisons to ~1000.
-    const childIndex = new Map<string, typeof allProfiles>();
-    const profileById = new Map(allProfiles.map((p) => [p.id, p]));
-    for (const p of allProfiles) {
-      if (p.deletedAt) continue;
-      const k = p.parentProfileId || "__root__";
-      const arr = childIndex.get(k);
-      if (arr) arr.push(p); else childIndex.set(k, [p]);
-    }
-
-    // Helper: build a TreeNode for a given profile, depth-first.
-    // CYCLE GUARD: `visited` tracks every ancestor on the current path. If a
-    // child's id is already in `visited` we have a loop (A→B→A), so we drop
-    // that child instead of recursing forever. This protects against bad
-    // data (manual SQL edits, race conditions in parent-reparenting) and
-    // keeps the server from stack-overflowing.
-    // DEPTH GUARD: a hard cap of 50 levels stops pathological trees while
-    // still being far deeper than any realistic ownership chain.
-    interface TreeNode {
-      id: string;
-      name: string;
-      type: string;
-      fields: Record<string, any>;
-      parentProfileId?: string;
-      children: TreeNode[];
-    }
-    const MAX_DEPTH = 50;
-
-    function buildTree(profileId: string, visited: Set<string>, depth: number): TreeNode {
-      const p = profileById.get(profileId)!;
-      const node: TreeNode = {
-        id: p.id,
-        name: p.name,
-        type: p.type,
-        fields: p.fields,
-        parentProfileId: p.parentProfileId,
-        children: [],
-      };
-      if (depth >= MAX_DEPTH) return node; // guard against runaway trees
-      const directChildren = childIndex.get(profileId) || [];
-      const nextVisited = new Set(visited);
-      nextVisited.add(profileId);
-      for (const c of directChildren) {
-        if (nextVisited.has(c.id)) {
-          // cycle detected — skip this edge instead of recursing
-          continue;
-        }
-        node.children.push(buildTree(c.id, nextVisited, depth + 1));
-      }
-      return node;
-    }
-
-    const tree = buildTree(root.id, new Set(), 0);
+    const tree = buildProfileTree(root.id, allProfiles as any);
+    if (!tree) return res.status(404).json({ error: "Not found" });
     res.json(tree);
   }));
 
@@ -11275,11 +11224,14 @@ If unsure, use "other". Use "subscription" for recurring services; "vehicle" for
       const avgMoodVal = moods.length > 0 ? moods.reduce((s, m) => s + (moodMap[m!] || 3), 0) / moods.length : 0;
       const avgMoodLabel = avgMoodVal >= 4.5 ? "amazing" : avgMoodVal >= 3.5 ? "good" : avgMoodVal >= 2.5 ? "neutral" : avgMoodVal >= 1.5 ? "bad" : avgMoodVal > 0 ? "awful" : "none";
 
-      // Upcoming obligations
-      const upcomingObligations = obligations.filter(o => {
-        if (!o.nextDueDate) return false;
-        return o.nextDueDate >= todayStr && o.nextDueDate <= toLocalDateStr(new Date(now.getTime() + 14 * 86400000), snapTz);
-      }).map(o => ({ name: o.name, amount: o.amount, dueDate: o.nextDueDate, autopay: o.autopay }));
+      // Upcoming obligations: each bill's NEXT date within 14 days, by the one
+      // rule every bills list reads (shared/bills-timeline `upcomingBillDate`).
+      // The stored date of a recurring bill can be months stale (A7): read
+      // raw, a monthly bill last stamped in June never appeared here again.
+      const upcomingObligations = obligations.flatMap(o => {
+        const due = upcomingBillDate(o as any, todayStr, 14);
+        return due ? [{ name: o.name, amount: o.amount, dueDate: due, autopay: o.autopay }] : [];
+      });
 
       // Documents with a date to act on — expiring OR due.
       //
