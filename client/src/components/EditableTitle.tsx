@@ -135,8 +135,12 @@ export default function EditableTitle({
   }
 
   return (
-    <span className={cn("inline-flex items-center gap-1 group min-w-0", className)}>
-      <span className={textClassName} data-testid={testId}>{value || placeholder}</span>
+    // max-w-full + a shrinkable text span: sized to its content, a long name
+    // used to run past its column and carry the pencil under the next control
+    // (the phone Info page's "Add field" covered Rename, 2026-12-01), and its
+    // own `truncate` never applied because the text could not shrink.
+    <span className={cn("inline-flex max-w-full items-center gap-1 group min-w-0", className)}>
+      <span className={cn("min-w-0 overflow-hidden text-ellipsis", textClassName)} data-testid={testId}>{value || placeholder}</span>
       {!disabled && (
         <button
           type="button"
