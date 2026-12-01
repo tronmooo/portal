@@ -2058,7 +2058,73 @@ export default function FinancePage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* ── Deeper tools (collapsible) ── paychecks, income, loans, cashflow */}
+      {/* ── Income sources: always on the Finance tab (owner, 2026-12-01: "a
+          dedicated Income Sources section … Allow me to add income manually").
+          It sat behind "More" until then, so Add Income was out of sight. */}
+      {/* ── Income Section ── */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="micro-label text-muted-foreground flex items-center gap-1.5">
+            <TrendingUp className="h-3.5 w-3.5" /> Income sources ({incomes.length})
+          </h2>
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setAddIncomeOpen(true)} data-testid="button-add-income">
+            <Plus className="h-3 w-3 mr-1" /> Add Income
+          </Button>
+        </div>
+        {incomes.length === 0 ? (
+          <div className="rounded-xl border border-border/40 px-3 py-6 text-center">
+            <p className="text-sm text-muted-foreground">No income sources yet — add a recurring one (salary, rent you collect) or a one-time one (a bonus, a side job).</p>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-border/40 divide-y divide-border/30 overflow-hidden">
+            {/* Newest first by date (was alphabetical by description). */}
+            {incomes.slice().sort((a: any, b: any) => new Date(b.date || '').getTime() - new Date(a.date || '').getTime() || (b.description || '').localeCompare(a.description || '')).map((inc: any) => (
+              <ExpandableRow
+                key={inc.id}
+                testId={`income-${inc.id}`}
+                highlighted={highlightIncomeId === inc.id}
+                summary={
+                  <>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium truncate">{inc.description}
+                        {incomeStatus(inc, localTodayISO()) !== "active" && (
+                          <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold capitalize text-muted-foreground" data-testid={`income-status-${inc.id}`}>{incomeStatus(inc, localTodayISO())}</span>
+                        )}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {/* Say which kind it is; "monthly" and "once" alone read as
+                            the same list, which is how a one-off bonus and a salary
+                            looked interchangeable. */}
+                        {canonicalIncomeFrequency(inc.frequency) === "once"
+                          ? `One-time${inc.date ? ` · ${formatLocalDate(inc.date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
+                          : `${incomeScheduleLabel(inc.frequency)}${annualSalaryOf(inc) ? ` · ${formatMoney(annualSalaryOf(inc)!)}/yr` : ''}${(() => { const n = incomeStatus(inc, localTodayISO()) === "active" ? nextIncomePayDay(inc, localTodayISO()) : null; return n ? ` · next ${formatLocalDate(n, { month: 'short', day: 'numeric' })}` : ''; })()}`}
+                      </p>
+                    </div>
+                    <span className="text-xs font-bold tabular-nums">{formatMoney(Number(inc.amount || 0))}</span>
+                  </>
+                }
+                detail={
+                  <div className="space-y-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Badge variant="secondary" className="capitalize">{inc.category || 'income'}</Badge>
+                      <span className="text-muted-foreground capitalize">{inc.frequency || 'monthly'}</span>
+                      {inc.date && <span className="text-muted-foreground">{formatLocalDate(inc.date, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}</span>}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={stopProp(() => navigate(`/finance/income/${inc.id}`))} data-testid={`btn-open-income-${inc.id}`}>Open</Button>
+                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={stopProp(() => setEditingIncome(inc))} data-testid={`btn-edit-income-${inc.id}`}><Pencil className="h-3 w-3" /> Edit</Button>
+                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1 text-destructive" disabled={deleteIncomeMut.isPending} onClick={stopProp(() => setIncomeToDelete(inc))} data-testid={`btn-delete-income-${inc.id}`}>
+                        {deleteIncomeMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />} Delete
+                      </Button>
+                    </div>
+                  </div>
+                }
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── Deeper tools (collapsible) ── paychecks, loans, cashflow */}
       <button
         onClick={() => setShowMore(v => {
           const next = !v;
@@ -2073,7 +2139,7 @@ export default function FinancePage() {
         data-testid="finance-toggle-more"
       >
         <ChevronDown className={`h-4 w-4 transition-transform ${showMore ? "rotate-180" : ""}`} />
-        {showMore ? "Hide" : "More"} — paychecks, income, loan schedules, cash flow
+        {showMore ? "Hide" : "More"} — paychecks, loan schedules, cash flow
       </button>
       {showMore && (<>
       {/* ── Paychecks Section ── */}
@@ -2202,69 +2268,6 @@ export default function FinancePage() {
           </div>
         </DialogContent>
       </Dialog>
-
-      {/* ── Income Section ── */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="micro-label text-muted-foreground flex items-center gap-1.5">
-            <TrendingUp className="h-3.5 w-3.5" /> Income sources ({incomes.length})
-          </h2>
-          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setAddIncomeOpen(true)} data-testid="button-add-income">
-            <Plus className="h-3 w-3 mr-1" /> Add Income
-          </Button>
-        </div>
-        {incomes.length === 0 ? (
-          <div className="rounded-xl border border-border/40 px-3 py-6 text-center">
-            <p className="text-sm text-muted-foreground">No income sources yet — add a recurring one (salary, rent you collect) or a one-time one (a bonus, a side job).</p>
-          </div>
-        ) : (
-          <div className="rounded-xl border border-border/40 divide-y divide-border/30 overflow-hidden">
-            {/* Newest first by date (was alphabetical by description). */}
-            {incomes.slice().sort((a: any, b: any) => new Date(b.date || '').getTime() - new Date(a.date || '').getTime() || (b.description || '').localeCompare(a.description || '')).map((inc: any) => (
-              <ExpandableRow
-                key={inc.id}
-                testId={`income-${inc.id}`}
-                highlighted={highlightIncomeId === inc.id}
-                summary={
-                  <>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium truncate">{inc.description}
-                        {incomeStatus(inc, localTodayISO()) !== "active" && (
-                          <span className="ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-semibold capitalize text-muted-foreground" data-testid={`income-status-${inc.id}`}>{incomeStatus(inc, localTodayISO())}</span>
-                        )}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {/* Say which kind it is; "monthly" and "once" alone read as
-                            the same list, which is how a one-off bonus and a salary
-                            looked interchangeable. */}
-                        {canonicalIncomeFrequency(inc.frequency) === "once"
-                          ? `One-time${inc.date ? ` · ${formatLocalDate(inc.date, { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}`
-                          : `${incomeScheduleLabel(inc.frequency)}${annualSalaryOf(inc) ? ` · ${formatMoney(annualSalaryOf(inc)!)}/yr` : ''}${(() => { const n = incomeStatus(inc, localTodayISO()) === "active" ? nextIncomePayDay(inc, localTodayISO()) : null; return n ? ` · next ${formatLocalDate(n, { month: 'short', day: 'numeric' })}` : ''; })()}`}
-                      </p>
-                    </div>
-                    <span className="text-xs font-bold tabular-nums">{formatMoney(Number(inc.amount || 0))}</span>
-                  </>
-                }
-                detail={
-                  <div className="space-y-2 pt-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <Badge variant="secondary" className="capitalize">{inc.category || 'income'}</Badge>
-                      <span className="text-muted-foreground capitalize">{inc.frequency || 'monthly'}</span>
-                      {inc.date && <span className="text-muted-foreground">{formatLocalDate(inc.date, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}</span>}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={stopProp(() => navigate(`/finance/income/${inc.id}`))} data-testid={`btn-open-income-${inc.id}`}>Open</Button>
-                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1" onClick={stopProp(() => setEditingIncome(inc))} data-testid={`btn-edit-income-${inc.id}`}><Pencil className="h-3 w-3" /> Edit</Button>
-                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1 text-destructive" disabled={deleteIncomeMut.isPending} onClick={stopProp(() => setIncomeToDelete(inc))} data-testid={`btn-delete-income-${inc.id}`}>
-                        {deleteIncomeMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />} Delete
-                      </Button>
-                    </div>
-                  </div>
-                }
-              />
-            ))}
-          </div>
-        )}
-      </div>
 
       {/* Add Income Dialog */}
       <Dialog open={addIncomeOpen} onOpenChange={(open) => { if (!open) setNewIncome({ description: "", amount: "", category: "salary", frequency: "monthly", date: "", profileId: "", basis: "payment", hours: "", variable: false, accountId: "", linkId: "" }); setAddIncomeOpen(open); }}>
