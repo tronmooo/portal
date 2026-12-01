@@ -1608,8 +1608,16 @@ completion created moments ago before its date has come
 the page, a swipe, chat and MCP all hold it. Chat's `complete_task` answers a
 routine with `routine` (completedFor, nextDate, message) and the model
 confirms with that message, never its own date math.
+**There is ONE Tasks screen** (owner, 2026-12-01: "Why is there two different
+versions here? There should only be one version"): the Tasks page
+(`pages/tasks.tsx`). The dashboard's Tasks popup (a second task manager with its
+own tabs and completion) is gone; every Tasks tile, card row, "View all tasks"
+and the calendar's task link open the page through `openTasksPage`
+(`client/src/lib/open-tasks.ts`), landing on one task with
+`?highlight=task:<id>`. The page carries the popup's "I want to…" quick add
+(`QuickAddTask`). Never add a second task list or editor beside it.
 *Guards:* `tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
-`tests/tasks-routines.dom.test.tsx`.
+`tests/tasks-routines.dom.test.tsx`, `tests/one-tasks-screen.test.ts`.
 **O6. Edit happens where the schedule lives** (`editsInPlace`): an event and
 a task are edited in the sheet; a bill, a profile's birthday and a document
 date open their source. The edit form has a Save button (owner's design); it
