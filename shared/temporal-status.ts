@@ -147,7 +147,7 @@ function liabilityStatus(record: TemporalRecord, todayISO: string, opts: Tempora
     // The stored date is a cache the shared rule corrects: a cycle rolled
     // forward over an unpaid occurrence answers with the cycle still owed
     // (F-16), and a rescheduled occurrence is due on the day it moved to.
-    const anchor = clipISO(currentBillDueDate(fields, todayISO));
+    const anchor = clipISO(currentBillDueDate(fields, todayISO, row.createdAt ?? row.created_at));
     if (!anchor) return NONE;
     if (isOneTimeFrequency(fields.frequency ?? fields.billingFrequency) && isSettledOccurrence(fields, anchor)) return { ...ENDED, source: "bill_schedule" };
     if (isEndedBillFields(fields, anchor)) return { ...ENDED, source: "bill_schedule" };
