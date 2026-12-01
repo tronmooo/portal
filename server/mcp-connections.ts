@@ -342,7 +342,12 @@ export async function authenticateMcpToken(
   authCache.set(hash, { auth, expiresAt: Math.min(now + MCP_AUTH_TTL_MS, accessExpiry) });
 
   const last = match.lastUsedAt ? Date.parse(match.lastUsedAt) : 0;
-  if (!Number.isFinite(last) || now - last > LAST_USED_EVERY_MS) void touchLastUsed(store, match.id, now);
+  // AWAITED: on a serverless function, work left running after the response
+  // is frozen with it — and this write holds the connections lock. Left as
+  // `void`, a key's first use could freeze holding the lock, and the next
+  // change in Settings waited out the lock's whole lifetime and answered 409
+  // (production, 2026-12-01). It runs once per LAST_USED_EVERY_MS per connection.
+  if (!Number.isFinite(last) || now - last > LAST_USED_EVERY_MS) await touchLastUsed(store, match.id, now);
   return auth;
 }
 
@@ -350,13 +355,20 @@ async function touchLastUsed(store: IStorage, id: string, now: number): Promise<
   try {
     // Outside any write journal: a connection being used is not a change to
     // the person's data and must not move their caches.
-    await writeJournalContext.exit(() => withRowLock(store, async () => {
-      const row = await readRow(store);
-      const c = row.connections.find((x) => x.id === id);
-      if (!c) return;
-      c.lastUsedAt = iso(now);
-      await writeRow(store, row);
-    }, busyConflict));
+    // One try for the lock, no queueing: a request never waits behind another
+    // change just to note that it happened (the next request notes it).
+    await writeJournalContext.exit(async () => {
+      if (!(await store.acquireUserLock(LOCK, LOCK_TTL_MS))) return;
+      try {
+        const row = await readRow(store);
+        const c = row.connections.find((x) => x.id === id);
+        if (!c) return;
+        c.lastUsedAt = iso(now);
+        await writeRow(store, row);
+      } finally {
+        try { await store.releaseUserLock(LOCK); } catch { /* it expires on its own */ }
+      }
+    });
   } catch { /* best effort */ }
 }
 
