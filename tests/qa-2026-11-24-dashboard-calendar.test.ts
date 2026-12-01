@@ -140,9 +140,8 @@ describe("1 · a date that is still being typed", () => {
     expect(offenders).toEqual([]);
   });
   it("the task editors use the committing field, and the forms refuse a half-typed date", () => {
-    const popup = read("client/src/components/dashboard/TaskHabitPopups.tsx");
-    expect(popup).toMatch(/<CommitDateInput[^>]*onCommit=\{\(day\) => updateMutation\.mutate\(\{ id: t\.id, patch: \{ dueDate: day \} \}\)\}/);
-    expect(popup).toContain('dateInputState(composerDueRef.current) === "partial"');
+    // The dashboard's Tasks popup (a second task editor) is gone — one Tasks
+    // screen, 2026-12-01; the page below is the task editor.
     const page = read("client/src/pages/tasks.tsx");
     expect(page).toContain("<CommitDateInput");
     expect(page).toContain('dateInputState(dueInputRef.current) === "partial"');

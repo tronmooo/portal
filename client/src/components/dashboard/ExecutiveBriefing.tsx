@@ -74,7 +74,8 @@ import { BubbleSkeleton } from "@/components/ui/skeleton";
 //     /dashboard/obligations page renders, the same Cash Flow waterfall the
 //     Finance tab opens. Nothing here is a second version of an existing
 //     screen, and a label never opens a different category's panel.
-import { TasksPopup, HabitsPopup } from "@/components/dashboard/TaskHabitPopups";
+import { HabitsPopup } from "@/components/dashboard/TaskHabitPopups";
+import { openTasksPage } from "@/lib/open-tasks";
 import { EventsPopup, DocsPopup, dedupeBills } from "@/components/dashboard/BriefingPopups";
 import { BillsDuePopup } from "@/components/finance/MoneyPopups";
 import { readBillsTimeline } from "@/components/finance/BillsTimelineView";
@@ -111,7 +112,7 @@ import { canonicalTimelineWindow, timelineQueryKey, timelineUrl } from "@shared/
 /** Every drill-down this tab can open, each mapping to ONE canonical component.
  *  `wellness:<kind>` defers to the Wellness tab's own popup set. */
 type PopupKind =
-  | "tasks" | "habits" | "bills" | "events" | "docs"
+  | "habits" | "bills" | "events" | "docs"
   | "networth" | "cashflow" | "upcoming"
   | `wellness:${WellnessPopupKind}`
   | null;
@@ -876,7 +877,6 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   /** The chart sheet that is open (ExecVisualSheet), if any. */
   const [visual, setVisual] = useState<null | "tasks" | "timeline" | "attention" | "habits" | "documents" | "activity" | `w:${string}`>(null);
   // The task a tapped row asked the Tasks popup to open at (see openItem).
-  const [taskFocus, setTaskFocus] = useState<{ id: string; tab: "today" | "upcoming" } | null>(null);
   // Which item's money-moving button is armed for the confirming second tap.
   const [armedKey, setArmedKey] = useState<string | null>(null);
   const [busyKeys, setBusyKeys] = useState<Set<string>>(new Set());
@@ -1609,9 +1609,8 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
       // Calendar on THAT date (`&on=`) — never a general list. A row built
       // without its record's link keeps the old popup.
       case "task":
-        if (/[?&]highlight=/.test(item.href)) { go(item.href); return; }
-        setTaskFocus({ id: idOf(item), tab: (item.daysUntil ?? 0) > 0 ? "upcoming" : "today" });
-        setPopup("tasks");
+        // Land on THIS task on the one Tasks screen (lib/open-tasks).
+        openTasksPage(idOf(item));
         return;
       case "habit": setPopup("habits"); return;
       case "bill": setPopup("bills"); return;
@@ -1797,7 +1796,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
           value={tasksError ? "—" : tasksPending ? loadingDots : String(pending.length)}
           sub={tasksPending ? undefined : overdueTasks.length > 0 ? `${overdueTasks.length} overdue` : "none overdue"}
           subClass={overdueTasks.length > 0 ? "text-red-500" : undefined}
-          onClick={() => setPopup("tasks")}
+          onClick={() => openTasksPage()}
           testId="exec-kpi-tasks"
           error={tasksError}
           revalidating={tasksFetching && !tasksPending}
@@ -2060,7 +2059,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                           aria-label={`Complete ${t.title}`}
                           data-testid={`exec-task-complete-${t.id}`}
                         />
-                        <div className="flex-1 min-w-0 flex items-center gap-2 cursor-pointer" title={`${t.title} — ${sub}`} onClick={() => { setTaskFocus({ id: t.id, tab: du != null && du > 0 ? "upcoming" : "today" }); setPopup("tasks"); }}>
+                        <div className="flex-1 min-w-0 flex items-center gap-2 cursor-pointer" title={`${t.title} — ${sub}`} onClick={() => openTasksPage(t.id)}>
                           <p className="text-[13px] font-semibold leading-tight truncate flex-1 min-w-0">{t.title}</p>
                           <p className={`text-[11px] font-semibold truncate shrink-0 max-w-[50%] ${du != null && du < 0 ? "text-red-500" : "text-muted-foreground"}`}>
                             <span className="exec-long">{sub}</span>
@@ -2072,7 +2071,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                     );
                   })}
                   {sortedPending.length > CARD_ROWS && (
-                    <FooterLink onClick={() => setPopup("tasks")} testId="exec-tasks-more">
+                    <FooterLink onClick={() => openTasksPage()} testId="exec-tasks-more">
                       View {sortedPending.length - CARD_ROWS} more task{sortedPending.length - CARD_ROWS === 1 ? "" : "s"}
                     </FooterLink>
                   )}
@@ -2560,15 +2559,11 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
       )}
 
       {/* The canonical drill-downs. Each is the app's ONE component for that
-          data type — TasksPopup/HabitsPopup are the app's existing task and
-          habit panels, BillsView also renders the /dashboard/obligations page,
+          data type — the Tasks page (lib/open-tasks) and HabitsPopup are the app's task and
+          habit screens, BillsView also renders the /dashboard/obligations page,
           CashFlowView is the Finance tab's waterfall, and the wellness popups
           are the Wellness tab's own. Nothing here is built twice, and closing
           any of them leaves the tab exactly where it was. */}
-      {popup === "tasks" && (
-        <TasksPopup open onClose={() => { setPopup(null); setTaskFocus(null); }} filterMode={mode} filterIds={ids}
-          initialTab={taskFocus?.tab ?? "today"} focusTaskId={taskFocus?.id ?? null} />
-      )}
       {/* The chart behind a card (owner, 2026-12-01). Built from the lists the
           card itself drew; a list still loading is "Loading…", a failed one
           says so (Rule 7). "See the list" opens the card's own popup. */}
@@ -2586,7 +2581,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
             specs = [r.spec];
             note = [r.earlierOverdue ? `${r.earlierOverdue} more overdue from before this window.` : "", r.undated ? `${r.undated} open ${r.undated === 1 ? "task has" : "tasks have"} no due date.` : ""].filter(Boolean).join(" ") || undefined;
           }
-          list = () => setPopup("tasks");
+          list = () => openTasksPage();
         } else if (visual === "timeline") {
           meta = { title: "Timeline", icon: CalendarDays, accent: CARD_ACCENTS.schedule, subtitle: "Today and the next 30 days" };
           if (!timelinePending) {
