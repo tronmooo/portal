@@ -94,7 +94,6 @@ export function buildBillsTimeline(
   const upcoming: BillTimelineRow[] = [];
   const past: BillTimelineRow[] = [];
   if (!DAY.test(today)) return { upcoming, past };
-  const horizon = addDays(today, opts.upcomingDays ?? UPCOMING_BILL_WINDOW_DAYS);
   const since = addDays(today, -(opts.pastDays ?? PAST_BILL_WINDOW_DAYS));
 
   for (const o of obligations || []) {
@@ -126,27 +125,29 @@ export function buildBillsTimeline(
     const settled = new Set((o.settledDates || []).map((d) => String(d).slice(0, 10)));
     if (isOneTimeFrequency(frequency)) {
       if (settled.has(stored)) continue; // its one occurrence is closed
-      if (stored >= today) { if (stored <= horizon) upcoming.push(row(stored, "upcoming")); }
-      else if (stored >= since) past.push(row(stored, "assumed"));
-      continue;
+      if (stored < today && stored >= since) past.push(row(stored, "assumed"));
+    } else {
+      const rule = billRecurrenceRule(frequency);
+      if (!rule.unit) continue;
+      rule.anchorDay = Number(stored.slice(8, 10));
+      let cur = stored;
+      // Every elapsed cycle is assumed paid; the walk stops at the first date on
+      // or after today. Bounded: ten years of weekly cycles.
+      // A date the user already closed is neither assumed (a paid one is in
+      // the payments above; a skipped or missed one was not paid) nor upcoming.
+      for (let guard = 0; guard < 600 && (cur < today || settled.has(cur)); guard++) {
+        if (end && cur > end) break;
+        if (cur < today && cur >= since && !settled.has(cur)) past.push(row(cur, "assumed"));
+        const next = advance(cur, rule);
+        if (!DAY.test(next) || next <= cur) break;
+        cur = next;
+      }
     }
-
-    const rule = billRecurrenceRule(frequency);
-    if (!rule.unit) continue;
-    rule.anchorDay = Number(stored.slice(8, 10));
-    let cur = stored;
-    // Every elapsed cycle is assumed paid; the walk stops at the first date on
-    // or after today. Bounded: ten years of weekly cycles.
-    // A date the user already closed is neither assumed (a paid one is in
-    // the payments above; a skipped or missed one was not paid) nor upcoming.
-    for (let guard = 0; guard < 600 && (cur < today || settled.has(cur)); guard++) {
-      if (end && cur > end) break;
-      if (cur < today && cur >= since && !settled.has(cur)) past.push(row(cur, "assumed"));
-      const next = advance(cur, rule);
-      if (!DAY.test(next) || next <= cur) { cur = ""; break; }
-      cur = next;
-    }
-    if (cur && cur >= today && cur <= horizon && !(end && cur > end)) upcoming.push(row(cur, "upcoming"));
+    // What is coming is the ONE answer every surface reads (upcomingBillDate):
+    // this row, the dashboard snapshot's upcomingBills and chat's due date
+    // cannot disagree about the day or about the 30-day window.
+    const next = upcomingBillDate(o, today, opts.upcomingDays ?? UPCOMING_BILL_WINDOW_DAYS);
+    if (next) upcoming.push(row(next, "upcoming"));
   }
 
   upcoming.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
@@ -187,6 +188,35 @@ export function nextBillDate(
   }
   if (!open(cur) || (end && cur > end)) return null;
   return cur;
+}
+
+/**
+ * THE upcoming-bills rule, by calendar day: an ACTIVE bill's next date
+ * (`nextBillDate`: elapsed cycles assumed paid, settled dates stepped over)
+ * when it falls within `days` of `todayISO` (today and the window's last day
+ * included), else null.
+ *
+ * Every reader of "which bills are coming" goes through it: the Finance tab's
+ * Bills & Payments and the Executive Money card (buildBillsTimeline), the
+ * dashboard snapshot's `upcomingBills` (Needs Attention, the chat home, the
+ * bill counts) and getStats. The snapshot used to filter with
+ * `isUpcomingBill`, which counts from the server's clock to UTC midnight of
+ * the due date: on the user's evening west of UTC a bill 31 days out was
+ * upcoming there and not on the Money card, and getStats counted the STORED
+ * date, months stale (2026-12-01 review: one $75 internet bill read three
+ * ways across chat, Finance and Executive).
+ */
+export function upcomingBillDate(
+  o: Pick<BillsTimelineObligation, "frequency" | "nextDueDate" | "recurrenceEnd" | "settledDates" | "status"> | null | undefined,
+  todayISO: string,
+  days: number = UPCOMING_BILL_WINDOW_DAYS,
+): string | null {
+  if (!o || !isActiveObligation(o as any)) return null;
+  const today = String(todayISO || "").slice(0, 10);
+  if (!DAY.test(today)) return null;
+  const next = nextBillDate(o, today);
+  if (!next) return null;
+  return next <= addDays(today, days) ? next : null;
 }
 
 /**
