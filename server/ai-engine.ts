@@ -866,7 +866,7 @@ async function perplexityValuation(
 // the person's profile.
 const VALUABLE_TYPES = new Set(["vehicle", "asset", "property", "investment"]);
 /** What update_obligation may write onto a recurring bill. */
-const OBLIGATION_EDITABLE_KEYS = ["name", "amount", "frequency", "nextDueDate", "category", "notes", "status", "recurrenceEnd"];
+const OBLIGATION_EDITABLE_KEYS = ["name", "amount", "frequency", "nextDueDate", "category", "notes", "status", "recurrenceEnd", "amountLow", "amountHigh", "billingModel"];
 
 /**
  * The field changes one update_obligation call carries, whichever way the
@@ -4940,6 +4940,8 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
         reminderLeadDays: { type: "integer", description: "Days before each due date to remind the user, ONLY when they explicitly ask ('remind me 3 days before' → 3). NEVER invent this — omit it entirely if the user did not request a reminder." },
         category: { type: "string", description: "Category (rent, utilities, insurance, subscription, loan, phone, internet, etc.)" },
         autopay: { type: "boolean", description: "Whether this is on autopay" },
+        amountLow: { type: "number", description: "The LOW end of the range a variable bill moves in ('varies between $80 and $150' → 80). Set with amountHigh; the bill becomes variable, and `amount` (if omitted) is the middle of the range." },
+        amountHigh: { type: "number", description: "The HIGH end of that range (→ 150)." },
         billingModel: { type: "string", enum: ["fixed", "variable", "usage_based", "one_time", "installment"], description: "HOW the amount behaves each cycle — get this right, it decides whether history is preserved.\n\n'fixed' (default): the same amount every cycle. '$86.50 phone bill every month', 'Netflix $15.49/mo'.\n\n'variable': recurs on schedule but the amount CHANGES each cycle. Utilities are almost always this: electricity, gas, water, and any bill the user describes as 'it varies', 'depends on the month', or where they quote different amounts for different months. `amount` becomes the typical/expected figure and each month records its own actual.\n\n'usage_based': a base price PLUS charges accrued during the period. AI/API services, cloud hosting, prepaid credits, metered plans. 'ChatGPT $20/month plus credits', 'AWS', 'OpenAI API'. Pass the BASE price as `amount` — additional credits and usage are added later per month with add_liability_charge and must never be baked into `amount`.\n\n'one_time': a single bill owed once, no recurrence (also set frequency:'once').\n\n'installment': a loan-style balance paid down on a schedule — prefer create_liability for real debt." },
         forProfile: { type: "string", description: "Name of the person/pet this obligation belongs to (e.g. 'Max', 'Mom', 'Luna'). The auto-created subscription profile will be nested under this person/pet. ALWAYS set this when the user mentions a specific person or pet." },
       },
@@ -5383,7 +5385,7 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
       type: "object" as const,
       properties: {
         name: { type: "string", description: "Name of the obligation (partial match)" },
-        changes: { type: "object", description: "Fields to update — can include 'name', 'amount', 'frequency' (weekly|biweekly|monthly|quarterly|yearly), 'nextDueDate' (YYYY-MM-DD), 'dueDay' (1-31), 'category', 'autopay', 'notes', 'recurrenceEnd' (YYYY-MM-DD, the last date the bill recurs; null clears it). Send every change for one bill in ONE call. Confirm only what the result's `saved` shows; anything listed in `notApplied` was not changed." },
+        changes: { type: "object", description: "Fields to update — can include 'name', 'amount', 'frequency' (weekly|biweekly|monthly|quarterly|yearly), 'nextDueDate' (YYYY-MM-DD), 'dueDay' (1-31), 'category', 'autopay', 'notes', 'recurrenceEnd' (YYYY-MM-DD, the last date the bill recurs; null clears it), 'amountLow' + 'amountHigh' (the range it varies between — 'my electricity bill varies between $80 and $150' → amountLow:80, amountHigh:150; this also makes it a variable bill), 'billingModel' (fixed|variable|usage_based). Send every change for one bill in ONE call. Confirm only what the result's `saved` shows; anything listed in `notApplied` was not changed." },
         recurrenceEnd: { type: "string", description: "The date the bill stops recurring (YYYY-MM-DD). Resolve a spoken span to it: 'for the next two years' from 2026-11-29 → '2028-11-29'. Omit to leave the end as it is." },
         skip: { type: "string", description: "Skip one occurrence: 'next' for the next due one, or a YYYY-MM (month) / YYYY-MM-DD (exact) date." },
         pause: { type: "boolean", description: "Pause the recurring payments (stop generating occurrences)." },
@@ -7559,6 +7561,14 @@ export function validateToolInput(toolName: string, input: Record<string, any>):
     case "create_obligation": {
       if (!normalized.name?.trim()) errors.push("Obligation name is required");
       else normalized.name = normalized.name.trim();
+      // "It varies between $80 and $150" with no single figure: the middle of
+      // the range is the typical amount (variableBillProjection).
+      {
+        const lo = Number(normalized.amountLow), hi = Number(normalized.amountHigh);
+        if (!(Number(normalized.amount) > 0) && Number.isFinite(lo) && Number.isFinite(hi) && lo >= 0 && hi > 0 && lo <= hi) {
+          normalized.amount = Math.round(((lo + hi) / 2) * 100) / 100;
+        }
+      }
       const amt2 = Number(normalized.amount);
       if (!amt2 || amt2 <= 0) errors.push(`Invalid amount: ${normalized.amount}`);
       else normalized.amount = Math.round(amt2 * 100) / 100;
@@ -12973,6 +12983,11 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     }
 
     case "create_obligation": {
+      // A stated range ("between $80 and $150"): both ends, low to high, or none.
+      const rangeLow = Number.isFinite(Number(input.amountLow)) && Number.isFinite(Number(input.amountHigh))
+        && Number(input.amountLow) >= 0 && Number(input.amountHigh) > 0 && Number(input.amountLow) <= Number(input.amountHigh)
+        ? Number(input.amountLow) : null;
+      const rangeHigh = rangeLow != null ? Number(input.amountHigh) : null;
       // Name hygiene: the model sometimes appends "payment" to a recurring bill
       // ("Phone Bill payment"). The recurring charge IS the bill — strip a
       // trailing "payment"/"bill payment" so it lands as "Phone Bill", matching
@@ -13160,7 +13175,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       }
       const obligationPayload = validateAiPayload(insertObligationSchema, {
         name: input.name,
-        amount: parseFloat(input.amount) || 0,
+        amount: parseFloat(input.amount) || (rangeLow != null && rangeHigh != null ? Math.round(((rangeLow + rangeHigh) / 2) * 100) / 100 : 0),
         frequency: normalizedFrequency,
         category: input.category || "general",
         nextDueDate: resolvedDue,
@@ -13169,7 +13184,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         // Only forward a billing model the model actually recognized; an
         // unparseable value must not silently become "fixed" on a bill the
         // user described as varying.
-        ...(normalizeBillingModel(input.billingModel) ? { billingModel: normalizeBillingModel(input.billingModel)! } : {}),
+        ...(normalizeBillingModel(input.billingModel) ? { billingModel: normalizeBillingModel(input.billingModel)! } : rangeLow != null && rangeHigh != null ? { billingModel: "variable" as const } : {}),
         linkedProfiles: preResolvedTargetProfileId ? [preResolvedTargetProfileId] : [],
       }, "obligation");
       if (!obligationPayload.ok) return { error: obligationPayload.error };
@@ -13177,6 +13192,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // them from `fields`); only set when the user actually specified them.
       const newObligation = await storage.createObligation({
         ...obligationPayload.data,
+        ...(rangeLow != null && rangeHigh != null ? { amountLow: rangeLow, amountHigh: rangeHigh } : {}),
         ...(derivedEnd ? { recurrenceEnd: derivedEnd } : {}),
         ...(finiteCount != null ? { count: finiteCount } : {}),
         ...(reminderLead != null ? { reminderLeadDays: reminderLead } : {}),
@@ -14260,6 +14276,15 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         if (!isFinite(amt) || amt < 0) return { error: `Invalid amount: ${toWrite.amount}` };
         toWrite.amount = amt;
       }
+      // "It varies between $80 and $150": a range makes the bill variable, and
+      // its middle is the typical amount until real bills are recorded
+      // (variableBillProjection, shared/liability-billing).
+      if (toWrite.amountLow !== undefined || toWrite.amountHigh !== undefined) {
+        const lo = Number(toWrite.amountLow), hi = Number(toWrite.amountHigh);
+        if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < 0 || hi <= 0 || lo > hi) return { error: "A range needs both ends, low to high (e.g. amountLow 80, amountHigh 150)." };
+        if (toWrite.billingModel === undefined) toWrite.billingModel = "variable";
+      }
+      if (toWrite.billingModel !== undefined && !normalizeBillingModel(toWrite.billingModel)) return { error: `Unknown billingModel "${toWrite.billingModel}"` };
       if (toWrite.nextDueDate !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(toWrite.nextDueDate).slice(0, 10))) {
         return { error: `nextDueDate must be YYYY-MM-DD (got "${toWrite.nextDueDate}")` };
       }
@@ -14284,6 +14309,11 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       if (toWrite.frequency !== undefined && String(savedBill.frequency) !== String(toWrite.frequency)) unsaved.push("frequency");
       if (toWrite.nextDueDate !== undefined && String(savedBill.nextDueDate || "").slice(0, 10) !== String(toWrite.nextDueDate).slice(0, 10)) unsaved.push("nextDueDate");
       if (toWrite.recurrenceEnd !== undefined && (savedBill.recurrenceEnd ?? null) !== toWrite.recurrenceEnd) unsaved.push("recurrenceEnd");
+      const savedFields: any = (toWrite.amountLow !== undefined || toWrite.billingModel !== undefined)
+        ? ((await storage.getProfile(match.id).catch(() => undefined)) as any)?.fields || {}
+        : {};
+      if (toWrite.amountLow !== undefined && (Number(savedFields.amountLow) !== Number(toWrite.amountLow) || Number(savedFields.amountHigh) !== Number(toWrite.amountHigh))) unsaved.push("amount range");
+      if (toWrite.billingModel !== undefined && savedFields.billingModel !== normalizeBillingModel(toWrite.billingModel)) unsaved.push("billingModel");
       if (unsaved.length) return { error: `${match.name}: ${unsaved.join(", ")} did not save. Tell the user it was not changed.`, obligation: savedBill };
       return {
         ...(autoPayOut || {}),
@@ -14293,6 +14323,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           name: savedBill.name, amount: savedBill.amount, frequency: savedBill.frequency,
           nextDueDate: savedBill.nextDueDate ?? null, endsOn: savedBill.recurrenceEnd ?? null,
           autopay: savedBill.autopay === true,
+          ...(savedFields.billingModel ? { billingModel: savedFields.billingModel } : {}),
+          ...(savedFields.amountLow != null ? { range: { low: savedFields.amountLow, high: savedFields.amountHigh } } : {}),
         },
         ...(notApplied.length ? { notApplied, note: notAppliedNote } : {}),
       };

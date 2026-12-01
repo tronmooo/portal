@@ -43,6 +43,7 @@ export default defineConfig({
       'tests/chat-log-not-replayed.test.ts',
       'tests/income-sources.test.ts',
       'tests/chat-income-sources.test.ts',
+      'tests/variable-bill-projection.test.ts',
       'tests/scope-ready.dom.test.ts',
       'tests/warm-profile-detail.test.ts',
       'tests/schema-expectations.test.ts',

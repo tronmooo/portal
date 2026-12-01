@@ -122,7 +122,7 @@ import { isRecurringBill, isRecurringBillProfile, normalizeLiabilityName, billsS
 import { withEffectiveCategories, debtPaymentLiabilityIds } from "../shared/expense-effective-category";
 import {
   addCharge, removeCharge, setEstimate, setActual, normalizeBillingModel,
-  resolveBillingModel, resolveOccurrenceAmount, billingModelMeta,
+  resolveBillingModel, resolveOccurrenceAmount, periodBaseAmount, variableBillProjection, billingModelMeta,
 } from "../shared/liability-billing";
 import {
   accountViews, accountKindMeta, applyBalanceAdjustment, balanceFieldsFor,
@@ -760,6 +760,16 @@ export function scheduledPaymentAmount(row: Record<string, any> | null | undefin
 
 /** Owner-set locks the current async call chain already holds (re-entrancy). */
 const ownerSetLocksHeld = new AsyncLocalStorage<Set<string>>();
+
+/** A bill's stated range, for its fields: both ends, or a null to clear them. */
+function amountRangeFields(data: any): Record<string, number | null> {
+  if (!data || (data.amountLow === undefined && data.amountHigh === undefined)) return {};
+  const n = (v: any) => (v === null || v === "" ? null : Number(v));
+  const lo = n(data.amountLow), hi = n(data.amountHigh);
+  if (lo === null && hi === null) return { amountLow: null, amountHigh: null };
+  if (lo == null || hi == null || !Number.isFinite(lo) || !Number.isFinite(hi) || lo < 0 || hi <= 0 || lo > hi) return {};
+  return { amountLow: Math.round(lo * 100) / 100, amountHigh: Math.round(hi * 100) / 100 };
+}
 
 export class SupabaseStorage implements IStorage {
   private supabase: SupabaseClient;
@@ -6276,7 +6286,7 @@ export class SupabaseStorage implements IStorage {
     // agreement instead of each surface picking a different number.
     const billingModel = resolveBillingModel(p as any);
     const money = resolveOccurrenceAmount(
-      baseAmount,
+      periodBaseAmount(baseAmount, f, billingModel, nextDueDate || null),
       (f.occurrences && typeof f.occurrences === "object") ? f.occurrences[nextDueDate] : null,
       billingModel,
     );
@@ -6450,6 +6460,8 @@ export class SupabaseStorage implements IStorage {
       ...((data as any).count != null ? { count: Math.max(1, parseInt(String((data as any).count), 10) || 0) } : {}),
       ...((data as any).reminderLeadDays != null ? { reminderLeadDays: Math.max(0, parseInt(String((data as any).reminderLeadDays), 10) || 0) } : {}),
       ...((data as any).recurrenceEnd ? { recurrenceEnd: String((data as any).recurrenceEnd).slice(0, 10) } : {}),
+      // A stated range ("varies between $80 and $150") — shared/liability-billing.
+      ...amountRangeFields(data),
       ...(data.notes ? { notes: data.notes } : {}),
     };
 
@@ -6534,6 +6546,11 @@ export class SupabaseStorage implements IStorage {
     if ((data as any).category !== undefined) fieldsPatch.category = canonicalObligationCategory((data as any).category);
     if (data.status !== undefined) fieldsPatch.status = data.status;
     if (data.notes !== undefined) fieldsPatch.notes = data.notes;
+    Object.assign(fieldsPatch, amountRangeFields(data));
+    if ((data as any).billingModel !== undefined) {
+      const bm = normalizeBillingModel((data as any).billingModel);
+      if (bm) fieldsPatch.billingModel = bm;
+    }
     // Ownership reassignment: an obligation is a liability profile whose
     // canonical owner is both its parentProfileId and its OWNER-role junction
     // row. Keep those representations synchronized. Moving only the parent left
@@ -6715,6 +6732,9 @@ export class SupabaseStorage implements IStorage {
       family: liabilityFamily(typeKey),
       billingModel,
       billingModelMeta: billingModelMeta(billingModel),
+      // What an unrecorded month of a variable bill is expected to cost, and
+      // why: the average of its real bills, its stated range, or its amount.
+      ...(billingModel === "variable" ? { projection: variableBillProjection(f, Number(amount) || 0, todayISO) } : {}),
       isRecurring: isBill,
       amount,
       frequency: liabilityFrequency({ id: p.id, fields: f }),

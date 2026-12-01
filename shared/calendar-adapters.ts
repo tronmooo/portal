@@ -25,7 +25,7 @@ import { routeForEntity } from "./entity-routes";
 import { parseRecurringMeta, expandRecurrenceDates } from "./recurring-dates";
 import { addYearsISO, daysInMonth } from "./date-math";
 import { canonicalObligationCategory } from "./category-canon";
-import { resolveBillingModel, resolveOccurrenceAmount } from "./liability-billing";
+import { resolveBillingModel, resolveOccurrenceAmount, periodBaseAmount } from "./liability-billing";
 import { groupMaterializedSeries } from "./series-detect";
 import { rulesFromAll, seriesFromDateRules } from "./date-rules";
 import { normalizeDateString } from "./extraction-normalize";
@@ -499,7 +499,9 @@ export function seriesFromLiabilityProfiles(profiles: readonly any[]): CalendarS
     // test and vanishing with nothing to explain it.
     const due = resolveLiabilityDueDate(f);
     if (!isISO(due)) continue;
-    const amount = readMonthlyPayment(f);
+    // A variable bill's series amount is its projection (the average of its
+    // real bills, else its stated range) — shared/liability-billing.
+    const amount = periodBaseAmount(readMonthlyPayment(f), f, resolveBillingModel(p));
     const end = resolveLiabilityEndDate(f);
     const kind = kindForLiabilityProfile(p);
     // Per-occurrence state lives in `fields.occurrences`, keyed by canonical
@@ -565,7 +567,7 @@ function liabilityOccurrenceState(p: any, definitionAmount: number): Partial<Cal
     if (ov.status === "missed") missedDates.push(date);
     if (isISO(ov.movedTo)) movedDates[date] = clip(ov.movedTo);
 
-    const money = resolveOccurrenceAmount(definitionAmount, ov, billingModel);
+    const money = resolveOccurrenceAmount(periodBaseAmount(definitionAmount, p?.fields, billingModel, date), ov, billingModel);
     // Only record an amount when this period genuinely says something of its
     // own; otherwise the series amount is the right answer and duplicating it
     // per-date would make every month look overridden.

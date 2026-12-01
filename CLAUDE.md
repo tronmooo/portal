@@ -723,6 +723,23 @@ The AI summary of a debt is written from its payments and is stale when the
 balance or last payment date changes (`shared/profile-summary-fingerprint.ts`).
 *Guard:* `tests/liability-term-and-status.test.ts`.
 
+**L9. A variable bill's unrecorded month is projected from its real bills.**
+(Owner, 2026-12-01: "estimated amounts, actual billed amounts, historical
+averages, and upcoming payment projections"; "My electricity bill varies
+between $80 and $150".) For `billingModel: "variable"`, a month with nothing of
+its own costs `variableBillProjection` (`shared/liability-billing.ts`): the
+average of its last six ACTUAL bills (an Auto Pay `assumed` payment is not
+one, A2), else the middle of its stated range (`fields.amountLow` /
+`amountHigh`), else its amount. Every caller of `resolveOccurrenceAmount`
+passes `periodBaseAmount` — the schedule, the calendar series, the bills list
+(`getObligations`) and payment — so they agree; a month's own estimate or
+actual still wins and recorded months never move. The schedule response
+carries `projection`, which the bill page shows (Typical month, Based on,
+Usually). Chat: `create_obligation` / `update_obligation` take `amountLow` +
+`amountHigh` (a range makes the bill variable; a backwards range is refused);
+one month's actual is `set_liability_amount`.
+*Guard:* `tests/variable-bill-projection.test.ts`.
+
 ## Journal and Notes rules (what was written stays written, and chat can read it back)
 
 Every rule below is a bug from one session (Journal tutorial, 2026-11-20).
