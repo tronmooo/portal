@@ -3,6 +3,7 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import type { Request, Response, NextFunction, Express } from "express";
 import { storage, isSupabaseStorage, createScopedStorage, requestStorageContext } from "./storage";
 import { runWithActiveScope } from "./active-scope-context";
+import { isAiAttributionPath } from "@shared/profile-attribution";
 import { ACTIVE_PROFILE_HEADER, parseActiveProfileIds } from "@shared/active-scope";
 import { createSharedRateLimiter } from "./auth-rate-limit";
 import { ensureSelfProfile, boundedWait } from "./self-profile-gate";
@@ -339,7 +340,12 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
   // route's AI tools and the storage layer all read it through
   // getActiveProfileIds(), so a record created while one profile is selected
   // defaults to THAT profile (Rule 6) without every writer re-reading headers.
-  const activeProfileIds = parseActiveProfileIds(req.headers[ACTIVE_PROFILE_HEADER] as string | string[] | undefined);
+  // An AI door (the chat, a scanned label) is the exception: what it writes
+  // belongs to whoever the user's WORDS name, else the user — never whoever's
+  // dashboard is open (shared/profile-attribution.ts, owner 2026-12-01).
+  const activeProfileIds = isAiAttributionPath(`${req.baseUrl || ""}${req.path}`)
+    ? []
+    : parseActiveProfileIds(req.headers[ACTIVE_PROFILE_HEADER] as string | string[] | undefined);
 
   // If not using Supabase, skip auth (local SQLite mode)
   if (!isSupabaseStorage()) {

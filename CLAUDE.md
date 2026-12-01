@@ -275,11 +275,20 @@ test rows too (`findTrackerIdByOwnerAndName`).
    (whenever the briefing is on the page), never from the tab itself; there
    is no Quick Actions row** (owner, 2026-11-23; 2026-11-22: "at the bottom, the customization shouldn't be
    there"). It is the `ExecCustomizeDialog` (`components/dashboard/ExecCustomize.tsx`),
-   built to the owner's design: tabs (Cards & Widgets, My Custom, AI Builder,
-   Layout), Quiet Mode, a row per card (drag handle, size, switch, details),
-   Widget Ideas, Hidden Cards, and Reset / Cancel / Save. It edits a DRAFT:
-   opening writes nothing (Rule 3), Save Changes writes the one preference row,
-   Cancel drops it; Reset to Default keeps the cards the user built.
+   built to the owner's design, which since 2026-12-01 is the Customize Wellness
+   layout ("make Executive look exactly like Wellness, with Executive's own
+   content"): no tabs, one scroll — the box to describe a card in your own words
+   (always open), the dashboards, **Visible Sections** (drag to reorder, switch,
+   chevron for size and details), **Available Sections** (the built-in cards
+   that are off: tap to add), **Build Your Own** (offers "From your records" —
+   a card is offered only for a list that has records, `suggestExecWidgets`,
+   `shared/exec-widgets.ts`, and a list that failed to load is named with a
+   retry, never "you have none" — Rule 7; Widget Ideas; a manual builder),
+   **Display Options** (Quiet Mode), and Reset / Cancel / Save. It edits a
+   DRAFT: opening writes nothing (Rule 3), Save Changes writes the one
+   preference row, Cancel drops it; Reset to Default keeps the cards the user
+   built. A card switched off moves to Available; a custom card is removed from
+   its details (two taps, Rule 8). At most `MAX_EXEC_WIDGETS` (20) custom cards.
    **A custom card stores no data.** A widget (`shared/exec-widgets.ts`) is a
    typed description — a source, a filter, a row count — rendered from the
    same lists every screen reads (`ExecWidgetBody`; Rule 1), with an error and
@@ -402,6 +411,34 @@ test rows too (`findTrackerIdByOwnerAndName`).
     (2026-11-12: "Bob's birthday…" created a person named Bob.)
     *Guards:* `tests/profile-creation-rules.test.ts`,
     `tests/profile-suggestion-card.dom.test.tsx`.
+
+14. **The words decide whose it is; the open dashboard never does.** (Owner,
+    2026-12-01: "Log Yoga" typed while Jane's dashboard was open was saved as
+    "Logged yoga for Jane QA".) Every AI door — the chat, a scanned label —
+    runs with NO dashboard scope (`isAiAttributionPath` in the auth
+    middleware, `runWithoutDashboardScope` around the turn), so what the words
+    do not give to someone is the user's (`aiDefaultOwner` is self). Who each
+    clause belongs to is ONE reading, `planAttribution`
+    (`shared/profile-attribution.ts`): "I/me" is the user; a name or a known
+    relation ("my wife", from the profile's `relationship`) is that person;
+    "she/he/they" is the one person identified in the message, else in the
+    last user turn that named anyone (a recorded gender may narrow it, a name
+    never does); "we/both" is the user and everyone identified; anything else
+    is ambiguous and ASKED about, never saved. Everything that decides an
+    owner reads that plan: the [WHO] directive to the model, the check before
+    each owned write (`checkWriteAttribution` → `attribution` violation: a
+    person the words do not name, the wrong half of "she played golf, and I
+    ran", an unclear "she"; money may always stay with the user — who paid is
+    not who it was about), the shared-activity fan-out (a clause with two
+    owners gets one entry EACH, food and water included unless it was
+    "split"; never a body measurement — `planSharedActivityFanout`), one more
+    round when someone the message names got nothing (`missingAttribution`),
+    the quick paths (they step aside when `involvesOthers`), and the reply's
+    "Recorded for you: … For Jane QA: …" (`attributionReceipt`). Never add a
+    second subject/pronoun parser or read the selected scope in an AI path.
+    Manual forms keep the scope default (their owner is on screen).
+    *Guards:* `tests/profile-attribution.test.ts`, `tests/chat-profile-attribution.test.ts`,
+    `tests/shared-activity-fanout.test.ts`, `tests/shared-activity-routing.test.ts`.
 
 ## Net worth history (one rebuilt series; bookkeeping is never a change)
 

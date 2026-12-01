@@ -4,7 +4,7 @@
 // journal entries, etc., anything."
 import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import {
-  WIDGET_TEMPLATES, sanitizeWidget, inferWidgetFromText, buildWidgetView, describeWidget, newWidgetId, widgetNeeds,
+  WIDGET_TEMPLATES, MAX_EXEC_WIDGETS, suggestExecWidgets, sanitizeWidget, inferWidgetFromText, buildWidgetView, describeWidget, newWidgetId, widgetNeeds,
   type ExecWidget,
 } from "../shared/exec-widgets";
 import { buildWidgetFromPrompt, extractJsonObject } from "../server/exec-widget-builder";
@@ -184,5 +184,48 @@ describe("the AI builder", () => {
       expect((await h.api("GET", "/api/exec-widgets/suggest?prompt=")).status).toBe(400);
       expect((await h.api("GET", `/api/exec-widgets/suggest?prompt=${"x".repeat(301)}`)).status).toBe(400);
     });
+  });
+});
+
+// ── Offers from the person's own records (Customize → Build Your Own) ─────────
+describe("suggestExecWidgets: a card is offered only for what the person has", () => {
+  it("offers nothing when no list has loaded or every list is empty — unknown is not 'none' (Rule 7)", () => {
+    expect(suggestExecWidgets({}, TODAY, [])).toEqual([]);
+    expect(suggestExecWidgets({ journal: [], notes: [], goals: [], expenses: [], profiles: [] }, TODAY, [])).toEqual([]);
+  });
+
+  it("offers a journal card with its count, and nothing for a list that is missing", () => {
+    const journal = [
+      { id: "1", date: TODAY, title: "A", content: "", mood: "ok", tags: [], createdAt: TODAY },
+      { id: "2", date: TODAY, title: "B", content: "", mood: "ok", tags: [], createdAt: TODAY },
+    ];
+    const out = suggestExecWidgets({ journal }, TODAY, []);
+    expect(out.map((o) => o.key)).toEqual(["journal"]);
+    expect(out[0].widget.title).toBe("Recent Journal");
+    expect(out[0].hint).toContain("2 entries");
+  });
+
+  it("offers a vehicle card only when the person has a vehicle profile", () => {
+    const car = { id: "p1", name: "Civic", type: "vehicle", fields: {} };
+    const person = { id: "p2", name: "Bob", type: "person", fields: {} };
+    expect(suggestExecWidgets({ profiles: [person] }, TODAY, []).map((o) => o.key)).not.toContain("vehicles");
+    expect(suggestExecWidgets({ profiles: [car, person] }, TODAY, []).map((o) => o.key)).toContain("vehicles");
+  });
+
+  it("does not offer a card the person already has (same title)", () => {
+    const journal = [{ id: "1", date: TODAY, title: "A", content: "", mood: "ok", tags: [], createdAt: TODAY }];
+    const existing = [w({ id: "recent-journal", title: "Recent Journal" })];
+    expect(suggestExecWidgets({ journal }, TODAY, existing)).toEqual([]);
+  });
+
+  it("every offer passes the same sanitizer as any other card", () => {
+    const journal = [{ id: "1", date: TODAY, title: "A", content: "", mood: "ok", tags: [], createdAt: TODAY }];
+    for (const o of suggestExecWidgets({ journal }, TODAY, [])) {
+      expect(sanitizeWidget({ ...o.widget, id: "x" })).not.toBeNull();
+    }
+  });
+
+  it("a person can hold at most MAX_EXEC_WIDGETS cards", () => {
+    expect(MAX_EXEC_WIDGETS).toBe(20);
   });
 });

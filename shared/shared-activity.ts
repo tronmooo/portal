@@ -26,9 +26,7 @@
  *
  * Pure and dependency-light so the contract tests can pin it.
  */
-import { extractSharedActivities } from "./content-routing";
-import { resolveCanonicalActivity } from "./canonical-activity";
-import { trackerNamesMatch } from "./tracker-identity";
+import { clausesForWrite, writeDescriptor, type AttributionPlan, type AttributionProfile } from "./profile-attribution";
 
 /** A tracker entry this turn already wrote. */
 export interface FanoutWrite {
@@ -68,7 +66,6 @@ const PERSON_DERIVED = new Set([
   "steps", "stepcount", "step_count",
   // A body measurement is one body's — never copied onto the other person.
   "weight", "bodyweight", "body_weight", "bmi", "bodyfat", "body_fat", "bodyfatpct",
-  "ounces", "oz", "ml", "milliliters", "hydration", "water",
   "speedmph", "pace", "paceminutespermile",
   "heartrate", "avgheartrate", "heart_rate", "maxheartrate",
   "_enrichment",
@@ -78,14 +75,17 @@ const PERSON_DERIVED = new Set([
 ]);
 
 /**
- * Trackers whose entries describe ONE body or one person's intake: a weight,
- * a blood pressure, a glass of water, a meal, a dose, a night's sleep. Two
- * people can share a run; they cannot share a weigh-in.
+ * Trackers whose entries describe ONE body: a weigh-in, a blood pressure, a
+ * glucose reading. Two people can share a run, a pizza or a bottle of water
+ * each; they cannot share a weigh-in, so a measurement is never copied.
  */
-const PERSONAL_RECORD_RE = /\b(weight|weigh|bmi|body\s*fat|blood\s*pressure|\bbp\b|glucose|blood\s*sugar|heart\s*rate|resting\s*hr|hrv|sleep|hydration|water|nutrition|calories|meals?|food|diet|medication|meds?|dose|vitamin|supplement|mood|temperature)\b/i;
-export function isPersonalRecordTracker(trackerName: string | null | undefined): boolean {
-  return PERSONAL_RECORD_RE.test(String(trackerName || ""));
+const BODY_MEASUREMENT_RE = /\b(weight|weigh|bmi|body\s*fat|blood\s*pressure|\bbp\b|glucose|blood\s*sugar|heart\s*rate|resting\s*hr|hrv|temperature)\b/i;
+export function isBodyMeasurementTracker(trackerName: string | null | undefined): boolean {
+  return BODY_MEASUREMENT_RE.test(String(trackerName || ""));
 }
+
+/** "We split a pizza", "shared one bottle": one thing between them, not one EACH. */
+const DIVIDED_RE = /\b(split|shared?\s+(?:a|an|one|the)|half|halves|between\s+us)\b/i;
 
 function numeric(v: any): number | null {
   const n = typeof v === "number" ? v : parseFloat(String(v ?? "").replace(/[^0-9.-]/g, ""));
@@ -123,79 +123,65 @@ function shareableValues(values: Record<string, any>): Record<string, any> {
   return out;
 }
 
-function mentionsTracker(clause: string, trackerName: string): boolean {
-  const name = String(trackerName || "").trim();
-  if (name.length < 3) return false;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`\\b${escaped}`, "i").test(clause);
-}
-
 /**
  * The entries a shared activity still needs.
  *
- * `resolveName` is supplied by the caller so this module never has to know how
- * profiles are matched (nicknames, partial names); it returns null for a name
- * that is not a real profile, and such a "participant" is dropped — a
- * capitalized phrase that is not a person can never generate a write.
+ * The clauses and their owners are shared/profile-attribution's reading of the
+ * message — the one reading every AI door uses. A write is matched to the
+ * clause it records by its own words (tracker, item); a clause with two or
+ * more owners that has an entry for some of them gets one for each of the
+ * rest. A participant already logged is never planned again, so this only
+ * ever fills gaps. `participant` returns the profile for an id (weight for the
+ * energy scaling), or null to skip that person.
  */
 export function planSharedActivityFanout(opts: {
-  userMessage: string;
+  plan: AttributionPlan;
   writes: FanoutWrite[];
-  resolveName: (name: string) => FanoutParticipant | null;
-  /** The user's own profile, for the "and I" half of the subject. */
-  selfProfile?: FanoutParticipant | null;
+  participant: (id: string) => FanoutParticipant | null;
+  /** Every profile, so a person's name in the message is not read as the activity. */
+  profiles?: ReadonlyArray<AttributionProfile>;
 }): PlannedFanout[] {
-  const { userMessage, writes, resolveName, selfProfile } = opts;
+  const { plan, writes, participant } = opts;
   if (!writes.length) return [];
+  const nameWords = new Set<string>();
+  for (const p of opts.profiles || []) for (const w of String(p.name || "").toLowerCase().split(/\s+/)) if (w) nameWords.add(w);
+  const selfId = plan.self?.id || "";
 
   const planned: PlannedFanout[] = [];
   const claimed = new Set<string>();
-
-  for (const shared of extractSharedActivities(userMessage)) {
-    const participants: FanoutParticipant[] = [];
-    if (shared.includesSelf && selfProfile) participants.push(selfProfile);
-    for (const name of shared.names) {
-      const p = resolveName(name);
-      if (p && !participants.some((x) => x.id === p.id)) participants.push(p);
-    }
-    if (participants.length < 2) continue;
-
-    // Which of this turn's writes is this clause about? The canonical activity
-    // ("played soccer" -> Soccer) names the tracker; a tracker the clause
-    // mentions by name covers the rest.
-    const canonical = resolveCanonicalActivity(shared.clause)?.trackerName;
-    const sources = writes.filter((w) =>
-      // A personal record is never a shared activity, whatever the sentence
-      // said: "Sarah and I had breakfast, I drank 20 oz and weighed 175" used
-      // to copy the Hydration, Nutrition and Weight rows onto Sarah too.
-      !isPersonalRecordTracker(w.trackerName) &&
-      ((canonical && trackerNamesMatch(w.trackerName, canonical)) || mentionsTracker(shared.clause, w.trackerName)),
-    );
-    // The model logged nothing for this activity — nothing to fan out FROM.
-    // Inventing an entry from a sentence alone is a different, riskier job.
+  for (const clause of plan.clauses) {
+    if (!clause.shared || clause.ambiguous) continue;
+    const sources = writes.filter((w) => {
+      if (isBodyMeasurementTracker(w.trackerName)) return false;
+      const desc = writeDescriptor({ trackerName: w.trackerName, values: w.values });
+      return clausesForWrite(plan, desc, nameWords).includes(clause);
+    });
     if (sources.length === 0) continue;
-
-    const template = sources[0];
-    const covered = new Set(
-      sources.map((w) => w.profileId || (selfProfile ? selfProfile.id : "")).filter(Boolean),
-    );
-    const sourceId = template.profileId || (selfProfile ? selfProfile.id : "");
-    const sourceParticipant = participants.find((x) => x.id === sourceId);
-    for (const p of participants) {
-      if (covered.has(p.id)) continue;
-      const key = `${template.trackerName.toLowerCase()}::${p.id}`;
-      if (claimed.has(key)) continue;
-      claimed.add(key);
-      const values = shareableValues(template.values);
-      const burned = scaledCaloriesBurned(template.values, sourceParticipant, p);
-      if (burned != null) values.caloriesBurned = burned;
-      planned.push({
-        trackerName: template.trackerName,
-        forProfile: p.name,
-        participantId: p.id,
-        values,
-        clause: shared.clause,
-      });
+    // "We split a pizza" is one pizza between two: what each person had is
+    // not known, so no intake is copied. An activity they did together is.
+    if (DIVIDED_RE.test(clause.text) && sources.every((w) => /nutrition|food|meal|diet|calorie|hydration|water|drink/i.test(w.trackerName))) continue;
+    // One template per distinct thing recorded (a pizza AND a soda in one clause).
+    const byThing = new Map<string, FanoutWrite[]>();
+    for (const w of sources) {
+      const key = `${w.trackerName.toLowerCase()}::${String(w.values?.item ?? w.values?.food ?? "").toLowerCase()}`;
+      byThing.set(key, [...(byThing.get(key) || []), w]);
+    }
+    for (const [thing, group] of Array.from(byThing.entries())) {
+      const template = group[0];
+      const covered = new Set(group.map((w) => w.profileId || selfId).filter(Boolean));
+      const sourceParticipant = participant(template.profileId || selfId) || undefined;
+      for (const id of clause.ownerIds) {
+        if (covered.has(id)) continue;
+        const key = `${thing}::${id}`;
+        if (claimed.has(key)) continue;
+        claimed.add(key);
+        const p = participant(id);
+        if (!p) continue;
+        const values = shareableValues(template.values);
+        const burned = scaledCaloriesBurned(template.values, sourceParticipant, p);
+        if (burned != null) values.caloriesBurned = burned;
+        planned.push({ trackerName: template.trackerName, forProfile: p.name, participantId: p.id, values, clause: clause.text });
+      }
     }
   }
   return planned;

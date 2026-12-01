@@ -134,7 +134,6 @@ async function main() {
       await tap("exec-customize-board-form-create");
 
       // The AI Builder, in the dialog, against the real model.
-      await tap("exec-customize-tab-ai");
       await T("exec-customize-ai-input").fill(`journal entries about ${word}`);
       await tap("exec-customize-ai-build");
       await T("exec-customize-ai-proposal").waitFor({ timeout: 30000 });
@@ -149,13 +148,13 @@ async function main() {
       await T("exec-customize-list").waitFor({ timeout: 15000 });
 
       // One built by hand: spending on the tagged purchases.
-      await tap("exec-customize-tab-ai");
-      await tap("exec-customize-ai-manual");
-      await T("exec-customize-ai-title").fill("Tagged Spend");
-      await inProposal("widget-editor-source-").selectOption("expenses");
-      await inProposal("widget-editor-match-").fill(word);
-      await inProposal("widget-editor-limit-").selectOption("6");
-      await tap("exec-customize-ai-add");
+      await tap("exec-customize-builder-toggle");
+      await T("exec-customize-builder-title").fill("Tagged Spend");
+      const inBuilder = (prefix: string) => page.locator(`[data-testid="exec-customize-builder"] [data-testid^="${prefix}"]`).first();
+      await inBuilder("widget-editor-source-").selectOption("expenses");
+      await inBuilder("widget-editor-match-").fill(word);
+      await inBuilder("widget-editor-limit-").selectOption("6");
+      await tap("exec-customize-builder-add");
       await T("exec-customize-list").waitFor({ timeout: 15000 });
 
       // Reorder: drag the spending card (the last row) up the list. The finger

@@ -84,6 +84,8 @@ export interface ExecWidget {
 }
 
 const DEFAULT_LIMIT = 4;
+/** How many cards of their own a person can keep (the stored row is cut to this). */
+export const MAX_EXEC_WIDGETS = 20;
 const clip = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
 /** A widget as stored or as a model proposed it → a valid widget, or null. */
@@ -159,6 +161,64 @@ export const EXTRA_WIDGETS = {
   family: { title: "Family", icon: "users", source: "profiles", types: ["person"], limit: 5 },
   events: { title: "Upcoming Events", icon: "star", source: "events", limit: 4 },
 } as const satisfies Record<string, Omit<ExecWidget, "id">>;
+
+// ── "From your records": cards offered from what the person actually has ─────
+
+export interface WidgetSuggestion {
+  key: string;
+  widget: Omit<ExecWidget, "id">;
+  /** One line under the title: how much there is to show, in the person's own records. */
+  hint: string;
+}
+
+interface SuggestionRule {
+  key: string;
+  widget: Omit<ExecWidget, "id">;
+  noun: [string, string];
+  /** The lists it reads: one that has not loaded is unknown, never empty (Rule 7). */
+  needs: Array<keyof WidgetData>;
+  /** Overrides "N things · headline". */
+  describe?: (view: WidgetView) => string;
+}
+
+const SUGGESTION_RULES: readonly SuggestionRule[] = [
+  { key: "agenda", widget: { title: "Everything Due", icon: "check", source: "agenda", days: 7, limit: 6 }, noun: ["item", "items"], needs: ["tasks", "events", "bills"],
+    describe: (v) => (v.headline ? `${v.headline.value} · ${v.headline.label.toLowerCase()}` : "") },
+  { key: "bills", widget: { ...EXTRA_WIDGETS.bills }, noun: ["bill", "bills"], needs: ["bills"] },
+  { key: "spending", widget: { title: "Spending This Month", icon: "chart", source: "expenses", limit: 5 }, noun: ["category", "categories"], needs: ["expenses"],
+    describe: (v) => (v.headline ? `${v.headline.value} ${v.headline.label.toLowerCase()}` : "") },
+  { key: "accounts", widget: { ...EXTRA_WIDGETS.accounts, types: [...EXTRA_WIDGETS.accounts.types] }, noun: ["account", "accounts"], needs: ["profiles"] },
+  { key: "events", widget: { ...EXTRA_WIDGETS.events }, noun: ["event", "events"], needs: ["events"] },
+  { key: "vehicles", widget: { title: "Vehicle Overview", icon: "car", source: "profiles", types: ["vehicle"], limit: 4 }, noun: ["vehicle", "vehicles"], needs: ["profiles"] },
+  { key: "home", widget: { title: "Home & Property", icon: "home", source: "profiles", types: ["property"], limit: 4 }, noun: ["property", "properties"], needs: ["profiles"] },
+  { key: "pets", widget: { title: "Pet Care Tracker", icon: "paw", source: "profiles", types: ["pet"], limit: 4 }, noun: ["pet", "pets"], needs: ["profiles"] },
+  { key: "family", widget: { ...EXTRA_WIDGETS.family, types: [...EXTRA_WIDGETS.family.types] }, noun: ["person", "people"], needs: ["profiles"] },
+  { key: "goals", widget: { ...EXTRA_WIDGETS.goals }, noun: ["goal", "goals"], needs: ["goals"] },
+  { key: "calories", widget: { title: "Calories Burned", icon: "flame", source: "trackers", metric: "caloriesBurned", limit: 5 }, noun: ["workout", "workouts"], needs: ["trackers"],
+    describe: (v) => `${v.total} ${v.total === 1 ? "workout" : "workouts"} in the last 7 days` },
+  { key: "journal", widget: { title: "Recent Journal", icon: "book", source: "journal", limit: 3 }, noun: ["entry", "entries"], needs: ["journal"] },
+  { key: "notes", widget: { title: "Recent Notes", icon: "note", source: "notes", limit: 4 }, noun: ["note", "notes"], needs: ["notes"] },
+];
+
+/**
+ * Cards worth offering, each only when this person has records behind it, so
+ * every offer shows real rows the moment it is added. A list that has not
+ * loaded (absent from `data`) offers nothing: unknown is not empty (Rule 7).
+ * A card the person already has (same title) is not offered again.
+ */
+export function suggestExecWidgets(data: WidgetData, todayISO: string, existing: readonly ExecWidget[]): WidgetSuggestion[] {
+  const out: WidgetSuggestion[] = [];
+  for (const r of SUGGESTION_RULES) {
+    if (r.needs.some((k) => !Array.isArray(data[k]))) continue;
+    if (existing.some((w) => w.title === r.widget.title)) continue;
+    const view = buildWidgetView({ ...r.widget, id: r.key, limit: 8 }, data, todayISO);
+    if (view.total === 0) continue;
+    const hint = r.describe?.(view)
+      || [`${view.total} ${view.total === 1 ? r.noun[0] : r.noun[1]}`, view.headline?.value].filter(Boolean).join(" · ");
+    out.push({ key: r.key, widget: r.widget, hint });
+  }
+  return out;
+}
 
 // ── A sentence → a widget, by fixed rules ────────────────────────────────────
 

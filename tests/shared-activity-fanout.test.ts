@@ -8,6 +8,7 @@
 // it never copies one person's body numbers onto the other.
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { planSharedActivityFanout } from "@shared/shared-activity";
+import { planAttribution } from "@shared/profile-attribution";
 import {
   calorieContextForOwner, classifyFitnessActivity, estimateCaloriesBurned,
 } from "@shared/fitness-metrics";
@@ -151,18 +152,22 @@ describe("the server fills in the participant the model forgot", () => {
   });
 });
 
-describe("planSharedActivityFanout", () => {
-  const self = { id: "p-self", name: "Poop", weightKg: 90 };
-  const sarah = { id: "p-sarah", name: "Sarah Miller", weightKg: 60 };
-  const resolveName = (n: string) => (/^sarah/i.test(n) ? sarah : null);
+describe("planSharedActivityFanout (over the attribution plan)", () => {
+  const PEOPLE = [
+    { id: "p-self", name: "Poop", type: "self" },
+    { id: "p-sarah", name: "Sarah Miller", type: "person" },
+    { id: "p-jane", name: "Jane QA", type: "person" },
+  ];
+  const weights: Record<string, number | undefined> = { "p-self": 90, "p-sarah": 60 };
+  const participant = (id: string) => {
+    const p = PEOPLE.find((x) => x.id === id);
+    return p ? { id: p.id, name: p.name, weightKg: weights[id] } : null;
+  };
+  const fan = (message: string, writes: any[], who = participant) =>
+    planSharedActivityFanout({ plan: planAttribution({ message, profiles: PEOPLE }), writes, participant: who, profiles: PEOPLE });
 
   it("plans the missing participant and scales the energy cost to their weight", () => {
-    const plan = planSharedActivityFanout({
-      userMessage: MSG,
-      writes: [{ trackerName: "Soccer", profileId: null, values: { duration: 30, caloriesBurned: 240, steps: 3000, _notes: "with Sarah" } }],
-      resolveName,
-      selfProfile: self,
-    });
+    const plan = fan(MSG, [{ trackerName: "Soccer", profileId: null, values: { duration: 30, caloriesBurned: 240, steps: 3000, _notes: "with Sarah" } }]);
     expect(plan).toHaveLength(1);
     expect(plan[0].forProfile).toBe("Sarah Miller");
     expect(plan[0].values.duration).toBe(30);
@@ -172,41 +177,53 @@ describe("planSharedActivityFanout", () => {
   });
 
   it("omits the burn rather than inventing one when a weight is unknown", () => {
-    const plan = planSharedActivityFanout({
-      userMessage: MSG,
-      writes: [{ trackerName: "Soccer", profileId: null, values: { duration: 30, caloriesBurned: 240 } }],
-      resolveName: () => ({ id: "p-sarah", name: "Sarah Miller" }),
-      selfProfile: { id: "p-self", name: "Poop" },
-    });
+    const plan = fan(MSG, [{ trackerName: "Soccer", profileId: null, values: { duration: 30, caloriesBurned: 240 } }],
+      (id) => { const p = PEOPLE.find((x) => x.id === id); return p ? { id: p.id, name: p.name } : null; });
     expect(plan).toHaveLength(1);
     expect(plan[0].values.caloriesBurned).toBeUndefined();
     expect(plan[0].values.duration).toBe(30);
   });
 
   it("plans nothing when the turn wrote no entry for that activity", () => {
-    expect(planSharedActivityFanout({
-      userMessage: MSG,
-      writes: [{ trackerName: "Hydration", profileId: null, values: { ounces: 24 } }],
-      resolveName, selfProfile: self,
-    })).toEqual([]);
-    expect(planSharedActivityFanout({ userMessage: MSG, writes: [], resolveName, selfProfile: self })).toEqual([]);
+    expect(fan(MSG, [{ trackerName: "Hydration", profileId: null, values: { ounces: 24 } }])).toEqual([]);
+    expect(fan(MSG, [])).toEqual([]);
   });
 
   it("plans nothing for a single-subject sentence or an unknown person", () => {
     const writes = [{ trackerName: "Soccer", profileId: null, values: { duration: 30 } }];
-    expect(planSharedActivityFanout({ userMessage: "I played soccer for 30 minutes", writes, resolveName, selfProfile: self })).toEqual([]);
-    expect(planSharedActivityFanout({ userMessage: "Mallory and I played soccer", writes, resolveName, selfProfile: self })).toEqual([]);
+    expect(fan("I played soccer for 30 minutes", writes)).toEqual([]);
+    expect(fan("Mallory and I played soccer", writes)).toEqual([]);
   });
 
   it("covers a shared activity between two other people, with no entry for the user", () => {
-    const jane = { id: "p-jane", name: "Jane QA", weightKg: 70 };
-    const plan = planSharedActivityFanout({
-      userMessage: "Sarah and Jane played tennis for an hour",
-      writes: [{ trackerName: "Tennis", profileId: "p-sarah", values: { duration: 60 } }],
-      resolveName: (n) => (/^sarah/i.test(n) ? sarah : /^jane/i.test(n) ? jane : null),
-      selfProfile: self,
-    });
+    const plan = fan("Sarah and Jane played tennis for an hour", [{ trackerName: "Tennis", profileId: "p-sarah", values: { duration: 60 } }]);
     expect(plan).toHaveLength(1);
     expect(plan[0].forProfile).toBe("Jane QA");
+  });
+
+  it('"both ate pizza" / "both drank a bottle of water": one EACH, amounts included', () => {
+    const msg = "Jane and I both ate pizza. We both drank a bottle of water.";
+    const plan = fan(msg, [
+      { trackerName: "Nutrition", profileId: null, values: { item: "Pizza", calories: 285 } },
+      { trackerName: "Hydration", profileId: null, values: { ounces: 16.9 } },
+    ]);
+    expect(plan.map((p) => [p.trackerName, p.forProfile, p.values.item ?? p.values.ounces])).toEqual([
+      ["Nutrition", "Jane QA", "Pizza"],
+      ["Hydration", "Jane QA", 16.9],
+    ]);
+  });
+
+  it("copies nothing the clause does not say was shared", () => {
+    // "I drank 20 oz and weighed 175" is the user's own clause.
+    const msg = "Sarah and I had breakfast, I drank 20 oz and weighed 175";
+    expect(fan(msg, [
+      { trackerName: "Hydration", profileId: null, values: { ounces: 20 } },
+      { trackerName: "Weight", profileId: null, values: { weight: 175 } },
+      { trackerName: "Nutrition", profileId: null, values: { item: "Eggs" } },
+    ])).toEqual([]);
+    // One pizza between two is not a pizza each.
+    expect(fan("Jane and I split a pizza", [{ trackerName: "Nutrition", profileId: null, values: { item: "Pizza" } }])).toEqual([]);
+    // A body measurement is never shared.
+    expect(fan("Jane and I both weighed in at 150", [{ trackerName: "Weight", profileId: null, values: { weight: 150 } }])).toEqual([]);
   });
 });
