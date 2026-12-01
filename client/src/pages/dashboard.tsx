@@ -596,15 +596,20 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
       "out_of_scope",
     );
   };
+  // The pre-resolve walk counts the holdings the server snapshot counts for
+  // the same test-data choice (NW5), so the first paint is not a different
+  // number from the one it settles on.
+  const showTestDataHero = useShowTestData();
+  const heroCountedProfiles = useMemo(() => netWorthProfiles(allProfiles, showTestDataHero), [allProfiles, showTestDataHero]);
   const heroAssetProfiles = useMemo(
-    () => (allProfiles || []).filter((p: any) => resolveAssetValue(p) > 0 && matchesProfileFilter(p)),
-    [allProfiles, filterMode, filterIds.join(","), assetPartyLinks, liabilityProfileLinks]
+    () => heroCountedProfiles.filter((p: any) => resolveAssetValue(p) > 0 && matchesProfileFilter(p)),
+    [heroCountedProfiles, filterMode, filterIds.join(","), assetPartyLinks, liabilityProfileLinks]
   );
   const heroLiabilityProfiles = useMemo(
     // Recurring service bills are excluded from balance-sheet debt (matches the
     // server finance snapshot); only real debt counts toward Net Worth.
-    () => (allProfiles || []).filter((p: any) => isNetWorthLiabilityProfile(p) && resolveLiabilityBalance(p) > 0 && matchesProfileFilter(p)),
-    [allProfiles, filterMode, filterIds.join(","), assetPartyLinks, liabilityProfileLinks]
+    () => heroCountedProfiles.filter((p: any) => isNetWorthLiabilityProfile(p) && resolveLiabilityBalance(p) > 0 && matchesProfileFilter(p)),
+    [heroCountedProfiles, filterMode, filterIds.join(","), assetPartyLinks, liabilityProfileLinks]
   );
   // BUG-20260528-networth-filter-leakage: when a profile filter is active,
   // trust the server's authoritative finance snapshot. The client-side
@@ -3648,7 +3653,7 @@ function BudgetManager({ filterIds = [], filterMode = "everyone" }: { filterIds?
 
 // ─── Section: Finance Widget ─────────────────────────────────────────────────
 
-function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", allProfiles, error = false }: { data: any; stats: DashboardStats | undefined; filterIds?: string[]; filterMode?: string; allProfiles?: any[]; error?: boolean }) {
+export function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", allProfiles, error = false }: { data: any; stats: DashboardStats | undefined; filterIds?: string[]; filterMode?: string; allProfiles?: any[]; error?: boolean }) {
   const [, navigate] = useLocation();
   const [drill, setDrill] = useState<"spending" | "income" | "cashflow" | "networth" | "budget" | null>(null);
   // In-place add from the legacy drill-downs (no longer read-only).
@@ -3734,6 +3739,9 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
   // Hide synthetic test rows unless the dashboard toggle is on (point 11).
   const showTestData = useShowTestData();
   const hideTest = (e: any) => showTestData || !isTestEntity(e);
+  // The holdings the server snapshot counts for this choice (NW5): the
+  // breakdown rows below must add up to the headline, which is the server's.
+  const countedProfiles = useMemo(() => netWorthProfiles(allProfiles, showTestData), [allProfiles, showTestData]);
   const recentExpenses: any[] = (data?.recentExpenses || []).filter(hideTest);
 
   // Build drill-down data — use profile-filtered monthlyExpenseRecords from enhanced API
@@ -3744,7 +3752,7 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
     monthExpenses.forEach((e: any) => { cats[e.category || "general"] = (cats[e.category || "general"] || 0) + e.amount; });
     return cats;
   }, [monthExpenses]);
-  const assetProfiles = useMemo(() => (allProfiles || []).filter((p: any) => {
+  const assetProfiles = useMemo(() => countedProfiles.filter((p: any) => {
     if (resolveAssetValue(p) <= 0) return false;
     // Apply the same profile filter as everything else
     if (filterMode === "everyone" || filterIds.length === 0) return true;
@@ -3755,12 +3763,12 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
     // hides assets attached straight to Bob's profile.
     if (filterIds.includes(p.id)) return true;
     return false;
-  }), [allProfiles, filterMode, filterIds]);
+  }), [countedProfiles, filterMode, filterIds]);
 
   // Derive Net Worth from the same resolved profiles the popup uses, so the
   // tile total and the popup total are always identical. Falls back to the
   // /api/dashboard-enhanced numbers only while profiles are still loading.
-  const tileLiabilityProfiles = useMemo(() => (allProfiles || []).filter((p: any) => {
+  const tileLiabilityProfiles = useMemo(() => countedProfiles.filter((p: any) => {
     // Exclude recurring service bills from balance-sheet debt (server-parity).
     if (!isNetWorthLiabilityProfile(p)) return false;
     if (resolveLiabilityBalance(p) <= 0) return false;
@@ -3769,7 +3777,7 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
     if (pParent && filterIds.includes(pParent)) return true;
     if (filterIds.includes(p.id)) return true;
     return false;
-  }), [allProfiles, filterMode, filterIds]);
+  }), [countedProfiles, filterMode, filterIds]);
   // SCOPE CONTRACT: the server's financeSnapshot (data.totalAssetValue /
   // data.totalLiabilities) is the single source of truth for roll-up numbers.
   // It is party_links + parent-residual aware; the client-side walk over
@@ -3789,8 +3797,8 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
     [tileLiabilityProfiles],
   );
   const enhancedTotalsKey = useMemo(
-    () => ["/api/dashboard-enhanced", filterMode, ...filterIds],
-    [filterMode, filterIds],
+    () => ["/api/dashboard-enhanced", filterMode, ...filterIds, ...testDataKeyPart(showTestData)],
+    [filterMode, filterIds, showTestData],
   );
   const totalAssetValue = useLiveTotal(data?.totalAssetValue, derivedAssetValue, enhancedTotalsKey);
   const totalLiabilities = useLiveTotal(data?.totalLiabilities, derivedLiabilities, enhancedTotalsKey);
@@ -4039,7 +4047,7 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
           explicit loans). Obligations (recurring bills like utilities) are excluded — they are
           cash-flow, not balance-sheet liabilities. */}
       {(() => {
-        const liabilityProfiles = (allProfiles || []).filter((p: any) => {
+        const liabilityProfiles = countedProfiles.filter((p: any) => {
           // Recurring service bills are excluded from balance-sheet debt.
           if (!isNetWorthLiabilityProfile(p)) return false;
           const bal = resolveLiabilityBalance(p);
