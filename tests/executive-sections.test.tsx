@@ -360,11 +360,27 @@ describe("ExecutiveBriefing", () => {
     fireEvent.click(screen.getByTestId("upcoming-filter-tasks"));
     expect(screen.getByTestId("upcoming-popup").textContent).not.toContain("Team offsite");
     expect(screen.getByTestId("upcoming-popup").textContent).toContain("Submit expense report");
-    // Tapping a task opens Tasks on the Upcoming tab with that task open.
+    // Tapping a task opens it WHERE IT IS STORED: its own card on the Tasks
+    // page. (Owner, 2026-12-01, replacing the 2026-10 rule that opened the
+    // Tasks popup: "I pressed each one of these, and it brings me to not the
+    // correct place of where this is stored.")
     fireEvent.click(within(screen.getByTestId("upcoming-popup")).getByTestId("exec-item-task:t-far"));
-    await screen.findByTestId("popup-tasks");
-    await waitFor(() => expect(screen.getByTestId("task-detail-t-far")).toBeTruthy());
-    expect(screen.getByTestId("task-tab-upcoming").getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(decodeURIComponent(window.location.hash)).toContain("/dashboard/tasks?highlight=task:t-far"));
+  });
+
+  it("an event row opens its own detail on the Calendar, on ITS date (a repeating event too)", async () => {
+    const inDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString("en-CA"); };
+    stubRoutes({
+      "/api/calendar/timeline": [
+        // The weekly "Gym Workout (Friday)" of the owner's screenshot: the
+        // series' id is the sourceId, the occurrence carries its own date.
+        { id: "gym:occ", type: "event", title: "Gym Workout (Friday)", date: inDays(3), sourceId: "gym", linkedProfiles: [] },
+      ],
+    });
+    await mount({ financeSnapshot: { upcomingBills: [] }, expiringDocuments: [] });
+    window.location.hash = "";
+    fireEvent.click(await screen.findByTestId("exec-item-event:gym:occ"));
+    await waitFor(() => expect(decodeURIComponent(window.location.hash)).toContain(`/calendar?highlight=event:gym&on=${inDays(3)}`));
   });
 
   it("shows each record in exactly one place on the tab", async () => {

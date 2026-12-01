@@ -1298,6 +1298,8 @@ interface CalendarViewProps {
    * selects its day, opens its detail and flashes its agenda row.
    */
   highlightSourceId?: string | null;
+  /** Which date of a repeating record to open (`&on=`); else its first in view. */
+  highlightOn?: string | null;
 }
 
 /**
@@ -1313,7 +1315,7 @@ export function readCalendarDateParam(): string | null {
   } catch { return null; }
 }
 
-export default function CalendarView({ externalFilterIds, externalFilterMode, highlightSourceId }: CalendarViewProps = {}) {
+export default function CalendarView({ externalFilterIds, externalFilterMode, highlightSourceId, highlightOn }: CalendarViewProps = {}) {
   const [, setLocation] = useLocation();
   const today = new Date();
   const todayStr = toLocalDateStr(today);
@@ -1521,10 +1523,15 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
   // its month, its day selected, its detail open, its agenda row lit.
   const highlightedOnce = useRef<string | null>(null);
   useEffect(() => {
-    if (!highlightSourceId || highlightedOnce.current === highlightSourceId) return;
-    const hit = timelineItems.find(i => i.sourceId === highlightSourceId || i.id === highlightSourceId);
+    const want = `${highlightSourceId}@${highlightOn ?? ""}`;
+    if (!highlightSourceId || highlightedOnce.current === want) return;
+    const same = (i: any) => i.sourceId === highlightSourceId || i.id === highlightSourceId;
+    // A repeating record opens on the date the link named (owner, 2026-12-01:
+    // "Gym Workout (Friday)" opened another week's occurrence).
+    const hit = (highlightOn ? timelineItems.find(i => same(i) && String(i.date || "").slice(0, 10) === highlightOn) : undefined)
+      ?? timelineItems.find(same);
     if (!hit) return;
-    highlightedOnce.current = highlightSourceId;
+    highlightedOnce.current = want;
     const day = String(hit.date || "").slice(0, 10);
     if (day) {
       const [y, m] = day.split("-").map(Number);
@@ -1537,7 +1544,7 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
       if (el) flashRecordElement(el);
     }, 250);
     return () => clearTimeout(t);
-  }, [highlightSourceId, timelineItems]);
+  }, [highlightSourceId, highlightOn, timelineItems]);
 
   const goToday = () => {
     setViewMonth(today.getMonth());

@@ -20,16 +20,23 @@ export const RECORD_HIGHLIGHT_TYPES: readonly RecordHighlightType[] = [
   "expense", "income", "budget", "task", "habit", "obligation", "goal", "journal", "event", "trackerEntry",
 ];
 
-export interface RecordHighlight { type: RecordHighlightType | string; id: string }
+export interface RecordHighlight {
+  type: RecordHighlightType | string; id: string;
+  /** Which date of a repeating record (`&on=YYYY-MM-DD`): a calendar link to
+   *  "Gym Workout, Dec 4" opens THAT occurrence, not the series' first. */
+  on?: string;
+}
 
 export const HIGHLIGHT_PARAM = "highlight";
+export const HIGHLIGHT_ON_PARAM = "on";
 /** How long the landed-on row stays lit. */
 export const HIGHLIGHT_MS = 2500;
 
 /** `/dashboard/finance` + expense abc → `/dashboard/finance?highlight=expense:abc`. */
-export function highlightHref(basePath: string, type: RecordHighlightType | string, id: string | number): string {
+export function highlightHref(basePath: string, type: RecordHighlightType | string, id: string | number, on?: string | null): string {
   const sep = basePath.includes("?") ? "&" : "?";
-  return `${basePath}${sep}${HIGHLIGHT_PARAM}=${encodeURIComponent(`${type}:${id}`)}`;
+  const day = on && /^\d{4}-\d{2}-\d{2}$/.test(on) ? `&${HIGHLIGHT_ON_PARAM}=${on}` : "";
+  return `${basePath}${sep}${HIGHLIGHT_PARAM}=${encodeURIComponent(`${type}:${id}`)}${day}`;
 }
 
 /**
@@ -42,11 +49,12 @@ export function parseHighlight(hashOrQuery: string | null | undefined): RecordHi
   const q = raw.includes("?") ? raw.slice(raw.indexOf("?") + 1) : raw.startsWith("#") ? "" : raw;
   if (!q) return null;
   let value: string | null = null;
-  try { value = new URLSearchParams(q).get(HIGHLIGHT_PARAM); } catch { return null; }
+  let on: string | null = null;
+  try { const p = new URLSearchParams(q); value = p.get(HIGHLIGHT_PARAM); on = p.get(HIGHLIGHT_ON_PARAM); } catch { return null; }
   if (!value) return null;
   const i = value.indexOf(":");
   if (i <= 0 || i === value.length - 1) return null;
-  return { type: value.slice(0, i), id: value.slice(i + 1) };
+  return { type: value.slice(0, i), id: value.slice(i + 1), ...(on && /^\d{4}-\d{2}-\d{2}$/.test(on) ? { on } : {}) };
 }
 
 /** The same hash with the highlight parameter removed (and no dangling "?"). */
@@ -55,6 +63,7 @@ export function stripHighlight(hash: string): string {
   if (i === -1) return hash;
   const params = new URLSearchParams(hash.slice(i + 1));
   params.delete(HIGHLIGHT_PARAM);
+  params.delete(HIGHLIGHT_ON_PARAM);
   const rest = params.toString();
   return rest ? `${hash.slice(0, i)}?${rest}` : hash.slice(0, i);
 }

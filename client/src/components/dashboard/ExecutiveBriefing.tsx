@@ -1600,15 +1600,21 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // record itself, never to a generic page.
   const openItem = (item: AttentionItem) => {
     switch (item.kind) {
+      // A task or an event opens WHERE IT IS STORED (owner, 2026-12-01: "I
+      // pressed each one of these, and it brings me to not the correct
+      // place"): the task's own card on Tasks, the event's own detail on the
+      // Calendar on THAT date (`&on=`) — never a general list. A row built
+      // without its record's link keeps the old popup.
       case "task":
-        // Land on THIS task: the tab it is listed under, expanded. Opening on
-        // Today showed a list a task due Friday isn't in.
+        if (/[?&]highlight=/.test(item.href)) { go(item.href); return; }
         setTaskFocus({ id: idOf(item), tab: (item.daysUntil ?? 0) > 0 ? "upcoming" : "today" });
         setPopup("tasks");
         return;
       case "habit": setPopup("habits"); return;
       case "bill": setPopup("bills"); return;
-      case "event": setPopup("events"); return;
+      case "event":
+        if (/[?&]highlight=/.test(item.href)) { go(item.href); return; }
+        setPopup("events"); return;
       case "document": setPopup("docs"); return;
       default: go(item.href);
     }

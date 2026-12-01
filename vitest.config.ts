@@ -373,6 +373,7 @@ export default defineConfig({
       'tests/exec-arrange-and-builder.dom.test.tsx',
       'tests/exec-visuals.test.ts',
       'tests/exec-visuals.dom.test.tsx',
+      'tests/record-highlight-on-date.test.ts',
       'tests/exec-dashboards.test.ts',
       'tests/exec-customize-dialog.dom.test.tsx',
       // Wellness tab redesign (2026-11-23): the shared dashboard engine, period
