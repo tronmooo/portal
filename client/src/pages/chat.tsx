@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { getUserToday } from "@shared/timezone";
 import { humanizeFieldName } from "@shared/field-label";
-import { entryCardValues, editableEntryKeys, entryEditHasValue } from "@shared/entry-card-values";
+import { entryCardValues, editableEntryKeys } from "@shared/entry-card-values";
 import { EXPENSE_CATEGORIES, categoryLabel } from "@shared/category-canon";
 import { useProfileScope } from "@/hooks/useProfileScope";
 import { setFilterSelected, setFilterEveryone, getProfileFilter } from "@/lib/profileFilter";
@@ -2335,25 +2335,10 @@ const MessageRow = memo(function MessageRow({
                           + Add
                         </button>
                       </div>
-                      {/* An entry with no value is refused by the server; say
-                          so here instead of sending it and showing a 400. */}
-                      {(() => {
-                        const pendingName = entryNewField.name.trim();
-                        const canSave = entryEditHasValue(pendingName ? { ...entryEditVals, [pendingName]: entryNewField.value } : entryEditVals);
-                        return (
-                          <>
-                            {!canSave && (
-                              <p className="text-[11px] text-amber-600 dark:text-amber-400" data-testid={`entry-editor-empty-${i}`}>
-                                An entry needs at least one value. To remove this entry, use Delete.
-                              </p>
-                            )}
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button type="button" className="h-7 px-2.5 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-muted" onClick={() => setEditingEntryId(null)}>Cancel</button>
-                              <button type="button" disabled={!canSave} className="h-7 px-3 rounded-lg text-xs font-bold border border-primary/50 text-primary bg-primary/10 hover:bg-primary/20 disabled:opacity-40 disabled:pointer-events-none" onClick={() => saveEntryEdit(action, entityId)} data-testid={`entry-editor-save-${i}`}>Save</button>
-                            </div>
-                          </>
-                        );
-                      })()}
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button type="button" className="h-7 px-2.5 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-muted" onClick={() => setEditingEntryId(null)}>Cancel</button>
+                        <button type="button" className="h-7 px-3 rounded-lg text-xs font-bold border border-primary/50 text-primary bg-primary/10 hover:bg-primary/20" onClick={() => saveEntryEdit(action, entityId)} data-testid={`entry-editor-save-${i}`}>Save</button>
+                      </div>
                     </div>
                   )}
                   {/* Inline artifact preview */}
@@ -2722,10 +2707,8 @@ export default function ChatPage() {
     const vals: Record<string, any> = { ...entryEditValsRef.current };
     if (pendingName) vals[pendingName] = coerceVal(pending.value);
     for (const k of Object.keys(vals)) if (k.startsWith("_")) delete vals[k];
-    if (!entryEditHasValue(vals)) {
-      toast({ title: "Nothing to save", description: "An entry needs at least one value. To remove it, use Delete.", variant: "destructive" });
-      return;
-    }
+    // Every value may be removed: the entry (it happened, at that time) stays
+    // as the record, and the server keeps it (owner, 2026-12-01).
     const orig = editableEntryKeys(action?.data?.values);
     const valuesToDelete = orig.filter((k) => !(k in vals));
     try {

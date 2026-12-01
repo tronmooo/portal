@@ -23,12 +23,3 @@ export function entryCardValues(row: any): Record<string, any> | null {
 export function editableEntryKeys(values: Record<string, any> | null | undefined): string[] {
   return Object.keys(values || {}).filter((k) => !k.startsWith("_"));
 }
-
-/** Does this edit still hold a value? An entry with none is refused by the
- *  server (tracker-entry-guard); the editor says so before sending it. */
-export function entryEditHasValue(values: Record<string, any> | null | undefined): boolean {
-  return editableEntryKeys(values).some((k) => {
-    const v = (values as any)[k];
-    return v !== null && v !== undefined && String(v).trim() !== "" && !(typeof v === "number" && isNaN(v));
-  });
-}

@@ -5,7 +5,8 @@
 // is refused before it is sent; a new tracker never gets an "_enrichment" field.
 import { describe, it, expect } from "vitest";
 import { formatLoggedValues, resolveTrackerUnit } from "../shared/tracker-units";
-import { entryCardValues, editableEntryKeys, entryEditHasValue } from "../shared/entry-card-values";
+import { entryCardValues, editableEntryKeys } from "../shared/entry-card-values";
+import { sanitizeTrackerEntryValues } from "../server/tracker-entry-guard";
 import { readFileSync } from "node:fs";
 
 const walkTracker = {
@@ -64,11 +65,10 @@ describe("the card shows and edits the STORED entry", () => {
   it("the editor never offers reserved keys", () => {
     expect(editableEntryKeys(entryCardValues(storedRow))).toEqual(["count", "duration", "activityType", "caloriesBurned"]);
   });
-  it("an edit with every value removed is not sendable", () => {
-    expect(entryEditHasValue({})).toBe(false);
-    expect(entryEditHasValue({ _enrichment: { a: 1 }, _notes: "x" })).toBe(false);
-    expect(entryEditHasValue({ duration: "" })).toBe(false);
-    expect(entryEditHasValue({ duration: 30 })).toBe(true);
+  it("an EDIT may remove every value — no error; a NEW empty entry is still refused", () => {
+    expect(sanitizeTrackerEntryValues(walkTracker.fields, {}, { name: "Walk the Dog" }, { allowEmpty: true }).error).toBeUndefined();
+    expect(sanitizeTrackerEntryValues(walkTracker.fields, { duration: "" }, { name: "Walk the Dog" }, { allowEmpty: true }).error).toBeUndefined();
+    expect(sanitizeTrackerEntryValues(walkTracker.fields, {}, { name: "Walk the Dog" }).error).toMatch(/At least one value/);
   });
 });
 
@@ -82,8 +82,12 @@ describe("wiring", () => {
     expect(engine).toContain("filter(k => !k.startsWith('_')).map(k => ({");
     expect(engine).not.toContain("filter(k => k !== '_notes').map(k => ({");
   });
-  it("the chat entry editor refuses an empty entry before sending", () => {
-    expect(chat).toContain("entryEditHasValue(vals)");
-    expect(chat).toMatch(/disabled=\{!canSave\}/);
+  it("both edit paths let every value be removed", () => {
+    expect(readFileSync("server/routes.ts", "utf8")).toContain("sanitizeTrackerEntryValues(trackerFields, values, trackerCtx, { allowEmpty: true })");
+    expect(readFileSync("server/supabase-storage.ts", "utf8")).toMatch(/sanitizeTrackerEntryValues\(tracker\.fields, normalized,[^\n]*\{ allowEmpty: true \}\)/);
+  });
+  it("the chat entry editor shows no 'needs a value' warning and never disables Save", () => {
+    expect(chat).not.toContain("An entry needs at least one value");
+    expect(chat).not.toMatch(/disabled=\{!canSave\}/);
   });
 });
