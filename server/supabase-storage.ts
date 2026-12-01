@@ -142,7 +142,7 @@ import { formatLoggedValues } from "../shared/tracker-units";
 import { autoCheckinLinkedHabits, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { normalizeTrackerEntry } from "./tracker-normalize";
 import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
-import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
+import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, monthlyObligationsTotal, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth, sumMonthlyIncomeForMonth, sumMonthIncomeToDate } from "../shared/obligation-windows";
 import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "../shared/bills-timeline";
 import { isAutoPayOn, autoPayRemindersOn, withAutoPaySince } from "../shared/autopay";
 
@@ -8138,10 +8138,7 @@ export class SupabaseStorage implements IStorage {
     // matches the Finance page and dashboard-enhanced.
     // Same status rule as getDashboardEnhanced (a paused bill costs nothing
     // this month) — the tile and the popup used to disagree by the paused amount.
-    const monthlyObTotal = obligations.reduce(
-      (s, o) => isActiveObligation(o) ? s + toMonthlyAmount(o.amount, o.frequency) : s,
-      0,
-    );
+    const monthlyObTotal = monthlyObligationsTotal(obligations);
 
     // Journal streak: walk backwards from today in the user's timezone.
     // Bug #23: even with parseLocalDate(today), the inner setDate/-i +
@@ -8532,10 +8529,7 @@ export class SupabaseStorage implements IStorage {
     // Skip paused/cancelled so this matches the Cash Flow popup's recurring-out
     // (the hero tile now renders Out from this same number — user report: tile
     // said "Out $0" while the popup said "Out $1,020").
-    const monthlyObligationTotal = allObligations.reduce(
-      (s, o) => isActiveObligation(o) ? s + toMonthlyAmount(o.amount, o.frequency) : s,
-      0,
-    );
+    const monthlyObligationTotal = monthlyObligationsTotal(allObligations);
 
     // ── The cash-flow terms, computed HERE so every surface shows one number ─
     //
