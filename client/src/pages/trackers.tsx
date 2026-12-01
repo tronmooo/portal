@@ -5359,7 +5359,6 @@ const PROFILE_TYPE_ICONS: Record<string, any> = {
   asset: Box,
 };
 
-
 export default function TrackersPage() {
   // Hub consolidation (2026-07): true when rendered under the hub shell,
   // which then owns the profile switcher + section navigation.

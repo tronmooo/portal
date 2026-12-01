@@ -163,16 +163,22 @@ export function fieldUnit(t: AnalyticsTracker, name: string): string {
   return resolveTrackerUnit(t as any, name);
 }
 
-/** A value with its field's unit ("Duration: 42 min" on a history row), from
- *  the tracker's own field definitions. A value that is not a plain number, or
- *  a field with no unit, is shown as it is. (Tracker history read "Duration: 42"
- *  beside the compact list's "42 min", 2026-12-01.) */
+/** A value with its field's unit ("Duration: 42 min" on a history row). Only a
+ *  unit the tracker DECLARES for that field (through fieldUnit, which corrects
+ *  the mg nutrients), or a nutrient's own unit, is added: a name-based guess can
+ *  be wrong ("sleep_score 82 hr"), and an unlabelled number is better than a
+ *  wrong label. A symbol unit ("$", "/10") and a value that is not a plain
+ *  number are shown as they are. (History read "Duration: 42" beside the
+ *  compact list's "42 min", 2026-12-01.) */
 export function valueWithUnit(t: AnalyticsTracker, name: string, value: unknown): string {
   const text = String(value);
   if (!/^-?\d+(?:\.\d+)?$/.test(text.trim())) return text;
+  const declared = ((t?.fields || []) as Array<{ name?: string; unit?: string }>).find((f) => f?.name === name)?.unit;
+  const nutrient = /^(calories|protein|carbs|fat|fiber|sugar|sodium|cholesterol|caffeine)$/i.test(name);
+  if (!(declared && String(declared).trim()) && !nutrient) return text;
   let unit = "";
   try { unit = String(fieldUnit(t, name) || "").trim(); } catch { unit = ""; }
-  return unit ? `${text} ${unit}` : text;
+  return unit && /^[a-z]/i.test(unit) ? `${text} ${unit}` : text;
 }
 
 /** How a field combines within one day: totals add up, readings don't. */

@@ -21,3 +21,21 @@ describe("a history value carries its field's unit", () => {
     expect(valueWithUnit(run, "duration", "42 min")).toBe("42 min");
   });
 });
+
+describe("never a wrong unit (review of PR 129)", () => {
+  const food: any = { name: "Nutrition", fields: [{ name: "calories", type: "number", unit: "kcal" }, { name: "sodium", type: "number", unit: "g" }] };
+  it("milligram nutrients read mg, even where the chat declared them g", () => {
+    expect(valueWithUnit(food, "sodium", 480)).toBe("480 mg");
+    expect(valueWithUnit({ name: "Nutrition", fields: [] } as any, "caffeine", 95)).toBe("95 mg");
+    expect(valueWithUnit({ name: "Nutrition", fields: [] } as any, "cholesterol", 30)).toBe("30 mg");
+    expect(valueWithUnit({ name: "Nutrition", fields: [] } as any, "protein", 12)).toBe("12 g");
+  });
+  it("an undeclared field gets no guessed unit, and a symbol unit is left off", () => {
+    const sleep: any = { name: "Sleep", fields: [{ name: "hours", type: "number", unit: "hr" }] };
+    expect(valueWithUnit(sleep, "sleep_score", 82)).toBe("82");
+    expect(valueWithUnit(sleep, "duration_seconds", 3600)).toBe("3600");
+    const misc: any = { name: "Spend", fields: [{ name: "amount", unit: "$" }, { name: "rating", unit: "/10" }] };
+    expect(valueWithUnit(misc, "amount", 5)).toBe("5");
+    expect(valueWithUnit(misc, "rating", 7)).toBe("7");
+  });
+});
