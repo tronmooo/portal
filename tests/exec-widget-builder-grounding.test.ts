@@ -59,6 +59,20 @@ describe("with a model", () => {
     expect(r.builtins).toContain("money");
   });
 
+  it("production, 2026-12-01: 'my car' on a vehicles card is the kind, not a name filter", async () => {
+    answer({ cards: [{ title: "Car Value & Service", source: "profiles", types: ["vehicle"], match: "car", size: "large" }] });
+    const r = await buildWidgetsFromPrompt("a big card with my car, its value and its next service", ctx);
+    expect(r.cards[0].widget.types).toEqual(["vehicle"]);
+    expect(r.cards[0].widget.match).toBeUndefined();
+  });
+
+  it("production, 2026-12-01: 'everything due this week' gets the agenda card even when the model only names built-ins", async () => {
+    answer({ cards: [], builtins: ["schedule", "tasks", "money"] });
+    const r = await buildWidgetsFromPrompt("everything due this week", ctx);
+    expect(r.cards[0].widget.source).toBe("agenda");
+    expect(r.builtins).toEqual([]);
+  });
+
   it("an unusable answer falls back to the rules", async () => {
     create.mockResolvedValue({ content: [{ type: "text", text: "sorry" }] });
     const r = await buildWidgetsFromPrompt("everything due this week", ctx);

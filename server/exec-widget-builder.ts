@@ -65,6 +65,9 @@ export function extractJsonObject(text: unknown): Record<string, unknown> | null
   }
 }
 
+/** Words that name a kind of record, never one record. */
+const GENERIC_KIND_WORDS = /^(?:my\s+)?(?:cars?|vehicles?|trucks?|autos?|motorcycles?|bikes?|pets?|dogs?|cats?|animals?|homes?|houses?|property|properties|apartments?|condos?|people|persons?|family|kids?|children|accounts?|investments?|assets?|loans?|debts?|subscriptions?)$/i;
+
 const stems = (s: string) => String(s ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3).map((w) => w.slice(0, 4));
 
 /** Does the person's sentence mention (a word of) this filter? */
@@ -86,6 +89,12 @@ export function groundWidget(w: ExecWidget, prompt: string, ctx: WidgetBuildCont
     && (out.source === "trackers" || /calor|burn/i.test(out.title))) {
     out = { ...out, source: "trackers", metric: "caloriesBurned", icon: "flame" };
     delete out.match;
+  }
+  // "my car" on a vehicles card names the KIND, not a record: kept, it would
+  // hide every vehicle not called "…car…" (production, 2026-12-01).
+  if (out.source === "profiles" && out.types?.length && out.match && GENERIC_KIND_WORDS.test(out.match.trim())) {
+    const { match: _drop, ...rest } = out;
+    out = rest as ExecWidget;
   }
   if (out.match && !said(prompt, out.match)) {
     const { match: _drop, ...rest } = out;
@@ -165,6 +174,14 @@ export async function buildWidgetsFromPrompt(prompt: string, ctx: WidgetBuildCon
       ...(Array.isArray(parsed.builtins) ? parsed.builtins.filter((b: unknown): b is BuiltInCardId => (EXEC_CARD_IDS as readonly unknown[]).includes(b)) : []),
       ...builtinCardsMentioned(text),
     ]));
+    // "Everything due" is the agenda card, even when the model only pointed
+    // at the built-in cards (production, 2026-12-01).
+    const modelAnswered = rawCards.length > 0 || (Array.isArray(parsed.builtins) && parsed.builtins.length > 0);
+    if (modelAnswered && AGENDA_RE.test(text) && !cards.some((c) => c.widget.source === "agenda") && cards.length < MAX_BUILD_CARDS) {
+      const cid = cards.length === 0 ? id : `${id}-${cards.length + 1}`;
+      cards.unshift({ widget: inferWidgetFromText(text, cid), ...(statedSize ? { size: statedSize } : {}) });
+      return { cards, builtins: builtinCardsMentioned(text), by: "ai" };
+    }
     if (cards.length === 0 && builtins.length === 0) return byRules(text, id);
     return { cards, builtins, by: "ai" };
   } catch {
