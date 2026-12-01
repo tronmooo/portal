@@ -1,6 +1,6 @@
 {
  "_about": "Hand-kept tables of the Project Status dashboard snapshot. Runs edit these rows (docs/autonomy/DASHBOARD.md); scripts/autonomy/dashboard-snapshot.ts adds the tables it can derive and writes the file the dashboard reads. github_ci and prs here are only the fallback when GitHub cannot be read.",
- "_updated_at": "2026-11-30T21:20:00Z",
+ "_updated_at": "2026-12-01T10:40:00Z",
  "features": {
   "rows": [
    {
@@ -303,6 +303,20 @@
     "status": "tested",
     "evidence": "PR 86 brought onto main; nutrition-* tests (accuracy, corrections, sources, scan); 28 generic foods compared with USDA FoodData Central, all macros within 10%",
     "open_issue": "FDC_API_KEY not set in production (USDA lookups fall back); no live check on production yet"
+   },
+   {
+    "area": "Platform",
+    "feature": "MCP server for outside AI apps (OAuth, API keys, permissions by category and profile, Connected apps, activity log)",
+    "status": "tested",
+    "evidence": "Production 2026-12-01 (smoke account): tests/live-mcp-check.ts, live-mcp-profiles-check.ts, live-mcp-oauth-ui-check.ts all pass; 4 independent verification rounds before release (2026-11-30); tests/mcp-*.test.ts",
+    "open_issue": "No integrity scenario yet (status rule). Not run in Claude web/desktop, ChatGPT, Cursor or VS Code. Health and Trackers are one permission."
+   },
+   {
+    "area": "Content",
+    "feature": "MCP document viewer (photos, PDF pages, several documents, names/kinds/dates, full screen, Open in Portol)",
+    "status": "tested",
+    "evidence": "Production 2026-12-01: photo and PDF pages drawn by the deployed function (live-mcp-check), profile limit holds (live-mcp-profiles-check), hostile PDFs stopped in ~13 s with the app responsive (live-mcp-hostile-pdf-check). View checked in a SIMULATED host only (Chromium, sandboxed frame): tests/mcp-document-view-browser-check.ts. Independent verifier: REJECT then APPROVE.",
+    "open_issue": "Not verified inside Claude or any real MCP client: whether the inline view renders there is unconfirmed. No zoom/pan, no password-protected PDFs, six documents at most."
    }
   ],
   "meta": [
@@ -509,6 +523,38 @@
     "why": "Write overhead and clutter",
     "evidence": "Supabase performance advisor",
     "next_step": "Review and drop through the migration pipeline"
+   },
+   {
+    "priority": "P2",
+    "kind": "Incomplete",
+    "title": "Owner: confirm the document viewer renders inside Claude",
+    "why": "The inline view is verified only in a simulated host; no real MCP client has been run",
+    "evidence": "docs/MCP_SERVER.md (verification table), 2026-12-01",
+    "next_step": "Reconnect the Portol connector in Claude, ask to see a document, report what shows"
+   },
+   {
+    "priority": "P3",
+    "kind": "Coverage",
+    "title": "MCP server has no integrity scenario",
+    "why": "Its features are 'tested', not 'verified', by the dashboard's status rule",
+    "evidence": "live-mcp-* checks pass on production but are not integrity scenarios",
+    "next_step": "Add scenarios under tests/integrity/scenarios for an MCP write and its dependents"
+   },
+   {
+    "priority": "P3",
+    "kind": "Reliability",
+    "title": "One account can starve PDF previews on an instance",
+    "why": "Pages are drawn one at a time; three hostile PDFs in a row make the next preview answer 'busy' for ~24 s (the app itself is unaffected)",
+    "evidence": "independent verifier, 2026-12-01",
+    "next_step": "Per-account queue, or answer 'busy' sooner"
+   },
+   {
+    "priority": "P3",
+    "kind": "Cleanup",
+    "title": "script/build-vercel.ts writes a stale vercel.json",
+    "why": "Committing after 'npm run build' drops routes from vercel.json",
+    "evidence": "seen 2026-11-30 and 2026-12-01 (restored by hand each time)",
+    "next_step": "Make the template the source of vercel.json, or stop the build writing it"
    }
   ],
   "meta": [
@@ -524,6 +570,62 @@
  },
  "memory_log": {
   "rows": [
+   {
+    "date": "2026-12-01",
+    "kind": "Deployment",
+    "title": "MCP document viewer live",
+    "detail": "portol.me 47d2a1f (PRs 111, 112, 128, 130): portol_retrieve_document returns pictures, PDF pages one at a time, several documents, and an MCP App view; all four MCP live checks pass on production",
+    "ref": "docs/MCP_SERVER.md"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Bug found",
+    "title": "Hostile PDFs could hang or exhaust the server (found before release)",
+    "detail": "Independent verifier: a 663-byte PDF whose drawing calls itself held the event loop 10 minutes; an 11 KB one inflated to gigabytes. pdf.js ran in the server's own process, so no timeout could fire",
+    "ref": "tests/fixtures/hostile-pdf"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Fix",
+    "title": "PDF pages are drawn in a separate process the server can kill",
+    "detail": "12 s and 800 MB bounds, no server environment handed over, one page at a time; verifier re-ran 42 hostile calls: all bounded, server responsive. Confirmed on production",
+    "ref": "server/document-image.ts"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Failed attempt",
+    "title": "First deploy of PDF previews answered 'not available'",
+    "detail": "Vercel did not package pdfjs-dist with the function from trace hints alone; previews degraded as designed (photos unaffected). Fixed by having the build place the runtime beside the function (PR 130)",
+    "ref": "script/build-vercel.ts"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Bug found",
+    "title": "Settings refused a connection change for up to 10 s after a key's first use",
+    "detail": "The last-used write ran after the response; the serverless function froze holding the connections lock. Found by live-mcp-check on production; fixed (PR 112)",
+    "ref": "server/mcp-connections.ts"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Fix",
+    "title": "Dependency advisories resolved: npm audit 15 \u2192 0",
+    "detail": "cross-spawn (critical), vite, browserslist, fast-uri and others updated; glob, minimatch and postcss-selector-parser pinned by overrides. The pre-push audit stage passes without a bypass",
+    "ref": "package.json"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Decision",
+    "title": "A document never changes a saved record on its own",
+    "detail": "Owner: document information may be outdated. The MCP instructions, the tool description and every document answer tell the AI to say what differs and change a saved field only when asked",
+    "ref": "CLAUDE.md M12"
+   },
+   {
+    "date": "2026-12-01",
+    "kind": "Open question",
+    "title": "Does Claude draw the inline document view?",
+    "detail": "Verified only in a simulated host. Claude's docs say MCP Apps render on web, desktop and mobile; needs the owner's signed-in app (reconnect the connector first)",
+    "ref": "docs/MCP_SERVER.md"
+   },
    {
     "date": "2026-11-30",
     "kind": "Test run",
@@ -831,6 +933,38 @@
     "actual": "One lost",
     "result": "fixed 11-27, pass on preview",
     "source": "hardening.simultaneous-edits"
+   },
+   {
+    "kind": "Integrity finding",
+    "title": "Hostile PDF through the MCP document tool",
+    "expected": "Answered with a reason within a bound; other requests keep being served",
+    "actual": "Server hung 10+ minutes (663-byte file) or ran out of memory",
+    "result": "fixed 12-01, pass on production",
+    "source": "independent verifier \u00b7 server/document-image.ts"
+   },
+   {
+    "kind": "Integrity finding",
+    "title": "PDF page preview on the deployed function",
+    "expected": "Page drawn as a picture",
+    "actual": "'PDF previews are not available on this server' (library not packaged)",
+    "result": "fixed 12-01, pass on production",
+    "source": "tests/live-mcp-check.ts"
+   },
+   {
+    "kind": "Integrity finding",
+    "title": "Change a connection's permissions right after a key's first use",
+    "expected": "200",
+    "actual": "409 after a 5 s wait",
+    "result": "fixed 12-01, pass on production",
+    "source": "tests/live-mcp-check.ts \u00b7 server/mcp-connections.ts"
+   },
+   {
+    "kind": "Integrity finding",
+    "title": "MCP call with a NUL byte in an argument",
+    "expected": "Listed in the activity log",
+    "actual": "Missing from the log",
+    "result": "fixed 12-01, pass on production",
+    "source": "independent verifier \u00b7 shared/mcp-activity.ts"
    }
   ],
   "meta": [
