@@ -107,6 +107,7 @@ import {
   Pause, Play, SkipForward, Tag as TagIcon, AlarmClock, ListChecks, Timer, ChevronsUpDown, FlaskConical,
 } from "lucide-react";
 import { useShowTestData, toggleShowTestData } from "@/lib/showTestData";
+import { withTestDataParam, testDataKeyPart } from "@/lib/test-data-query";
 import { devToolsEnabled } from "@/lib/dev-affordances";
 import { isTestEntity } from "@shared/test-data";
 import { formatMoney, formatMoneyCents, formatListDate } from "@/lib/format";
@@ -647,8 +648,8 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
     [allProfiles, heroLiabilityProfiles],
   );
   const heroEnhancedKey = useMemo(
-    () => ["/api/dashboard-enhanced", filterMode, ...filterIds],
-    [filterMode, filterIds],
+    () => ["/api/dashboard-enhanced", filterMode, ...filterIds, ...testDataKeyPart(showTestDataKpi)],
+    [filterMode, filterIds, showTestDataKpi],
   );
   // Once the server snapshot has landed it owns the level, and the client walk
   // supplies only the movement since — so a payment or a revaluation shows on
@@ -738,9 +739,11 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
   const histUrl = leading
     ? `/api/net-worth/history${leading}&lookbackDays=120`
     : `/api/net-worth/history?lookbackDays=120`;
+  // Same test-data choice as the snapshot the headline reads, so the series'
+  // today is that headline (NW3) and the pin below never moves the value.
   const { data: nwHistory } = useQuery<any>({
-    queryKey: ["/api/net-worth/history", filterMode, ...filterIds],
-    queryFn: () => apiRequest("GET", histUrl).then(r => r.json()),
+    queryKey: ["/api/net-worth/history", filterMode, ...filterIds, ...testDataKeyPart(showTestDataKpi)],
+    queryFn: () => apiRequest("GET", withTestDataParam(histUrl, showTestDataKpi)).then(r => r.json()),
     staleTime: 60_000,
   });
   // The server's rebuilt series (shared/net-worth-history), oldest → newest.
@@ -2326,13 +2329,14 @@ function KeyFindingsSection({
     queryKey: ["/api/habits", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", withFullLimit(`/api/habits${profileParam}`)).then(r => r.json()),
   });
+  const showTestData = useShowTestData();
   const { data: enhancedData } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds],
-    queryFn: () => apiRequest("GET", `/api/dashboard-enhanced${profileParam}`).then(r => r.json()),
+    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, ...testDataKeyPart(showTestData)],
+    queryFn: () => apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${profileParam}`, showTestData)).then(r => r.json()),
   });
   const { data: networthHistoryRaw } = useQuery<any>({
-    queryKey: ["/api/net-worth/history", filterMode, ...filterIds],
-    queryFn: () => apiRequest("GET", `/api/net-worth/history?lookbackDays=120${profileParam ? `&profileIds=${filterIds.join(",")}` : ""}`).then(r => r.json()),
+    queryKey: ["/api/net-worth/history", filterMode, ...filterIds, ...testDataKeyPart(showTestData)],
+    queryFn: () => apiRequest("GET", withTestDataParam(`/api/net-worth/history?lookbackDays=120${profileParam ? `&profileIds=${filterIds.join(",")}` : ""}`, showTestData)).then(r => r.json()),
   });
 
   // PR M — When scoped to specific profile(s), the cross-profile aggregates
@@ -5594,14 +5598,17 @@ export default function DashboardPage() {
   }, []);
 
   const { data: enhanced, isFetching: enhancedFetching, isError: enhancedError, refetch: refetchEnhanced } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds],
+    // The test-data preference is part of the request and the key (nothing
+    // added when it is off, so the bootstrap seed still lands here): the
+    // server leaves test-patterned rows out of every total unless asked.
+    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, ...testDataKeyPart(showTestData)],
     queryFn: async () => {
       // BUG-20260715-everyone-zeros: this used to swallow failures and return
       // null, which react-query cached as a SUCCESS — Bills/Docs/Net-worth then
       // rendered 0/— for the whole staleTime window with no retry. Let the
       // error propagate so the query stays in error state and refetches on the
       // next mount/focus instead of pinning zeros.
-      const res = await apiRequest("GET", `/api/dashboard-enhanced${statsProfileParam}`);
+      const res = await apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${statsProfileParam}`, showTestData));
       return res.json();
     },
     // One retry (stuck-skeleton fix, 2026-07-16): with retry:false a single

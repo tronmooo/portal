@@ -27,6 +27,7 @@ import { useProfileScope } from "@/hooks/useProfileScope";
 import { useDismissedAlertIds } from "@/hooks/useDismissedAlerts";
 import { useDocSnoozeMap } from "@/lib/docSnooze";
 import { useShowTestData } from "@/lib/showTestData";
+import { withTestDataParam, testDataKeyPart } from "@/lib/test-data-query";
 import { isTestDataRow } from "@shared/test-data";
 import { isDateRowDismissed } from "@shared/alert-ids";
 import { groupDocumentDates } from "@shared/document-dates";
@@ -97,7 +98,12 @@ export function useChatHome(enabled: boolean): { home: ChatHomeData; name: strin
     return data as T;
   };
   const tasksQ = useQuery<any[]>({ queryKey: ["/api/tasks", mode, ...ids], queryFn: list("/api/tasks"), enabled, staleTime: 30_000 });
-  const enhancedQ = useQuery<any>({ queryKey: ["/api/dashboard-enhanced", mode, ...ids], queryFn: list("/api/dashboard-enhanced"), enabled, staleTime: 30_000 });
+  // Net worth / spending tiles: the same test-data choice as the dashboard's.
+  const enhancedQ = useQuery<any>({
+    queryKey: ["/api/dashboard-enhanced", mode, ...ids, ...testDataKeyPart(showTestData)],
+    queryFn: () => apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${param}`, showTestData)).then((r) => r.json()),
+    enabled, staleTime: 30_000,
+  });
   const trackersQ = useQuery<any[]>({ queryKey: ["/api/trackers", mode, ...ids], queryFn: list("/api/trackers"), enabled, staleTime: 60_000 });
   const window = useMemo(() => canonicalTimelineWindow(todayISO), [todayISO]);
   const timelineQ = useQuery<any[]>({

@@ -18,6 +18,7 @@ import { acquisitionDateOf } from "../shared/net-worth-change";
 import { flattenFieldGroups, PURCHASE_PRICE_KEYS } from "../shared/valuation/context";
 import { parseMoney } from "../shared/asset-value";
 import { getUserToday, DEFAULT_TIMEZONE } from "../shared/timezone";
+import { isTestEntity } from "../shared/test-data";
 import { buildNetWorthHistory, rangeChanges, type NetWorthItem, type NetWorthHistoryPayload, type NetWorthChanges, type NetWorthChangeResult, type NetWorthChangeError } from "../shared/net-worth-history";
 
 /**
@@ -82,16 +83,31 @@ export function scopeShare(fpIds: readonly string[] | undefined, itemId: string,
   return shareForParties([...fpIds], links || null, selfId ?? null);
 }
 
+/** Which rows a balance sheet counts: test-patterned rows only on request. */
+export interface BalanceSheetOptions {
+  /**
+   * `?includeTestData=1` — the client's "show test data" preference. Without
+   * it a test-patterned holding (shared/test-data: "SMOKE House", "QA_TEST…")
+   * is in NO figure: not today's totals, not the breakdown, not the history,
+   * not a change. (2026-12-01: the hub tile counted the smoke account's
+   * $175,000 while the popup, which hid those rows, read $0 over a graph at
+   * $175k.) One switch, applied here, so every surface agrees.
+   */
+  includeTestData?: boolean;
+}
+
 /**
  * The balance sheet for a scope: every asset and net-worth debt with a value,
  * its gross figure and the scope's share. Lines with share 0 are included
  * (they may have been someone's earlier); the finance snapshot keeps share > 0.
+ * Test-patterned holdings are left out unless `opts.includeTestData`.
  */
 export function balanceSheetLines(
   profiles: ReadonlyArray<any>,
   assetLinks: ReadonlyArray<any> | null | undefined,
   liabilityLinks: ReadonlyArray<any> | null | undefined,
   fpIds: readonly string[] | undefined,
+  opts: BalanceSheetOptions = {},
 ): { assets: BalanceSheetLine[]; liabilities: BalanceSheetLine[]; selfId: string | null; assetLinksBy: ReturnType<typeof indexLinks>; liabLinksBy: ReturnType<typeof indexLinks> } {
   const selfId = (profiles || []).find((p: any) => p?.type === "self")?.id ?? null;
   const assetLinksBy = indexLinks(assetLinks, "assetProfileId");
@@ -99,6 +115,7 @@ export function balanceSheetLines(
   const assets: BalanceSheetLine[] = [];
   const liabilities: BalanceSheetLine[] = [];
   for (const p of profiles || []) {
+    if (!opts.includeTestData && isTestEntity(p)) continue;
     if (isAssetProfile(p)) {
       // I7: the PROFILE, never bare fields — the loan rule needs its type.
       const gross = resolveAssetValue(p);
@@ -237,22 +254,22 @@ function sameSources(a: NetWorthHistorySources, b: NetWorthHistorySources): bool
 }
 
 /** The history items for a scope. Exported for tests. */
-export function netWorthItemsFrom(src: NetWorthHistorySources, fpIds: readonly string[] | undefined): NetWorthItem[] {
-  const key = (fpIds || []).join(",");
+export function netWorthItemsFrom(src: NetWorthHistorySources, fpIds: readonly string[] | undefined, opts: BalanceSheetOptions = {}): NetWorthItem[] {
+  const key = `${(fpIds || []).join(",")}|${opts.includeTestData ? "test" : ""}`;
   // A list changed in place (an in-memory store) is not the list cached: the
   // rows themselves must be the same objects.
   const sameRows = (rows: any[]) => rows.length === src.profiles.length && rows.every((r, i) => r === src.profiles[i]);
   const cached = ITEMS_CACHE.get(src.profiles)?.find((e) => e.key === key && sameSources(e.src, src) && sameRows(e.rows));
   if (cached) return cached.items;
-  const items = buildItems(src, fpIds);
+  const items = buildItems(src, fpIds, opts);
   const list = (ITEMS_CACHE.get(src.profiles) || []).filter((e) => sameRows(e.rows));
   list.push({ src, rows: [...src.profiles], key, items });
   ITEMS_CACHE.set(src.profiles, list);
   return items;
 }
 
-function buildItems(src: NetWorthHistorySources, fpIds: readonly string[] | undefined): NetWorthItem[] {
-  const sheet = balanceSheetLines(src.profiles, src.assetLinks, src.liabilityLinks, fpIds);
+function buildItems(src: NetWorthHistorySources, fpIds: readonly string[] | undefined, opts: BalanceSheetOptions): NetWorthItem[] {
+  const sheet = balanceSheetLines(src.profiles, src.assetLinks, src.liabilityLinks, fpIds, opts);
   const tz = src.timezone;
   const memo = new Map<string, string | null>();
   const day = (v: unknown) => dayIn(tz, memo, v);
@@ -341,15 +358,15 @@ export async function loadNetWorthHistorySources(storage: any): Promise<NetWorth
 }
 
 /** The full history payload for a scope (GET /api/net-worth/history). */
-export async function netWorthHistoryFor(storage: any, fpIds: readonly string[] | undefined, lookbackDays: number): Promise<NetWorthHistoryPayload> {
+export async function netWorthHistoryFor(storage: any, fpIds: readonly string[] | undefined, lookbackDays: number, opts: BalanceSheetOptions = {}): Promise<NetWorthHistoryPayload> {
   const src = await loadNetWorthHistorySources(storage);
   const today = getUserToday(src.timezone);
-  return buildNetWorthHistory(netWorthItemsFrom(src, fpIds), today, lookbackDays);
+  return buildNetWorthHistory(netWorthItemsFrom(src, fpIds, opts), today, lookbackDays);
 }
 
 /** Every range's change for a scope, from sources already loaded. */
-export function netWorthChangesFrom(src: NetWorthHistorySources, fpIds: readonly string[] | undefined, today: string): NetWorthChanges {
-  return rangeChanges(netWorthItemsFrom(src, fpIds), today);
+export function netWorthChangesFrom(src: NetWorthHistorySources, fpIds: readonly string[] | undefined, today: string, opts: BalanceSheetOptions = {}): NetWorthChanges {
+  return rangeChanges(netWorthItemsFrom(src, fpIds, opts), today);
 }
 
 /**
@@ -363,6 +380,7 @@ export async function netWorthChangeForSnapshot(
   base: { profiles: any[]; assetLinks: any[]; liabilityLinks: any[] },
   fpIds: readonly string[] | undefined,
   today: string,
+  opts: BalanceSheetOptions = {},
 ): Promise<NetWorthChangeResult | NetWorthChangeError> {
   try {
     const [valuationHistories, payments, ownershipHistory] = await Promise.all([
@@ -376,7 +394,7 @@ export async function netWorthChangeForSnapshot(
       valuationHistories: valuationHistories && typeof valuationHistories === "object" && !Array.isArray(valuationHistories) ? valuationHistories : {},
       payments, ownershipHistory,
       timezone: String(storage._timezone || DEFAULT_TIMEZONE),
-    }, fpIds, today).month;
+    }, fpIds, today, opts).month;
   } catch (e: any) {
     console.warn("[net-worth-history] change unavailable:", e?.message || e);
     return { status: "error", message: "Couldn't load the net worth history" };

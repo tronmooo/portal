@@ -8617,7 +8617,11 @@ export class SupabaseStorage implements IStorage {
     // owners win, an item with none is Self's at 100%, selecting the item
     // itself = full value. The net-worth history builds its items from these
     // same lines, so its "today" IS this total (tests/net-worth-history-route).
-    const sheetLines = balanceSheetLines(allProfiles, allAssetLinks as any[], allLiabLinks as any[], fpIds);
+    // Test-patterned holdings are in no figure unless the caller asked
+    // (`includeTestData`) — the history below takes the SAME switch, so the
+    // totals, the breakdown, the series and the change agree (2026-12-01).
+    const sheetOpts = { includeTestData: !!opts?.includeTestData };
+    const sheetLines = balanceSheetLines(allProfiles, allAssetLinks as any[], allLiabLinks as any[], fpIds, sheetOpts);
     const assetBreakdown: Array<{ id: string; name: string; type: string; grossValue: number; share: number; value: number }> = sheetLines.assets
       .filter((l) => l.share > 0)
       .map((l) => {
@@ -8647,7 +8651,7 @@ export class SupabaseStorage implements IStorage {
     // totals above do not depend on it.
     const netWorthChange = await netWorthChangeForSnapshot(this, {
       profiles: allProfiles as any[], assetLinks: allAssetLinks as any[], liabilityLinks: allLiabLinks as any[],
-    }, fpIds, today);
+    }, fpIds, today, sheetOpts);
 
     // Loans and cards in Bills & Payments (shared/debt-payments-timeline). A
     // debt is in scope when its owner chain is — parent plus every party on

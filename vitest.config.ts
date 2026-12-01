@@ -578,6 +578,9 @@ export default defineConfig({
       'tests/net-worth-history.test.ts',
       'tests/net-worth-history-route.test.ts',
       'tests/net-worth-history.dom.test.tsx',
+      // One test-data choice for every net-worth figure (2026-12-01).
+      'tests/net-worth-test-data.test.ts',
+      'tests/net-worth-test-data.dom.test.tsx',
       'tests/qa-2026-09-18-money.dom.test.tsx',
       // QA 2026-09-22: per-asset automatic value tracking (the switch) — absent
       // valuationMode always means auto; manual gathers nothing anywhere.

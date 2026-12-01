@@ -39,6 +39,7 @@ import {
 import { isTestEntity } from "@shared/test-data";
 import { useShowTestData } from "@/lib/showTestData";
 import { netWorthView } from "@/lib/net-worth-view";
+import { withTestDataParam, testDataKeyPart } from "@/lib/test-data-query";
 import { EmptyState } from "@/components/ui/empty-state";
 import { TimeRangeSelector } from "@/components/ui/time-range";
 import { CATEGORY_PALETTE, OTHER_HS } from "@/components/finance/finance-visuals";
@@ -233,9 +234,13 @@ export function NetWorthPopup({
   // totals are pinned to the server so this popup agrees with the Hero KPI tile
   // and the Finance card to the dollar.
   const param = filterMode === "selected" && filterIds.length > 0 ? `?profileIds=${filterIds.join(",")}` : "";
+  // The test-data preference rides in the request (and the key) of BOTH the
+  // snapshot and the history, so the headline, the rows and the graph are
+  // one balance sheet for one choice (server/net-worth-history).
+  const showTestData = useShowTestData();
   const { data: enhancedRes, refetch: refetchEnhanced } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, "networth"],
-    queryFn: async () => (await apiRequest("GET", `/api/dashboard-enhanced${param}`)).json(),
+    queryKey: ["/api/dashboard-enhanced", filterMode, ...filterIds, "networth", ...testDataKeyPart(showTestData)],
+    queryFn: async () => (await apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${param}`, showTestData))).json(),
     enabled: open,
   });
 
@@ -245,8 +250,8 @@ export function NetWorthPopup({
   // netWorthChange — the same computation.
   const histUrl = param ? `/api/net-worth/history${param}&lookbackDays=400` : `/api/net-worth/history?lookbackDays=400`;
   const { data: nwHistory, isError: nwHistoryError, refetch: refetchHistory } = useQuery<any>({
-    queryKey: ["/api/net-worth/history", filterMode, ...filterIds, "popup"],
-    queryFn: async () => apiRequest("GET", histUrl).then(r => r.json()),
+    queryKey: ["/api/net-worth/history", filterMode, ...filterIds, "popup", ...testDataKeyPart(showTestData)],
+    queryFn: async () => apiRequest("GET", withTestDataParam(histUrl, showTestData)).then(r => r.json()),
     enabled: open,
   });
 
@@ -294,7 +299,6 @@ export function NetWorthPopup({
   }, [allProfiles, filterMode, filterIds.join(",")]);
 
   const snap = enhancedRes?.financeSnapshot;
-  const showTestData = useShowTestData();
   // ONE derivation, shared with the Hero KPI tile (client/src/lib/net-worth-view).
   // Totals are the sum of the rows rendered below — including after the
   // synthetic-test-data filter removes rows — so the headline can never drift
@@ -306,14 +310,14 @@ export function NetWorthPopup({
   const { assets, liabilities, totalAssets: displayTotalA, totalLiabilities: displayTotalL, netWorth } = sheet;
 
   const history = useMemo(() => readNetWorthHistory(nwHistory), [nwHistory]);
-  // The graph: the server's series (oldest → newest). Its last point is today
-  // — the live net worth; it is pinned to the headline only so a row the
-  // test-data switch hides cannot leave the line off the number above it.
-  const nwPoints = useMemo<DayPoint[]>(() => {
-    const pts: DayPoint[] = (history?.points || []).map((r) => ({ day: r.snapshotDate, label: dayLabel(r.snapshotDate), value: r.netWorth, entries: 1, entryIds: [] }));
-    if (pts.length > 0) pts[pts.length - 1] = { ...pts[pts.length - 1], value: netWorth };
-    return pts;
-  }, [history, netWorth]);
+  // The graph: the server's series (oldest → newest), drawn as served. Its
+  // last point is today — the live net worth for the same test-data choice
+  // as the headline (NW3) — so it needs no pin; a pin here once hid a
+  // $175k line ending on a $0 headline (2026-12-01).
+  const nwPoints = useMemo<DayPoint[]>(
+    () => (history?.points || []).map((r) => ({ day: r.snapshotDate, label: dayLabel(r.snapshotDate), value: r.netWorth, entries: 1, entryIds: [] })),
+    [history],
+  );
   // This month — the figure the dashboard tile and Finance show.
   const monthChange = snap?.netWorthChange ?? history?.changes?.month ?? null;
 

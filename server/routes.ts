@@ -4902,7 +4902,11 @@ ${JSON.stringify(ctx, null, 2)}`;
       const rows = await (storage as any).getNetWorthHistory(ids.length > 0 ? ids : undefined, lookbackDays);
       return res.json(Array.isArray(rows) ? rows : []);
     }
-    res.json(await netWorthHistoryFor(storage, ids.length > 0 ? ids : undefined, lookbackDays));
+    // The same "show test data" switch as /api/dashboard-enhanced: without it
+    // a test-patterned holding is in no point of the series (its today is the
+    // snapshot's total for the same choice).
+    const includeTestData = String(req.query.includeTestData || "") === "1";
+    res.json(await netWorthHistoryFor(storage, ids.length > 0 ? ids : undefined, lookbackDays, { includeTestData }));
   }));
 
   // ---- Dashboard Bootstrap (PERF 2026-05-28) ----

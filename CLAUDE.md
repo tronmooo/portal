@@ -396,8 +396,18 @@ A failed read (ledger, valuations, ownership history) is an error IN PLACE of
 the figure (Rule 7): `financeSnapshot.netWorthChange = { status: "error" }`
 (`netWorthChangeForSnapshot`) and screens say "Couldn't load" with a retry;
 the dashboard and today's totals still load; the history route answers 500.
+**NW5. One test-data choice for every figure.** A test-patterned holding
+(`shared/test-data`, e.g. "Smoke House") is left out of the balance sheet —
+totals, breakdown, series, every change — unless the request says
+`includeTestData=1` (`balanceSheetLines(…, { includeTestData })`, both
+`/api/dashboard-enhanced` and `/api/net-worth/history`). A screen showing net
+worth asks with the user's preference and keys on it (`withTestDataParam` /
+`testDataKeyPart`, `client/src/lib/test-data-query.ts`) and reads the
+snapshot through `netWorthView`. (2026-12-01: hub tile $175,000, popup $0
+over a $175k graph.) The popup's graph is drawn as served — no pin.
 *Guards:* `tests/net-worth-history.test.ts`, `tests/net-worth-history-route.test.ts`,
-`tests/net-worth-history.dom.test.tsx`.
+`tests/net-worth-history.dom.test.tsx`, `tests/net-worth-test-data.test.ts`,
+`tests/net-worth-test-data.dom.test.tsx`.
 
 ## Liability rules (a debt reads the same everywhere, and a confirmed change is a stored change)
 

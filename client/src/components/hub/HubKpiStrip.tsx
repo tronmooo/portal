@@ -34,6 +34,8 @@ import { formatMoneyRound } from "@/lib/format";
 import { countTasksByDay } from "@shared/task-counts";
 import { isTestDataRow } from "@shared/test-data";
 import { useShowTestData } from "@/lib/showTestData";
+import { withTestDataParam, testDataKeyPart } from "@/lib/test-data-query";
+import { netWorthView, isNetWorthLoaded } from "@/lib/net-worth-view";
 import { HUB_TABS } from "./hub-routes";
 import { Wallet, ArrowLeftRight, HeartPulse, Flame, CheckCircle2, FileText, ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -127,6 +129,7 @@ export function HubKpiStrip() {
   const mode = scope.mode;
   const ids = scope.selectedIds;
   const param = mode === "selected" && ids.length > 0 ? `?profileIds=${ids.join(",")}` : "";
+  const showTestData = useShowTestData();
 
   const { data: stats } = useQuery<DashboardStats>({
     queryKey: ["/api/stats", mode, ...ids],
@@ -135,8 +138,10 @@ export function HubKpiStrip() {
     placeholderData: undefined,
   });
   const { data: enhanced } = useQuery<any>({
-    queryKey: ["/api/dashboard-enhanced", mode, ...ids],
-    queryFn: () => apiRequest("GET", `/api/dashboard-enhanced${param}`).then(r => r.json()),
+    // The test-data preference is part of the request and the key: the
+    // server's totals then already are the rows the popup lists.
+    queryKey: ["/api/dashboard-enhanced", mode, ...ids, ...testDataKeyPart(showTestData)],
+    queryFn: () => apiRequest("GET", withTestDataParam(`/api/dashboard-enhanced${param}`, showTestData)).then(r => r.json()),
     staleTime: 30_000,
     placeholderData: undefined,
   });
@@ -158,7 +163,6 @@ export function HubKpiStrip() {
     staleTime: 30_000,
     placeholderData: undefined,
   });
-  const showTestData = useShowTestData();
   const { data: trackers, isPending: trackersPending } = useQuery<Tracker[]>({
     queryKey: ["/api/trackers", mode, ...ids],
     queryFn: () => apiRequest("GET", `/api/trackers${param}`).then(r => r.json()),
@@ -177,11 +181,14 @@ export function HubKpiStrip() {
     staleTime: 300_000,
   });
 
-  // NET WORTH — the server's filtered finance snapshot is the single source of
-  // truth (same numbers HeroKPISection/NetWorthPopup trust, NW-5). No client
-  // roll-up fallback here: "—" until the snapshot lands beats a wrong flash.
+  // NET WORTH — the server's filtered finance snapshot, read through
+  // `netWorthView`, the ONE client derivation the Net Worth popup and the
+  // dashboard hero use (same test-data preference, same request). It read the
+  // raw totals before, so it counted "Smoke House" while the popup hid it
+  // ($175,000 vs $0, 2026-12-01). No client roll-up fallback: "—" until the
+  // snapshot lands beats a wrong flash.
   const snap = enhanced?.financeSnapshot;
-  const netWorth = snap != null ? (snap.totalAssetValue ?? 0) - (snap.totalLiabilities ?? 0) : null;
+  const netWorth = isNetWorthLoaded(snap) ? netWorthView(snap, showTestData).netWorth : null;
 
   // CASH FLOW — the ONE definition, straight off the snapshot:
   //   IN  = recurring income + paychecks actually received
