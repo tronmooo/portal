@@ -60,7 +60,7 @@ export type Domain = (typeof DOMAINS)[number];
  *  guard test, so a new resource has to be placed before it ships. */
 const SEGMENT_DOMAIN: Record<string, Domain> = {
   auth: "Account & access", onboarding: "Account & access", "onboarding-status": "Account & access",
-  preferences: "Account & access", export: "Account & access", data: "Account & access",
+  preferences: "Account & access", export: "Account & access", data: "Account & access", account: "Account & access",
   public: "Account & access", "audit-log": "Account & access", import: "Account & access",
   profiles: "Profiles", "profile-types": "Profiles", "profile-bootstrap": "Profiles",
   relationships: "Profiles", "entity-links": "Profiles",
@@ -78,7 +78,7 @@ const SEGMENT_DOMAIN: Record<string, Domain> = {
   events: "Calendar", calendar: "Calendar", "date-rules": "Calendar",
   habits: "Habits",
   goals: "Goals",
-  trackers: "Trackers & health", "tracker-entries": "Trackers & health",
+  trackers: "Trackers & health", nutrition: "Trackers & health", "tracker-entries": "Trackers & health",
   wellness: "Wellness dashboard", "wellness-widgets": "Wellness dashboard",
   dashboard: "Executive dashboard & alerts", "dashboard-enhanced": "Executive dashboard & alerts",
   "dashboard-bootstrap": "Executive dashboard & alerts", "exec-widgets": "Executive dashboard & alerts",
@@ -91,7 +91,7 @@ const SEGMENT_DOMAIN: Record<string, Domain> = {
   journal: "Journal & notes", notes: "Journal & notes", captures: "Journal & notes",
   details: "Record details",
   chat: "AI chat", ai: "AI chat", "ai-transform": "AI chat", memories: "AI chat", search: "AI chat",
-  enrich: "AI chat",
+  enrich: "AI chat", mcp: "AI chat", "connected-apps": "Account & access", oauth: "Account & access",
   cron: "System (not a user workflow)", warmup: "System (not a user workflow)",
   version: "System (not a user workflow)", "data-version": "System (not a user workflow)", diagnostics: "System (not a user workflow)",
   "client-errors": "System (not a user workflow)", cleanup: "System (not a user workflow)",

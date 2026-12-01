@@ -7,6 +7,8 @@
 // numbers. Pure — the server applies it before the call runs
 // (server/meal-split.ts), so every food gets its own entry, card and undo.
 
+import { detectSpecificity, isStateOnlyFragment } from "./nutrition-enrichment";
+
 /** "X and Y" that is ONE food. Matched across the "and", so it never splits. */
 const AND_DISHES = [
   "mac and cheese", "macaroni and cheese", "peanut butter and jelly", "pb and j",
@@ -24,6 +26,26 @@ const AND_DISHES = [
 
 /** A dish named by its ingredients: "bacon, egg and cheese sandwich". */
 const DISH_NOUN_RE = /\b(sandwich|sub|hoagie|panini|melt|burger|burrito|wrap|taco|tacos|pizza|soup|stew|chili|curry|omelet|omelette|scramble|frittata|quiche|parfait|casserole|pasta|noodles|ramen|sushi|roll|quesadilla|nachos|salad|bowl|smoothie|shake|stir[- ]fry|skillet|hash|platter|plate|kebab|kabob|pie|bagel|toast|pho|bibimbap|risotto|lasagna)\b/i;
+
+/** Words that open a description of the food before them, never a food of their own. */
+const MODIFIER_LEAD_RE = /^(no|without|minus|hold the|skinless|boneless|skin[- ]on|bone[- ]in|farmed|wild|wild[- ]caught|baked|grilled|roasted|broiled|boiled|fried|pan[- ]fried|air[- ]fried|steamed|poached|smoked|sauteed|sautéed|raw|cooked|uncooked|dry|dried|drained|rinsed|canned|frozen|fresh|unsalted|salted|low[- ]fat|low[- ]sodium|reduced[- ]fat|nonfat|fat[- ]free|organic|plain|unsweetened|sweetened|weighed|shelled|peeled|unpeeled|chopped|sliced|diced|mashed|shredded|whole|lean|extra lean|meat only|light|lite|original|zero sugar|sugar[- ]free)\b/i;
+
+/**
+ * Does this piece name a food of its own, or does it only describe the food
+ * before it? "no skin (116g)", "farmed, baked (120 g)", "dry (100 g)" describe.
+ * After a brand's product name, a piece with no amount of its own is still the
+ * product ("Dave's Killer Bread 21 Whole Grains and Seeds"). Cut as foods,
+ * each of these became a second entry with the same figures (2026-11-30,
+ * production: chicken thigh 116 g stored twice).
+ */
+function startsOwnFood(piece: string, before: string): boolean {
+  const t = piece.trim();
+  if (isStateOnlyFragment(t)) return false;
+  if (STARTS_NEW_FOOD_RE.test(t)) return true;
+  if (MODIFIER_LEAD_RE.test(t)) return false;
+  if (detectSpecificity(before).signals.includes("brand")) return false;
+  return true;
+}
 
 /** A segment that opens a NEW food: it counts or names one ("a banana", "2 eggs"). */
 const STARTS_NEW_FOOD_RE = /^\s*(a|an|one|two|three|four|five|six|half|some|\d[\d./]*)\b/i;
@@ -80,7 +102,15 @@ function cut(text: string): Array<{ text: string; sep: "" | "+" | "," | "and" }>
 export function splitSeparateFoods(item: string): string[] {
   const whole = norm(String(item || ""));
   if (!whole) return [];
-  const parts = cut(whole);
+  // "White rice, dry (100 g)" / "Chicken breast, raw": a piece that only says
+  // how the food before it was prepared or weighed is part of that food. Cut
+  // as a food of its own it became a second entry with the same numbers
+  // (2026-11-25, real model: 100 g of dry rice logged as 730 kcal).
+  const parts: ReturnType<typeof cut> = [];
+  for (const p of cut(whole)) {
+    if (parts.length > 0 && p.sep !== "+" && !startsOwnFood(p.text, parts[parts.length - 1].text)) parts[parts.length - 1] = { ...parts[parts.length - 1], text: `${parts[parts.length - 1].text}, ${p.text}` };
+    else parts.push(p);
+  }
   if (parts.length < 2) return [whole];
 
   // A dish named by its ingredients: the last piece is "<ingredient> <dish>"

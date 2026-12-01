@@ -21,7 +21,7 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Camera, Layers, Loader2, Mic, Paperclip, RotateCcw, Search, Send } from "lucide-react";
+import { Camera, Layers, Loader2, Mic, Paperclip, RotateCcw, ScanLine, Search, Send } from "lucide-react";
 import { ModesSheet, type ModesState } from "@/components/modes/AiModesMenu";
 import { WORKSPACES, type WorkspaceKind } from "@/components/workspace/WorkspaceShell";
 import { useToast } from "@/hooks/use-toast";
@@ -135,6 +135,8 @@ interface ChatComposerProps {
   modes?: ModesState;
   /** The fuller box shown under the chat home (both sit in the pinned dock). */
   inline?: boolean;
+  /** Open the nutrition label / barcode scanner. */
+  onScanLabel?: () => void;
   /** Files dropped onto the box (same as picking them with the paperclip). */
   onDropFiles?: (files: File[]) => void;
 }
@@ -156,6 +158,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
     hideModes,
     modes,
     inline,
+    onScanLabel,
     onDropFiles,
   },
   ref,
@@ -339,6 +342,21 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
               >
                 <Camera className="h-4 w-4" />
               </button>
+              {/* Scan a nutrition label or a barcode: an icon beside the camera, so
+                  the box gains no extra row (CH4: the modes row is the only row). */}
+              {onScanLabel && (
+                <button
+                  type="button"
+                  onClick={onScanLabel}
+                  disabled={isPending}
+                  title="Log food from a photo of its nutrition label or its barcode"
+                  aria-label="Scan a nutrition label or barcode"
+                  data-testid="button-scan-label"
+                  className="h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                >
+                  <ScanLine className="h-4 w-4" />
+                </button>
+              )}
               {/* Search button */}
               <button
                 onClick={onToggleSearch}

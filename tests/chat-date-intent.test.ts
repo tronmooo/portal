@@ -9,7 +9,7 @@
 //    moved the existing December 3 "Lunch with Sam" to tomorrow).
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
-import { bareWeekdayMeansToday, correctBareWeekday, asksForAChange, changesWhen } from "../shared/chat-date-intent";
+import { correctNextWeekday, nextNamedWeekday, correctDayOfNextMonth, bareWeekdayMeansToday, correctBareWeekday, asksForAChange, changesWhen } from "../shared/chat-date-intent";
 
 const FRI = "2026-11-27"; // a Friday
 const NEXT_FRI = "2026-12-04";
@@ -88,5 +88,43 @@ describe("a new statement does not move what exists", () => {
     const src = fs.readFileSync(`${process.cwd()}/server/ai-engine.ts`, "utf8");
     expect(src).toContain("isHabitDoneOn(habit as any, todayStr) && todays.length > 0");
     expect(src).toMatch(/saysAgain = \/\\b\(\?:again\|twice\|second/);
+  });
+});
+
+describe("the Nth of next month is the month after this one", () => {
+  it("fixes the wrong month (production, 2026-11-30: filed under January on Nov 30)", () => {
+    expect(correctDayOfNextMonth("2027-01-03", "book club on the 3rd of next month at 7pm", "2026-11-30")).toBe("2026-12-03");
+    expect(correctDayOfNextMonth("2026-12-15", "dinner next month on the 15th", "2026-12-10")).toBe("2027-01-15");
+  });
+  it("leaves a right answer, another day number, and other phrasings alone", () => {
+    expect(correctDayOfNextMonth("2026-12-03", "book club on the 3rd of next month", "2026-11-30")).toBeNull();
+    expect(correctDayOfNextMonth("2027-01-04", "book club on the 3rd of next month", "2026-11-30")).toBeNull();
+    expect(correctDayOfNextMonth("2027-01-03", "book club on January 3", "2026-11-30")).toBeNull();
+    expect(correctDayOfNextMonth("2027-01-03", "book club next month", "2026-11-30")).toBeNull();
+  });
+  it("never invents a day the month does not have", () => {
+    expect(correctDayOfNextMonth("2027-03-31", "pay rent on the 31st of next month", "2027-01-15")).toBeNull();
+  });
+});
+
+describe('"next <weekday>" is the following week\'s (owner, 2026-11-30)', () => {
+  it("names the day in the Monday–Sunday week after this one", () => {
+    expect(nextNamedWeekday("2026-11-30", 2)).toBe("2026-12-08"); // Monday → next Tuesday
+    expect(nextNamedWeekday("2026-11-30", 5)).toBe("2026-12-11"); // Monday → next Friday
+    expect(nextNamedWeekday("2026-12-04", 5)).toBe("2026-12-11"); // Friday → next Friday: 7 days
+    expect(nextNamedWeekday("2026-12-05", 5)).toBe("2026-12-11"); // Saturday → next Friday: 6 days
+    expect(nextNamedWeekday("2026-12-06", 1)).toBe("2026-12-07"); // Sunday → next Monday: tomorrow starts the next week
+    expect(nextNamedWeekday("2026-11-30", 1)).toBe("2026-12-07"); // Monday → next Monday
+  });
+  it("moves a create the model put on tomorrow's Tuesday to the following week", () => {
+    expect(correctNextWeekday("2026-12-01", "dentist appointment next Tuesday at 2pm", "2026-11-30")).toBe("2026-12-08");
+    expect(correctNextWeekday("2026-12-08", "dentist appointment next Tuesday at 2pm", "2026-11-30")).toBeNull();
+  });
+  it("leaves this/bare weekdays, other dates and another weekday alone", () => {
+    expect(correctNextWeekday("2026-12-01", "dentist this Tuesday", "2026-11-30")).toBeNull();
+    expect(correctNextWeekday("2026-12-01", "dentist Tuesday", "2026-11-30")).toBeNull();
+    expect(correctNextWeekday("2026-12-02", "dentist next Tuesday", "2026-11-30")).toBeNull(); // a Wednesday: not ours to move
+    expect(correctNextWeekday("2026-12-01", "every next Tuesday", "2026-11-30")).toBeNull();
+    expect(correctNextWeekday("2026-12-15", "the Tuesday after next Tuesday", "2026-11-30")).toBeNull();
   });
 });

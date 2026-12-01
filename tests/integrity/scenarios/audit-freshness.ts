@@ -84,3 +84,68 @@ scenario({
     ctx.check("action", /(?<![\d.])67\.80?\b/.test(reply), "after the restore chat quotes 67.80 again", shown(reply));
   },
 });
+
+// ── Added 2026-11-30 (owner: "Verify that AI chat immediately recognizes
+// records created, modified or deleted manually"): the same three-step check
+// for an event, a goal and a recurring bill. Each record is made and changed
+// through the route its screen uses; chat is asked straight afterwards.
+
+scenario({
+  id: "chat.fresh-after-edit-event",
+  title: "An event made, moved and deleted on its screen's routes: chat quotes it at once, then its new date, then knows it is gone",
+  area: "AI Chat",
+  chat: true,
+  covers: ["event.create.api", "event.edit.api", "event.delete.api"],
+  requires: ["action", "db"],
+  run: async (ctx) => {
+    const word = `Numbat${ctx.tag.slice(-4)}`;
+    const d0 = O.addDays(ctx.today, 12), d1 = O.addDays(ctx.today, 19);
+    const ev = must(await ctx.api("POST", "/events", { title: `${ctx.tag} ${word} roof inspection`, date: d0, time: "10:00" }), "create event");
+    ctx.cleanup(() => ctx.api("DELETE", `/events/${ev.id}`));
+    const q = `Is there an event on my calendar with "${word}" in its title? If yes, answer with its date as YYYY-MM-DD and nothing else. If not, answer NONE.`;
+
+    let reply = await ask(ctx, q);
+    ctx.check("action", said(reply, d0), `right after it is created chat quotes ${d0}`, shown(reply));
+
+    must(await ctx.api("PATCH", `/events/${ev.id}`, { date: d1 }), "move the event");
+    ctx.same("db", (await ctx.db.row("events", ev.id))?.date, d1, "the row holds the new date");
+    reply = await ask(ctx, q);
+    ctx.check("action", said(reply, d1) && !said(reply, d0), `after the move chat quotes ${d1}, not ${d0}`, shown(reply));
+
+    must(await ctx.api("DELETE", `/events/${ev.id}`), "delete");
+    const del = await ctx.db.row("events", ev.id);
+    ctx.check("db", del === null || del.deleted_at != null, "the row is deleted or marked deleted");
+    reply = await ask(ctx, q);
+    ctx.check("action", saysNone(reply) && !said(reply, d1), "after the delete chat says there is no such event", shown(reply));
+  },
+});
+
+scenario({
+  id: "chat.fresh-after-edit-goal",
+  title: "A goal made, retargeted and deleted on its screen's routes: chat quotes the target at once, then the new one, then knows it is gone",
+  area: "AI Chat",
+  chat: true,
+  covers: ["goal.create.api", "goal.edit.api", "goal.delete.api"],
+  requires: ["action", "db"],
+  run: async (ctx) => {
+    const word = `Bilby${ctx.tag.slice(-4)}`;
+    const goal = must(await ctx.api("POST", "/goals", { title: `${ctx.tag} ${word} savings`, type: "savings", target: 4300, unit: "USD" }), "create goal");
+    ctx.cleanup(() => ctx.api("DELETE", `/goals/${goal.id}`));
+    const q = `Do I have a goal with "${word}" in its title? If yes, answer with its target number only (digits, no commas). If not, answer NONE.`;
+    const digits = (r: string) => r.replace(/[,$\s]/g, "");
+
+    let reply = await ask(ctx, q);
+    ctx.check("action", digits(reply).includes("4300"), "right after it is created chat quotes the target 4300", shown(reply));
+
+    must(await ctx.api("PATCH", `/goals/${goal.id}`, { target: 5750 }), "change the target");
+    ctx.same("db", Number((await ctx.db.row("goals", goal.id))?.target), 5750, "the row holds the new target");
+    reply = await ask(ctx, q);
+    ctx.check("action", digits(reply).includes("5750") && !digits(reply).includes("4300"), "after the edit chat quotes 5750, not 4300", shown(reply));
+
+    must(await ctx.api("DELETE", `/goals/${goal.id}`), "delete");
+    const del = await ctx.db.row("goals", goal.id);
+    ctx.check("db", del === null || del.deleted_at != null, "the row is deleted or marked deleted");
+    reply = await ask(ctx, q);
+    ctx.check("action", saysNone(reply) && !digits(reply).includes("5750"), "after the delete chat says there is no such goal", shown(reply));
+  },
+});

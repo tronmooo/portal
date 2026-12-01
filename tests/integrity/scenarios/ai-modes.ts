@@ -372,6 +372,11 @@ scenario({
     const requests: string[] = [];
     const onRequest = (r: any) => { try { const u = new URL(r.url()); if (u.pathname.startsWith("/api/workspace/modes/")) requests.push(`${r.method()} ${u.pathname}`); } catch { /* not a URL */ } };
     s.page.on("request", onRequest);
+    // When each answer was PRODUCED (`at`): the same `at` twice is the kept
+    // answer handed back, not another run of the model.
+    const producedAt = new Set<string>();
+    const onResponse = async (r: any) => { try { if (new URL(r.url()).pathname.endsWith("/workspace/modes/insights") && r.status() === 200) { const b = await r.json(); if (b?.at) producedAt.add(String(b.at)); } } catch { /* not ours */ } };
+    s.page.on("response", onResponse);
     await s.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, `/workspace/mode/${id}`);
     await s.page.waitForSelector(t("mode-hero-name"), { timeout: 30000 });
     ctx.check("screen", (await s.page.locator(t("mode-chat-opening")).innerText().catch(() => "")).includes(mode.greeting), L("the mode opens on its conversation, with its own greeting"));
@@ -380,7 +385,9 @@ scenario({
     const filled = await s.page.locator(t("mode-insight-discuss")).first().waitFor({ timeout: 90000 }).then(() => true, () => false);
     const page = await s.page.locator(t("mode-insights-overdue")).innerText().catch(() => "");
     ctx.check("screen", filled && !/\bAnalyze\b/.test(page), L("its findings are there on opening — no Analyze button was pressed"), page.slice(0, 200));
-    ctx.check("screen", new RegExp(`${T} (File the insurance claim|Pay the plumber|Book the dentist)`).test(page), L("the findings name the person's own tasks"), page.slice(0, 300));
+    // The task's own words; the model may leave the run's tag off the front
+    // (it did on production, 2026-11-30: "File the insurance claim first").
+    ctx.check("screen", /File the insurance claim|Pay the plumber|Book the dentist/.test(page), L("the findings name the person's own tasks"), page.replace(/\s+/g, " ").slice(0, 300));
     const firstTitle = (await s.page.locator(`${t("mode-insights-overdue")} li p`).first().innerText().catch(() => "")).trim();
     await s.press(t("mode-insight-discuss"));
     const said = await s.page.locator(t("mode-chat-user")).first().waitFor({ timeout: 15000 }).then(() => s.page.locator(t("mode-chat-user")).first().innerText(), () => "");
@@ -410,8 +417,18 @@ scenario({
       ctx.same("screen", await field.inputValue(), now?.personality, L("after a reload, Settings shows the manner that was asked for in conversation"));
     }
     s.page.off("request", onRequest);
+    s.page.off("response", onResponse);
     const insightCalls = requests.filter((r) => r.endsWith("/workspace/modes/insights")).length;
-    ctx.check("screen", insightCalls <= 3, L(`the analysis was asked for ${insightCalls} time(s) through all of this (at most 3: on opening, after the change, after the reload)`));
+    // CHANGED 2026-11-30. This used to allow 3 REQUESTS. Since the same day's
+    // sync rule (cache-bus "AI modes, their analyses and memories": a mode's
+    // analyses are re-read when the account's preference rows move, so another
+    // device's refresh shows here) each chat turn that saves a memory re-reads
+    // the page, and production counted 5. What AM15 protects is the MODEL: the
+    // server hands back the kept answer, so the analysis must have been
+    // PRODUCED at most twice (on opening; once more if the change re-asks it),
+    // and the re-reads stay bounded.
+    ctx.check("screen", producedAt.size >= 1 && producedAt.size <= 2, L(`the model produced the analysis ${producedAt.size} time(s) through all of this (at most 2), over ${insightCalls} request(s)`));
+    ctx.check("screen", insightCalls <= 8, L(`and the page asked at most 8 times (${insightCalls}): no request loop`));
 
     const d = ctx.ui!.desktop;
     await d.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, `/workspace/mode/${id}`);

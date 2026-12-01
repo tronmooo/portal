@@ -167,11 +167,21 @@ async function openDetail(s: any, date: string, id: string) {
   await s.page.waitForSelector(t("calendar-item-detail"), { timeout: 15000 });
   await s.page.waitForSelector(`${t("cal-detail-title")}, ${t("cal-edit-screen")}`, { timeout: 15000 });
 }
+// Closes whatever layer of the detail is showing, and KEEPS closing until the
+// detail is gone. One pass was enough on the local stack; on the deployed app a
+// Save is still settling when this runs, the pass pressed "back" from the
+// editor, found no Close button yet, and left the detail open over the
+// Calendar — the next click on a day then waited 30 s and the scenario errored
+// (ui-planning.recurring-event on production, 2026-11-28 and 2026-11-30).
 const closeDetail = async (s: any) => {
-  if (await s.page.locator(t("cal-action-sheet-close")).locator("visible=true").count()) await s.press(t("cal-action-sheet-close")).catch(() => undefined);
-  if (await s.page.locator(t("cal-edit-back")).locator("visible=true").count()) await s.press(t("cal-edit-back")).catch(() => undefined);
-  if (await s.page.locator(t("cal-close")).locator("visible=true").count()) await s.press(t("cal-close")).catch(() => undefined);
-  await hidden(s, t("calendar-item-detail"), 5000);
+  for (let pass = 0; pass < 8; pass++) {
+    if (!(await s.page.locator(t("calendar-item-detail")).locator("visible=true").count())) return;
+    if (await s.page.locator(t("cal-action-sheet-close")).locator("visible=true").count()) await s.press(t("cal-action-sheet-close")).catch(() => undefined);
+    else if (await s.page.locator(t("cal-edit-back")).locator("visible=true").count()) await s.press(t("cal-edit-back")).catch(() => undefined);
+    else if (await s.page.locator(t("cal-close")).locator("visible=true").count()) await s.press(t("cal-close")).catch(() => undefined);
+    await hidden(s, t("calendar-item-detail"), 1500);
+  }
+  if (await s.page.locator(t("calendar-item-detail")).locator("visible=true").count()) throw new Error("the calendar detail would not close");
 };
 /** Open the "+ event" form on either layout. */
 async function openEventForm(s: any) {
@@ -396,6 +406,12 @@ scenario({
       await s.press(t("cal-edit-save"));
       const movedSeries = await waitRow(ctx, "events", id, (r) => r?.date === b);
       ctx.check("db", movedSeries?.date === b && movedSeries?.recurrence === "weekly" && movedSeries?.title === title, L(`the row is dated ${b} and still weekly`), JSON.stringify([movedSeries?.date, movedSeries?.recurrence]));
+      // The row is stored before the browser has its answer. Wait for the editor
+      // to hand back to the detail on its own (what a person sees after Save)
+      // before closing: closing in between left the detail open on the deployed
+      // app, where the answer takes a moment longer than the database write.
+      await s.page.waitForSelector(t("cal-detail-title"), { timeout: 15000 }).catch(() => undefined);
+      await sleep(600);
       await closeDetail(s);
       ctx.check("screen", await onDay(s, O.addDays(b, 7), id, true), L(`the Calendar now shows it on ${O.addDays(b, 7)}`));
       ctx.check("screen", !(await onDay(s, O.addDays(a, 7), id, false)), L(`and no longer on ${O.addDays(a, 7)}`));
@@ -585,6 +601,13 @@ scenario({
           await s.press(t("cal-action-complete"));
           const done = await waitRow(ctx, "events", id, (r) => tagsOf(r).includes(`rd:done:${b}`));
           ctx.check("db", tagsOf(done).includes(`rd:done:${b}`) && done?.date === b && tagsOf(done).includes(`rd:skip:${skipDay}`), L(`checking ${b} off is a mark on that one date (rd:done:${b})`), JSON.stringify(tagsOf(done)));
+          // Let the check-off's own refresh land before arming End series: on the
+          // deployed app it arrives a moment after the database write, redraws
+          // the options (the series' next date has moved) and an arm made just
+          // before it is gone — the second tap then only arms again. A person
+          // sees the list settle first; in a browser by hand it ends on the
+          // second tap (checked on production, 2026-11-30).
+          await sleep(2500);
           if (!(await s.page.locator(t("calendar-item-detail")).locator("visible=true").count())) await openDetail(s, b, id);
           const armedOnly = await endSeries();
           ctx.check("db", armedOnly, L("the first tap on End series only arms it (Rule 8)"));

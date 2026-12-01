@@ -40,6 +40,31 @@ describe("which foods an item names", () => {
   });
 });
 
+// Production, 2026-11-30 (real model): one food was stored as two entries
+// because its description had a comma or an "and" in it.
+describe("a description of the food is not a second food", () => {
+  it("what was left off, how it was cooked and how it was raised stay with the food", () => {
+    expect(splitSeparateFoods("Roasted Chicken Thigh, no skin (116g)")).toEqual(["Roasted Chicken Thigh, no skin (116g)"]);
+    expect(splitSeparateFoods("I ate 116 grams of roasted chicken thigh meat, no skin")).toHaveLength(1);
+    expect(splitSeparateFoods("Atlantic Salmon, Farmed, baked (120 g)")).toHaveLength(1);
+    expect(splitSeparateFoods("Chicken breast, skinless, grilled (6 oz)")).toHaveLength(1);
+    expect(splitSeparateFoods("Burger, without the bun")).toHaveLength(1);
+  });
+
+  it("a brand's product name is one product, whatever words it joins", () => {
+    expect(splitSeparateFoods("Dave's Killer Bread 21 Whole Grains and Seeds (2 slices)")).toHaveLength(1);
+  });
+
+  it("separate foods are still separate, each with its own description", () => {
+    expect(splitSeparateFoods("150 g of cooked quinoa, 120 g of baked salmon and 90 g of boiled asparagus")).toEqual(["150 g of cooked quinoa", "120 g of baked salmon", "90 g of boiled asparagus"]);
+    expect(splitSeparateFoods("3 eggs, 2 toast with butter and a banana")).toEqual(["3 eggs", "2 toast with butter", "a banana"]);
+    expect(splitSeparateFoods("Banana + Doughnut")).toEqual(["Banana", "Doughnut"]);
+    expect(splitSeparateFoods("eggs, toast and coffee")).toEqual(["eggs", "toast", "coffee"]);
+    expect(splitSeparateFoods("Chicken and rice")).toEqual(["Chicken", "rice"]);
+    expect(splitSeparateFoods("Quinoa (150 g), Atlantic Salmon, farmed, baked (120 g), Asparagus, boiled (90 g)")).toEqual(["Quinoa (150 g)", "Atlantic Salmon, farmed, baked (120 g)", "Asparagus, boiled (90 g)"]);
+  });
+});
+
 describe("each food gets its own numbers", () => {
   it("a priced food keeps its values and the rest share what is left", () => {
     const shares = shareMealValues({ calories: 355, protein: 4 }, [{ calories: 105, protein: 1 }, null]);
@@ -88,7 +113,10 @@ describe("the chat is told the same rule, and both doors apply the split", () =>
     expect(engine).not.toContain("ONE MEAL = ONE ENTRY");
     expect(readFileSync("server/ai-bulk-log.ts", "utf8")).toContain("ONE operation PER food");
   });
-  it("the tool loop and the bulk lane both split before executing", () => {
-    expect(engine.match(/await splitCombinedFoodLog\(/g)?.length).toBe(2);
+  it("the tool loop, the bulk lane and the MCP door (runToolDirect) all split before executing", () => {
+    expect(engine.match(/await splitCombinedFoodLog\(/g)?.length).toBe(3);
+    const direct = engine.slice(engine.indexOf("export async function runToolDirect"), engine.indexOf("async function executeToolInner"));
+    expect(direct).toContain("await splitCombinedFoodLog(");
+    expect(direct.indexOf("await splitCombinedFoodLog(")).toBeLessThan(direct.indexOf("await executeTool("));
   });
 });

@@ -12,20 +12,17 @@
 // obvious place to say "stop telling me", next to the other decisions you make
 // about the record itself.
 //
-// A cleared alert is a 30-day snooze, not a deletion: the date stays on the
-// document, the countdown keeps running, and Restore brings it back
-// immediately. Snoozes are keyed by document id, which every document-dates
-// surface honours alongside the per-rule key (lib/docSnooze).
+// A cleared alert goes into the account's dismissed list on the SERVER — the
+// same list the bell and the dashboard read (Rule 8: a dismissal has one
+// store), so it is cleared on every device and can be restored from anywhere.
+// It used to be a 30-day snooze kept in this browser only (a known gap until
+// 2026-11-30): cleared here, still ringing on the phone. The date stays on the
+// record either way. Same hook as an asset's menu (`useRecordAlerts`).
 
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { BellOff, Bell, Trash2 } from "lucide-react";
-import { apiRequest } from "@/lib/queryClient";
-import { loadDocSnoozeMap, saveDocSnoozeMap } from "@/lib/docSnooze";
+import { useRecordAlerts } from "@/components/asset/AssetOverviewLayout";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-
-const SNOOZE_MS = 30 * 86400000;
 
 /** "person" for people, otherwise the record's own noun ("vehicle", "property"). */
 export function recordNoun(type: string | undefined): string {
@@ -45,44 +42,30 @@ export function ProfileAlertsSection({
   onDelete: () => void;
 }) {
   const { toast } = useToast();
-  const [snoozeMap, setSnoozeMap] = useState<Record<string, number>>(() => loadDocSnoozeMap());
-
-  // The documents this record carries — the things producing its date alerts.
-  const { data: docs = [] } = useQuery<any[]>({
-    queryKey: ["/api/profiles", profileId, "documents"],
-    queryFn: () => apiRequest("GET", `/api/profiles/${profileId}/documents`).then((r) => r.json()),
-    enabled: !!profileId,
-    staleTime: 60_000,
-  });
-
-  const docIds = useMemo(
-    () => (Array.isArray(docs) ? docs : []).map((d: any) => String(d?.id)).filter(Boolean),
-    [docs],
-  );
-  const clearedCount = useMemo(
-    () => docIds.filter((id) => snoozeMap[id] > Date.now()).length,
-    [docIds, snoozeMap],
-  );
+  const { alerts, documentsQuery, dismiss, restore } = useRecordAlerts(profileId);
+  const live = alerts.filter((x) => !x.cleared);
+  const cleared = alerts.filter((x) => x.cleared);
+  const busy = dismiss.isPending || restore.isPending;
+  // A list that failed to load is not "no alerts" (Rule 7).
+  const failed = documentsQuery.isError;
 
   const clearAll = () => {
-    if (docIds.length === 0) return;
-    const until = Date.now() + SNOOZE_MS;
-    const next = { ...snoozeMap };
-    for (const id of docIds) next[id] = until;
-    setSnoozeMap(next);
-    saveDocSnoozeMap(next);
-    toast({
-      title: `Cleared alerts for ${docIds.length} document${docIds.length === 1 ? "" : "s"}`,
-      description: "Hidden from document alerts for 30 days. The dates stay on the records.",
+    if (live.length === 0) return;
+    dismiss.mutate(live.map((x) => x.id), {
+      onSuccess: () => toast({
+        title: `Cleared ${live.length} alert${live.length === 1 ? "" : "s"}`,
+        description: "Cleared on every device. The dates stay on the records.",
+      }),
+      onError: () => toast({ title: "Couldn't clear the alerts", description: "Nothing was changed. Please try again.", variant: "destructive" }),
     });
   };
 
   const restoreAll = () => {
-    const next = { ...snoozeMap };
-    for (const id of docIds) delete next[id];
-    setSnoozeMap(next);
-    saveDocSnoozeMap(next);
-    toast({ title: "Alerts restored", description: "This record's document dates are visible again." });
+    if (cleared.length === 0) return;
+    restore.mutate(cleared.map((x) => x.id), {
+      onSuccess: () => toast({ title: "Alerts restored", description: "This record's dates are raising alerts again." }),
+      onError: () => toast({ title: "Couldn't restore the alerts", description: "Nothing was changed. Please try again.", variant: "destructive" }),
+    });
   };
 
   const noun = recordNoun(profileType);
@@ -92,11 +75,13 @@ export function ProfileAlertsSection({
       <div>
         <h3 className="micro-label text-muted-foreground">Alerts</h3>
         <p className="text-xs text-muted-foreground mt-1">
-          {docIds.length === 0
-            ? "No documents on this record, so nothing is producing date alerts."
-            : clearedCount > 0
-              ? `${clearedCount} of ${docIds.length} document${docIds.length === 1 ? "" : "s"} cleared. Dates stay on the records — only the alerts are hidden.`
-              : `${docIds.length} document${docIds.length === 1 ? "" : "s"} can raise due and expiring alerts.`}
+          {failed
+            ? "Couldn't load this record's documents, so its alerts can't be listed right now."
+            : alerts.length === 0
+              ? "Nothing on this record is raising a date alert."
+              : cleared.length > 0
+                ? `${cleared.length} of ${alerts.length} alert${alerts.length === 1 ? "" : "s"} cleared. Dates stay on the records — only the alerts are hidden.`
+                : `${alerts.length} date${alerts.length === 1 ? " is" : "s are"} raising an alert.`}
         </p>
         <div className="flex flex-wrap gap-2 mt-2.5">
           <Button
@@ -104,18 +89,19 @@ export function ProfileAlertsSection({
             size="sm"
             className="h-8 text-xs gap-1.5"
             onClick={clearAll}
-            disabled={docIds.length === 0}
+            disabled={live.length === 0 || busy}
             data-testid="button-clear-document-alerts"
           >
             <BellOff className="h-3.5 w-3.5" />
             Clear document alerts
           </Button>
-          {clearedCount > 0 && (
+          {cleared.length > 0 && (
             <Button
               variant="ghost"
               size="sm"
               className="h-8 text-xs gap-1.5"
               onClick={restoreAll}
+              disabled={busy}
               data-testid="button-restore-document-alerts"
             >
               <Bell className="h-3.5 w-3.5" />

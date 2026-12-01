@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isTrackerCategoryVisible } from "@shared/hidden-tracker-categories";
 import { DETAIL_DEFS_PREF, RECORD_DETAILS_PREFIX, parseDefinitions, parseRecordDetails, parseRecordDetailsKey, recordDetailsKey } from "@shared/record-details";
 import { expenseShownOnProfile } from "@shared/expense-on-profile";
 import {
@@ -3949,7 +3950,10 @@ export class SupabaseStorage implements IStorage {
     const buildUpdate = (row: any) => {
     // A derived figure the user did not touch is derived again from what the
     // entry now says, instead of being written back as if they had typed it.
-    const rederived = tracker && hasDerived(row)
+    // (Not when the nutrition engine is writing its own figures: an edit that
+    // carries `computed.nutrition` IS the derivation, and re-deriving over it
+    // dropped the protein of a meal whose olive oil was removed.)
+    const rederived = tracker && hasDerived(row) && !(patch as any)?.computed?.nutrition
       ? rederiveEditedEntry({
           trackerName: tracker.name,
           storedValues: row.entry_values || {},
@@ -5517,6 +5521,11 @@ export class SupabaseStorage implements IStorage {
     let storagePath: string | null = null;
     let fileDataForDB: string = data.fileData || "";
 
+    // The owners are resolved WHILE the file uploads (they are independent, and
+    // the upload is the long part of the request).
+    const ownersPromise = this.resolveOwnersAndValidate("document", data as any)
+      .then((owners) => ({ owners }), (failed) => ({ failed }));
+
     // Upload to Supabase Storage if we have base64 file data
     if (data.fileData && data.fileData.length > 0) {
       try {
@@ -5543,7 +5552,12 @@ export class SupabaseStorage implements IStorage {
 
     // Rule 6/34: owner = explicit → the single active profile → self (never
     // a guess); every owner must exist. See resolveOwnersAndValidate.
-    const linkedProfiles = await this.resolveOwnersAndValidate("document", data as any);
+    const resolved = await ownersPromise;
+    // (A refused owner leaves the uploaded object without a row, exactly as it
+    // did when the upload ran first; purgeDocument stays the ONE place that
+    // destroys document bytes — tests/delete-restore-honesty.test.ts.)
+    if ("failed" in resolved) throw resolved.failed;
+    const linkedProfiles = resolved.owners;
     const { error } = await this.supabase.from("documents").insert({
       id, user_id: this.userId, name: data.name, type: data.type || "other",
       mime_type: data.mimeType || "image/jpeg", file_data: fileDataForDB,
@@ -5562,6 +5576,17 @@ export class SupabaseStorage implements IStorage {
       )
     );
     this.logActivity("document", `Stored document: ${data.name}`);
+    // The answer is the stored row plus the bytes that were just sent. It used
+    // to be `getDocument(id)`, which DOWNLOADED the file it had uploaded a
+    // moment before (POST /documents: 2.2 s against a 1.5 s budget,
+    // 2026-11-27). The base64 fallback (no storage path) still reads the row.
+    if (storagePath) {
+      const meta = await this.getDocumentMeta(id);
+      if (meta) {
+        const { hasFile: _hasFile, ...row } = meta as any;
+        return { ...row, fileData: data.fileData } as Document;
+      }
+    }
     return (await this.getDocument(id))!;
   }
 
@@ -5878,8 +5903,11 @@ export class SupabaseStorage implements IStorage {
     return (await this.getHabit(id))!;
   }
 
-  async checkinHabit(habitId: string, date?: string, value?: number, notes?: string): Promise<HabitCheckin | undefined> {
-    const habit = await this.getHabit(habitId);
+  // `known`: the habit as the caller read it a moment ago (the completion
+  // pipeline reads it first). It saves this method reading the habit and its
+  // whole check-in history again; the reconcile below still settles a race.
+  async checkinHabit(habitId: string, date?: string, value?: number, notes?: string, known?: Habit): Promise<HabitCheckin | undefined> {
+    const habit = known && known.id === habitId && Array.isArray(known.checkins) ? known : await this.getHabit(habitId);
     if (!habit) return undefined;
     const checkinDate = date || getUserToday(this._timezone);
     // Allow multiple check-ins per day up to targetPerDay
@@ -5902,16 +5930,24 @@ export class SupabaseStorage implements IStorage {
     // surplus beyond targetPerDay, oldest rows win, and a caller whose row
     // lost gets the surviving row back — one day, one truth, from any path.
     let returned: HabitCheckin = { id, date: checkinDate, value, notes, timestamp: ts };
-    const { data: dayRows } = await this.supabase.from("habit_checkins").select("id, date, value, notes, timestamp")
-      .eq("habit_id", habitId).eq("user_id", this.userId).eq("date", checkinDate)
-      .order("timestamp", { ascending: true }).order("id", { ascending: true });
+    // The day's rows and the dates for the streak are read TOGETHER (they were
+    // two round trips in a row); only when a surplus row is removed — a race,
+    // rare — are the dates read again so the streak is counted without it.
+    const readDates = () => this.supabase.from("habit_checkins").select("date").eq("habit_id", habitId).eq("user_id", this.userId);
+    const [{ data: dayRows }, firstDates] = await Promise.all([
+      this.supabase.from("habit_checkins").select("id, date, value, notes, timestamp")
+        .eq("habit_id", habitId).eq("user_id", this.userId).eq("date", checkinDate)
+        .order("timestamp", { ascending: true }).order("id", { ascending: true }),
+      readDates(),
+    ]);
+    let allCheckins = firstDates.data;
     if (Array.isArray(dayRows) && dayRows.length > maxPerDay) {
       const surplus = dayRows.slice(maxPerDay).map((r: any) => r.id);
       await this.supabase.from("habit_checkins").delete().in("id", surplus).eq("user_id", this.userId);
       if (surplus.includes(id)) returned = this.rowToHabitCheckin(dayRows[maxPerDay - 1]);
+      allCheckins = (await readDates()).data;
     }
     // Recalculate streaks (with targetPerDay support)
-    const { data: allCheckins } = await this.supabase.from("habit_checkins").select("date").eq("habit_id", habitId).eq("user_id", this.userId);
     const { current, longest } = calculateStreak(allCheckins || [], habit.targetPerDay || 1, this._timezone, habit as any);
     await this.supabase.from("habits").update({
       current_streak: current, longest_streak: Math.max(longest, habit.longestStreak),
@@ -8139,7 +8175,10 @@ export class SupabaseStorage implements IStorage {
 
     return {
       totalProfiles: profiles.length,
-      totalTrackers: trackers.length,
+      // The count is what the tracker list shows (Rule 1): a legacy
+      // finance-category tracker is hidden from /api/trackers, so it is not
+      // counted either (2026-11-27: "9 trackers" beside a list of 1).
+      totalTrackers: trackers.filter((t: any) => isTrackerCategoryVisible(t.category)).length,
       totalTasks: tasks.length,
       // Audit fix: case/whitespace-normalize so the KPI tile and the popup
       // (which uses normalizeFilter) agree on what counts as 'done'.
@@ -8990,6 +9029,14 @@ export class SupabaseStorage implements IStorage {
     return data ? data.value : null;
   }
 
+  /** getPreference that THROWS when the read fails: for a row that is then
+   *  written back whole, a failed read must never look like an empty row. */
+  async getPreferenceStrict(key: string): Promise<string | null> {
+    const { data, error } = await this.supabase.from("preferences").select("value").eq("user_id", this.userId).eq("key", key).maybeSingle();
+    if (error) throw error;
+    return data ? data.value : null;
+  }
+
   /**
    * The lock is a preferences row `lock:<name>` whose value is the claim time.
    * (user_id, key) is unique, so of two concurrent claims exactly one insert
@@ -9007,6 +9054,27 @@ export class SupabaseStorage implements IStorage {
       .eq("user_id", this.userId).eq("key", key).lt("value", cutoff).select("key");
     if (takeErr) throw takeErr;
     return Array.isArray(data) && data.length > 0;
+  }
+  /** Append one row to audit_log (the MCP activity log). Throws on failure: the caller decides. */
+  async insertAuditLog(row: import("@shared/mcp-activity").AuditLogInsert): Promise<void> {
+    const { error } = await this.supabase.from("audit_log").insert({
+      user_id: this.userId, action: row.action, entity_type: row.entityType,
+      entity_id: row.entityId ?? null, entity_name: row.entityName ?? null,
+      details: row.details ?? {}, source: row.source,
+    });
+    if (error) throw error;
+  }
+  async listAuditLog(opts: { source: string; limit: number; before?: string | null; detailsEq?: Record<string, string> }): Promise<import("@shared/mcp-activity").AuditLogRow[]> {
+    let q = this.supabase.from("audit_log").select("id, action, entity_type, entity_id, entity_name, details, source, created_at")
+      .eq("user_id", this.userId).eq("source", opts.source);
+    for (const [k, v] of Object.entries(opts.detailsEq || {})) q = q.eq(`details->>${k}`, v);
+    if (opts.before) q = q.lt("created_at", opts.before);
+    const { data, error } = await q.order("created_at", { ascending: false }).limit(Math.min(Math.max(opts.limit, 1), 200));
+    if (error) throw error;
+    return (data || []).map((r: any) => ({
+      id: r.id, action: r.action, entityType: r.entity_type, entityId: r.entity_id, entityName: r.entity_name,
+      details: r.details || {}, source: r.source, createdAt: r.created_at,
+    }));
   }
   /** Run `fn` holding a short per-account lock, waiting (up to ~20 s) for it. */
   private async withOwnerSetLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
@@ -10465,7 +10533,16 @@ export class SupabaseStorage implements IStorage {
       updated_at: now,
     };
     if (!this._capturesTableMissing) {
-      const { data: inserted, error } = await this.supabase.from("captures").insert(row).select().single();
+      let { data: inserted, error } = await this.supabase.from("captures").insert(row).select().single();
+      // The owner is whatever the classifier named: an id it made up, or a
+      // profile the same turn deleted ("delete Bob" is filed under Bob). The
+      // user's words must not be lost to that — keep the capture, unowned.
+      // (Production, 2026-11-23..30: 14 captures dropped on
+      // captures_owner_profile_id_fkey.)
+      if (error && row.owner_profile_id && isCaptureOwnerFkError(error)) {
+        const unowned = { ...row, owner_profile_id: null, metadata: { ...row.metadata, ownerProfileIdNotFound: row.owner_profile_id } };
+        ({ data: inserted, error } = await this.supabase.from("captures").insert(unowned).select().single());
+      }
       if (error) {
         if (this._isMissingTable(error)) { this._capturesTableMissing = true; }
         else { throw error; }
@@ -10651,4 +10728,12 @@ export function hydrationDailyTotal(
   return entries
     .filter(e => localDayOf(e.timestamp, timezone) === todayISO)
     .reduce((s, e) => s + (Number(e.values?.[fieldName]) || 0), 0);
+}
+
+/** A capture insert refused because its owner profile does not exist. */
+export function isCaptureOwnerFkError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const msg = String(error.message || "");
+  return (error.code === "23503" || /violates foreign key constraint/i.test(msg))
+    && /captures_owner_profile_id_fkey/i.test(msg);
 }

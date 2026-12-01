@@ -20,7 +20,7 @@
 //  - dashboard.complete.ui (onboarding): OnboardingWizard is not mounted, so a
 //    brand-new account never sees it (checked in ui-profiles.settings-wipe:
 //    a new account lands on the dashboard with no wizard).
-import { scenario, listOf, must, type Ctx } from "../framework";
+import { scenario, listOf, must, type Ctx, settleAsAnotherDevice } from "../framework";
 import * as O from "../oracle";
 import { SMOKE_USER_ID } from "../../smoke/fixture/account";
 
@@ -93,6 +93,7 @@ async function showsText(s: any, sel: string, want: string | RegExp, ms = 12000)
   }
 }
 async function snapshot(ctx: Ctx, ids?: string[]) {
+  await settleAsAnotherDevice();
   const q = ids && ids.length ? `?profileIds=${ids.join(",")}` : "";
   const f = must(await ctx.api("GET", `/dashboard-enhanced${q}`), "dashboard-enhanced").financeSnapshot;
   if (!f || typeof f.totalAssetValue !== "number" || typeof f.totalLiabilities !== "number") throw new Error("financeSnapshot has no totals");
@@ -383,6 +384,14 @@ scenario({
       const after = await snapshot(ctx);
       ctx.near("derived", O.cents(after.totalAssetValue - before.totalAssetValue), value, L("total assets rose by the asset's value"));
       ctx.near("derived", O.cents(after.netWorth - before.netWorth), value, L("net worth rose by the same"));
+      // From here the scenario opens the Assets tab and the asset's page, and on
+      // the deployed app either one asks for a live estimate of a TRACKED asset
+      // (P2, by design). The estimate lands mid-scenario and moves the totals
+      // being measured ("adding the child raised total assets by 250 — got
+      // -3123", production, 2026-11-30; the same cause as the seeded house and
+      // car). What the form stored is already checked above, so the asset is
+      // set to the person's own number before those screens are opened.
+      must(await ctx.api("PATCH", `/profiles/${row.id}`, { fields: { ...(row.fields || {}), valuationMode: "manual" } }), "hold the asset's value still");
       // screens, without a reload: the sheet's list, the KPI tile, the Assets tab, the asset's own page
       ctx.check("screen", (await showsAmount(s, t(`entity-row-${row.id}`), value, 1)).ok, L("the Net worth sheet lists it at its value"));
       await closeSheet();

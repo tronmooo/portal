@@ -74,7 +74,9 @@ export async function detectAnomalies(storage: any, profileIds?: string[]): Prom
   const [rawExpenses, trackers, budgets, profilesForDebt] = await Promise.all([
     storage.getExpenses(fp).catch(() => []),
     storage.getTrackers(120, fp).catch(() => []),
-    storage.getBudgets().catch(() => []),
+    // The month is required: called without one, both storages throw, the
+    // catch answered [] and no budget anomaly was ever raised.
+    storage.getBudgets(currentMonthYM(), fp).catch(() => []),
     Promise.resolve().then(() => storage.getProfiles?.()).catch(() => []),
   ]);
   // A payment against a loan (or the bill that pays one) is "debt" spending,

@@ -454,10 +454,10 @@ export async function repairOrphanedDocumentEvents(
   logger: { info: (...a: any[]) => void; warn: (...a: any[]) => void; error: (...a: any[]) => void } = console,
 ): Promise<OrphanRepairResult> {
   const dryRun = opts.dryRun !== false;
-  const [events, documents] = await Promise.all([
-    storage.getEvents().catch(() => [] as any[]),
-    storage.getDocuments().catch(() => [] as any[]),
-  ]);
+  // Both reads THROW on failure (Rule 7). A failed documents read answered
+  // as `[]` made every document look deleted, so `apply` removed the events
+  // of documents that were alive.
+  const [events, documents] = await Promise.all([storage.getEvents(), storage.getDocuments()]);
   // getDocuments already excludes soft-deleted rows, so "not in this set" covers
   // both a deleted document and one whose row is gone outright.
   const live = new Set<string>((documents as any[]).map((d: any) => d?.id).filter(Boolean));

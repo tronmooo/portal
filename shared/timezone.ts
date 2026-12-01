@@ -521,7 +521,9 @@ export function parseQuickWhen(raw: string, timezone: string = DEFAULT_TIMEZONE)
       const target = WEEKDAYS.indexOf(wd[2].toLowerCase());
       const todayDow = new Date(`${today}T12:00:00Z`).getUTCDay();
       let delta = (target - todayDow + 7) % 7;
-      if (wd[1] && wd[1].toLowerCase() === "next" && delta === 0) delta = 7;
+      // "next Tuesday" is the Tuesday of the FOLLOWING Monday–Sunday week
+      // (owner, 2026-11-30); "this Tuesday" and a bare weekday are the next one.
+      if (wd[1] && wd[1].toLowerCase() === "next") delta = 7 - ((todayDow + 6) % 7) + ((target + 6) % 7);
       date = addDays(today, delta);
       cut(wd);
     }

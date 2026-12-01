@@ -285,11 +285,14 @@ export function registerFinanceRoutes(app: Express): void {
     if (!userId) return;
     const db = getFinanceDb();
     // Only ever touches rows that never produced an account.
-    await db
+    const { error } = await db
       .from("financial_connections")
       .update({ connection_status: "disconnected", disconnected_at: new Date().toISOString() })
       .eq("user_id", userId)
       .eq("connection_status", "connecting");
+    // A PostgREST failure comes back as a value, not a throw: answering ok
+    // here left the "connecting" row in place behind a success.
+    if (error) throw error;
     res.json({ ok: true });
   }));
 

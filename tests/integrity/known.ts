@@ -27,12 +27,6 @@ export const KNOWN: Known[] = [
     evidence: "production auth logs, 2026-11-27 (auth release verification); tests/password-reset-link-session.test.ts",
   },
   {
-    kind: "gap",
-    title: "There is no way to delete the account itself",
-    detail: "Settings → \"Delete all data\" (DELETE /api/data/all) removes every record and leaves the sign-in in place: no route or screen removes the auth user. A person who asks for their account to be deleted keeps an empty one. Building it is a product decision (it must also end sessions and remove stored files, which the wipe already sweeps).",
-    evidence: "accounts.delete-all-data on the isolated stack, 2026-11-27; server/auth.ts and server/routes.ts have no user-deletion route",
-  },
-  {
     kind: "question",
     title: "OPEN — chat: two purchases of the same NAME in one message are created once",
     detail: "The tool gate's \"one request creates ONE record\" rule (findDuplicateCreateInTurn) refuses a second create of the same name for the same owner within one chat turn; it exists to stop the model filing one thing twice under two types. It is not a comparison with stored transactions, so rule I14 does not remove it — but \"two coffees, $5 each\" said in one message can come out as one $5 expense. Identical purchases said in SEPARATE messages are two expenses, as ruled. Left as is: relaxing it for expenses risks the model's own double call.",
@@ -49,12 +43,6 @@ export const KNOWN: Known[] = [
     title: "OPEN — chat: a budget for a category outside the fixed list is filed somewhere different each time",
     detail: "\"Set a budget of $90 for gifts\" was saved under Shopping; \"raise my gifts budget to $120\" then made a General budget of $120; \"delete my gifts budget\" deleted General. The budget tools tell the model the category MUST be one of the screens' categories (EXPENSE_CATEGORIES — since 2026-11-28 the same list the Budget popup offers, so \"travel\" is kept as travel; it used to be filed as transport), so for anything OFF that list it picks one, and not the same one twice — and a delete then acts on the guess, which could remove a real General budget. The API itself keeps an unknown name as its own budget. Not changed: whether an unlisted category should be refused, asked about, mapped by a fixed table or allowed as its own budget is a product decision.",
     evidence: "chat.money-records, preview a4f09e3, 2026-11-27 (replies recorded in test-results); server/ai-engine.ts set_budget / delete_budget",
-  },
-  {
-    kind: "discrepancy",
-    title: "The dashboard's tracker count includes trackers the tracker list does not show",
-    detail: "GET /api/stats counted 9 trackers for the smoke account while GET /api/trackers listed 1: eight live finance-shaped trackers (\"Regression Probe finance …\", from May) are counted but not listed. Two answers to \"how many trackers\" (Rule 1). Not changed: which of the two is intended is the owner's call.",
-    evidence: "production, 2026-11-27 (database rows vs /api/trackers vs /api/stats.totalTrackers)",
   },
   {
     kind: "sync",

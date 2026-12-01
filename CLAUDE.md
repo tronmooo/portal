@@ -1102,11 +1102,13 @@ not dismiss it.
 `tests/bell-dismiss-shared.dom.test.tsx`.
 *Live check:* `npx tsx tests/live-dashboard-consistency-check.ts`.
 *Known gaps (2026-11-22):* the bill page's schedule still lists unrecorded past
-dates as overdue (it is where one is recorded); chat's bill table and
-"I paid X" still read the stored date; on a person, pet or account page "Clear
-document alerts" still writes the browser-only 30-day snooze
-(`ProfileAlertsSection.tsx`) — an asset's dismisses into the server list
-(`AssetAlertMenuItems`).
+dates as overdue (it is where one is recorded). (Closed 2026-11-30: chat's
+bill table, summaries and a plain "I paid X" read the next date —
+`billDueForChat`, `shownOccurrenceToPay` in `pay_obligation`,
+`tests/chat-bill-next-date.test.ts`.) (Closed 2026-11-30: "Clear document
+alerts" on a person, pet or account page now dismisses into the server list
+through `useRecordAlerts`, like an asset's — `ProfileAlertsSection.tsx`,
+`tests/profile-alerts-section.dom.test.tsx`.)
 
 ## Record details rules (a characteristic is a typed, reportable value on any record)
 
@@ -1524,6 +1526,147 @@ for the whole tab, journal / expenses / goals for the cards that read them.
 *Not built (2026-11-23):* drag-to-reorder on the tab itself (it is in
 Customize); per-widget colors; widgets over documents or the calendar; a
 custom score replacing the header's Wellness chip.
+
+## Nutrition rules (a food's numbers are its source's, scaled by what was eaten)
+
+Owner, 2026-11-24, with a test sheet: "Chobani Zero Sugar Vanilla Greek
+Yogurt, 90 kcal, protein 12 g, carbs 7 g … it's good but it's not great."
+(225 g of a 150 g cup: the calories had been scaled and the protein had not.)
+The chat model NAMES the food and how much; the figures are the server's.
+Read these before touching `shared/nutrition-enrichment.ts`,
+`shared/nutrition-label.ts`, `shared/nutrition-db.ts`,
+`server/nutrition-enrichment.ts`, `server/nutrition-edits.ts` or the
+NUTRITION block of the chat prompt (`server/ai-engine.ts`).
+*Guards:* `tests/nutrition-accuracy.test.ts` (the owner's sheet, through the
+real in-turn pass, each starting from a deliberately wrong estimate),
+`tests/nutrition-corrections.test.ts`, `tests/nutrition-enrichment*.test.ts`,
+`tests/nutrition-sources.test.ts` (recorded database responses),
+`tests/nutrition-scan.test.ts`, `tests/nutrition-scan-dialog.dom.test.tsx`.
+*Live check (deployed app, smoke account, real chat):* `npx tsx tests/live-nutrition-accuracy-check.ts`.
+
+**N1. Source order.** A label the user read out or photographed → the named
+brand's own label (`NUTRITION_DB`) → a barcode match → the food databases
+(USDA FoodData Central, Open Food Facts: `server/nutrition-sources.ts`) → a
+standard reference row → a labelled estimate, last. A full label from the
+user (`isFullLabel`: calories and two more values) or a scanned one is the
+entry's WHOLE source: no lookup runs beside it. A label belongs to the food
+it follows (`labelFor`), not to every food in the message. An averaged
+internal row ("cereal") is only what is left when no database knows the food.
+**N1a. A model may choose a record; it never supplies a figure.** For a food
+the internal table does not have, the databases are searched and a model
+picks WHICH record the user's words mean (`modelChoose`: same food, same
+form, same variety, same brand — or none) and may read a loose amount ("a
+bowl") as grams, which is then marked assumed. Every number is the record's
+and every multiplication is the server's (`componentFromSource`,
+`resolveAmount`). A branded record's PRINTED per-serving values are used
+whenever the amount is a number of label servings; per-100 g figures are
+back-calculated and carry the label's rounding twice. A restaurant order
+only accepts records carrying the restaurant's name (`restaurantIn`); a
+build-your-own order is its ingredients (`restaurantBuildPhrases`: "no X"
+leaves X out, "double" is two). With no record, the estimate says what ONE
+serving holds and the server scales it by a stated weight
+(`amountFromStatedWeight`); only then does an estimate replace the figures
+already on the entry. The chat turn itself does only the table lookup
+(microseconds); the databases are asked AFTER the reply is on screen (the
+client posts the candidate back), because asking inside the turn took a food
+log from 3.6 s to 5.6 s and a three-food sentence from 6.9 s to 14.3 s
+(measured 2026-11-25; `NUTRITION_INTURN_LOOKUP=1` turns it on). Never put a
+network lookup back in the turn without measuring it. Needs `FDC_API_KEY` in the deployment
+(`GET /api/nutrition/sources` says whether it is set); without it USDA's
+shared demo key allows 10 requests an hour and generic foods fall to estimates.
+**N1c. The chat model is never asked for reference facts.** (Owner,
+2026-11-30: "Remove the unnecessary model-generated reference facts if
+they're causing both accuracy and performance problems.") For five days the
+model passed per-100 g facts (`basis`) with each log: on production they were
+right 9 times in 22 (cooked pasta 220 kcal/100 g for 158) and each food log
+took 1.5–3 s longer. The model NAMES the food, brand, amount and preparation;
+figures come from a label, the table, a database record, or a labelled
+estimate. Do not add a tool parameter that carries the model's figures for
+the server to multiply. A database record is checked against the figure
+already on the entry: under half or over double it is the wrong record and is
+dropped (`plausibleAgainst`). USDA's reference search is POSTed (a query
+string holding "Survey (FNDDS)" was refused 5 times in 12) and an HTML error
+page is retried; with no chooser model a record must cover every food word
+the user said (`coversEveryWord`), "no skin" is the meat-only record, and
+ounces of a solid are a weight.
+**N1b. A scanned label is read, shown, then logged.** `Scan label` in the
+chat box (`NutritionScanDialog`) or a picture sent in chat with words that ask
+for it to be logged (`asksToLogPicturedFood`) is read by a vision model into
+`ScannedLabel` (`shared/nutrition-scan.ts`; `sanitizeScannedLabel`: only
+canonical nutrients and plain numbers — "<1 g" is dropped, never 0), together
+with serving size, servings per container and % Daily Values as printed. How
+much was eaten is read against the label's own serving (`consumedFromScan`:
+servings, grams, the label's household unit, a share of the package); with no
+amount it is one serving, marked assumed. Reading writes nothing; only
+`POST /api/nutrition/log-scan` writes, through the same door as a chat log
+(`__scan`). A barcode (typed, or its digits read from a picture and checked
+with `isValidGtin`) is looked up in Open Food Facts, then USDA Branded.
+**N2. The server does the arithmetic.** How much was eaten is read from the
+user's words (`normalizeQuantity`: "one and a half", "three quarters of one",
+"250-gram", a weight anywhere in the phrase, "two 12 oz", "made two … only
+ate …") and multiplies the source's per-serving figures. A stated label is
+scaled by its own basis (`parseStatedLabel`: per 40 g, per serving with
+"3.5 servings per bag", a share of the whole item, portions of a recipe).
+Numbers stated as a total ("2 eggs, about 140 calories") are left as stated.
+A number in front of a product noun is the product's name, not a label
+("42g protein shake"). Never ask the model to multiply.
+**N3. Unknown is not zero.** A nutrient the source does not state has no
+value: it is not written as 0, not filled from a generic row, and when the
+source is the user's label the model's guess for it is removed from the
+entry. "<1 g" is not a number. Net carbs are derived (`netCarbsOf`) and only
+when fiber or sugar alcohol is known.
+**N4. Printed calories stand.** Never recompute calories as protein×4 +
+carbs×4 + fat×9: fiber, sugar alcohols, allulose and label rounding make the
+two differ legitimately. Scaled figures keep the arithmetic (`roundNutrient`:
+one decimal of a calorie, two of a gram; 1.75 g is not 1.8).
+**N5. State and edible weight decide the numbers.** Raw / dry / "weighed
+before cooking" is the raw reference (`rawStateOf`; the cooked rows exclude
+those words); a weight "including the peel" is scaled by the row's
+`edibleFraction` and labelled an estimate; "three eggs but only two of the
+yolks" is 3 whites and 2 yolks (`eggPartsOf`); oil a food was cooked with is
+its own component. Add a food by adding a `NUTRITION_DB` row with its match
+words and exclusions: only label or standard-reference values, and a row
+that repeats a word ("half and half") matches as a phrase (`altMatches`).
+**N6. Every figure says where it came from.** Components carry their source,
+amount and confidence; the reply and the card say Verified (a label, for an
+amount the user stated), Reference values, or Estimated (`verificationOf`),
+and the amount in the user's own terms (`componentAmount`: "225 g", not
+"1.5 × 5.3 oz cup").
+**N7. A correction changes the entry that exists** (Rule 6): a portion is
+`scaleBy`; "that was yesterday" is `update_tracker_entry(at)`; the entry is
+picked by the user's word for it (`match`, `findNutritionEntry`); "remove the
+cheese" subtracts that component's own figures (`removeNutritionComponent`)
+and, when the entry is one estimate, says so instead of guessing; "it was
+cod, not salmon" / "it was weighed dry" is `replaceWith`
+(`replaceNutritionFood`: the item is renamed and looked up afresh at the
+amount on record; figures only the old food had are removed; with no source
+for the new food the entry is put back untouched and the model supplies
+figures); "the same breakfast as yesterday" is
+`log_tracker_entry(repeatFrom, repeatMeal)`, expanded into one log per food
+with the stored numbers (`repeatedMealInputs`; Rule 11a). Never delete and
+re-log to correct, and never re-estimate a meal that is on record.
+**N8. One food is one entry even when its name has a comma.** "White rice,
+dry (100 g)" is one food: a fragment that only says how the food was prepared
+or weighed (`isStateOnlyFragment`) never becomes an entry of its own
+(2026-11-25, real model on the preview: 100 g of dry rice logged as 730 kcal).
+Nor does a piece that DESCRIBES the food before it (`startsOwnFood`,
+`shared/food-split.ts`: "no skin", "farmed, baked", "skinless"), or a piece
+with no amount of its own after a brand's product name ("Dave's Killer Bread
+21 Whole Grains and Seeds"). (2026-11-30, production: 116 g of chicken thigh
+stored twice.)
+*Live checks against the real model (smoke account; a preview with
+`SMOKE_API_BASE=https://<preview>/api SMOKE_UI_BASE=https://<preview>`, and
+`NODE_USE_ENV_PROXY=1` in a cloud session):*
+`npx tsx tests/live-nutrition-engine-check.ts` (139 cases; expected values and
+their sources in `tests/fixtures/nutrition-e2e-cases.json` — USDA records,
+Open Food Facts barcodes, label arithmetic, label pictures, corrections) and
+`npx tsx tests/live-nutrition-ui-check.ts` (the chat screen on a phone, the
+Scan label dialog, the tracker and Wellness screens).
+*Not built (2026-11-30):* allulose as its own nutrient on every source; the
+reply's sentence can quote the model's first estimate when the database
+lookup lands after it (the card and the stored entry carry the looked-up
+figure); which tool the real model picks for each correction is checked only
+by the live script.
 
 ## Chat home rules (what the chat page shows before the first message)
 
@@ -2028,7 +2171,13 @@ reads pause during a burst of failures (`client/src/lib/read-breaker.ts`;
 writes never wait); and one account gets `READ_LIMIT_PER_MINUTE` reads per
 instance, refused before any database work. Never add a client loop that
 re-reads on what a response says without a bound.
-*Guards:* `tests/sync-version-loop.test.ts`, `tests/read-breaker.test.ts`,
+A version lookup that was in the air DURING a write comes back with the
+pre-write map: the memo keeps the per-domain maximum of what it learned
+meanwhile (`newerVersions`, `currentVersions`, `server/routes.ts`), or the
+instance is behind its own write for 2 s (isolated CI, 2026-11-30: "this
+month's income rose by 538.5, got 0").
+*Guards:* `tests/sync-version-loop.test.ts`, `tests/version-lookup-does-not-undo-a-write.test.ts`,
+`tests/read-breaker.test.ts`,
 `tests/read-rate-limit.test.ts`. *Load check (isolated stack, real browser:
 idle, writes elsewhere, version lookup failing, database down, recovery):*
 `npx tsx tests/isolated/request-rate-check.ts` — on the 2026-11-29 release it
@@ -2094,7 +2243,12 @@ removes nothing (`shared/chat-retraction.ts`). A weekday named on that weekday
 is TODAY unless "next" or the rest of the message says otherwise
 (`parseQuickWhen`, and the dated prompt line). This month's budgets are in
 chat's context (`budgetsContextLine`); a reply that argues with the system's
-retry instruction is never shown (`isRetryBackTalk`).
+retry instruction is never shown (`isRetryBackTalk`). "The Nth of next month" is
+the month after this one, whatever month the model chose
+(`correctDayOfNextMonth`, `shared/chat-date-intent.ts`; 2026-11-30: said on
+November 30, "the 3rd of next month" was filed under January). "Next
+<weekday>" said on another weekday is next week's (the prompt's rule); the
+owner has not ruled on it, so the chat check accepts either reading.
 *Guards:* `tests/goal-same-title-different-target.test.ts`,
 `tests/chat-retraction.test.ts`, `tests/chat-context-version.test.ts`.
 
@@ -2134,9 +2288,20 @@ requests share one creation, and an instance remembers "done" only after it
 exists (`ensureSelfProfile`, `server/self-profile-gate.ts`; 2026-11-29: it was
 fire-and-forget, so under load a new account's first answers had no Self, and
 a failed creation was never retried on that instance).
+**Deleting the account itself** (`POST /api/account/delete`, Settings →
+Delete Account; owner, 2026-11-29) asks for proof and fails safe: the typed
+`ACCOUNT_DELETE_CONFIRMATION`, the password re-checked on the server (a Google
+account: a sign-in in the last 10 minutes — `reauthenticateForDeletion`),
+3 tries an hour. Every row and file goes FIRST (`deleteAllUserData`); only
+when that fully succeeded is the sign-in deleted (`deleteAuthUser`), and its
+sessions are revoked. A partial wipe keeps the sign-in. Known limit: an access
+token already issued is verified locally on other instances until it expires
+(≤1 h); the deleting instance refuses it at once and the client signs out.
 *Guards:* `tests/password-reset-link-session.test.ts`,
-`tests/self-profile-before-first-answer.test.ts`; live on the isolated
-stack: `accounts.password-change-and-reset`, `accounts.signup-and-first-data`,
+`tests/self-profile-before-first-answer.test.ts`,
+`tests/account-delete-route.test.ts`, `tests/delete-account-section.dom.test.tsx`;
+live on the isolated
+stack: `accounts.delete-account`, `accounts.password-change-and-reset`, `accounts.signup-and-first-data`,
 `security.permissions`.
 
 **I19. The same intent through the screen and the chat is the same row.**
@@ -2214,6 +2379,161 @@ and, while any write is pending or held, closing the tab warns
 `tests/finance-import-identical-rows.test.ts`,
 `tests/task-create-failed-keeps-typing.dom.test.tsx`,
 `tests/offline-save-not-claimed.dom.test.tsx`; live: `resilience.*`.
+
+## MCP server rules (outside AI apps reach the account through chat's own tools)
+
+Owner, 2026-11-30: "create an MCP server for my app so it can connect to any
+LLM model", then "a production-ready integration platform": OAuth with a
+Connect to Portol screen, no keys in URLs, permissions by category, profile
+and action, Connected apps, an activity log, idempotent retries.
+`POST /api/mcp` speaks the Model Context Protocol (Streamable HTTP, stateless,
+JSON). Read these before touching `shared/mcp-permissions.ts`,
+`shared/mcp-connections.ts`, `shared/mcp-activity.ts`, `server/mcp-*.ts`,
+`mcpCredentialAuth` (`server/auth.ts`), `runToolDirect` (`server/ai-engine.ts`),
+`client/src/pages/oauth-authorize.tsx`, `integrations.tsx` or
+`components/settings/ConnectedAppsCard.tsx` / `GrantEditor.tsx`. For whoever
+works on it, and the client compatibility table: `docs/MCP_SERVER.md`.
+*Guards:* `tests/mcp-permissions.test.ts` (the pure rules),
+`tests/mcp-connections-and-oauth.test.ts` (the real routes: OAuth, tokens,
+grants, retries, the log), `tests/mcp-access-scope.test.ts` (the storage guard),
+`tests/mcp-server-routes.test.ts` (protocol, hostile input),
+`tests/mcp-official-client.test.ts` (the official MCP client over HTTP),
+`tests/mcp-connected-apps.dom.test.tsx` (Connected apps, the Connect screen).
+*Live checks (deployed app or the isolated stack, smoke account):*
+`npx tsx tests/live-mcp-check.ts` (API: OAuth, permissions, retries, isolation,
+the log), `npx tsx tests/live-mcp-profiles-check.ts` (profile limit, cascade),
+`npx tsx tests/live-mcp-oauth-ui-check.ts` (real browser, desktop and phone).
+
+**M1. No second implementation.** An MCP tool IS a chat tool
+(`buildMcpCatalog` over `TOOL_DEFINITIONS`), run by `runToolDirect`:
+validated, split per food (11a), read before and after (L2), in the action
+ledger. Never read or write a record in the MCP files. A chat tool that only
+drives Portol's screens or its chat's memory is in `MCP_EXCLUDED_TOOLS`. Keys
+starting with `__` are chat's context and are never accepted from outside. A
+create answered with the record that already existed (`deduped`) leaves no
+ledger row and is logged as nothing new.
+**M2. A credential lives in the Authorization header and nowhere else.**
+`/api/mcp` is opened only by a personal API key (`portol_key_…`) or an OAuth
+access token (`portol_at_…`) — never an app session, a refresh token or a code.
+There is no `/api/mcp/<anything>` route and a credential in a query string is
+refused (2026-11-30: the first version took a key in the address; it was
+removed before release). Only SHA-256 hashes are stored, in the preference
+`mcp_connections` (the generic preferences route refuses it), read with
+`getPreferenceStrict`: a failed read is a 503 and never an empty row written
+back (Rules 6, 7). A credential is shown once and kept in no cache or browser
+storage; text that could carry one is passed through `redactMcpTokens` before
+it is logged. The management routes (`/api/connected-apps`,
+`/api/oauth/approve`) take an app session only: a connection cannot mint,
+widen or revoke a connection.
+**M3. OAuth is the standard flow, and the person is the check.** Discovery
+(RFC 9728, RFC 8414), open stateless registration (`encodeOAuthClient`: the
+client id carries the name and redirect URIs; public clients only), PKCE S256
+required, one-use codes (a replayed code closes what it made), rotating
+refresh tokens (reuse after the grace closes the connection). A redirect URI
+is https, http on this device, or a native app's scheme in reverse-domain
+form or on the short known list (`validRedirectUri`; never a denylist) and
+must be one the client registered (`redirectUriMatches`); an invalid request
+never sends the person anywhere. The Connect screen (`/oauth/authorize`, a
+PATH: `main.tsx` does not promote it to a hash route) shows the app's name and
+WHERE access goes, defaults to read only, and writes nothing until Allow
+(Rule 3). The public token endpoints are in `READONLY_POST_PATHS`: with no
+user on the request a "write" would clear every account's caches.
+**M4. The grant is checked before the tool runs AND held at the storage
+layer, by what is actually read and written.** A grant
+(`shared/mcp-permissions.ts`) is a level per category (none / read / write /
+full; EIGHT categories — "Health & trackers" is one: trackers, medications,
+habits and goals share a table, tools and de-duplication, and three
+verification rounds each crossed a line drawn between Health and Trackers; do
+not split them again without separating the storage) and "all" or a list of profiles; anything not understood grants
+nothing (`sanitizeGrant`). Before the tool runs, `grantAllowsTool` needs the
+level on EVERY category the call names; a tool nobody placed is cross-category
+(`categoriesForCall`; the guard test fails until a new chat tool is placed);
+`portol_run_tool` is held to the same check. **A tool's name is not what it
+touches**: inside `runWithMcpAccess` the storage proxy (`guardStorageMethod`,
+`server/mcp-access.ts`) places every write by its noun
+(`categoryForWriteNoun`: a profile by its STORED type, a tracker by its kind;
+a noun nobody placed needs every category) and refuses one the grant does not
+allow, filters out rows of categories it may not read
+(`categoryForReadMethod`; the kind is the METHOD's, never guessed from a row's
+shape), and refuses every write of a read-only call. A profile-limited
+connection gets `MCP_PROFILE_SCOPED_TOOLS` only, with reads filtered and
+writes checked the same way; it fails closed. (2026-11-30, the independent
+verifier, before release: a People-only connection changed a loan's balance by
+calling it "the <name>"; `create_profile` with type "family" stored an asset;
+a Tasks-only connection checked in a habit through `complete_task`; an
+Assets-only one read a loan's balance; a Trackers-only one logged a dose.)
+A write that RETURNS a row already there (a create that reuses a same-named
+tracker or profile) returns it only if the grant could read it; a record is
+filed only under profiles the grant can read; a debt's figures on any profile
+are a Finance write; an update to a removing status, a full refund and
+un-completing a habit need full access (`isDestructiveCall`).
+A write is held to what the row IS and what the write would LEAVE
+(`assertCategoryWrite`): a second verification round re-typed a person it had
+created into a loan, and gave a workout tracker a medication's fields. Any new
+field that decides a row's category must be read from the patch there too.
+There is no typed user message here, so chat's checks on the person's own
+words (delete intent, Rule 13) do not run: the grant stands in. Never default
+a new connection above read. A new storage write noun is placed in
+`WRITE_NOUN_RULES` or it needs everything.
+**M5. Everything a connection does is in the activity log**
+(`recordMcpActivity` → `audit_log`, source `mcp`): read / create / modify /
+delete, with ok / replayed / denied / error, shortened arguments
+(`summarizeArgs`: long text is only its length) and no credential. Connection
+events (connected, key created, permissions changed, revoked), a tool search
+and a call to a tool that does not exist are entries too.
+`POST /api/audit-log` cannot write that source. A failed log read is an error
+with a retry, never "nothing yet" (Rule 7).
+**M6. A retried write writes nothing twice (Rule 2, I14).** A write is named by
+`idempotency_key`, else by session id + JSON-RPC id; the name, tool and
+arguments make an operation id whose ledger row answers the retry, under a
+per-account lock so two copies arriving together take turns
+(`server/mcp-routes.ts`). A different key is always another write. Without a
+session or a key nothing is assumed, a failed write is not remembered, and a
+key that cannot be used is an error (`INVALID_IDEMPOTENCY_KEY`), never dropped.
+**M7. A read moves nothing; a write is seen everywhere.** `/api/mcp` is a
+conditional write path (`isConditionalWritePath`): a clean write journal bumps
+no version; a dirty one gets the full barrier, so open screens follow
+(Rule 2, I9). A checked credential is cached for `MCP_AUTH_TTL_MS` (10 s) per
+instance: revocation and permission changes take effect within seconds.
+**M8. Bounded.** About sixty tools are listed (`MCP_CORE_TOOLS`); the rest are
+behind `portol_find_tools` / `portol_run_tool`, or `?tools=all`. A result is
+cut at `MCP_CHARACTER_LIMIT` and says so. 120 requests a minute per
+connection; 20 connections an account. An internal error's message is never
+sent outside.
+**M9. Say only what was verified.** `docs/MCP_SERVER.md` lists each client as
+verified (it was run) or not verified. Do not move a client to verified from
+its documentation.
+**M10. An app asked to show a document is handed its picture** (owner,
+2026-12-01: "when I asked for my drivers license it just extracted the data.
+It didn't actually pull up the photo"). `portol_retrieve_document` (listed;
+`documentId` takes the exact one `search_documents` found) answers with the
+details as text, the stored picture as an MCP `image` block and a link that
+opens the original in Portol (`documentResult`, `server/mcp-server.ts`). The
+picture is the chat tool's own read (`retrieve_document` with the SERVER-side
+option `includeDocumentFile` of `runToolDirect`, carried as a Symbol on the
+input — no JSON an outside caller or a model sends can set it), through
+`storage.getDocumentFile`, so
+the grant's Documents permission and the storage guard decide (M4). It is
+sized for a model (`imageForModel`, `server/document-image.ts`: upright, at
+most 1568 px, JPEG, under `MODEL_IMAGE_MAX_BYTES`), never inside the text
+(M8 would cut it), and a file that is not a picture, is missing or cannot be
+read is SAID with the link — never an empty or broken image (Rule 7). Only
+what the decoder DECODES is a picture: bytes that are not an image under an
+image label (HTML, a PDF, SVG markup) are refused, never forwarded; the
+dimensions are read first and anything over `MODEL_IMAGE_MAX_PIXELS` is
+refused undecoded (a 2 MB "16383×16383" file took 2.5 GB to decode). A
+`documentId` that is sent but is not an id names no document — never "the best
+match instead". An entry's text is cleaned for the database (`loggableText`):
+a NUL in an argument once made the call vanish from the activity log (M5).
+Chat is unchanged: its screen fetches the file itself.
+*Guard:* `tests/mcp-document-picture.test.ts`; live: `tests/live-mcp-check.ts`.
+*Not built (2026-12-01):* a PDF's pages as pictures; several pictures in one
+answer; whether a given client DISPLAYS a tool's image to the person is that
+client's (the model sees it either way).
+*Not built (2026-11-30):* Client ID Metadata Documents and confidential
+clients; MCP resources and prompts; server-sent notifications; file upload;
+profile limits for account-wide data; Claude, ChatGPT, Cursor and VS Code were
+not run against it (they need signed-in accounts or a desktop).
 
 ## Data and credentials
 

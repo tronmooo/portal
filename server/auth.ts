@@ -6,6 +6,7 @@ import { runWithActiveScope } from "./active-scope-context";
 import { ACTIVE_PROFILE_HEADER, parseActiveProfileIds } from "@shared/active-scope";
 import { createSharedRateLimiter } from "./auth-rate-limit";
 import { ensureSelfProfile, boundedWait } from "./self-profile-gate";
+import { authenticateMcpRequest } from "./mcp-routes";
 
 /** How long an account's first request waits for its Self profile. */
 const SELF_PROFILE_WAIT_MS = 4000;
@@ -241,7 +242,33 @@ export async function verifyTokenLocally(token: string): Promise<ResolvedUser | 
  * requests carrying the same JWT collapses to a single GoTrue call.
  * Returns null on any verification failure (caller decides 401 vs anonymous).
  */
+/** Accounts deleted through this instance: refused at once (see deleteAuthUser). */
+const deletedUserIds = new Set<string>();
+
+/** Access tokens signed out through this instance (token → when to forget it). */
+const revokedTokens = new Map<string, number>();
+const REVOKED_TOKEN_TTL_MS = 60 * 60 * 1000; // an access token lives at most an hour
+export function revokeAccessToken(token: string): void {
+  const now = Date.now();
+  if (revokedTokens.size > 5000) for (const [t, until] of revokedTokens) if (until < now) revokedTokens.delete(t);
+  revokedTokens.set(token, now + REVOKED_TOKEN_TTL_MS);
+  tokenUserCache.delete(token);
+  inFlightLookups.delete(token);
+}
+function isRevokedToken(token: string): boolean {
+  const until = revokedTokens.get(token);
+  if (until === undefined) return false;
+  if (until < Date.now()) { revokedTokens.delete(token); return false; }
+  return true;
+}
+
 async function resolveTokenToUser(token: string): Promise<ResolvedUser | null> {
+  if (isRevokedToken(token)) return null;
+  const r = await resolveTokenToUserInner(token);
+  return r && deletedUserIds.has(r.userId) ? null : r;
+}
+
+async function resolveTokenToUserInner(token: string): Promise<ResolvedUser | null> {
   const cached = getCachedUser(token);
   if (cached) { authTokenStats.hits++; return { userId: cached.userId, email: cached.email }; }
 
@@ -317,6 +344,20 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
   // If not using Supabase, skip auth (local SQLite mode)
   if (!isSupabaseStorage()) {
     return runWithActiveScope(activeProfileIds, () => next());
+  }
+
+  // The MCP endpoint (server/mcp-routes.ts) is reached by outside AI apps
+  // with a personal API key or an OAuth access token in the Authorization
+  // header — never an app session, and never a credential in the address:
+  // there is no `/api/mcp/<anything>` route at all.
+  if (req.path === "/mcp") return mcpCredentialAuth(req, res, next);
+  if (req.path.startsWith("/mcp/")) {
+    return res.status(404).json({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "Not found. The MCP endpoint is /api/mcp; credentials go in the Authorization header." } });
+  }
+  // OAuth's public endpoints (server/mcp-oauth.ts): a client registering
+  // itself, exchanging a code or refreshing a token has no session.
+  if (req.path === "/oauth/token" || req.path === "/oauth/register" || req.path === "/oauth/revoke") {
+    return next();
   }
 
   // Allow auth endpoints without auth
@@ -426,6 +467,19 @@ export async function authMiddleware(req: Request, res: Response, next: NextFunc
     console.error("Auth middleware error:", err);
     return res.status(401).json({ error: "Authentication failed", code: "AUTH_ERROR" });
   }
+}
+
+// ── Credential auth for /api/mcp ────────────────────────────────────────────
+async function mcpCredentialAuth(req: Request, res: Response, next: NextFunction) {
+  // A CORS preflight carries no credential.
+  if (req.method === "OPTIONS") return next();
+  const auth = await authenticateMcpRequest(req, res);
+  if (!auth) return; // answered: 401 / 429 / 503
+  req.userId = auth.userId;
+  (req as any).mcpAuth = auth;
+  const scopedStorage = createScopedStorage(auth.userId);
+  // The route sets the profile scope from the connection's grant.
+  requestStorageContext.run(scopedStorage, () => runWithActiveScope(null as any, () => next()));
 }
 
 /**
@@ -715,8 +769,28 @@ export function registerAuthRoutes(app: Express) {
   });
 
   // Sign out (client-side handles clearing tokens, but server can help)
-  app.post("/api/auth/signout", async (_req: Request, res: Response) => {
-    res.json({ success: true });
+  // Sign-out ends the session on the SERVER too: the session's refresh token
+  // is revoked at the auth service (this device's session only; other devices
+  // stay signed in), and the access token is refused by this instance at
+  // once. It used to answer success and do nothing, so a copied token and its
+  // refresh token outlived "Sign out". Known limit (as for account deletion):
+  // another instance that verifies tokens locally accepts the access token
+  // until it expires (≤1 h); it can no longer be refreshed anywhere.
+  app.post("/api/auth/signout", async (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization;
+    const token = authHeader?.startsWith("Bearer ") ? authHeader.split(" ")[1] : "";
+    if (!token) return res.json({ success: true, revoked: false });
+    // Only a token that IS a session is revoked: never act on a made-up one.
+    const who = await resolveTokenToUser(token).catch(() => null);
+    if (!who) return res.json({ success: true, revoked: false });
+    revokeAccessToken(token);
+    let revoked = false;
+    try {
+      const supabase = getSupabaseAuth();
+      const out = await (supabase?.auth.admin as any)?.signOut?.(token, "local");
+      revoked = !!out && !out.error;
+    } catch { revoked = false; }
+    res.json({ success: true, revoked });
   });
 
   // Change password (authenticated)
@@ -897,4 +971,43 @@ export function registerAuthRoutes(app: Express) {
       supabaseAnonKey: process.env.VITE_SUPABASE_ANON_KEY || null,
     });
   });
+}
+
+// ── Permanent account deletion helpers (server/account-deletion.ts) ─────────
+/**
+ * Re-check the person behind a session before something irreversible: an
+ * e-mail account proves its password; an account with no password (Google)
+ * proves a sign-in in the last 10 minutes. Answers why it refused, or null.
+ */
+export async function reauthenticateForDeletion(token: string, password: unknown): Promise<{ userId: string; email: string | null } | { refused: string; status: number }> {
+  const supabase = getSupabaseAuth();
+  if (!supabase) return { refused: "Auth is not configured", status: 500 };
+  const { data: { user }, error } = await supabase.auth.getUser(token);
+  if (error || !user) return { refused: "Invalid session", status: 401 };
+  const provider = String((user.app_metadata as any)?.provider || "email");
+  if (provider === "email") {
+    if (typeof password !== "string" || !password) return { refused: "Your password is required to delete the account", status: 400 };
+    if (!user.email) return { refused: "Invalid session", status: 401 };
+    const { error: wrong } = await (userSessionClient() ?? supabase).auth.signInWithPassword({ email: user.email, password });
+    if (wrong) return { refused: "That password is not correct", status: 401 };
+  } else {
+    let iat = 0;
+    try { iat = Number(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")).iat) || 0; } catch { iat = 0; }
+    if (!iat || Date.now() / 1000 - iat > 600) return { refused: "Sign in again (within the last 10 minutes) to delete the account", status: 401 };
+  }
+  return { userId: user.id, email: user.email ?? null };
+}
+
+/** Remove the sign-in itself. Called only after the account's data is gone. */
+export async function deleteAuthUser(userId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = getSupabaseAuth();
+  if (!supabase) return { ok: false, error: "Auth is not configured" };
+  const { error } = await supabase.auth.admin.deleteUser(userId);
+  if (error) return { ok: false, error: error.message };
+  // Sign every session of the account out (no refresh), and refuse it on this
+  // instance at once. An access token already issued is verified locally until
+  // it expires (≤1 h) on other instances — the client signs out immediately.
+  try { await (supabase.auth.admin as any).signOut?.(userId, "global"); } catch { /* best effort */ }
+  deletedUserIds.add(userId);
+  return { ok: true };
 }

@@ -577,6 +577,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(() => {
+    // 0. Keep the token just long enough to tell the server which session ends.
+    const endingToken = memoryTokens?.access_token;
+
     // 1. Clear the in-memory auth tokens
     persistTokens(null);
 
@@ -600,7 +603,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try { localStorage.setItem(LOGOUT_BROADCAST_KEY, String(Date.now())); } catch { /* ignore */ }
 
     // 6. Notify the server (best-effort)
-    fetch(`${API_BASE}/api/auth/signout`, { method: "POST" }).catch(() => {});
+    // The server revokes this session's refresh token and refuses the access
+    // token; `keepalive` lets the request finish if the page is closing.
+    fetch(`${API_BASE}/api/auth/signout`, {
+      method: "POST", keepalive: true,
+      headers: endingToken ? { Authorization: `Bearer ${endingToken}` } : {},
+    }).catch(() => {});
   }, []);
 
   const getAuthHeader = useCallback((): Record<string, string> => {

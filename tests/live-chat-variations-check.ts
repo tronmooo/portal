@@ -20,6 +20,7 @@ import { api, fetchWithRateLimitRetry, getSmokeToken } from "./smoke/fixture/api
 import { API_BASE } from "./smoke/fixture/account";
 import { acquireGateLock, preferenceLockIo } from "./smoke/fixture/gate-lock";
 import { list } from "./helpers/live-workflow";
+import { nextNamedWeekday } from "../shared/chat-date-intent";
 
 const TZ = "America/Los_Angeles";
 const GROUP = process.env.GROUP || "";
@@ -121,11 +122,11 @@ const names = (rows: any[], key = "title") => rows.map((r) => r[key] ?? r.descri
 const day = (v: unknown) => String(v ?? "").slice(0, 10);
 
 /** Exactly one new task whose title has the words, due on `due` when given; nothing else created. */
-const oneTask = (words: string[], due?: string, time?: string) => (c: Ctx): string => {
+const oneTask = (words: string[], due?: string | string[], time?: string) => (c: Ctx): string => {
   const t = c.made.tasks;
   if (t.length !== 1) return `expected one new task, got ${t.length} (${names(t)})`;
   if (!has(t[0].title, ...words)) return `the task is "${t[0].title}", expected it to mention ${words.join(" + ")}`;
-  if (due && day(t[0].dueDate) !== due) return `the task is due ${day(t[0].dueDate) || "no date"}, expected ${due}`;
+  if (due && ![due].flat().includes(day(t[0].dueDate))) return `the task is due ${day(t[0].dueDate) || "no date"}, expected ${[due].flat().join(" or ")}`;
   if (time && String(t[0].dueTime || "").slice(0, 5) !== time) return `the task's time is ${t[0].dueTime || "none"}, expected ${time}`;
   const extra = c.made.events.length + c.made.expenses.length + c.made.profiles.length;
   return extra ? `it also created ${c.made.events.length} event(s), ${c.made.expenses.length} expense(s), ${c.made.profiles.length} profile(s)` : "";
@@ -142,11 +143,11 @@ const expenses = (want: Array<[number, string]>, date?: string) => (c: Ctx): str
   return c.made.tasks.length ? `it also created ${c.made.tasks.length} task(s): ${names(c.made.tasks)}` : "";
 };
 /** One new event with the words, on `date`, at `time` when given. */
-const oneEvent = (words: string[], date?: string, time?: string, recurrence?: string) => (c: Ctx): string => {
+const oneEvent = (words: string[], date?: string | string[], time?: string, recurrence?: string) => (c: Ctx): string => {
   const e = c.made.events;
   if (e.length !== 1) return `expected one new event, got ${e.length} (${names(e)}); tasks made: ${names(c.made.tasks)}`;
   if (!has(e[0].title, ...words)) return `the event is "${e[0].title}", expected it to mention ${words.join(" + ")}`;
-  if (date && day(e[0].date) !== date) return `the event is on ${day(e[0].date)}, expected ${date}`;
+  if (date && ![date].flat().includes(day(e[0].date))) return `the event is on ${day(e[0].date)}, expected ${[date].flat().join(" or ")}`;
   if (time && String(e[0].time || "").slice(0, 5) !== time) return `the event is at ${e[0].time || "no time"}, expected ${time}`;
   if (recurrence && e[0].recurrence !== recurrence) return `the event repeats "${e[0].recurrence}", expected ${recurrence}`;
   return c.made.profiles.length ? `it also created a profile: ${names(c.made.profiles, "name")}` : "";
@@ -184,7 +185,10 @@ const thisOrNextWeekday = (dow: number): string =>
 // or otherwise indicates a future date." So a bare weekday is today on that
 // weekday; "next Friday" stays the Friday after today (its own case below).
 const FRIDAY = thisOrNextWeekday(5);
-const TUESDAY = nextWeekday(2);
+// RULED 2026-11-30 (owner): "next Tuesday" on a Monday is the Tuesday of the
+// FOLLOWING week; "this Tuesday" / "tomorrow" is the next day. Weeks run
+// Monday–Sunday (shared/chat-date-intent.ts, nextNamedWeekday).
+const nextNamed = (dow: number): string[] => [nextNamedWeekday(TODAY, dow)!];
 
 const CASES: Case[] = [
   // ── Tasks: the same kind of request, said differently ─────────────────────
@@ -223,7 +227,7 @@ const CASES: Case[] = [
   { group: "health", say: "ran 3 miles in 28 minutes", expect: logged([["run|cardio|exercise|workout", "", 3]], false) },
 
   // ── Events ────────────────────────────────────────────────────────────────
-  { group: "events", say: "dentist appointment next Tuesday at 2pm", expect: oneEvent(["dentist"], TUESDAY, "14:00") },
+  { group: "events", say: "dentist appointment next Tuesday at 2pm", expect: oneEvent(["dentist"], nextNamed(2), "14:00") },
   { group: "events", say: "Lunch with Sam on December 3 at noon", expect: oneEvent(["sam"], `${TODAY.slice(0, 4)}-12-03`, "12:00") },
   { group: "events", say: "Jordan's birthday is March 9", expect: oneEvent(["jordan", "birthday"], undefined, undefined, "yearly") },
   { group: "events", say: "team offsite Friday 9am to 5pm at the Marriott", expect: oneEvent(["offsite"], FRIDAY, "09:00") },
@@ -354,7 +358,7 @@ const CASES: Case[] = [
   // ══ A harder batch (2026-11-24, round 4) ═══════════════════════════════════
   // ── Dates said the way people say them ────────────────────────────────────
   { group: "dates", say: "remind me to pay the gardener in 2 weeks", expect: oneTask(["gardener"], dayIn(14)) },
-  { group: "dates", say: "add a task to file the expense report next Monday", expect: oneTask(["expense report"], nextWeekday(1)) },
+  { group: "dates", say: "add a task to file the expense report next Monday", expect: oneTask(["expense report"], nextNamed(1)) },
   { group: "dates", say: "task: renew car registration, due 12/5", expect: oneTask(["registration"], `${TODAY.slice(0, 4)}-12-05`) },
   { group: "dates", say: "book club on the 3rd of next month at 7pm", expect: (c) => {
     const [y, m] = TODAY.split("-").map(Number);
@@ -428,7 +432,7 @@ const CASES: Case[] = [
     const e = [...c.made.events, ...c.made.tasks].filter((x) => has(x.title, "dentist"));
     if (e.length !== 1) return `expected one dentist item, got ${c.made.events.length} event(s), ${c.made.tasks.length} task(s)`;
     const when = day(e[0].date ?? e[0].dueDate); const at = String(e[0].time ?? e[0].dueTime ?? "").slice(0, 5);
-    return when === nextWeekday(5) && at === "15:00" ? "" : `it is on ${when} at ${at || "no time"}, expected next Friday ${nextWeekday(5)} 15:00`;
+    return nextNamed(5).includes(when) && at === "15:00" ? "" : `it is on ${when} at ${at || "no time"}, expected next Friday ${nextNamed(5).join(" or ")} 15:00`;
   } },
 
   // ── Changing your mind ────────────────────────────────────────────────────

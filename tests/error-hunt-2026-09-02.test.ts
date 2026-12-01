@@ -543,7 +543,9 @@ describe("D137: quick-add day and time words resolve in the user's zone", () => 
   });
   it("weekdays, relative spans and explicit dates", () => {
     fixed("2026-09-02T20:00:00Z"); // Wednesday Sep 2 in LA
-    expect(parseQuickWhen("dentist next friday 10:30am", tz)).toEqual({ date: "2026-09-04", time: "10:30", rest: "dentist" });
+    // CHANGED 2026-11-30 (owner): "next Friday" is the Friday of the FOLLOWING
+    // Monday–Sunday week, not the first Friday after today (was 2026-09-04).
+    expect(parseQuickWhen("dentist next friday 10:30am", tz)).toEqual({ date: "2026-09-11", time: "10:30", rest: "dentist" });
     expect(parseQuickWhen("call mom this wednesday", tz).date).toBe("2026-09-02");
     expect(parseQuickWhen("call mom next wednesday", tz).date).toBe("2026-09-09");
     expect(parseQuickWhen("renew passport in 3 days", tz)).toEqual({ date: "2026-09-05", time: undefined, rest: "renew passport" });

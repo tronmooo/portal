@@ -59,3 +59,14 @@ export function fallbackTitle(content: string, empty = "Untitled"): string {
   const clean = first.replace(/[.!?]+$/, "");
   return (clean.length > 60 ? `${clean.slice(0, 57).trimEnd()}…` : clean) || empty;
 }
+
+/**
+ * The person a chat message says a JOURNAL entry is for ("Bob's journal: …",
+ * "Journal entry for Bob: …"), or null. Only the journal leads: "For Bob: …"
+ * and a note's lead say nothing about a journal.
+ */
+export function journalOwnerNamedInMessage(message: unknown): string | null {
+  const raw = String(message ?? "").trim();
+  if (!/^\s*(?:(?:add|create|write|save|new)\s+(?:a\s+)?)?(?:journal|diary)\b|^\s*[\p{L}][^:\n]{0,60}(?:'s|’s|s')\s+(?:journal|diary)\b/iu.test(raw)) return null;
+  return parseCaptureTarget(raw).name;
+}

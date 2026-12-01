@@ -6,7 +6,7 @@
 // it (reached inside the app, never by a reload), and "a closed form writes
 // nothing". Nothing here is weakened to pass: where the app is wrong the check
 // stays red and a finding says what was seen.
-import { scenario, listOf, must, type Ctx } from "../framework";
+import { scenario, listOf, must, type Ctx, settleAsAnotherDevice } from "../framework";
 import * as O from "../oracle";
 
 const t = (id: string) => `[data-testid="${id}"]`;
@@ -96,6 +96,7 @@ async function showsText(s: any, text: string, ms = 12000): Promise<boolean> {
   return seen(s.page.getByText(text, { exact: false }).locator("visible=true").first(), ms);
 }
 async function snapshot(ctx: Ctx) {
+  await settleAsAnotherDevice();
   const f = must(await ctx.api("GET", "/dashboard-enhanced"), "dashboard-enhanced").financeSnapshot;
   if (!f || typeof f.totalAssetValue !== "number" || typeof f.totalLiabilities !== "number" || typeof f.totalMonthlySpend !== "number") throw new Error("financeSnapshot has no totals");
   return f;

@@ -53,3 +53,52 @@ ships the fix. Each entry says how it was observed.
    25,000 -> 22,300; total assets 525,000 -> 1,310,880 between two reads).
    An estimate landing between the scenario's before/after reads moves the
    delta. Fix: the fixture seeds both as manual (see LEDGER.md).
+8. **Resolved 2026-11-30: "next Tuesday" said on a Monday** is the Tuesday of
+   the following Monday–Sunday week (owner ruling; `nextNamedWeekday`).
+9. **Resolved 2026-11-30 except PR 84:** 6, 57, 58, 73 closed as superseded
+   (evidence on each PR); 59 closed with three behaviours rebuilt; 86 merged
+   onto main. **PR 84 (liability Overview as a plain list) needs the owner:**
+   its design contradicts the written rule L0. Original note: 86
+   (nutrition engine, 218 commits behind), 84, 73, 59, 58, 57 and 6 (1,749
+   behind) all conflict with `main`. Each needs to be rebuilt on today's
+   `main` or closed; several are likely superseded by later work in the same
+   area (asset page P0, valuation P2, chat intent I15/I16/I19).
+10. **Investigated 2026-11-30, no repair made: same-named profiles (item 5).**
+   Read-only SQL on production: 15 groups, 3 accounts, none the smoke
+   account, every member with different field content. 11 groups sit under
+   DIFFERENT parents or carry different amounts / due days / source
+   obligation ids: they are separate records that share a name (one
+   subscription per person, two plans with one provider) — legitimate. Four
+   groups share a parent: two differ in amount and due day (legitimate); two
+   remain possible duplicates (a utility bill pair with the same amount and
+   due day, each with 2 recorded payments of its own; a vehicle pair created
+   14 minutes apart, one with an expense). Neither can be proven a duplicate
+   from the rows alone and both hold a person's own history, so nothing was
+   merged: merging on a guess would rewrite real financial records. Same-named
+   non-person profiles are allowed by product policy.
+11. **Investigated 2026-11-30, not an inconsistency: 168 check-ins on
+   soft-deleted habits.** A deleted habit is in Trash and can be restored, so
+   its check-ins are kept on purpose. Every read of `habit_checkins`
+   (`server/supabase-storage.ts`, 10 call sites) is scoped to the ids of live
+   habits or to one habit by id; no stat counts a deleted habit's check-ins.
+12. **Blocked on access, 2026-11-30:** (a) leaked-password protection is an
+   Auth setting with no management tool in this environment — the owner
+   switches it on in the Supabase dashboard (Authentication → Sign In /
+   Providers → Password). (b) Vercel environment variables cannot be listed
+   from a session (403), so `ADMIN_EMAILS` is checked through
+   `GET /api/diagnostics/schema` → `adminEmailsConfigured`.
+13. **Owner action (2026-11-30): `ADMIN_EMAILS` is not set in production**
+   (`GET /api/diagnostics/schema` → `adminEmailsConfigured: false`). The
+   built-in default in `server/auth.ts` therefore stays, or the owner would
+   lose the admin routes. Set the variable in Vercel (production and preview),
+   redeploy, confirm the flag reads true, then remove the default.
+14. **Unfinished-feature inventory (2026-11-30), not yet done:** Google
+   Calendar has no way to connect an account (sync is hidden until one exists);
+   finance transfers / recurring and document send-by-e-mail have a server and
+   no screen; `/api/captures` and `/api/entity-links` routes and the
+   OnboardingWizard / QuickCreateFab files are unreachable; the weekly review
+   has no schedule; Fill In does not take Word or spreadsheet forms; a memory
+   cannot be edited in place; lifecycle dates are not on the Executive Timeline.
+15. **Seen on production, minor (2026-11-30):** a two-tap confirm armed just
+   before a background refresh lands is lost (the second tap arms again; safe
+   direction). Building an AI mode takes ~25 s and a chat turn up to 18 s.

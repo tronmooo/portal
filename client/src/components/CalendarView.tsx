@@ -1380,6 +1380,13 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
   const selfProfile = filterProfiles.find(p => p.type === "self");
   const resolvedProfileId = profileFilter === "me" ? selfProfile?.id : profileFilter === "all" ? null : profileFilter;
 
+  // Sync is offered only to an account that HAS a Google connection (O4: an
+  // action that does not apply is not on the screen). The button used to be
+  // there for everyone and answered "Open Settings → Integrations to link your
+  // Google account" — where there is no way to link one (inventory, 2026-11-30).
+  const { data: gcalStatus } = useQuery<{ connected?: boolean }>({ queryKey: ["/api/calendar/sync-status"], staleTime: 5 * 60_000 });
+  const gcalConnected = gcalStatus?.connected === true;
+
   const handleGcalSync = async () => {
     setSyncing(true);
     try {
@@ -1391,8 +1398,8 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
         const status = await statusRes.json();
         if (!status?.connected) {
           toast({
-            title: "Connect Google Calendar",
-            description: "Open Settings → Integrations to link your Google account, then try syncing again.",
+            title: "Google Calendar isn't connected",
+            description: "Connecting a Google account isn't available yet, so there is nothing to sync.",
           });
           return;
         }
@@ -1680,7 +1687,8 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
             </button>
           ))}
         </div>
-        <Button
+{gcalConnected && (
+                <Button
           variant="outline"
           size="sm"
           className="hidden sm:inline-flex h-8 rounded-full text-xs px-3 gap-1.5"
@@ -1692,6 +1700,7 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
           <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
           {syncing ? "Syncing..." : "Sync"}
         </Button>
+        )}
         <button
           type="button"
           onClick={() => setAddOpen(true)}
@@ -1744,9 +1753,11 @@ export default function CalendarView({ externalFilterIds, externalFilterMode, hi
             <DropdownMenuItem onSelect={() => setAddOpen(true)} data-testid="menu-add-event">
               <Plus className="h-4 w-4 mr-2" /> Add event
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => { void handleGcalSync(); }} disabled={syncing} data-testid="menu-gcal-sync">
+{gcalConnected && (
+                        <DropdownMenuItem onSelect={() => { void handleGcalSync(); }} disabled={syncing} data-testid="menu-gcal-sync">
               <RefreshCw className={`h-4 w-4 mr-2 ${syncing ? "animate-spin" : ""}`} /> {syncing ? "Syncing…" : "Sync Google Calendar"}
             </DropdownMenuItem>
+            )}
             {/* Calendar Manager: create and manage recurring events, bills, tasks and reminders. */}
             <DropdownMenuItem onSelect={() => setManagerOpen(true)} data-testid="btn-calendar-manager">
               <Settings2 className="h-4 w-4 mr-2" /> Calendar Manager

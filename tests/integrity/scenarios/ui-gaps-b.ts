@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { scenario, must, type Ctx } from "../framework";
+import { scenario, must, type Ctx, settleAsAnotherDevice } from "../framework";
 import * as O from "../oracle";
 import { SMOKE_USER_ID } from "../../smoke/fixture/account";
 import { fetchWithRateLimitRetry } from "../../smoke/fixture/api";
@@ -65,6 +65,7 @@ async function showsAmount(s: any, sel: string, want: number, tol = 0.5, ms = 12
   }
 }
 async function snapshot(ctx: Ctx) {
+  await settleAsAnotherDevice();
   const f = must(await ctx.api("GET", "/dashboard-enhanced"), "dashboard-enhanced").financeSnapshot;
   if (!f || typeof f.totalMonthlySpend !== "number" || typeof f.monthlyIncome !== "number") throw new Error("financeSnapshot has no spending / income totals");
   return f;

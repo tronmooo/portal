@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { buildProfileTree } from "./profile-tree";
-import { answeredAiUnavailable } from "./ai-unavailable";
+import { answeredAiUnavailable, isAiUnavailableError } from "./ai-unavailable";
 import express, { type Express, type Request } from "express";
 import { fieldPatchBetween } from "../shared/field-patch";
 import { briefingFacts, briefingFingerprint, reconcileBriefing } from "../shared/dashboard-briefing";
@@ -47,7 +47,7 @@ import { generateTitle } from "./content-title";
 import { createWriteJournal, writeJournalContext, type WriteJournal } from "./write-journal";
 import { enrichNutritionEntry, rescaleNutritionEntry, forgetEnrichmentMode } from "./nutrition-enrichment";
 import { enrichItem, type EnrichmentTarget } from "./item-enrichment";
-import { isNutritionTrackerLike } from "@shared/nutrition-enrichment";
+import { isNutritionTrackerLike, NUTRITION_FIRST_ESTIMATE_NOTE } from "@shared/nutrition-enrichment";
 import { getValuationSnapshot, refreshValuation, isValuableProfile, getValuationStatus } from "./valuation/service";
 import { computeLifecycles } from "./asset-lifecycle-service";
 import { isAutoValuationEnabled } from "@shared/valuation/context";
@@ -55,6 +55,9 @@ import { encodeWriteManifest, WRITE_MANIFEST_HEADER } from "@shared/write-manife
 import { registerFinanceRoutes } from "./finance-routes";
 import { registerRecordDetailRoutes } from "./record-details-routes";
 import { registerWorkspaceRoutes, WORKSPACE_AI_PATHS } from "./workspace-routes";
+import { registerNutritionScanRoutes, NUTRITION_SCAN_READ_PATHS } from "./nutrition-scan-routes";
+import { registerMcpRoutes } from "./mcp-routes";
+import { MCP_CONNECTIONS_PREF } from "@shared/mcp-connections";
 import { forgetVersions, keepVersionBeforeWrite, readRecordText } from "./content-versions";
 import { writeFromStoredRow } from "./stored-row-write";
 import { paymentExpensesOf, withDeletedSourceTag } from "@shared/deleted-source";
@@ -86,6 +89,7 @@ function idempotencyKeyOf(req: { headers: Record<string, any>; body?: any }): st
 }
 import { appendDetailSearchHits } from "./record-details";
 import { HIDDEN_TRACKER_CATEGORIES } from "@shared/hidden-tracker-categories";
+import { calendarExportFailure } from "@shared/calendar-export-result";
 import { normalizeDateString } from "@shared/extraction-normalize";
 import {
   mergeStructuredRecords, allergyKey, medicationKey, conditionKey, surgeryKey,
@@ -537,7 +541,8 @@ import { ACTIVE_PROFILE_HEADER, parseActiveProfileIds, resolveCreateOwnerIds } f
 import { resolveOwnerForNewRecord, isOwnerQuestion, OwnerRequiredError, OWNER_REASONS, OWNER_REQUIRED_MESSAGE } from "@shared/owner-resolution";
 import { findPossibleDuplicates, duplicateQuestion } from "@shared/duplicate-guard";
 import { generateSmartInsights } from "./insights-engine";
-import { requireAdmin, isAdminEmail, resolveUserFromRequest, isUniqueViolation } from "./auth";
+import { requireAdmin, isAdminEmail, resolveUserFromRequest, isUniqueViolation, reauthenticateForDeletion, deleteAuthUser } from "./auth";
+import { ACCOUNT_DELETE_CONFIRMATION } from "@shared/account-deletion";
 
 const isProd = process.env.NODE_ENV === "production";
 const log = {
@@ -662,6 +667,7 @@ async function currentVersions(uid: string): Promise<Record<string, number>> {
   // lookups — production incident 2026-11-29. Callers fail open: no version.
   // Guard: tests/sync-version-loop.test.ts.
   let map: Record<string, number> = {};
+  const startedAt = Date.now();
   const raw = await (storage as any).getDataVersions?.();
   // `!Array.isArray`: an array is an object, and a storage double that answers
   // unknown methods with [] would otherwise be read as "no versions at all".
@@ -670,9 +676,23 @@ async function currentVersions(uid: string): Promise<Record<string, number>> {
     const legacy = Number(await (storage as any).getDataVersion?.());
     if (Number.isFinite(legacy)) map = { [EPOCH_KEY]: legacy };
   }
+  // A lookup that was in the air while a write bumped the versions comes back
+  // with the PRE-write map; remembered as it is, it would put this instance
+  // behind its own write for 2 s (the next read is then answered from the
+  // pre-write cache: "this month's income rose by 538.5, got 0", isolated CI,
+  // 2026-11-30). Counters only rise, so what the memo learned meanwhile wins.
+  const meanwhile = versionMemo.get(uid);
+  if (meanwhile && meanwhile.at >= startedAt) map = newerVersions(meanwhile.v, map);
   if (versionMemo.size > 5000) versionMemo.clear();
   versionMemo.set(uid, { v: map, at: Date.now() });
   return map;
+}
+
+/** Per-domain maximum of two version maps (versions are counters that only rise). */
+export function newerVersions(a: Record<string, number>, b: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = { ...a };
+  for (const [k, v] of Object.entries(b)) if (!(k in out) || v > out[k]) out[k] = v;
+  return out;
 }
 
 /**
@@ -1030,6 +1050,14 @@ const READONLY_POST_PATHS = new Set<string>([
   "/api/finance-import/preview",
   // The workspaces' AI boxes return proposals; the workspace saves.
   ...WORKSPACE_AI_PATHS,
+  // Reading a nutrition label returns what it says; logging it is a separate call.
+  ...NUTRITION_SCAN_READ_PATHS,
+  // OAuth's public endpoints (server/mcp-oauth.ts) carry no session and write
+  // none of the person's records: with no user on the request, a "write" here
+  // would otherwise clear every account's caches on this instance.
+  "/api/oauth/token",
+  "/api/oauth/register",
+  "/api/oauth/revoke",
 ]);
 function isReadOnlyPost(req: any): boolean {
   return req.method === "POST" && READONLY_POST_PATHS.has(req.path);
@@ -1046,6 +1074,8 @@ function isReadOnlyPost(req: any): boolean {
 // write journals its rows like any other request and gets the full barrier.
 const CONDITIONAL_WRITE_PATHS: RegExp[] = [
   /^\/api\/profiles\/[^/]+\/valuation\/refresh$/,
+  // The MCP endpoint (server/mcp-routes.ts): most requests list tools or read.
+  /^\/api\/mcp$/,
 ];
 export function isConditionalWritePath(method: string, path: string): boolean {
   return method === "POST" && CONDITIONAL_WRITE_PATHS.some((re) => re.test(path));
@@ -1599,6 +1629,9 @@ export async function registerRoutes(
 
   // CORS — allow requests from the app's own domain and Capacitor
   app.use((req, res, next) => {
+    // The MCP endpoint answers its own CORS (server/mcp-routes.ts): it is
+    // called from outside AI apps' origins with a key, never with credentials.
+    if (req.path === "/api/mcp" || /^\/api\/oauth\/(token|register|revoke)$/.test(req.path) || req.path.startsWith("/.well-known/")) return next();
     const allowedOrigins = [
       "https://portol.me",
       "capacitor://localhost",
@@ -1824,7 +1857,10 @@ export async function registerRoutes(
     if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
       const uid = (req as AuthenticatedRequest).userId || req.ip || "anon";
       // Skip rate limit for chat and upload (they have their own stricter limits)
-      if (!req.path.startsWith("/chat") && !req.path.startsWith("/upload")) {
+      // /mcp too (MCP_CALLS_PER_MINUTE, server/mcp-routes.ts): most of an
+      // outside AI app's requests are reads, and they must not spend the
+      // budget the person's own writes in the app draw on.
+      if (!req.path.startsWith("/chat") && !req.path.startsWith("/upload") && req.path !== "/mcp" && !/^\/oauth\/(token|register|revoke)$/.test(req.path)) {
         if (rateLimit(`write:${uid}`, WRITE_LIMIT_PER_MINUTE)) {
           return res.status(429).json({ error: "Too many requests. Please slow down." });
         }
@@ -2179,6 +2215,13 @@ export async function registerRoutes(
           if ((r as any)._itemEnrichment) { pending.push((r as any)._itemEnrichment); delete (r as any)._itemEnrichment; }
         }
         if (pending.length > 0) (result as any).pendingEnrichment = pending;
+        // The figures in the reply are the first estimate; the lookup that
+        // follows may store others. The reply says so rather than stating as
+        // settled a number the entry will not keep (production, 2026-12-01:
+        // "219 kcal" in the reply beside a stored 206.5 in a third of logs).
+        if (pending.some((p) => p?.target === "trackerEntry") && typeof (result as any).reply === "string" && /\d\s*(kcal|calories)\b/i.test((result as any).reply)) {
+          (result as any).reply = `${(result as any).reply.trimEnd()}\n\n${NUTRITION_FIRST_ESTIMATE_NOTE}`;
+        }
       } catch { /* an enrichment candidate is never worth a failed reply */ }
       if (idem) setIdem(userId, idem, { status: "done", result, expires: Date.now() + IDEM_TTL_MS });
 
@@ -2658,7 +2701,16 @@ export async function registerRoutes(
         log.error(`[Cron Daily Maintenance] ${label}`, (r.reason as any)?.message || r.reason);
         return { error: "failed" };
       };
-      res.json({
+      // The status says what happened: 200 only when every part ran; 207 when
+      // some failed (the others' work stands); 500 when all of them did. It
+      // used to answer 200 with {error:"failed"} inside, so the scheduler and
+      // any monitor saw green on a night nothing ran.
+      const parts = [snapshot, dueScan, taskRollover];
+      const failedParts = ["snapshot", "dueScan", "taskRollover"].filter((_, i) => parts[i].status === "rejected");
+      const status = failedParts.length === 0 ? 200 : failedParts.length === parts.length ? 500 : 207;
+      res.status(status).json({
+        ok: failedParts.length === 0,
+        failed: failedParts,
         swept,
         snapshot: settle("snapshot", snapshot),
         dueScan: settle("due-scan", dueScan),
@@ -4731,7 +4783,23 @@ ${JSON.stringify(ctx, null, 2)}`;
       return res.status(501).json({ error: "not implemented" });
     }
     const missing = await (storage as any).probeSchema();
-    res.json({ ok: missing.length === 0, missing });
+    // A boolean only (never the addresses): lets a release confirm the admin
+    // list is configured in the environment before the built-in default goes.
+    // Whether each optional piece of configuration is PRESENT (booleans only,
+    // never a value): a missing one degrades quietly — sensitive fields stored
+    // unencrypted, a sign-up CAPTCHA that checks nothing, nutrition lookups on
+    // USDA's shared 10-an-hour key — and a session cannot list the deployment's
+    // variables to find out.
+    const present = (name: string) => !!String(process.env[name] || "").trim();
+    res.json({
+      ok: missing.length === 0, missing,
+      adminEmailsConfigured: present("ADMIN_EMAILS"),
+      config: {
+        adminEmails: present("ADMIN_EMAILS"), fieldEncryption: present("FIELD_ENCRYPTION_KEY"),
+        captcha: present("CAPTCHA_SECRET"), usdaFoodData: present("FDC_API_KEY"),
+        email: present("RESEND_API_KEY"), cronSecret: present("CRON_SECRET"), jwtSecret: present("SUPABASE_JWT_SECRET"),
+      },
+    });
   }));
 
   app.get("/api/diagnostics/ownership-consistency", asyncHandler(async (req, res) => {
@@ -6341,6 +6409,31 @@ Respond ONLY in JSON format:
 
       // Check cache first (2-hour TTL)
       const cacheKey = `profile_ai_${id}`;
+      // `prefer=cached` answers AT ONCE with whatever summary is stored, marked
+      // `stale` when it is out of date (older than the TTL, or written from other
+      // figures), or `pending` when there is none — never a model call. The page
+      // draws that and asks for a fresh one in a second request, so a summary
+      // never holds the card for the 4–9 s a generation takes (2026-11-29: the
+      // liability and account pages took 5–10 s to settle, almost all of it the
+      // summary). Without the flag the route behaves as before.
+      if (!force && req.query.prefer === "cached") {
+        const cached = await storage.getPreference(cacheKey);
+        let parsed: any = null;
+        try { parsed = cached ? JSON.parse(cached) : null; } catch { parsed = null; }
+        if (!parsed || !parsed.generatedAt) {
+          return res.json({ summary: null, actionItems: [], highlights: [], generatedAt: null, fingerprint: null, pending: true });
+        }
+        const age = Date.now() - new Date(parsed.generatedAt).getTime();
+        const fresh = parsed.fingerprint === fingerprint && age < 7200000;
+        return res.json({
+          summary: parsed.summary || "No summary available.",
+          actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : [],
+          highlights: Array.isArray(parsed.highlights) ? parsed.highlights : [],
+          generatedAt: parsed.generatedAt,
+          fingerprint: parsed.fingerprint ?? null,
+          ...(fresh ? {} : { stale: true }),
+        });
+      }
       if (!force) {
         const cached = await storage.getPreference(cacheKey);
         if (cached) {
@@ -8675,6 +8768,9 @@ Rules:
     const doc = await storage.getDocument(req.params.id);
     if (!doc) return res.status(404).json({ error: "Not found" });
     const result = await reextractDocument(req.params.id);
+    // "No AI here" is not "this document could not be read" (I20): the engine
+    // reports the missing provider as a failed re-read, message and all.
+    if (!result.ok && answeredAiUnavailable({ message: result.message }, res)) return;
     if (!result.ok) return res.status(422).json({ error: result.message });
     const uidR = cacheUserKey(req as AuthenticatedRequest);
     bustCache(`documents:${uidR}`); bustCache(`stats:${uidR}`); bustCache(`profile-detail:${uidR}:`);
@@ -8700,6 +8796,11 @@ Rules:
       } catch (e: any) {
         results.push({ id: (d as any).id, name: (d as any).name, ok: false, addedKeys: [], message: e?.message || "failed" });
       }
+    }
+    // With no AI provider every document fails the same way: that is one
+    // 503, not a 200 that reads as "ran, and recovered nothing" (I20).
+    if (results.length > 0 && results.every((r) => !r.ok && isAiUnavailableError({ message: r.message }))) {
+      if (answeredAiUnavailable({ message: results[0].message }, res)) return;
     }
     const uidR = cacheUserKey(req as AuthenticatedRequest);
     bustCache(`documents:${uidR}`); bustCache(`stats:${uidR}`); bustCache(`profile-detail:${uidR}:`);
@@ -11971,7 +12072,10 @@ No emojis. No prose outside the JSON.`,
           try { return JSON.stringify(body.details).length > 20_000 ? { truncated: true } : body.details; }
           catch { return {}; }
         })(),
-        source: typeof body.source === "string" ? body.source.slice(0, 100) : "manual",
+        // "mcp" is the MCP activity log's (server/mcp-activity.ts): only the
+        // server writes rows under it, so the log of what connected apps did
+        // cannot be added to from a browser.
+        source: typeof body.source === "string" && body.source.trim().toLowerCase() !== "mcp" ? body.source.slice(0, 100) : "manual",
       };
       const { data, error } = await (storage as any).supabase
         .from("audit_log")
@@ -12041,13 +12145,52 @@ No emojis. No prose outside the JSON.`,
     }
   }));
 
+  // ---- Permanent account deletion (server/auth.ts helpers) ----
+  // Irreversible, so it asks for proof and fails safe: the person's password
+  // (or, for a Google account, a sign-in in the last 10 minutes) and the typed
+  // words; every row and file of the account is erased FIRST, and only when
+  // that fully succeeded is the sign-in itself deleted. A partial wipe keeps
+  // the sign-in so the person can try again. Nobody else's rows are touched
+  // (the storage layer is scoped to this user).
+  app.post("/api/account/delete", asyncHandler(async (req, res) => {
+    const uid = (req as AuthenticatedRequest).userId;
+    if (!uid) return res.status(401).json({ error: "Not authenticated" });
+    if (rateLimit(`delete-account:${uid}`, 3, 3600000)) {
+      return res.status(429).json({ error: "Too many attempts. Try again in an hour." });
+    }
+    const { confirmation, password } = req.body || {};
+    if (confirmation !== ACCOUNT_DELETE_CONFIRMATION) {
+      return res.status(400).json({ error: `Type ${ACCOUNT_DELETE_CONFIRMATION} to confirm.` });
+    }
+    const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    const who = await reauthenticateForDeletion(token, password);
+    if ("refused" in who) return res.status(who.status).json({ error: who.refused });
+    if (who.userId !== uid) return res.status(401).json({ error: "Invalid session" });
+
+    const result = await storage.deleteAllUserData();
+    clearAllCache();
+    const failed = Object.keys((result as any).errors || {});
+    if (failed.length > 0) {
+      return res.status(500).json({
+        deleted: false, accountKept: true, errors: (result as any).errors,
+        error: "Some of your data could not be erased, so your account was kept. Nothing else changed — please try again.",
+      });
+    }
+    const gone = await deleteAuthUser(uid);
+    if (!gone.ok) {
+      log.warn(`[delete-account] data erased, sign-in removal failed: ${gone.error}`);
+      return res.status(500).json({ deleted: false, dataErased: true, error: "Your data was erased, but the sign-in could not be removed. Please try again." });
+    }
+    res.json({ deleted: true });
+  }));
+
   // ---- Preferences ----
   app.get("/api/preferences/:key", asyncHandler(async (req, res) => {
     try {
       // OAuth and system keys are written by the server only; there is no
       // reason for a client to read a refresh token back.
       const key = req.params.key;
-      if (["gcal_", "oauth_", "system_", "internal_"].some(p => key.startsWith(p))) {
+      if (["gcal_", "oauth_", "system_", "internal_", MCP_CONNECTIONS_PREF].some(p => key.startsWith(p))) {
         return res.status(404).json({ error: "Preference not found" });
       }
       const value = await storage.getPreference(key);
@@ -12068,7 +12211,7 @@ No emojis. No prose outside the JSON.`,
       const key = req.params.key;
       // `details:` rows and the detail catalog are written only through
       // /api/details/*, which validates each value against its definition.
-      const PREF_KEY_PREFIX_DENY = ["gcal_", "oauth_", "system_", "internal_", "details:", "detail_definitions", "versions:", "ai_memory:", "ai_modes", "ai_mode_digest:"];
+      const PREF_KEY_PREFIX_DENY = ["gcal_", "oauth_", "system_", "internal_", "details:", "detail_definitions", "versions:", "ai_memory:", "ai_modes", "ai_mode_digest:", MCP_CONNECTIONS_PREF];
       const PREF_KEY_DENYLIST = new Set([
         "gcal_refresh_token", "gcal_access_token",
         "onboarding_completed", "ai_digest", "admin_override",
@@ -12380,12 +12523,14 @@ No emojis. No prose outside the JSON.`,
         }
         throw err;
       }
-      let result: any;
-      try {
-        result = JSON.parse(stdout);
-      } catch {
-        result = {};
+      // The event is marked exported only when the calendar says it was made:
+      // an unreadable answer or one that reports a failure is a failed export.
+      const failure = calendarExportFailure(stdout);
+      if (failure) {
+        log.warn(`[calendar-export] not exported: ${failure.reason}`);
+        return res.status(502).json({ error: "Google Calendar did not confirm the event was added, so it was not marked as exported. Please try again." });
       }
+      const result: any = JSON.parse(stdout);
 
       // Mark the event as synced
       await storage.updateEvent(event.id, { source: "external" } as Partial<CalendarEvent>);
@@ -13329,6 +13474,8 @@ No emojis. No prose outside the JSON.`,
   registerFinanceRoutes(app);
   registerRecordDetailRoutes(app);
   registerWorkspaceRoutes(app, rateLimit);
+  registerNutritionScanRoutes(app, rateLimit);
+  registerMcpRoutes(app, rateLimit, userTimezoneFor);
 
   // Unknown API paths are 404 JSON, never the SPA shell. Without this the
   // static fallback answered `POST /api/profiles/:id/restore` (no such

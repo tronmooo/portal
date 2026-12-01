@@ -414,8 +414,15 @@ export function splitIntentClauses(message: string): string[] {
   const raw = String(message ?? "").trim();
   if (!raw) return [];
   const WRITE_VERB = String.raw`create|add|make|new|register|set\s+up|schedule|update|change|edit|modify|rename|delete|remove|log|track|remind\s+me|check\s+(?:in|off)|mark`;
+  // A second statement also starts at "note that …" and at "<his|her|their|its>
+  // <field> is …": "Remind me to call John tomorrow, note that he hates
+  // cilantro, and his birthday is April 7" is three requests, and read as one
+  // the note and the birthday were judged against "a TASK was asked for"
+  // (PR 59 review, 2026-11-30). Only after a comma or a connective, so "make a
+  // note that …" is not cut in two.
+  const NEXT = String.raw`(?:${WRITE_VERB})\b|note\s+that\b|(?:his|her|their|its)\s+[a-z]+(?:\s+[a-z]+)?\s+is\b`;
   const connective = new RegExp(
-    String.raw`(?:[.;!?\n]+|,\s*(?:and\s+|then\s+|also\s+)?(?=(?:${WRITE_VERB})\b)|\s+(?:and|then|also|plus)\s+(?=(?:${WRITE_VERB})\b))`,
+    String.raw`(?:[.;!?\n]+|,\s*(?:and\s+|then\s+|also\s+)?(?=${NEXT})|\s+(?:and|then|also|plus)\s+(?=${NEXT}))`,
     "i",
   );
   // A PERIOD IS NOT ALWAYS A SENTENCE END.

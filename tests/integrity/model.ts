@@ -239,7 +239,7 @@ export const MODEL: EntityModel[] = [
   {
     key: "trackerEntry", label: "Tracker entry (a logged reading)",
     stores: ["tracker_entries"],
-    routes: [/^\/api\/tracker-entries/, /^\/api\/trackers\/:[^/]+\/entries/, /^\/api\/trackers\/smart-entry/],
+    routes: [/^\/api\/tracker-entries/, /^\/api\/trackers\/:[^/]+\/entries/, /^\/api\/trackers\/smart-entry/, /^\/api\/nutrition/],
     tools: [/tracker_entry/, /dose/, /medication/],
     derived: [
       D("derived pace / speed / calories, re-derived on edit", "shared/entry-rederive.ts rederiveEditedEntry", "tracker history", "tracker card"),
@@ -359,12 +359,33 @@ export const MODEL: EntityModel[] = [
     screens: ["/chat"],
   },
   {
+    // Owner, 2026-11-30 (MCP server rules M1–M9): outside AI apps reach the
+    // account through chat's own tools, as a CONNECTION (an OAuth app or a
+    // personal API key) holding a grant by category, action and profile.
+    key: "mcp", label: "MCP server, connected apps & activity log",
+    stores: ["preferences:mcp_connections", "audit_log (source mcp)", "ai_action_log (source mcp)"],
+    routes: [/^\/api\/mcp(\/|$)/, /^\/api\/connected-apps/, /^\/api\/oauth\//],
+    tools: [],
+    derived: [
+      D("the tools a connection is shown and may run", "server/mcp-server.ts listedTools · shared/mcp-permissions.ts grantAllows", "Settings → Connected apps · Connect to Portol"),
+      D("request history and activity log", "server/mcp-activity.ts over audit_log", "Settings → Connected apps"),
+    ],
+    dependents: [
+      "a tool call writes through the chat tool of the same name, so every dependent of that data type moves",
+      "a request that only reads, or is refused, moves no data version",
+      "the same request sent again writes nothing twice",
+      "a revoked connection, or a changed permission, takes effect within seconds",
+      "a profile-limited connection never sees or changes another profile's rows",
+    ],
+    screens: ["/settings", "/oauth/authorize", "/integrations"],
+  },
+  {
     key: "access", label: "Account, sign-in, export / import",
     stores: ["auth.users", "auth_rate_limits", "every table (export / delete all)"],
-    routes: [/^\/api\/auth/, /^\/api\/export/, /^\/api\/import/, /^\/api\/data/],
+    routes: [/^\/api\/auth/, /^\/api\/export/, /^\/api\/import/, /^\/api\/data/, /^\/api\/account/],
     tools: [],
     derived: [],
-    dependents: ["DELETE /api/data/all removes every row of the account"],
+    dependents: ["DELETE /api/data/all removes every row of the account", "POST /api/account/delete removes every row AND the sign-in"],
     screens: ["/settings", "/reset-password"],
   },
   {
