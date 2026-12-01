@@ -66,9 +66,10 @@ async function run(browser: any, surface: Surface, undo: Array<() => Promise<unk
     check((await tasks()).find((x) => x.id === id)?.status !== "done", L("the server has it open"));
 
     await press(t(`checkbox-task-${id}`));
-    // A finished task leaves the open rows and is kept under "Show N completed".
-    const doneMs = await until("task leaves the open rows after the tick", () => page.locator(`[data-testid^="tasks-group-rows-"] ${t(`card-task-${id}`)}`).first().waitFor({ state: "detached", timeout: 15000 }));
-    check(true, L(`tick it → it leaves the open rows (${doneMs}ms)`));
+    // A finished task stays where it was ticked, struck through and Completed
+    // (the board never moves a row out from under the finger).
+    const doneMs = await until("the row reads Completed after the tick", () => page.locator(`${t(`card-task-${id}`)}[data-done="true"]`).first().waitFor({ timeout: 15000 }));
+    check(true, L(`tick it → the row reads Completed (${doneMs}ms)`));
     let savedDone = false;
     const tickSavedMs = await until("tick saved", async () => {
       for (let i = 0; i < 32 && !savedDone; i++) {
@@ -77,14 +78,13 @@ async function run(browser: any, surface: Surface, undo: Array<() => Promise<unk
       }
     });
     check(savedDone, L(`the server agrees it is done (${tickSavedMs}ms after the screen changed)`));
-    // Done is not gone for good: the completed rows open on a tap and it is there, ticked.
-    if (!(await page.locator(t(`card-task-${id}`)).first().isVisible().catch(() => false))) {
-      await press(`[data-testid^="tasks-group-done-toggle-"]`);
-    }
-    await page.locator(`${t(`checkbox-task-${id}`)}[data-state="checked"]`).first().waitFor({ timeout: 15000 });
-    check(true, L("\"Show completed\" lists it, ticked"));
+    // Done is not gone for good: All lists it, ticked, once completed tasks are shown.
+    await press(t("tasks-tab-all"));
+    await press(t("tasks-show-done"));
+    await page.locator(`${t(`checkbox-task-${id}`)}[aria-checked="true"]`).first().waitFor({ timeout: 15000 });
+    check(true, L("\"Show completed\" on All lists it, ticked"));
 
-    await press(t(`button-task-menu-${id}`));
+    await press(t(`task-open-${id}`));
     await press(t(`button-delete-task-${id}`));
     // Deleting takes a second, deliberate step (Rule 8).
     await page.locator(t(`alert-delete-task-${id}`)).waitFor({ timeout: 10000 });

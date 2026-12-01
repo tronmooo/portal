@@ -7,7 +7,7 @@ const kpi = async () => (await page.locator("text=TASKS DUE").first().locator("x
 await goto(ctx, "/dashboard", "dashboard before");
 const kpiBefore = await kpi(); console.log("KPI before:", kpiBefore);
 await goto(ctx, "/tasks", "tasks page");
-const summaryBefore = (await page.locator("[data-testid=tasks-summary]").innerText()).replace(/\n/g, " "); console.log("summary before:", summaryBefore);
+const summaryBefore = (await page.locator("[data-testid=tasks-ring-value]").innerText()).replace(/\n/g, " "); console.log("summary before:", summaryBefore);
 // CREATE
 ctx.mark(); await page.click("[data-testid=button-new-task]");
 console.log("dialog visible after", await untilVisible("[data-testid=dialog-create-task]"), "ms");
@@ -19,7 +19,7 @@ await settle(page);
 const post = ctx.calls.find(c => c.method === "POST" && c.url === "/api/tasks");
 console.log(`CREATE: visible after ${vis}ms, dialog closed +${dlgGone}ms, POST done at ${post ? (post.end! - t0) : "?"}ms → ${post && vis < post.end! - t0 ? "OPTIMISTIC" : "WAITED FOR SERVER"}`);
 report(ctx, "create task"); await perf(ctx, "create");
-const summaryAfter = (await page.locator("[data-testid=tasks-summary]").innerText()).replace(/\n/g, " "); console.log("summary after create:", summaryAfter);
+const summaryAfter = (await page.locator("[data-testid=tasks-ring-value]").innerText()).replace(/\n/g, " "); console.log("summary after create:", summaryAfter);
 const card = page.locator("[data-testid^=card-task-]", { hasText: "Probe task Alpha" }).first();
 const id = (await card.getAttribute("data-testid"))!.replace("card-task-", ""); console.log("task id:", id);
 // DASHBOARD SYNC
@@ -40,14 +40,15 @@ let tc = -1; { const s = T(); while (T() - s < 5000) { const st = await checked(
 await settle(page); const patch2 = ctx.calls.find(c => c.method === "PATCH" && c.url.includes(id));
 console.log(`COMPLETE: checked after ${tc}ms, PATCH done at ${patch2 ? patch2.end! - t2 : "?"}ms`);
 report(ctx, "complete task");
-console.log("summary after complete:", (await page.locator("[data-testid=tasks-summary]").innerText()).replace(/\n/g, " "));
+console.log("ring after complete:", (await page.locator("[data-testid=tasks-ring-value]").innerText()).replace(/\n/g, " "));
 await goto(ctx, "/dashboard", "dashboard after complete"); console.log("KPI after complete:", await kpi());
 // DELETE
 await goto(ctx, "/tasks", "tasks for delete");
-// The task was completed above: completed tasks are folded inside their section.
-for (const k of ["mine", "asset", "liability"]) await page.click(`[data-testid=tasks-group-done-toggle-${k}]`, { timeout: 1500 }).catch(() => {});
+// The task was completed above: completed tasks are on All, once asked for.
+await page.click("[data-testid=tasks-tab-all]", { timeout: 1500 }).catch(() => {});
+await page.click("[data-testid=tasks-show-done]", { timeout: 1500 }).catch(() => {});
 await page.waitForTimeout(200);
-ctx.mark(); await page.click(`[data-testid=button-task-menu-${id}]`); await page.click(`[data-testid=button-delete-task-${id}]`); await untilVisible(`[data-testid=alert-delete-task-${id}]`);
+ctx.mark(); await page.click(`[data-testid=task-open-${id}]`); await page.click(`[data-testid=button-delete-task-${id}]`); await untilVisible(`[data-testid=alert-delete-task-${id}]`);
 const t3 = T(); await page.click("[data-testid=button-confirm-delete-task]");
 const gone = await untilGone(`[data-testid=card-task-${id}]`); await settle(page);
 const del = ctx.calls.find(c => c.method === "DELETE" && c.url.includes(id));

@@ -108,7 +108,8 @@ export async function uiDelete(page: Page, rig: Rig): Promise<Result[]> {
   await navigateAndRecord(page, "/calendar", '[data-testid="calendar-page"]', doomed, { settleMs: 900 });
 
   await openTasks(page);
-  await page.click(`[data-testid="button-task-menu-${row.id}"]`);
+  // The board's row opens the task's editor, where Delete lives.
+  await page.click(`[data-testid="task-open-${row.id}"]`);
   await page.click(`[data-testid="button-delete-task-${row.id}"]`);
   await page.waitForSelector('[data-testid="button-confirm-delete-task"]', { timeout: 10000 });
   await page.click('[data-testid="button-confirm-delete-task"]');
