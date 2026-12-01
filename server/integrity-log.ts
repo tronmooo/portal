@@ -24,6 +24,8 @@ export type IntegrityKind =
   | "ai_read_triggered_write"
   | "ai_recorded_a_non_report"
   | "ai_new_statement_moved_existing"
+  /** A write named an owner the message does not give (shared/profile-attribution.ts). */
+  | "ai_wrong_owner"
   | "scope_mismatch"
   | "conflicting_canonical_facts"
   | "validation_failed"
@@ -70,7 +72,7 @@ export function logIntegrity(input: Omit<IntegrityRecord, "at"> & { at?: string 
   try {
     ring.push(record);
     if (ring.length > RING_SIZE) ring.splice(0, ring.length - RING_SIZE);
-    const caught = new Set<IntegrityKind>(["validation_failed", "owner_unresolved", "idempotent_replay", "scope_mismatch", "update_not_stored"]);
+    const caught = new Set<IntegrityKind>(["validation_failed", "owner_unresolved", "idempotent_replay", "scope_mismatch", "update_not_stored", "ai_wrong_owner"]);
     const level = caught.has(record.kind) ? "warn" : "error";
     logger[level]("integrity", `[integrity:${record.kind}] ${record.message}`, {
       ...(record.entityType ? { entityType: record.entityType } : {}),

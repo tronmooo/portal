@@ -2808,12 +2808,10 @@ export default function ChatPage() {
         .filter(m => m.id !== "welcome" && m.id !== userMsgId)
         .slice(-10)
         .map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
-      // Scope enforcement (shared/domain/ownership resolveRequestedScope):
-      // the request carries the profile selection the UI shows, so the
-      // assistant answers for Bob when Bob is selected. Naming another person
-      // ("log Jane's weight") or asking for Everyone switches or widens the
-      // scope on the server — attribution still comes from what the user
-      // writes, and Jane's records never arrive unasked.
+      // The selection the UI shows rides along for diagnostics only: the
+      // server neither scopes the answer nor picks an owner from it. Who a
+      // message is about comes from its WORDS — "I" is the user, a name is
+      // that person (shared/profile-attribution.ts; owner, 2026-12-01).
       const scopedProfileIds = getProfileFilter().selectedIds;
       // Streaming send (P0 fix): POST with SSE opt-in and paint frames as they
       // arrive. streamChat resolves with the SAME body the old buffered

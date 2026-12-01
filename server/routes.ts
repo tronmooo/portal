@@ -2191,8 +2191,6 @@ export async function registerRoutes(
         sourceMessageId,
         // Rule 2: the stable client request id every operation id derives from.
         requestId: runRequestId || undefined,
-        // Rule 6: the UI's selected profile is the default owner for creates.
-        activeProfileIds: activeProfileIds(req),
         // The composer's Journal / Note button: save the message as that.
         ...(req.body?.capture && (req.body.capture.kind === "journal" || req.body.capture.kind === "note")
           ? { capture: { kind: req.body.capture.kind, ...(typeof req.body.capture.profileId === "string" && req.body.capture.profileId ? { profileId: req.body.capture.profileId } : {}) } }

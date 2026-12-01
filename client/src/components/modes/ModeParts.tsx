@@ -194,6 +194,7 @@ export function RemindersPanel({ mode }: { mode: AiMode }) {
   const qc = useQueryClient();
   // Every task list re-reads, not only this panel's (Rule 2).
   const reread = () => qc.invalidateQueries({ queryKey: ["/api/tasks"] });
+  const owner = useOwnTrackers();
   const { confirm, isArmed } = useConfirmArm();
   const tasksQ = useQuery<any[]>({ queryKey: ["/api/tasks", "everyone", "ai-mode"], queryFn: list("/api/tasks"), staleTime: 30_000, enabled: mode.reminders.length > 0 });
   const [busy, setBusy] = useState<string | null>(null);
@@ -201,7 +202,9 @@ export function RemindersPanel({ mode }: { mode: AiMode }) {
   const taskFor = (r: ModeReminder) => (tasksQ.data || []).find((t: any) => Array.isArray(t.tags) && t.tags.includes(reminderTaskTag(mode.id, r.id)) && t.status !== "done");
   const turnOn = async (r: ModeReminder) => {
     setBusy(r.id);
-    try { await apiRequest("POST", "/api/tasks", reminderTask(mode, r, getUserToday(BROWSER_TIMEZONE))); await reread(); }
+    // The account holder's reminder, named explicitly: whose dashboard is open
+    // never decides who owns what a mode makes (shared/profile-attribution.ts).
+    try { await apiRequest("POST", "/api/tasks", { ...reminderTask(mode, r, getUserToday(BROWSER_TIMEZONE)), ...(owner.subjectId ? { linkedProfiles: [owner.subjectId] } : {}) }); await reread(); }
     catch (err) { toast({ title: "Couldn't turn the reminder on", description: aiErrorText(err), variant: "destructive" }); }
     finally { setBusy(null); }
   };
