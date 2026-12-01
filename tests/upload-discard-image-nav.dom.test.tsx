@@ -97,7 +97,7 @@ afterEach(() => cleanup());
 describe("finishing an extract-only review", () => {
   it("goes home instead of opening a document that has no file", async () => {
     renderPage(true);
-    fireEvent.click(screen.getByTestId("btn-confirm-all"));
+    fireEvent.click(screen.getByTestId("btn-save-selected"));
     await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(navigate).toHaveBeenCalledWith("/dashboard");
     expect(navigate).not.toHaveBeenCalledWith("/documents/doc-1");
@@ -105,7 +105,7 @@ describe("finishing an extract-only review", () => {
 
   it("still opens the document when the file was kept", async () => {
     renderPage(false);
-    fireEvent.click(screen.getByTestId("btn-confirm-all"));
+    fireEvent.click(screen.getByTestId("btn-save-selected"));
     await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(navigate).toHaveBeenCalledWith("/documents/doc-1");
   });

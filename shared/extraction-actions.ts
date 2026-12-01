@@ -65,7 +65,11 @@ import {
 import { rankByName, sameEntityName } from "./entity-resolution";
 import { trackerIdentityKey } from "./tracker-identity";
 import { derivePeriodDeadlines } from "./period-deadlines";
-import { detectTrackable, isConfidentlyTrackable } from "./trackable-values";
+import { detectTrackable } from "./trackable-values";
+import {
+  classifyDocumentPurpose, readTransaction, trackerVerdict, isTransactional, PURPOSE_CONFIDENT,
+  type PurposeReading, type TransactionReading,
+} from "./document-purpose";
 import { isDateRow } from "./extraction-sections";
 import {
   type ActionKind,
@@ -297,6 +301,20 @@ export function actionStoresItem(
 }
 
 /**
+ * Does the plan carry the document's transaction — the one expense or income
+ * card built by shared/document-purpose? Then the upload's own
+ * `pendingFinancial.expense` proposal is the same money again and must never
+ * be sent (or written) beside it. One rule for the review page, the chat pane
+ * and the confirm route.
+ */
+export function planOwnsTransaction(
+  actions: readonly Pick<ProposedAction, "destination" | "payload">[] | undefined | null,
+): boolean {
+  return Array.isArray(actions) && actions.some((a) => a?.payload?.transaction === true
+    && (a.destination === "expense" || a.destination === "income"));
+}
+
+/**
  * The rows a SELECTED action already stores — the one partition rule, shared by
  * the review page, the inline chat pane and the confirm route so all three
  * agree about what has already been written.
@@ -351,6 +369,11 @@ export interface DocumentUnderstanding {
   confidence: number;
   /** "Annual premium · yearly · next 06/01/2026" — the recurrences in one line. */
   recurrenceSummary?: string;
+  /**
+   * What the document is FOR and which modules it may feed
+   * (shared/document-purpose). The review shows only these modules.
+   */
+  purpose?: PurposeReading;
 }
 
 export interface ActionPlan {
@@ -841,6 +864,22 @@ export function planExtractionActions(input: PlanInput): ActionPlan {
         const docKind = classifyFinancialDocKind(semantic.documentType, record);
         return inferFinancialStatus({ docKind, extractedData: record }).status;
       })();
+
+  // ── WHAT IS THIS DOCUMENT FOR? ──────────────────────────────────────────
+  // Asked once, before any action exists, by the one module that answers it
+  // for every document type (shared/document-purpose). Its answers gate the
+  // passes below: a purchase is ONE expense whose parts are never records of
+  // their own, and no number becomes a tracker because it is a number.
+  const purposeRows = items.map((i) => ({
+    id: i.id, key: i.key, label: i.label, value: i.value, date: i.date, roles: i.roles,
+  }));
+  const purpose = classifyDocumentPurpose({
+    documentType: semantic.documentType || input.documentName,
+    label: input.documentName,
+    rows: purposeRows,
+    financialStatus: docFinancialStatus,
+  });
+  const transaction = readTransaction(purposeRows, purpose.purpose, { documentType: semantic.documentType });
 
   // ── Resolve every entity once ──
   // ── RULE 1: the parent is the context, and it is never duplicated ────────
@@ -1387,6 +1426,56 @@ export function planExtractionActions(input: PlanInput): ActionPlan {
       dedupeKey: stableKey([documentId, "ledger", p.id]),
     });
   }
+  // ═══ ONE TRANSACTION, ONE RECORD ════════════════════════════════════════
+  //
+  // Owner, 2026-12-01: "a receipt containing a merchant, subtotal, tax, total,
+  // transaction date and individual purchases should generate one
+  // consolidated expense action containing all relevant financial details …
+  // Subtotals, taxes and individual item prices must not create duplicate
+  // expenses." The receipt that prompted it produced five "Start tracking"
+  // charts and no expense: the reasoner had tagged the total `financial`
+  // without a kind, so the money pass never fired.
+  //
+  // The transaction is read from the ROWS (shared/document-purpose), so it
+  // does not depend on what the reasoner happened to tag, and it runs before
+  // the facts loop so it CLAIMS every fact about its rows — a subtotal is
+  // never also its own expense, a total never also a field on a person.
+  // A pay stub is the same shape in the other direction: one income record.
+  let transactionActionId: string | null = null;
+  if (transaction && transaction.amount !== null && transaction.amount > 0) {
+    const memberSet = new Set(transaction.memberItemIds);
+    if (transaction.amountItemId) memberSet.add(transaction.amountItemId);
+    const memberFacts = semantic.facts.filter(
+      (f) => !claimedFacts.has(f.id) && f.itemIds.some((iid) => memberSet.has(iid)),
+    );
+    // Rows a recurrence already turned into a bill, or money the reasoner
+    // understood as something this record cannot honestly be (a payment
+    // against a debt, a refund, a transfer, a quote), are left to the passes
+    // that say so.
+    const claimedByEarlier = Array.from(memberSet).some((iid) => (itemById.get(iid)?.actionIds ?? []).length > 0);
+    const amountFact = transaction.amountItemId ? factByItem.get(transaction.amountItemId) : undefined;
+    const otherKind = amountFact?.financialKind
+      && !["charge", "fee", "payment", "income"].includes(amountFact.financialKind);
+    const paysADebt = amountFact?.financialKind === "payment" && (() => {
+      const t = landingFor(amountFact.subject.entityRef).target;
+      return Boolean(t.kind === "profile" && t.id && t.profileType && LIABILITY_PROFILE_TYPES.has(t.profileType));
+    })();
+    if (!claimedByEarlier && !otherKind && !paysADebt) {
+      const owner = contextTarget ?? primaryTarget(semantic, targets);
+      const ownerId = owner?.kind === "profile" ? owner.id ?? undefined : undefined;
+      const action = transactionAction({
+        transaction, purpose, documentId, today, owner, ownerId,
+        documentName: input.documentName,
+        financialStatus: docFinancialStatus,
+        factIds: memberFacts.map((f) => f.id),
+        itemIds: Array.from(memberSet),
+        index,
+      });
+      push(action);
+      transactionActionId = action.id;
+    }
+  }
+
   // Which money facts are PARTS of a bigger one on the same document — worked
   // out before the facts loop, because a component can be read before the
   // total that subsumes it.
@@ -1783,6 +1872,12 @@ export function planExtractionActions(input: PlanInput): ActionPlan {
         for (const iid of a.itemIds) dateSettled.add(iid);
       }
     }
+    // The transaction's own date is the date OF the expense: it is used, by
+    // that record, and is not a separate thing to schedule or to list as kept.
+    if (transactionActionId) {
+      const txn = actions.find((a) => a.id === transactionActionId);
+      for (const iid of txn?.itemIds ?? []) dateSettled.add(iid);
+    }
     for (const item of items) {
       if (dateSettled.has(item.id)) continue;
       if (!isDateRow(item)) continue;
@@ -1928,12 +2023,29 @@ export function planExtractionActions(input: PlanInput): ActionPlan {
       });
       if (!candidate) continue;
 
+      // CONTEXT, NOT SHAPE (owner, 2026-12-01: "Only suggest trackers when the
+      // extracted information represents a meaningful measurement … Do not
+      // suggest trackers for identifiers, arbitrary financial fields,
+      // transaction timestamps, reference numbers or other document
+      // metadata."). A row of the transaction is the expense's detail; money on
+      // a purchase is the expense; money elsewhere only joins a tracker the
+      // person already keeps.
+      const verdict = trackerVerdict({
+        row: { id: item.id, key: item.key, label: item.label, value: item.value, date: item.date, roles: item.roles },
+        purpose: purpose.purpose,
+        transaction,
+        basis: candidate.basis,
+        unit: candidate.unit,
+      });
+      if (!verdict.eligible) continue;
+
       const ownerTarget = item.subjectRef ? landingFor(item.subjectRef).target : contextTarget;
       const ownerId = ownerTarget?.kind === "profile" ? ownerTarget.id ?? undefined : undefined;
       const existing = findCompatibleTracker(index.trackers, candidate.name, {
         unit: candidate.unit,
         ownerProfileId: ownerId,
       });
+      if (!existing && verdict.appendOnly) continue;
       const when = normalizeDateString(item.date) || today;
       // A currency sits in FRONT of its number; every other unit follows it.
       const numbers = Object.values(candidate.values).join("/");
@@ -1950,7 +2062,7 @@ export function planExtractionActions(input: PlanInput): ActionPlan {
         title: existing
           ? `Add to ${existing.name} — ${rendered}`
           : `Start tracking ${candidate.name} — ${rendered}`,
-        detail: [ownerTarget?.name, when].filter(Boolean).join(" · "),
+        detail: [ownerTarget?.name, when, existing ? undefined : verdict.reason].filter(Boolean).join(" · "),
         // No factIds — see the note above. This is an extra USE of the row.
         factIds: [],
         itemIds: [item.id],
@@ -1968,10 +2080,11 @@ export function planExtractionActions(input: PlanInput): ActionPlan {
         },
         origin: "implied",
         // Appending to a series the user already keeps is what they asked for,
-        // so it arrives ticked. Minting a NEW chart is a proposal they opt into
-        // unless the value is one the app genuinely understands as longitudinal
-        // — otherwise one lab panel silently creates twenty trackers.
-        selected: Boolean(existing) || isConfidentlyTrackable(candidate),
+        // so it arrives ticked. A NEW chart is always a proposal they opt into
+        // (owner, 2026-12-01: "leave new tracker creation unselected by
+        // default") — this replaces the 2026-08-26 rule that pre-ticked a
+        // new chart for a recognised health metric.
+        selected: Boolean(existing),
         confidence: fact?.confidence ?? 0.7,
         warnings: [],
         stage: 2,
@@ -1998,6 +2111,27 @@ export function planExtractionActions(input: PlanInput): ActionPlan {
     item.destinationOptions = [home, ...item.destinationOptions.filter((d) => d !== home)];
   }
 
+  // ═══ A PURCHASE SAYS NOTHING ABOUT THE PERSON WHO MADE IT ═══════════════
+  //
+  // Every value is kept with the document whatever happens (the document row
+  // stores its extracted data). On a purchase, a bill or a pay stub the rows
+  // that would otherwise land on the person's OWN profile — the total, the tax,
+  // the cashier, the merchant's phone — are about the transaction, not about
+  // them: writing `totalAmount: 19.16` onto "Robert" is how a receipt used to
+  // corrupt a profile. Those rows default to "Saved with document"; the person
+  // can still send any one of them to a profile from its row. A row a reasoner
+  // placed on a specific record (an odometer on the vehicle) keeps its home.
+  if (isTransactional(purpose.purpose)) {
+    for (const item of items) {
+      if (item.destination !== "profile") continue;
+      const owner = item.subjectRef ? landingFor(item.subjectRef).target : contextTarget;
+      const family = entityFamily(owner?.profileType, owner?.typeKey);
+      if (owner && owner.id && family !== "person" && family !== "pet") continue;
+      item.destination = "reference";
+      item.destinationOptions = ["reference", ...item.destinationOptions.filter((d) => d !== "reference")];
+    }
+  }
+
   // ── Understanding header ──
   const primary = semantic.primarySubject ? targets.get(semantic.primarySubject) : undefined;
   const understanding: DocumentUnderstanding = {
@@ -2008,6 +2142,7 @@ export function planExtractionActions(input: PlanInput): ActionPlan {
       .map((e) => targets.get(e.ref) ?? { kind: "none", name: e.name, id: null }),
     summary: semantic.summary,
     confidence: semantic.confidence,
+    purpose,
     recurrenceSummary: semantic.recurrences.length
       ? semantic.recurrences.map((p) => {
           const a = recurrenceAmounts(p);
@@ -2295,6 +2430,165 @@ function expenseAction(
   };
 }
 
+/**
+ * The one record a transactional document makes: an expense for a purchase or
+ * a bill, an income entry for a pay stub. Every figure on it is grouped here —
+ * merchant, total, subtotal, tax, tip, line items, date, time, order details —
+ * so the review shows ONE card the person can edit, not a row per number.
+ *
+ * Searches before it creates: an expense already in Finance for the same
+ * amount on the same day is offered as a LINK to that record (the document
+ * is attached to it), never a second expense.
+ */
+function transactionAction(input: {
+  transaction: TransactionReading;
+  purpose: PurposeReading;
+  documentId: string;
+  documentName?: string;
+  today: string;
+  owner?: TargetRef;
+  ownerId?: string;
+  financialStatus: FinancialStatus;
+  factIds: string[];
+  itemIds: string[];
+  index: EntityIndex;
+}): PushInput {
+  const { transaction: t, purpose, documentId, today, owner, ownerId } = input;
+  const amount = t.amount ?? 0;
+  const date = t.date?.iso || today;
+  const who = t.counterparty?.name;
+  const confident = purpose.confidence >= PURPOSE_CONFIDENT;
+  const details = {
+    subtotal: t.subtotal?.value,
+    tax: t.tax?.value,
+    taxRate: t.taxRate?.value,
+    tip: t.tip?.value,
+    discount: t.discount?.value,
+    fees: t.fees.map((f) => f.value),
+    time: t.time?.value,
+    lineItems: t.lineItems.map((l) => ({ name: l.name, amount: l.amount, quantity: l.quantity })),
+    references: t.references.map((r) => ({ label: r.label, value: r.value })),
+    amountBasis: t.amountBasis,
+  };
+  const warnings: ActionWarning[] = [];
+  if (t.amountBasis === "summed") {
+    warnings.push({
+      code: "derived_value", blocking: false,
+      message: `${money(amount)} is added up from the parts on the page — no total was printed.`,
+    });
+  }
+  if (!confident) {
+    warnings.push({
+      code: "low_confidence", blocking: false,
+      message: `Not fully sure what this document is for — check the ${t.direction === "in" ? "income" : "expense"} before saving.`,
+    });
+  }
+
+  if (t.direction === "in") {
+    const name = who || input.documentName || "Paycheck";
+    return {
+      id: "act-transaction",
+      operation: "CREATE",
+      destination: "income",
+      target: { kind: "income", id: null, name },
+      roles: ["financial"],
+      title: `Record income — ${money(amount)}${who ? ` · ${who}` : ""}`,
+      detail: [date, t.gross ? `gross ${money(t.gross.value)}` : null, owner?.name].filter(Boolean).join(" · "),
+      factIds: input.factIds,
+      itemIds: input.itemIds,
+      payload: {
+        transaction: true,
+        name, amount, date,
+        gross: t.gross?.value,
+        deductions: t.deductions.map((d) => d.value),
+        periodStart: t.period?.start,
+        periodEnd: t.period?.end,
+        profileId: ownerId,
+        profileName: owner?.name,
+        ...details,
+        _source: { documentId, itemIds: input.itemIds },
+      },
+      origin: "stated",
+      selected: confident,
+      confidence: purpose.confidence,
+      warnings,
+      stage: 2,
+      dedupeKey: stableKey([documentId, "transaction"]),
+    };
+  }
+
+  const paid = input.financialStatus === "paid" || input.purpose.purpose === "purchase";
+  const financialStatus: FinancialStatus = paid ? "paid" : input.financialStatus;
+  const description = who || input.documentName || "Purchase";
+  // Search before suggesting: the same money on the same day already in
+  // Finance is THIS purchase, recorded by hand or by an earlier upload.
+  const existing = input.index.expenses.find((e) =>
+    typeof e.amount === "number" && Math.abs(e.amount - amount) < 0.005
+    && String(e.date ?? "").slice(0, 10) === date);
+  const payload = {
+    transaction: true,
+    description,
+    vendor: who,
+    amount, date,
+    category: t.category || "general",
+    financialStatus,
+    linkedProfileId: ownerId,
+    profileName: owner?.name,
+    includeItems: t.lineItems.length > 0,
+    existingExpenseId: existing?.id,
+    ...details,
+    _source: { documentId, itemIds: input.itemIds },
+  };
+  if (existing) {
+    return {
+      id: "act-transaction",
+      operation: "LINK",
+      destination: "expense",
+      target: { kind: "expense", id: existing.id, name: existing.description || description },
+      roles: ["financial"],
+      title: `Already in Finance — ${money(amount)}${who ? ` · ${who}` : ""}`,
+      detail: [date, owner?.name].filter(Boolean).join(" · "),
+      factIds: input.factIds,
+      itemIds: input.itemIds,
+      payload,
+      origin: "stated",
+      selected: true,
+      confidence: purpose.confidence,
+      warnings: [...warnings, {
+        code: "duplicate_record", blocking: false,
+        message: `"${existing.description || "An expense"}" for ${money(amount)} on ${prettyDay(date)} is already recorded — this document will be attached to it instead of adding a second expense.`,
+      }],
+      stage: 2,
+      dedupeKey: stableKey([documentId, "transaction"]),
+      writesLabel: `Attaches this document to the existing ${money(amount)} expense — nothing new is created`,
+    };
+  }
+  return {
+    id: "act-transaction",
+    operation: "CREATE",
+    destination: "expense",
+    target: { kind: "expense", id: null, name: description },
+    roles: ["financial"],
+    title: `Add expense — ${money(amount)}${who ? ` · ${who}` : ""}`,
+    detail: [date, owner?.name, paid ? undefined : financialStatus].filter(Boolean).join(" · "),
+    factIds: input.factIds,
+    itemIds: input.itemIds,
+    payload,
+    origin: "stated",
+    selected: paid && confident,
+    confidence: purpose.confidence,
+    warnings,
+    ...(paid ? {} : {
+      savable: false,
+      unsupportedCode: "not_a_ledger_event" as const,
+      unsupportedReason: UNPAID_EXPENSE_REASON[financialStatus] ?? UNPAID_EXPENSE_REASON.pending,
+      writesLabel: "Nothing — no payment has been recorded",
+    }),
+    stage: 2,
+    dedupeKey: stableKey([documentId, "transaction"]),
+  };
+}
+
 /** Why a non-paid amount stays on the document, in the words the row shows. */
 const UNPAID_EXPENSE_REASON: Record<FinancialStatus, string> = {
   estimated: "This is an estimate — a projection, not a charge. It stays on the document until you record the payment.",
@@ -2533,7 +2827,8 @@ function measurementAction(
       _source: { documentId, factIds: [fact.id] },
     },
     origin: "stated",
-    selected: confidenceTier(fact.confidence) !== "low",
+    // A new chart is opt-in (owner, 2026-12-01); adding to one already kept is not.
+    selected: Boolean(existing) && confidenceTier(fact.confidence) !== "low",
     confidence: fact.confidence,
     warnings: confidenceTier(fact.confidence) === "low"
       ? [{ code: "low_confidence", blocking: true, message: `Not sure what "${fact.label}" measures. Confirm before tracking it.` }]

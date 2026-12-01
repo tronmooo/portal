@@ -142,15 +142,18 @@ describe("one purchase is one expense", () => {
     expect(expenses[0].payload.amount).toBe(81.19);
   });
 
-  it("keeps the subtotal and the tax, explained, never as their own expenses", () => {
-    const parts = plan().actions.filter((a) => a.id.startsWith("act-part-"));
-    expect(parts.map((p) => p.payload.amount).sort((a, b) => a - b)).toEqual([6.19, 75]);
-    for (const p of parts) {
-      expect(p.operation).toBe("NO_ACTION");
-      expect(p.savable).toBe(false);
-      expect(p.selected).toBe(false);
-      expect(p.detail).toContain("81.19");
-    }
+  it("keeps the subtotal and the tax ON the one expense, never as their own expenses", () => {
+    // Owner, 2026-12-01: "one consolidated expense action containing all
+    // relevant financial details". The parts used to be listed as separate
+    // "part of the total" rows; they are now details of the one expense
+    // (shared/document-purpose readTransaction), and claim no action of their own.
+    const p = plan();
+    const expense = p.actions.find((a) => a.destination === "expense" && a.operation !== "NO_ACTION")!;
+    expect(expense.payload.subtotal).toBe(75);
+    expect(expense.payload.tax).toBe(6.19);
+    expect(p.actions.filter((a) => a.id.startsWith("act-part-"))).toHaveLength(0);
+    const subRow = p.items.find((i) => /sub/i.test(i.key))!;
+    expect(subRow.actionIds).toEqual([expense.id]);
   });
 
   it("identifies components arithmetically, not by their names", () => {

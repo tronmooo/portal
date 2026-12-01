@@ -813,6 +813,18 @@ async function writeExpense(action: ProposedAction, documentId: string): Promise
       } as any);
     } catch { /* best effort */ }
   };
+  // LINK: the planner found this purchase already in Finance (same amount,
+  // same day) and the person kept that choice. The document is attached to the
+  // existing expense; nothing new is written.
+  if (action.operation === "LINK" && p.existingExpenseId) {
+    const priorsForLink = await storage.getExpenses();
+    const linked = (priorsForLink || []).find((e: any) => String(e?.id) === String(p.existingExpenseId));
+    if (linked) {
+      await linkExpenseToDocument(String((linked as any).id));
+      return `Attached this document to the existing expense $${amount.toFixed(2)} ${(linked as any).description}`;
+    }
+    // Gone since the review was built: fall through and record it.
+  }
   const priors = await storage.getExpenses();
   const dup = (priors || []).find((e: any) =>
     String(e?.date) === date &&
@@ -827,8 +839,18 @@ async function writeExpense(action: ProposedAction, documentId: string): Promise
   // reading a monthly subscription as a single Tuesday in March.
   const isRecurring = Boolean(p.isRecurring)
     || Boolean(p.frequency && String(p.frequency) !== "once");
+  // "Include itemized purchases": the expense names what was bought, so the
+  // Finance list says "Sunny Day Cafe — Iced Latte, Avocado Toast" rather than
+  // a bare merchant. The items stay on the linked document either way.
+  const itemNames = p.includeItems && Array.isArray(p.lineItems)
+    ? p.lineItems.map((l: any) => String(l?.name || "").trim()).filter(Boolean)
+    : [];
+  const baseDescription = String(p.description || action.title).trim();
+  const description = itemNames.length
+    ? `${baseDescription} — ${itemNames.join(", ")}`.slice(0, 240)
+    : baseDescription;
   const expense = await storage.createExpense({
-    description: String(p.description || action.title),
+    description,
     amount,
     category: canonicalExpenseCategory(String(p.category || "general")),
     vendor: p.vendor ? String(p.vendor) : undefined,

@@ -33,7 +33,7 @@ import {
   ArrowLeft, FileText, Search, Check, AlertTriangle, Loader2, ChevronDown,
   CalendarDays, DollarSign, User, Building2, Landmark, Home, Car, PawPrint,
   CreditCard, TrendingUp, Zap, Link2, Maximize2, Minus, Plus, RefreshCw,
-  ShieldCheck, StickyNote,
+  ShieldCheck, StickyNote, Info,
 } from "lucide-react";
 import { apiRequest, BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { getUserToday } from "@shared/timezone";
@@ -55,10 +55,10 @@ import {
 import { extractionDateRows, type CalendarDateDecision } from "@shared/extraction-calendar";
 import { groupItemsIntoSections } from "@shared/extraction-sections";
 import {
-  itemsClaimedByActions, OPERATION_LABEL, RAIL_GROUP_LABEL, RAIL_GROUP_ORDER, railGroupOf,
+  itemsClaimedByActions, planOwnsTransaction,
   type ProposedAction,
 } from "@shared/extraction-actions";
-import { ActionEffects } from "@/components/chat/ExtractionReview/ActionEffects";
+import { SuggestedActionsPanel } from "@/components/document-review/SuggestedActionsPanel";
 import type { SemanticEntity } from "@shared/semantic-document";
 import { CONFIDENCE_HIGH, CONFIDENCE_MEDIUM } from "@shared/semantic-document";
 
@@ -185,25 +185,6 @@ const ENTITY_ACCENT: Record<SemanticEntity["kind"], string> = {
   business: ACCENT.teal,
   organization: ACCENT.teal,
 };
-
-/** Icon + accent for a proposed action's medallion, keyed by what it writes. */
-function actionVisual(a: ProposedAction): { icon: typeof Zap; accent: string } {
-  switch (a.destination) {
-    case "calendar": return { icon: CalendarDays, accent: ACCENT.blue };
-    case "expense":
-    case "income":
-    case "obligation":
-    case "liability_payment": return { icon: DollarSign, accent: ACCENT.green };
-    case "tracker":
-    case "profile_tracker": return { icon: TrendingUp, accent: ACCENT.green };
-    case "entity_record": return { icon: ShieldCheck, accent: ACCENT.teal };
-    case "entity_field": return { icon: RefreshCw, accent: ACCENT.teal };
-    case "relationship_link": return { icon: Link2, accent: ACCENT.purple };
-    case "note": return { icon: StickyNote, accent: ACCENT.amber };
-    case "task": return { icon: Check, accent: ACCENT.blue };
-    default: return { icon: Zap, accent: ACCENT.orange };
-  }
-}
 
 // ─── Confidence display ──────────────────────────────────────────────────────
 
@@ -507,15 +488,6 @@ export function DocumentReviewScreen({
     () => actions.filter((a) => a.operation !== "NO_ACTION"),
     [actions],
   );
-  // Grouped for reading, never collapsed: every action keeps its own row.
-  const suggestedGroups = useMemo(() => {
-    const by = new Map<string, ProposedAction[]>();
-    for (const a of suggestedActions) {
-      const g = railGroupOf(a);
-      by.set(g, [...(by.get(g) ?? []), a]);
-    }
-    return RAIL_GROUP_ORDER.filter((g) => by.has(g)).map((g) => ({ group: g, actions: by.get(g)! }));
-  }, [suggestedActions]);
   // Dates the engine deliberately does NOT schedule — a report date, a printed-on
   // date. They used to be filtered out of the rail entirely, so the middle table
   // could list three rows under "Dates & Deadlines" beside an empty rail with no
@@ -532,10 +504,16 @@ export function DocumentReviewScreen({
   const todayISO = useMemo(() => getUserToday(BROWSER_TIMEZONE), []);
   const docLabel = extraction.documentName || extraction.label || extraction.fileName;
 
-  const handleConfirm = async () => {
+  /**
+   * Save. `documentOnly` is "Save Document Only": the document and every value
+   * extracted from it are already stored with it, so nothing else is written —
+   * no action, no profile field, no expense (owner, 2026-12-01: "save the
+   * original document without creating any additional records").
+   */
+  const handleConfirm = async (documentOnly = false) => {
     if (confirming) return;
-    const liveItems = items;
-    const liveActions = actions;
+    const liveItems = documentOnly ? items.map((i) => ({ ...i, selected: false })) : items;
+    const liveActions = documentOnly ? actions.map((a) => ({ ...a, selected: false })) : actions;
     setConfirming(true);
 
     // Legacy shapes only carry the review when there is no item list — same
@@ -595,10 +573,15 @@ export function DocumentReviewScreen({
       // RULE 3: the proposal is only sent when the upload found evidence the
       // money was paid (`create`). An unpaid invoice or an estimate stays on
       // the document; the server refuses it again regardless.
-      createExpense: extraction.pendingFinancial?.expense?.create === false
+      //
+      // When the plan carries the document's transaction (the expense card
+      // above), that card IS the expense: the upload's own proposal would be
+      // the same money a second time, sent without being shown.
+      createExpense: documentOnly || planOwnsTransaction(liveActions)
+        || extraction.pendingFinancial?.expense?.create === false
         ? undefined
         : extraction.pendingFinancial?.expense,
-      createObligation: extraction.pendingFinancial?.obligation,
+      createObligation: documentOnly ? undefined : extraction.pendingFinancial?.obligation,
     });
     setConfirming(false);
     if (ok) onDone("confirmed");
@@ -662,8 +645,19 @@ export function DocumentReviewScreen({
             </SectionErrorBoundary>
 
             <div className="bubble p-3.5 space-y-2.5" data-testid="review-doc-info">
-              <h3 className="micro-label text-muted-foreground">Document Info</h3>
+              <h3 className="micro-label text-muted-foreground">Document Details</h3>
               <InfoRow label="Document Type" value={prettify(understanding?.documentType || extraction.documentType)} />
+              {understanding?.purpose && (
+                <div className="text-xs" data-testid="review-doc-purpose">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Read as</span>
+                    <span className="font-medium">{understanding.purpose.label}</span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                    {understanding.purpose.reason.charAt(0).toUpperCase() + understanding.purpose.reason.slice(1)}.
+                  </p>
+                </div>
+              )}
               <InfoRow label="Category" value={extraction.label} />
               <InfoRow label="Extracted" value={extractedAt} />
               {typeof confidenceScore === "number" && confidenceScore > 0 && (
@@ -788,6 +782,23 @@ export function DocumentReviewScreen({
               </div>
             </div>
 
+            {/* Owner's design, 2026-12-01: the table is what the document
+                SAYS, and all of it is kept with the document. Records
+                elsewhere are the right-hand panel's job. */}
+            <div
+              className="mx-4 mt-3 flex items-start gap-3 rounded-xl border px-3.5 py-2.5 text-xs leading-snug shrink-0"
+              style={{ borderColor: "hsl(200 90% 60% / 0.45)", background: "linear-gradient(90deg, hsl(200 90% 55% / 0.10), hsl(272 80% 62% / 0.10))" }}
+              data-testid="review-saved-with-document"
+            >
+              <Info className="h-4 w-4 shrink-0 mt-0.5" style={{ color: "hsl(200 90% 65%)" }} aria-hidden="true" />
+              <p>
+                <span className="font-semibold">All extracted data points are saved with this document by default.</span>{" "}
+                <span className="text-muted-foreground">
+                  You only need to choose actions if you want to create records like an expense, calendar event, or tracker update.
+                </span>
+              </p>
+            </div>
+
             <div className="flex-1 overflow-auto">
               <table className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 bg-card z-10">
@@ -796,15 +807,14 @@ export function DocumentReviewScreen({
                     <th className="border-b border-border px-2 py-2 font-medium">Extracted Field</th>
                     <th className="border-b border-border px-2 py-2 font-medium">Value</th>
                     <th className="border-b border-border px-2 py-2 font-medium whitespace-nowrap">Confidence</th>
-                    <th className="border-b border-border px-2 py-2 font-medium whitespace-nowrap">Suggested Destination</th>
-                    <th className="border-b border-border px-2 py-2 font-medium w-28">Action</th>
+                    <th className="border-b border-border px-2 py-2 font-medium whitespace-nowrap">Destination / Use</th>
                   </tr>
                 </thead>
                 <tbody data-testid="review-rows">
                   {visibleSections.map((section) => (
                     <Fragment key={section.id}>
                       <tr data-testid={`review-section-${section.id}`}>
-                        <td colSpan={6} className="px-3 pt-3 pb-1.5 border-b border-border/50">
+                        <td colSpan={5} className="px-3 pt-3 pb-1.5 border-b border-border/50">
                           <span className="micro-label text-muted-foreground">{section.label}</span>
                           {section.owner && (
                             <span className="text-[11px] text-muted-foreground"> · {section.owner}</span>
@@ -844,6 +854,7 @@ export function DocumentReviewScreen({
                             onCheckedChange={(c) => setRowChoice(item.id, c ? "confirm" : "skip")}
                             className="h-3.5 w-3.5 mt-0.5"
                             aria-label={`Include ${item.label}`}
+                            data-testid={`review-include-${item.id}`}
                           />
                         </td>
                         <td className="px-2 py-2.5">
@@ -884,26 +895,20 @@ export function DocumentReviewScreen({
                         <td className="px-2 py-2.5 whitespace-nowrap">
                           <ConfidenceCell value={itemConfidence(item)} />
                         </td>
-                        {/* Suggested destination — the coloured two-line reading
-                            ("Insurance → Policy Number" over the record it lands
-                            on), with the REAL destination <select> stretched
-                            invisibly across line one so clicking it still opens
-                            the full re-routing menu. */}
+                        {/* Destination / Use — WHERE THE VALUE IS KEPT, never
+                            what happens because of it (that is the right-hand
+                            panel). "Saved with document" is the default for
+                            anything that is not about a record you keep; any
+                            row can still be sent to a profile from here. */}
                         <td className="px-2 py-2.5">
-                          <div className="relative max-w-[200px]">
-                            <div
-                              className="flex items-center gap-1 text-[11px] font-semibold truncate"
-                              style={{ color: `hsl(${warnings.length > 0 ? ACCENT.orange : ACCENT.teal})` }}
-                            >
-                              {/* WHERE THE FACT IS SAVED — never what happens to
-                                  it. Tracking, reminders and expenses live in
-                                  the rail; this column answers one question:
-                                  which record holds this value. */}
-                              <span className="truncate">{ownerLabel} → {shortSection(section.label)}</span>
-                              <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
-                            </div>
+                          <span className="relative inline-flex max-w-[210px]">
                             <select
-                              className="absolute inset-0 w-full opacity-0 cursor-pointer"
+                              className="appearance-none w-full truncate rounded-md pl-2.5 pr-6 py-1 text-[11px] font-semibold cursor-pointer border"
+                              style={{
+                                background: "hsl(var(--muted) / 0.35)",
+                                color: `hsl(${warnings.length > 0 ? ACCENT.orange : "var(--foreground)"})`,
+                                borderColor: "hsl(var(--border))",
+                              }}
                               value={item.destination}
                               onChange={(e) => setItemDestination(item.id, e.target.value as ExtractionDestination)}
                               data-testid={`review-destination-${item.id}`}
@@ -911,57 +916,26 @@ export function DocumentReviewScreen({
                               title="Change where this is saved"
                             >
                               {item.destinationOptions.map((d) => (
-                                <option key={d} value={d}>{DESTINATION_LABEL[d]}</option>
+                                <option key={d} value={d}>
+                                  {DESTINATION_LABEL[d]}{PROFILE_DESTS.includes(d) || d === "entity_field" || d === "entity_record" ? ` · ${ownerLabel}` : ""}
+                                </option>
                               ))}
                             </select>
-                          </div>
-                          {targetName && (
+                            <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 opacity-70" />
+                          </span>
+                          {targetName && item.destination !== "reference" && (
                             <div className="text-[11px] text-muted-foreground truncate max-w-[200px]">{targetName}</div>
                           )}
-                        </td>
-                        <td className="px-2 py-2.5">
-                          {blocking && item.selected === false ? (
+                          {blocking && item.selected === false && (
                             <button
                               type="button"
-                              className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold"
-                              style={{
-                                background: `hsl(${ACCENT.blue} / 0.15)`,
-                                color: `hsl(${ACCENT.blue})`,
-                                border: `1px solid hsl(${ACCENT.blue} / 0.35)`,
-                              }}
+                              className="mt-1 block text-[11px] font-semibold underline"
+                              style={{ color: `hsl(${ACCENT.blue})` }}
                               onClick={() => setRowChoice(item.id, "confirm")}
                               data-testid={`review-action-${item.id}`}
                             >
-                              Review <ChevronDown className="h-3 w-3" />
+                              Review and keep
                             </button>
-                          ) : (
-                            <span className="relative inline-flex">
-                              <select
-                                className="appearance-none rounded-md pl-2.5 pr-6 py-1 text-[11px] font-semibold cursor-pointer bg-transparent"
-                                style={item.selected
-                                  ? {
-                                      background: `hsl(${ACCENT.green} / 0.15)`,
-                                      color: `hsl(${ACCENT.green})`,
-                                      border: `1px solid hsl(${ACCENT.green} / 0.35)`,
-                                    }
-                                  : {
-                                      background: "hsl(var(--muted) / 0.5)",
-                                      color: "hsl(var(--muted-foreground))",
-                                      border: "1px solid hsl(var(--border))",
-                                    }}
-                                value={item.selected ? "confirm" : "skip"}
-                                onChange={(e) => setRowChoice(item.id, e.target.value as "confirm" | "skip")}
-                                data-testid={`review-action-${item.id}`}
-                                aria-label={`Action for ${item.label}`}
-                              >
-                                <option value="confirm">Confirm</option>
-                                <option value="skip">Skip</option>
-                              </select>
-                              <ChevronDown
-                                className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3"
-                                style={{ color: item.selected ? `hsl(${ACCENT.green})` : "hsl(var(--muted-foreground))" }}
-                              />
-                            </span>
                           )}
                         </td>
                       </tr>
@@ -971,7 +945,7 @@ export function DocumentReviewScreen({
                   ))}
                   {visibleItems.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-muted-foreground">
+                      <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
                         {items.length === 0
                           ? "This document produced no reviewable fields."
                           : "No fields match the current filter."}
@@ -996,35 +970,6 @@ export function DocumentReviewScreen({
                 {selectedActionCount > 0
                   && ` · ${selectedActionCount} action${selectedActionCount === 1 ? "" : "s"}`}
               </span>
-              <div className="ml-auto flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs"
-                  onClick={() => onDone("skipped")}
-                  disabled={confirming}
-                  data-testid="btn-skip-all"
-                >
-                  Skip All
-                </Button>
-                <Button
-                  size="sm"
-                  className="h-8 text-xs gap-1.5"
-                  onClick={() => handleConfirm()}
-                  disabled={
-                    confirming || (
-                      selectedCount === 0
-                      && selectedActionCount === 0
-                      && !extraction.pendingFinancial?.expense
-                      && !extraction.pendingFinancial?.obligation
-                    )
-                  }
-                  data-testid="btn-confirm-all"
-                >
-                  {confirming ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                  Confirm All
-                </Button>
-              </div>
             </div>
           </section>
 
@@ -1115,110 +1060,29 @@ export function DocumentReviewScreen({
               </div>
             )}
 
-            {/* ALWAYS A BOX. Every block in this rail used to be gated on a
-                non-empty list, so a document whose understanding step degraded
-                rendered an aside with nothing in it at all — a 320px column of
-                blank next to the table, with no hint that anything was missing
-                (user report 2026-08-26). The box is the rail's identity: it
-                says what it is, counts what it has, and explains an empty list
-                rather than becoming invisible. */}
-            <div className="bubble p-3.5 space-y-1" data-testid="review-suggested-actions">
-                <h3 className="micro-label text-muted-foreground pb-1">
-                  Suggested Actions ({suggestedActions.length})
-                </h3>
-                {suggestedActions.length === 0 && (
-                  <p className="text-xs text-muted-foreground leading-snug" data-testid="review-actions-empty">
-                    {extraction.semanticDegraded
-                      ? "The understanding step didn't finish, so only the fields were read. Everything selected still saves — there just isn't anything extra to do with it."
-                      : "Nothing to do beyond saving these fields."}
-                  </p>
-                )}
-                {suggestedGroups.map(({ group, actions: groupActions }) => (
-                  <Fragment key={group}>
-                  {suggestedGroups.length > 1 && (
-                    <p
-                      className="micro-label text-muted-foreground/80 px-2 pt-2"
-                      data-testid={`suggested-group-${group}`}
-                    >
-                      {RAIL_GROUP_LABEL[group]}
-                    </p>
-                  )}
-                  {groupActions.map((a) => {
-                  const vis = actionVisual(a);
-                  return (
-                    <label
-                      key={a.id}
-                      className={cn(
-                        "flex items-start gap-2.5 rounded-lg px-2 py-2 cursor-pointer transition-colors hover:bg-muted/40",
-                        !a.selected && "opacity-55",
-                      )}
-                      data-testid={`suggested-action-${a.id}`}
-                    >
-                      <Medallion icon={vis.icon} accent={vis.accent} size="sm" />
-                      <div className="min-w-0 flex-1 text-xs leading-snug">
-                        {/* The action's own name, from the app's vocabulary —
-                            "Create recurring calendar rule", "Append value to
-                            existing tracker". The title says what it does to
-                            THIS document; this says which of the named actions
-                            it is. */}
-                        {a.kindLabel && (
-                          <p
-                            className="micro-label text-muted-foreground"
-                            data-testid={`action-kind-${a.id}`}
-                          >
-                            {a.kindLabel}
-                          </p>
-                        )}
-                        <p className="font-semibold">{a.title}</p>
-                        {a.writesLabel && (
-                          <p className="text-[11px] text-muted-foreground truncate">{a.writesLabel}</p>
-                        )}
-                        {/* Exactly what this action does and to WHAT: creates or
-                            appends, which record it targets, and who it belongs
-                            to. Without it "Add to Weight" never said whose. */}
-                        <p
-                          className="text-[11px] text-muted-foreground truncate"
-                          data-testid={`action-target-${a.id}`}
-                        >
-                          {OPERATION_LABEL[a.operation]}
-                          {a.target?.name ? ` · ${a.target.name}` : ""}
-                          {a.payload?.profileName ? ` · ${a.payload.profileName}` : ""}
-                        </p>
-                        {!a.savable && a.unsupportedReason && (
-                          <p className="text-[11px]" style={{ color: `hsl(${ACCENT.amber})` }}>{a.unsupportedReason}</p>
-                        )}
-                        {a.destination === "calendar" && a.detail && (
-                          <p className="text-[11px] text-muted-foreground" data-testid={`action-detail-${a.id}`}>{a.detail}</p>
-                        )}
-                        {a.warnings.filter((w) => !w.blocking && w.code === "value_conflict").map((w, i) => (
-                          <p key={i} className="text-[11px]" style={{ color: `hsl(${ACCENT.amber})` }}>{w.message}</p>
-                        ))}
-                        {a.savable && <ActionEffects effects={a.effects} actionId={a.id} />}
-                      </div>
-                      <Checkbox
-                        checked={a.selected}
-                        disabled={!a.savable}
-                        onCheckedChange={() => toggleAction(a.id)}
-                        className="h-3.5 w-3.5 shrink-0"
-                        data-testid={`suggested-action-check-${a.id}`}
-                      />
-                    </label>
-                  );
-                })}
-                  </Fragment>
-                ))}
-                {suggestedActions.length > 0 && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full h-7 text-[11px] mt-1"
-                    onClick={() => setCategory("actions")}
-                    data-testid="btn-review-all-actions"
-                  >
-                    Review All Actions
-                  </Button>
-                )}
-              </div>
+            {/* ALWAYS A BOX — the module cards (owner's design, 2026-12-01).
+                Every card is drawn from the plan; an edit patches the action
+                the confirm route executes, so what is on a card is what saves.
+                An empty plan still renders the box and says why. */}
+            <SuggestedActionsPanel
+              actions={actions}
+              items={items}
+              purpose={understanding?.purpose}
+              profiles={allProfiles.map((p: any) => ({ id: p.id, name: p.name, type: p.type }))}
+              documentId={documentId}
+              saving={confirming}
+              onToggle={toggleAction}
+              onSetSelected={(ids, selected) => setActions((prev) => prev.map((a) => (
+                ids.includes(a.id) && a.savable ? { ...a, selected } : a
+              )))}
+              onPatch={(id, patch) => setActions((prev) => prev.map((a) => (a.id === id ? patch(a) : a)))}
+              onAdd={(a) => setActions((prev) => (prev.some((x) => x.id === a.id) ? prev : [...prev, a]))}
+              onSaveSelected={() => handleConfirm()}
+              onSaveDocumentOnly={() => handleConfirm(true)}
+              emptyReason={extraction.semanticDegraded
+                ? "The understanding step didn't finish, so only the fields were read. Everything is still saved with the document."
+                : undefined}
+            />
 
             {/* Every date on the page is accounted for. These are the ones the
                 engine read, understood and deliberately did not schedule — so

@@ -125,7 +125,7 @@ export const DESTINATION_LABEL: Record<ExtractionDestination, string> = {
   liability_payment: "Payment",
   journal: "Journal entry",
   habit: "Habit",
-  reference: "Reference only",
+  reference: "Saved with document",
   unsupported: "No save destination",
 };
 

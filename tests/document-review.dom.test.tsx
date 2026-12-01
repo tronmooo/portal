@@ -165,7 +165,7 @@ describe("confirm sends the reviewed decisions, exactly once each", () => {
 
   it("partitions: a row a selected action claims never travels as a loose item", async () => {
     const { onConfirm } = renderScreen();
-    fireEvent.click(screen.getByTestId("btn-confirm-all"));
+    fireEvent.click(screen.getByTestId("btn-save-selected"));
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
 
     const payload = confirmPayload(onConfirm);
@@ -189,8 +189,8 @@ describe("confirm sends the reviewed decisions, exactly once each", () => {
     expect(loose).toBeTruthy();
 
     const { onConfirm } = renderScreen(extraction);
-    fireEvent.change(screen.getByTestId(`review-action-${loose.id}`), { target: { value: "skip" } });
-    fireEvent.click(screen.getByTestId("btn-confirm-all"));
+    fireEvent.click(screen.getByTestId(`review-include-${loose.id}`));
+    fireEvent.click(screen.getByTestId("btn-save-selected"));
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
 
     const sent = (confirmPayload(onConfirm).items ?? []).find((i: any) => i.id === loose.id);
@@ -200,7 +200,7 @@ describe("confirm sends the reviewed decisions, exactly once each", () => {
   it("editing a value sends the edited value, not the extracted one", async () => {
     const { onConfirm } = renderScreen();
     fireEvent.change(screen.getByTestId("review-value-field-squarefeet"), { target: { value: "2500" } });
-    fireEvent.click(screen.getByTestId("btn-confirm-all"));
+    fireEvent.click(screen.getByTestId("btn-save-selected"));
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
 
     const payload = confirmPayload(onConfirm);
@@ -233,7 +233,7 @@ describe("confirm sends the reviewed decisions, exactly once each", () => {
 
     const { onConfirm } = renderScreen(extraction);
     fireEvent.change(screen.getByTestId(`review-destination-${loose.id}`), { target: { value: newDest } });
-    fireEvent.click(screen.getByTestId("btn-confirm-all"));
+    fireEvent.click(screen.getByTestId("btn-save-selected"));
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
 
     const sent = (confirmPayload(onConfirm).items ?? []).find((i: any) => i.id === loose.id);
@@ -241,16 +241,16 @@ describe("confirm sends the reviewed decisions, exactly once each", () => {
     expect(sent?.selected).toBe(true);
   });
 
-  it("Skip All leaves without confirming", () => {
+  it("Back to Documents leaves without confirming", () => {
     const { onConfirm, onDone } = renderScreen();
-    fireEvent.click(screen.getByTestId("btn-skip-all"));
+    fireEvent.click(screen.getByTestId("btn-back-to-documents"));
     expect(onConfirm).not.toHaveBeenCalled();
     expect(onDone).toHaveBeenCalledWith("skipped");
   });
 
   it("a successful confirm leaves the page", async () => {
     const { onDone } = renderScreen();
-    fireEvent.click(screen.getByTestId("btn-confirm-all"));
+    fireEvent.click(screen.getByTestId("btn-save-selected"));
     await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith("confirmed"));
   });
 });
@@ -299,6 +299,11 @@ describe("the rail speaks the action vocabulary", () => {
     expect(proposable.length).toBeGreaterThan(0);
     const first = proposable[0];
     expect(first.kindLabel).toBeTruthy();
+    // A module card with nothing ticked starts closed (owner's design,
+    // 2026-12-01); open every card, as a person would, then read the kind.
+    for (const t of screen.queryAllByTestId(/^module-toggle-/)) {
+      if (t.getAttribute("aria-expanded") === "false") fireEvent.click(t);
+    }
     expect(screen.getByTestId(`action-kind-${first.id}`).textContent).toBe(first.kindLabel);
   });
 
@@ -332,21 +337,22 @@ describe("there is no selection floor", () => {
     renderScreen(extraction);
     const summary = () => screen.getByTestId("review-selected-summary").textContent || "";
 
-    const selects = () => Array.from(
-      document.querySelectorAll('select[data-testid^="review-action-"]'),
-    ) as HTMLSelectElement[];
-
-    // Skip every confirmed row, one at a time — nothing refuses the last one.
+    // The per-row Confirm/Skip menu became the row's own checkbox (owner's
+    // design, 2026-12-01). Untick every row, one at a time — nothing refuses
+    // the last one.
+    const boxes = () => Array.from(
+      document.querySelectorAll('[data-testid^="review-include-"]'),
+    ) as HTMLElement[];
     for (let guard = 0; guard < 200; guard++) {
-      const next = selects().find((s) => s.value === "confirm");
+      const next = boxes().find((b) => b.getAttribute("data-state") === "checked");
       if (!next) break;
-      fireEvent.change(next, { target: { value: "skip" } });
+      fireEvent.click(next);
     }
-    expect(selects().some((s) => s.value === "confirm")).toBe(false);
+    expect(boxes().some((b) => b.getAttribute("data-state") === "checked")).toBe(false);
     expect(summary()).toMatch(/0 of \d+ field/);
   });
 
-  it("Confirm All stays enabled with zero fields while an action is selected", () => {
+  it("Save stays enabled with zero fields while an action is selected", () => {
     const extraction = buildExtraction();
     renderScreen(extraction);
 
@@ -354,7 +360,7 @@ describe("there is no selection floor", () => {
     const summary = screen.getByTestId("review-selected-summary").textContent || "";
     expect(summary).toMatch(/0 of \d+ field/);
     expect(summary).toMatch(/\d+ action/);
-    expect((screen.getByTestId("btn-confirm-all") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId("btn-save-selected") as HTMLButtonElement).disabled).toBe(false);
   });
 });
 
@@ -422,6 +428,9 @@ describe("the actions rail is a box, always", () => {
     renderScreen(buildExtraction());
     expect(screen.queryByTestId("review-actions-empty")).toBeNull();
     expect(screen.queryByTestId("review-degraded-notice")).toBeNull();
-    expect(screen.getByTestId("btn-review-all-actions")).toBeTruthy();
+    // The rail ends in the owner's save buttons (2026-12-01 design), which
+    // replaced "Review All Actions".
+    expect(screen.getByTestId("btn-save-selected")).toBeTruthy();
+    expect(screen.getByTestId("btn-save-document-only")).toBeTruthy();
   });
 });
