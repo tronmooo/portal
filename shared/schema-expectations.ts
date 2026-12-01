@@ -36,6 +36,15 @@ export const EXPECTED_COLUMNS: ExpectedColumn[] = [
   { table: "trackers", column: "linked_habit_id", migration: "20260922_tracker_linked_habit.sql" },
   { table: "trackers", column: "metric_definition", migration: "20260611_tracker_metric_definition.sql" },
   { table: "trackers", column: "owner_profile_id", migration: "20260824_tracker_owner_scoped_names.sql" },
+  { table: "documents", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
+  { table: "events", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
+  { table: "expenses", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
+  { table: "goals", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
+  { table: "habits", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
+  { table: "incomes", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
+  { table: "profiles", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
+  { table: "tasks", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
+  { table: "trackers", column: "is_test", migration: "20261201_test_data_structural_flag.sql" },
   { table: "user_data_versions", column: "domains", migration: "20260825_user_domain_versions.sql" },
 ];
 
@@ -65,6 +74,8 @@ export const EXPECTED_TABLES: ExpectedTable[] = [
   { table: "response_cache", migration: "20260731_response_cache.sql" },
   { table: "stripe_account_holders", migration: "20260805_stripe_financial_connections.sql" },
   { table: "journal_reflections", migration: "20261130_journal_reflections.sql" },
+  { table: "test_accounts", migration: "20261201_test_data_structural_flag.sql" },
+  { table: "test_data_quarantine", migration: "20261201_test_data_structural_flag.sql" },
   { table: "user_data_versions", migration: "010_user_data_versions.sql" },
   { table: "user_notifications", migration: "20260711_user_notifications.sql" },
 ];
