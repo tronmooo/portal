@@ -187,43 +187,66 @@ Nothing is stored in new tables: connections are one preferences row per
 account (`mcp_connections`, hashes only), the activity log is `audit_log`, the
 ledger is `ai_action_log`. There is no migration.
 
-## Seeing a document
+## Seeing documents
 
-`portol_retrieve_document` answers with three things: the document's details
-(text), its stored picture (an MCP `image` content block: upright JPEG, at
-most 1568 px on the long side, under 900 KB) and `openInPortol`, a link that
-opens the original in the app for a signed-in person. `documentId` takes the
-exact document `portol_search_documents` found. A connection needs **Documents:
-read**; that permission therefore covers the pictures, which can show what the
-extracted details withhold (a licence number, an address).
+`portol_retrieve_document` is the document viewer's tool.
 
-A PDF or other non-picture file, a document with no file, or a failed read is
-said in `picture.reason` with the link — the answer is then text only.
+| Ask | Arguments |
+|---|---|
+| one document by words | `query` (optionally `profileName`, `documentType`) |
+| that exact document | `documentId` |
+| another page of a PDF | `documentId`, `page` |
+| several together | `documentIds` (≤ 6, in order), or `query` + `max` (≤ 6) |
+
+The answer:
+
+- `content[0]` (text): the details, `shown` (each document's id, name, kind,
+  dates, `openInPortol`, `picture`), `notFoundIds`, and `caution` — a document
+  may be out of date; nothing saved is to be changed from it unless the person
+  asks.
+- `content[1…]` (images): one per document that has a picture, in the order of
+  `shown` (`picture.image` is its 1-based position). A photo is an upright
+  JPEG of at most 1568 px; a PDF is ONE page drawn the same way
+  (`picture.page`, `picture.pageCount`); several documents share the answer at
+  ≤ 1024–1280 px each.
+- `structuredContent.documents`: the same list, for the inline view.
+
+A connection needs **Documents: read**, which therefore covers the pictures
+(they can show what the extracted details withhold). A connection limited to
+some profiles gets only their documents. **No URL to a file is ever returned.**
+`openInPortol` opens the document's page in the app, which asks for sign-in.
+
+### The inline view (MCP App)
 
 Whether the person SEES an `image` block is the client's choice: the model
 always receives it; Claude (seen on iOS, 2026-12-01) shows only the model's
-text. So the tool also names an **MCP App view** (`io.modelcontextprotocol/ui`,
-spec 2026-01-26): `_meta.ui.resourceUri = ui://portol/document-picture` on the
-tool, served by `resources/read` as `text/html;profile=mcp-app`. A host that
-renders MCP Apps loads that page in a sandboxed frame and posts the tool result
-to it; the page draws the picture and an "Open in Portol" button. It is one
-fixed page with no data and no network access (`server/mcp-document-view.ts`).
+text. So the tool names an MCP App view (`io.modelcontextprotocol/ui`, spec
+2026-01-26): `_meta.ui.resourceUri = ui://portol/document-viewer`, served by
+`resources/read` as `text/html;profile=mcp-app`. A host that renders MCP Apps
+loads the page in a sandboxed frame and posts the tool result to it. The page
+shows the photo or PDF page, the name, kind and dates; Previous / Next for a
+PDF and a document at full size are the page asking the host to call this same
+tool; Full screen appears where the host offers it; Open in Portol asks the
+host to open the link. One fixed page, no data, no network
+(`server/mcp-document-view.ts`).
 
-Verified: in Chromium, hosted in a sandboxed frame under the spec's default
-content policy, phone and desktop width
-(`npx tsx tests/mcp-document-view-browser-check.ts`). **Not verified in
-Claude, ChatGPT, Cursor or VS Code.** Claude's documentation says MCP Apps
-render on web, desktop and mobile and that a custom connector's app is marked
-"Unverified"; a client caches a connector's tool list, so reconnect the
-connector after a deploy that adds a view.
+| Verified how | What |
+|---|---|
+| **Simulated host** — Chromium, sandboxed frame, the spec's default content policy, phone and desktop width (`npx tsx tests/mcp-document-view-browser-check.ts`) | handshake, photo, PDF paging, gallery, full screen, link, hostile input |
+| **Production API** (`tests/live-mcp-check.ts`, smoke account) | the tool's answers, PDF pages drawn on the deployed function, the view resource |
+| **A real client (Claude, ChatGPT, Cursor, VS Code)** | **not verified** |
+
+Claude's documentation says MCP Apps render on web, desktop and mobile and
+that a custom connector's app is marked "Unverified". A client caches a
+connector's tool list: reconnect the connector after a deploy that changes it.
 
 ## Not built
 
 - Client ID Metadata Documents; confidential clients; token introspection.
 - MCP resources and prompts; server-sent notifications.
 - Uploading files through MCP.
-- A PDF's pages as pictures (only picture files are sent); more than one
-  picture per answer.
+- In the viewer: zoom and pan, text selection or search in a PDF,
+  password-protected PDFs, more than six documents in one answer.
 - A check of the person's own words before a delete or a new person profile
   (chat reads the typed message for that; here the grant and the connecting
   app's own confirmation stand in).

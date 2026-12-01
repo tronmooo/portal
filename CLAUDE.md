@@ -2527,33 +2527,62 @@ match instead". An entry's text is cleaned for the database (`loggableText`):
 a NUL in an argument once made the call vanish from the activity log (M5).
 Chat is unchanged: its screen fetches the file itself.
 *Guard:* `tests/mcp-document-picture.test.ts`; live: `tests/live-mcp-check.ts`.
-**M11. The picture is DRAWN in the conversation by a host that renders MCP
+**M11. Documents are DRAWN in the conversation by a host that renders MCP
 Apps** (owner, 2026-12-01, a screenshot of Claude on a phone: the model had
 read the address off the licence photo and the chat showed only text — "it's
 not showing the actual photo"). A tool's `image` block reaches the model;
 Claude does not draw it for the person. `portol_retrieve_document` therefore
 names a view (`_meta.ui.resourceUri` and the older `ui/resourceUri`,
 `documentViewToolMeta`), the server declares `resources` and answers
-`resources/read` for `ui://portol/document-picture` with ONE fixed page
-(`DOCUMENT_VIEW_HTML`, `server/mcp-document-view.ts`, mime
-`text/html;profile=mcp-app`). The page holds no data, loads nothing from the
-network and never writes a value into markup (`textContent`, an `img` whose
-source is the result's own image block, checked as base64 of a known picture
-type): it completes the host's handshake (`ui/initialize` →
-`ui/notifications/initialized`), draws the picture from
-`ui/notifications/tool-result`, asks for its height (`size-changed`: a frame
-with none is invisible), and "Open in Portol" asks the HOST to open the https
-link. When the host hands it the details without the picture it asks for that
-one document again, once. A host without MCP Apps ignores all of it. Add a
-view for another tool the same way: a fixed page, never markup built from a
-record or a model.
-*Guards:* `tests/mcp-document-picture.test.ts`; real browser, hosted in a
-sandboxed frame under the spec's default policy:
-`npx tsx tests/mcp-document-view-browser-check.ts`.
-*Not verified (2026-12-01):* in Claude itself (web, desktop, iOS) — it needs
-the owner's signed-in app.
-*Not built (2026-12-01):* a PDF's pages as pictures; several pictures in one
-answer.
+`resources/read` for `ui://portol/document-viewer` with ONE fixed page
+(`documentViewHtml`, `server/mcp-document-view.ts`, mime
+`text/html;profile=mcp-app`). The page holds no data and loads nothing from
+the network; the only values set when it is served are this deployment's own
+https origin and the tool's name. It never writes a value into markup (names,
+kinds and dates as `textContent`; a picture only from an `image` block checked
+as base64 of a known picture type), listens only to the frame that hosts it
+(`event.source`), completes the host's handshake (`ui/initialize` →
+`ui/notifications/initialized`), asks for its height (`size-changed`: a frame
+with none is invisible) and bounds every wait. A host without MCP Apps ignores
+all of it. Add a view for another tool the same way: a fixed page, never
+markup built from a record or a model.
+**M12. The viewer shows what the tool was allowed to read, and nothing has an
+address** (owner, 2026-12-01: "a universal document viewer … authenticated,
+profile-specific … Do not expose permanent public URLs"). Photos and IDs; a
+PDF ONE PAGE AT A TIME (`pdfPageForModel`, `server/document-image.ts`: pdf.js
+on a native canvas, outside the bundle with trace hints in `api/ai.js`, its
+fonts copied beside the chunks by `script/build-vercel.ts`; without them the
+page is "not available", never a blank sheet; bounded in bytes, time and
+embedded-image size); several documents (`documentIds`, or `max` with a query;
+at most `DOCUMENT_VIEW_MAX`, pictures smaller when they share an answer, an id
+that is no document NAMED in `notFoundIds`); each document's name, kind and
+its own dates (`documentViewInfo`, `server/document-view.ts`: the date rules,
+plus its other dated fields — never a person's date of birth); Full screen
+only where the host offers it (`ui/request-display-mode`); "Open in Portol"
+built by the page from Portol's origin and the document's id, opened by the
+HOST (`ui/open-link`) — the app then asks the person to sign in. Another page,
+or a document at full size, is the view asking the HOST to call the SAME tool:
+every picture it ever shows passed the connection's grant. A profile-limited
+connection may use the tool (`MCP_PROFILE_SCOPED_TOOLS`): the list it picks
+from is already filtered to its profiles, so another person's document is not
+found by words, by id or in a list. NO URL to a file is ever returned — not a
+signed one, not a short-lived one.
+**A document is not the truth about today** (owner, same day: "Do not
+automatically change my saved address based on the driver's license. Document
+information may be outdated."): `DOCUMENT_CAUTION` rides in the connection's
+instructions, the tool's description and every document answer — say what
+differs, change a saved field only when the person asks for that change.
+*Guards:* `tests/mcp-document-picture.test.ts`. *Simulated host (Chromium, a
+sandboxed frame under the spec's default policy — NOT Claude):*
+`npx tsx tests/mcp-document-view-browser-check.ts`. *Live (API):*
+`tests/live-mcp-check.ts`, `tests/live-mcp-profiles-check.ts`.
+*Not verified (2026-12-01):* in Claude itself, or any other real client — it
+needs the owner's signed-in app. What a client does with `structuredContent`,
+`ui/request-display-mode` and a view's own `tools/call` is the client's.
+*Not built (2026-12-01):* zoom and pan inside the view; text selection or
+search in a PDF; password-protected PDFs; Word, spreadsheet and HEIC-only
+files as pictures where the decoder lacks them; more than six documents in one
+answer; uploading through MCP.
 *Not built (2026-11-30):* Client ID Metadata Documents and confidential
 clients; MCP resources and prompts; server-sent notifications; file upload;
 profile limits for account-wide data; Claude, ChatGPT, Cursor and VS Code were

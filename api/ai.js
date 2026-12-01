@@ -34,6 +34,13 @@ export async function __traceSharp() { return import("sharp"); }
 // Chat SSE streaming (routes.ts /api/chat?stream=1) requires response streaming.
 export const config = { supportsResponseStreaming: true };
 
+// Dependency-trace hints, never called at runtime (AI function only: it serves /api/mcp).
+// PDF page previews load pdf.js and a native canvas through guarded dynamic
+// imports inside a code-split chunk the tracer does not analyze; these literal
+// imports make it package both. If either is absent at runtime the preview is
+// reported as not available (server/document-image.ts).
+export async function __tracePdfPreview() { return [import("pdfjs-dist/legacy/build/pdf.mjs"), import("pdfjs-dist/legacy/build/pdf.worker.mjs"), import("@napi-rs/canvas")]; }
+
 // Cold-start head start (AI lambda only): begin parsing the ai-engine chunk
 // graph the moment the base bundle is up, in parallel with the first request,
 // instead of serialized inside its processMessage call.

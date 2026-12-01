@@ -87,8 +87,13 @@ describe("portol_retrieve_document hands over the picture", () => {
     expect(r.data.result.content).toHaveLength(1);
     const details = JSON.parse(r.data.result.content[0].text);
     expect(details.picture.attached).toBe(false);
-    expect(details.picture.reason).toMatch(/application\/pdf/);
+    expect(details.picture.reason).toMatch(/not a PDF that can be read/);
     expect(details.openInPortol).toContain(pdf.id);
+    // A file that is neither a picture nor a PDF is named for what it is.
+    const sheet = await addDocument(h, { name: "Budget sheet", type: "other", mimeType: "text/csv", fileData: Buffer.from("a,b\n1,2").toString("base64") });
+    const r2 = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "budget sheet", documentId: sheet.id }));
+    expect(r2.data.result.content).toHaveLength(1);
+    expect(JSON.parse(r2.data.result.content[0].text).picture.reason).toMatch(/text\/csv, not a picture/);
   });
 
   it("only the server-side option adds the file: no JSON a caller or a model sends can", () => {
@@ -237,14 +242,14 @@ describe("the picture is drawn in the conversation by a host that renders MCP Ap
     const list = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 2, method: "tools/list" });
     const tools = list.data.result.tools as any[];
     const tool = tools.find((t) => t.name === "portol_retrieve_document");
-    expect(tool._meta.ui.resourceUri).toBe("ui://portol/document-picture");
-    expect(tool._meta["ui/resourceUri"]).toBe("ui://portol/document-picture");
+    expect(tool._meta.ui.resourceUri).toBe("ui://portol/document-viewer");
+    expect(tool._meta["ui/resourceUri"]).toBe("ui://portol/document-viewer");
     // Only that tool: no other tool's result is handed to a view.
     expect(tools.filter((t) => t._meta).map((t) => t.name)).toEqual(["portol_retrieve_document"]);
 
     const res = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 3, method: "resources/list" });
-    expect(res.data.result.resources.map((r: any) => r.uri)).toEqual(["ui://portol/document-picture"]);
-    const read = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 4, method: "resources/read", params: { uri: "ui://portol/document-picture" } });
+    expect(res.data.result.resources.map((r: any) => r.uri)).toEqual(["ui://portol/document-viewer"]);
+    const read = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 4, method: "resources/read", params: { uri: "ui://portol/document-viewer" } });
     const item = read.data.result.contents[0];
     expect(item.mimeType).toBe("text/html;profile=mcp-app");
     expect(item.text).toMatch(/^<!DOCTYPE html>/);
@@ -262,4 +267,182 @@ describe("the picture is drawn in the conversation by a host that renders MCP Ap
       expect(DOCUMENT_VIEW_HTML).toContain(needle);
     }
   });
+});
+
+// ── The universal viewer (M12) ───────────────────────────────────────────────
+async function makePdf(pages: number, title = "Lease"): Promise<Buffer> {
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (let i = 1; i <= pages; i++) doc.addPage([612, 792]).drawText(`${title} page ${i}`, { x: 60, y: 700, size: 30, font });
+  return Buffer.from(await doc.save());
+}
+const seedDoc = (id: string, name: string, type: string, mimeType: string, bytes: Buffer, extra: Record<string, any> = {}) =>
+  ({ id, name, type, mimeType, fileData: bytes.toString("base64"), extractedData: {}, linkedProfiles: [], tags: [], createdAt: new Date().toISOString(), ...extra });
+
+describe("a PDF is shown one page at a time (M12)", () => {
+  it("answers with the page asked for as a picture, its number and the page count; a page past the end is the last", async () => {
+    const pdf = await makePdf(3);
+    h = await startHarness({ documents: [seedDoc("pdf-1", "Lease agreement", "contract", "application/pdf", pdf)] });
+    const { pdfPreviewAvailable } = await import("../server/document-image");
+    expect(await pdfPreviewAvailable()).toBe(true);
+    const page = async (n?: number) => {
+      const r = await h!.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "lease", documentId: "pdf-1", ...(n === undefined ? {} : { page: n }) }));
+      expect(r.data.result.content.map((c: any) => c.type)).toEqual(["text", "image"]);
+      return { info: JSON.parse(r.data.result.content[0].text), image: Buffer.from(r.data.result.content[1].data, "base64"), sc: r.data.result.structuredContent };
+    };
+    const one = await page();
+    expect(one.info.picture).toMatchObject({ attached: true, kind: "pdf", page: 1, pageCount: 3 });
+    expect(one.info.note).toMatch(/one page at a time/);
+    const meta = await sharp(one.image).metadata();
+    expect(meta.format).toBe("jpeg");
+    expect(Math.max(meta.width || 0, meta.height || 0)).toBe(MODEL_IMAGE_MAX_DIM);
+    // The page is DRAWN (text included), not a blank sheet: it is not one flat colour.
+    const stats = await sharp(one.image).stats();
+    expect(stats.channels[0].min).toBeLessThan(120);
+    const two = await page(2);
+    expect(two.info.picture.page).toBe(2);
+    expect(two.image.equals(one.image)).toBe(false);
+    expect((await page(99)).info.picture.page).toBe(3);
+    expect((await page(-4)).info.picture.page).toBe(1);
+    expect(two.sc.documents[0].picture).toMatchObject({ kind: "pdf", page: 2, pageCount: 3, image: 1 });
+  }, 60_000);
+
+  it("a PDF saved under a generic type is still a PDF; one that cannot be opened says why and sends no picture", async () => {
+    const pdf = await makePdf(1);
+    h = await startHarness({ documents: [
+      seedDoc("pdf-generic", "Scan from the bank", "other", "application/octet-stream", pdf),
+      seedDoc("pdf-broken", "Broken upload", "other", "application/pdf", Buffer.from("%PDF-1.7\n%%EOF garbage")),
+    ] });
+    const ok = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "x", documentId: "pdf-generic" }));
+    expect(ok.data.result.content.map((c: any) => c.type)).toEqual(["text", "image"]);
+    const bad = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "x", documentId: "pdf-broken" }));
+    expect(bad.data.result.content.map((c: any) => c.type)).toEqual(["text"]);
+    expect(JSON.parse(bad.data.result.content[0].text).picture).toMatchObject({ attached: false, kind: "pdf" });
+  }, 60_000);
+});
+
+describe("several documents, with what to print beside each (M12)", () => {
+  async function three() {
+    const png = (c: string) => sharp({ create: { width: 800, height: 500, channels: 3, background: c } }).png().toBuffer();
+    return startHarness({ documents: [
+      seedDoc("ins-1", "Auto insurance card", "insurance_card", "image/png", await png("#cc3300"), { extractedData: { "Expiration Date": "2027-06-30", policyNumber: "P-1" } }),
+      seedDoc("ins-2", "Health insurance card", "insurance_card", "image/png", await png("#0033cc"), { extractedData: { effectiveDate: "2026-01-01" } }),
+      seedDoc("ins-3", "Insurance policy", "insurance_policy", "application/pdf", await makePdf(2, "Policy")),
+      seedDoc("lic-1", "Driver's License", "drivers_license", "image/png", await png("#22aa55"), { extractedData: { "Expiration Date": "2034-03-12", "Issue Date": "2026-02-01", dateOfBirth: "1990-01-01" } }),
+    ] });
+  }
+
+  it("max shows that many matches, each with its own picture, in the order listed", async () => {
+    h = await three();
+    const r = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "insurance", max: 5 }));
+    const blocks = r.data.result.content;
+    expect(blocks.map((c: any) => c.type)).toEqual(["text", "image", "image", "image"]);
+    const info = JSON.parse(blocks[0].text);
+    expect(info.shown.map((d: any) => d.id).sort()).toEqual(["ins-1", "ins-2", "ins-3"]);
+    expect(info.shown.map((d: any) => d.picture.image)).toEqual([1, 2, 3]);
+    expect(info.documents).toHaveLength(3);
+    // Shared answer: each picture is smaller than a document shown alone.
+    for (const b of blocks.slice(1)) {
+      const m = await sharp(Buffer.from(b.data, "base64")).metadata();
+      expect(Math.max(m.width || 0, m.height || 0)).toBeLessThanOrEqual(1024);
+    }
+    // Without max, one document — as before.
+    const one = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "insurance" }));
+    expect(one.data.result.content.filter((c: any) => c.type === "image")).toHaveLength(1);
+    expect(JSON.parse(one.data.result.content[0].text).documents).toBeUndefined();
+  }, 60_000);
+
+  it("documentIds shows exactly those, in the order asked, and names an id that is not a document", async () => {
+    h = await three();
+    const r = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "x", documentIds: ["lic-1", "nope", "ins-1"] }));
+    const info = JSON.parse(r.data.result.content[0].text);
+    expect(info.shown.map((d: any) => d.id)).toEqual(["lic-1", "ins-1"]);
+    expect(info.notFoundIds).toEqual(["nope"]);
+    expect(r.data.result.content.filter((c: any) => c.type === "image")).toHaveLength(2);
+    for (const bad of [[], "lic-1", [1, 2], [""], {}]) {
+      const b = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "x", documentIds: bad }));
+      expect(JSON.parse(b.data.result.content[0].text).found, JSON.stringify(bad)).toBe(false);
+    }
+    const none = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "x", documentIds: ["a", "b"] }));
+    expect(JSON.parse(none.data.result.content[0].text).found).toBe(false);
+    // More than six ids: six are shown.
+    const many = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "x", max: 50 }));
+    expect(JSON.parse(many.data.result.content[0].text).shown.length).toBeLessThanOrEqual(6);
+  }, 60_000);
+
+  it("names the kind and lists the document's own dates (never a person's birthday), for the view and for the model", async () => {
+    h = await three();
+    const r = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "x", documentId: "lic-1" }));
+    const doc = r.data.result.structuredContent.documents[0];
+    expect(doc.typeLabel).toBe("Drivers License");
+    expect(doc.dates.map((d: any) => d.date)).toEqual(["2026-02-01", "2034-03-12"]);
+    expect(doc.dates.map((d: any) => d.label.toLowerCase())).toEqual(["issue date", "expiration date"]);
+    expect(JSON.stringify(doc.dates)).not.toContain("1990-01-01");
+    expect(doc.openInPortol).toMatch(/\/#\/documents\/lic-1$/);
+    // No address of a FILE anywhere in the answer: the only link is the document's page in the app.
+    const whole = JSON.stringify({ t: r.data.result.content[0].text, sc: r.data.result.structuredContent });
+    expect(whole).not.toMatch(/supabase|storage\/v1|token=|signature=|X-Amz|\/api\/documents\/[^"]*\/file/i);
+    const { documentTypeLabel } = await import("../server/document-view");
+    expect(documentTypeLabel("w2")).toBe("W2");
+    expect(documentTypeLabel("other")).toBe("Document");
+    expect(documentTypeLabel("vehicle_registration")).toBe("Vehicle Registration");
+  }, 60_000);
+
+  it("every document answer says the document may be out of date and nothing is to be changed from it", async () => {
+    h = await three();
+    const r = await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "x", documentId: "lic-1" }));
+    expect(JSON.parse(r.data.result.content[0].text).caution).toMatch(/may be out of date[\s\S]*Never change a saved address/);
+    const init = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } });
+    expect(init.data.result.instructions).toMatch(/Never change a saved address, profile field or any other record because a document/);
+    const list = await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 2, method: "tools/list" });
+    expect(list.data.result.tools.find((t: any) => t.name === "portol_retrieve_document").description).toMatch(/may be out of date/);
+  }, 60_000);
+});
+
+describe("a connection limited to some profiles sees only their documents (M12)", () => {
+  it("another person's document is not found by words, by id or in a list — and its picture never leaves", async () => {
+    const png = (c: string) => sharp({ create: { width: 300, height: 200, channels: 3, background: c } }).png().toBuffer();
+    h = await startHarness({
+      profiles: [
+        { id: "p-self", name: "Me", type: "self", fields: {}, tags: [] },
+        { id: "p-ada", name: "Ada", type: "person", fields: {}, tags: [] },
+        { id: "p-bram", name: "Bram", type: "person", fields: {}, tags: [] },
+      ] as any,
+      documents: [
+        seedDoc("d-ada", "Ada passport", "passport", "image/png", await png("#cc3300"), { linkedProfiles: ["p-ada"] }),
+        seedDoc("d-bram", "Bram passport", "passport", "image/png", await png("#0033cc"), { linkedProfiles: ["p-bram"] }),
+      ],
+    });
+    const made = await h.api("POST", "/api/connected-apps/keys", { name: "Ada only", grant: { categories: { documents: "read", people: "read" }, profiles: ["p-ada"] } });
+    expect(made.status, JSON.stringify(made.data)).toBe(201);
+    const auth = { authorization: `Bearer ${made.data.token}` };
+    const ask = async (args: any) => (await h!.api("POST", "/api/mcp", call("portol_retrieve_document", args), auth)).data.result;
+
+    const tools = (await h.api("POST", "/api/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }, auth)).data.result.tools.map((t: any) => t.name);
+    expect(tools).toContain("portol_retrieve_document");
+
+    const own = await ask({ query: "passport", max: 6 });
+    expect(own.isError).toBe(false);
+    expect(own.structuredContent.documents.map((d: any) => d.id)).toEqual(["d-ada"]);
+    expect(own.content.filter((c: any) => c.type === "image")).toHaveLength(1);
+
+    // Words that match both people's documents find only the one it may read.
+    const byWords = await ask({ query: "Bram passport", max: 6 });
+    expect(byWords.structuredContent.documents.map((d: any) => d.id)).toEqual(["d-ada"]);
+    expect(JSON.stringify(byWords)).not.toMatch(/d-bram|Bram passport/);
+    for (const args of [{ query: "Bram" }, { query: "x", documentId: "d-bram" }, { query: "x", documentIds: ["d-bram"] }]) {
+      const r = await ask(args);
+      expect(r.content.map((c: any) => c.type), JSON.stringify(args)).toEqual(["text"]);
+      expect(r.content[0].text, JSON.stringify(args)).not.toMatch(/Bram/);
+    }
+    const mixed = await ask({ query: "x", documentIds: ["d-bram", "d-ada"] });
+    expect(mixed.structuredContent.documents.map((d: any) => d.id)).toEqual(["d-ada"]);
+    expect(mixed.structuredContent.notFoundIds).toEqual(["d-bram"]);
+    expect(mixed.content.filter((c: any) => c.type === "image")).toHaveLength(1);
+
+    // The same account's unlimited key sees both: the limit is the connection's.
+    const both = (await h.api("POST", "/api/mcp", call("portol_retrieve_document", { query: "passport", max: 6 }))).data.result;
+    expect(both.structuredContent.documents.map((d: any) => d.id).sort()).toEqual(["d-ada", "d-bram"]);
+  }, 60_000);
 });
