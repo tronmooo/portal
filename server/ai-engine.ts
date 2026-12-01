@@ -10125,8 +10125,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
               // Heuristic unit inference — pick the most common physical unit
               // for the field name. No match → leave unit empty.
               let unit: string | undefined;
-              if (/(sugar|fiber|protein|carb|fat|sodium|cholesterol|caffeine)/.test(lc)) unit = "g";
-              else if (/(potassium|calcium|iron|magnesium|zinc|vitamin)/.test(lc)) unit = "mg";
+              // Sodium, cholesterol and caffeine are milligrams (NUTRIENT_UNITS);
+              // declaring them "g" put "480 g" of sodium on the tracker screens.
+              if (/(sodium|cholesterol|caffeine|potassium|calcium|iron|magnesium|zinc|vitamin)/.test(lc)) unit = "mg";
+              else if (/(sugar|fiber|protein|carb|fat)/.test(lc)) unit = "g";
               else if (/calorie|kcal/.test(lc)) unit = "kcal";
               else if (/water|hydration|fluid|oz/.test(lc)) unit = "oz";
               else if (/duration|minutes|time/.test(lc)) unit = "min";
