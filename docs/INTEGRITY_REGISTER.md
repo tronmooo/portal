@@ -261,6 +261,37 @@ fills values on its own.
 **Guard.** `tests/entry-defaults.test.ts` (the rule, the edit, and a scan that
 both storages' `logEntry` call it).
 
+### R14. Each screen wrote its own optimistic habit check-in
+
+**Seen.** 2026-12-01 (owner, production): both occurrences of a twice-daily
+habit checked, then unchecked, and the completion status did not follow.
+
+**Root cause.** Three screens (the Habits popup, the Habits page, the
+Executive dashboard) each wrote their own optimistic update. The popup's
+un-check removed EVERY check-in of the day, so one undo read "0 of 2" until
+the refetch. A tap on a check-in still being saved was dropped, or sent as a
+delete of an id the server never issued (a swallowed 404, and the check-in
+stayed). Taps were not ordered, and the background refetch each write's
+manifest starts could land between two taps and wipe the second. The popup's
+ring counted "any check-in today" as done. The un-check route also left the
+trackers cache uncleared, so the removed tracker entry could still be served.
+
+**Safeguard.** ONE rule for what a tap does: `optimisticCheckin` /
+`optimisticUncheck` (`shared/habit-toggle.ts`), one occurrence per tap, never
+past the day's target. ONE client path every screen calls
+(`client/src/lib/habit-checkin-queue.ts`): a habit's taps run in order, a tap
+not yet answered is laid back over every fresh habits list, an un-check of a
+check-in still being saved asks the server for the day's latest
+(`POST /api/habits/:id/uncheck`), the ring is the server's occurrence rollup,
+and once the last tap is answered the server's habit is written and the
+habits domain (trackers, stats, dashboard, profiles, calendar) is read again.
+Both un-check doors remove the tracker entry for the check-in's own day and
+clear the trackers cache (`sendUncheck`, `server/routes.ts`).
+
+**Guard.** `tests/habit-check-uncheck-sync.test.ts` (the rule, the real routes,
+and a scan that fails if any of the three screens sends a check-in or
+un-check itself), `tests/habit-checkin-queue.test.ts`.
+
 ---
 
 ## Open structural weaknesses (next increments)

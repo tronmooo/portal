@@ -207,6 +207,8 @@ export default defineConfig({
       'tests/tracker-shapes-domain.test.ts',
       'tests/tracker-units.test.ts',
       'tests/chat-entry-card-stored-values.test.ts',
+      'tests/habit-check-uncheck-sync.test.ts',
+      'tests/habit-checkin-queue.test.ts',
       // Fitness measurement semantics + the one calorie estimator (the
       // "Squats shows 3 lbs" defect).
       'tests/fitness-metrics.test.ts',

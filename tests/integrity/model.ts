@@ -435,7 +435,7 @@ export function operationOfRoute(method: string, path: string): Operation | "rea
   if (/\/duplicate|\/copy$/.test(p)) return "duplicate";
   if (/\/purge|\/archive|\/series-flag|\/data\/all|\/disconnect/.test(p)) return "archive";
   if (/\/share$/.test(p)) return method === "DELETE" ? "cancel" : "transfer";
-  if (/\/skip|\/pause|\/resume|\/undo|\/last-payment|\/checkin\/:|\/dismiss|\/cancel|\/signout|\/status$|\/conversation$/.test(p)) return "cancel";
+  if (/\/skip|\/pause|\/resume|\/undo|\/uncheck$|\/last-payment|\/checkin\/:|\/dismiss|\/cancel|\/signout|\/status$|\/conversation$/.test(p)) return "cancel";
   if (/\/occurrence$|\/reschedule|\/schedule$|\/series-settings|\/occurrences\/:[^/]+$|\/sync$|\/materialize/.test(p)) return method === "DELETE" ? "delete" : "reschedule";
   if (/\/pay$|\/payments$|\/checkin$|\/toggle\/|\/confirm|\/mark$|\/autopay\/run|\/reconcile|\/complete/.test(p) && method !== "DELETE") return "complete";
   if (/owners$|\/move-|\/link$|\/unlink$|party-links|profile-links|asset-links|entity-links|\/transfers\//.test(p)) return method === "DELETE" ? "cancel" : "transfer";
