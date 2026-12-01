@@ -615,7 +615,8 @@ export default defineConfig({
       'tests/liability-derived.test.ts',
       'tests/expense-ledger.test.ts',
       'tests/entity-integrity.test.ts',
-      'tests/no-inline-liability-field-chains.test.ts',
+      // The single-implementation register's ratchet (docs/INTEGRITY_REGISTER.md); folds in the old inline-chain guards.
+      'tests/single-implementation-register.test.ts',
       // 2026-09-22 global consistency layer (shared/domain): ownership resolution,
       // canonical entity types, dedup, liabilities vs payments, date status,
       // financial periods, health, payments, counts, formatting, alerts, UX.

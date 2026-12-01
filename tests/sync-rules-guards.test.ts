@@ -4,7 +4,8 @@
 // These scan the WHOLE codebase so the same mistake made on a new screen, or a
 // new endpoint, fails here before it reaches a user:
 //   1. an asset's value read with an inline fallback chain instead of the one
-//      canonical resolver — how one screen showed a different number;
+//      canonical resolver — how one screen showed a different number (now a
+//      row of tests/single-implementation-register.test.ts);
 //   2. a filter-chip row that hides itself (`options.length > 1 && …`) while
 //      its filter can still be on — how four assets "disappeared";
 //   3. a derived server payload (account-wide cache) that no client
@@ -30,32 +31,9 @@ function sources(dirs: string[]): Array<[string, string]> {
   return out;
 }
 
-describe("1. asset values go through resolveAssetValue", () => {
-  // A chain like `fields.currentValue ?? fields.value ?? fields.purchasePrice`
-  // re-implements shared/asset-value.ts with a DIFFERENT precedence, so the
-  // screen using it disagrees with net worth. The allowlist is code that reads
-  // ONE specific key on purpose (the user's own typed value, the estimator's
-  // mirror bookkeeping) — not a value resolution.
-  const ALLOW = new Set([
-    "shared/asset-value.ts",                              // the resolver itself
-    "client/src/components/asset/CurrentValueCard.tsx",   // the user's typed number (userEnteredValue/currentValue)
-    "server/valuation/service.ts",                        // mirror: is currentValue present / estimator-owned?
-    "server/routes.ts",                                   // lookup-value: the value the user typed
-  ]);
-  const CHAIN = /currentValue\s*(\|\||\?\?)\s*[\w.?]*(value|Value|purchasePrice|marketValue|estimatedValue|balance)\b/;
-
-  it("no inline value-fallback chain outside the allowlist", () => {
-    const offenders: string[] = [];
-    for (const [f, src] of sources(["client/src", "server", "shared"])) {
-      if (ALLOW.has(f)) continue;
-      src.split("\n").forEach((line, i) => {
-        if (/^\s*(\/\/|\*)/.test(line)) return; // comments describe old code
-        if (CHAIN.test(line)) offenders.push(`${f}:${i + 1}`);
-      });
-    }
-    expect(offenders).toEqual([]);
-  });
-});
+// §1 (an asset's value read with an inline currentValue fallback chain) is now
+// the `asset-value-currentvalue-chain` row of tests/single-implementation-register.test.ts
+// (same pattern, same allowlist), beside the wider `asset-value` row.
 
 describe("2. filter controls never hide while their filter is on", () => {
   it("no `<options>.length > 1 &&` gate in front of a row that sets a filter", () => {

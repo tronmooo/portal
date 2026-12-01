@@ -72,6 +72,20 @@ green. After a push to `main`:
   with) → every workflow (`node-version-file`). Change all of them together;
   `tests/ops-guards.test.ts` enforces it.
 
+## Single implementation (the register)
+
+Every calculation, classification, scope rule and relationship has ONE
+implementation, named in `docs/INTEGRITY_REGISTER.md` with its guard, its open
+violations and its dependency map (who reads each derived figure).
+`tests/single-implementation-register.test.ts` is a ratchet over
+`tests/fixtures/single-implementation-baseline.json` (every known copy, by file
+and matched text): a new copy fails CI even if another was fixed in the same
+change, and a fixed one fails until the baseline is lowered. **A reviewer's
+finding of a recurring category becomes a row in the register and the guard,
+never only a regression test.** To lower a baseline after removing copies:
+`SINGLE_IMPL_WRITE=1 npx vitest run tests/single-implementation-register.test.ts`
+(it refuses if any row grows), then mark them fixed in the register.
+
 ## Synchronization rules (user-facing state must never disagree with the data)
 
 1. **One source per value.** An asset's value is `resolveAssetValue`
@@ -79,7 +93,7 @@ green. After a push to `main`:
    (`shared/net-worth.ts`); "what is it worth now" on a value card is
    `currentAssetValue` (`shared/valuation/context.ts`). Never write
    `fields.currentValue || fields.value || …`.
-   *Guard:* `tests/sync-rules-guards.test.ts`.
+   *Guard:* `tests/single-implementation-register.test.ts` (rows `asset-value*`, `net-worth`).
    **Text written ABOUT the dashboard is held to its counts.** The AI summary
    (`POST /api/ai/summary`) is given `briefingFacts` (`shared/dashboard-briefing.ts`):
    the tiles' own counts (`countTasksByDay`, today's events, the snapshot's
@@ -524,7 +538,7 @@ at a write (`r > 1 ? r / 100 : r`): the guess cannot hold a rate under 1% —
 0.9 typed in the loan-terms form was stored as 90 ("APR 90.00%"). Only an
 UNMARKED legacy row is still guessed, and the storage layer marks it the
 next time it is written (`stampRateUnit`).
-*Guards:* `tests/liability-rate-unit.test.ts`, `tests/no-inline-liability-field-chains.test.ts`,
+*Guards:* `tests/liability-rate-unit.test.ts`, `tests/single-implementation-register.test.ts` (row `liability-field-chains`),
 `tests/liability-rules-guards.test.ts`.
 
 **L4. The list and the page agree.** A debt's type comes from the `type_key`
