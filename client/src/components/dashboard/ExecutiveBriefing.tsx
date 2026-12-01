@@ -31,6 +31,7 @@ import { useLocation } from "wouter";
 import { routeForEntity } from "@shared/entity-routes";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient, recoverWedgedQueries, BROWSER_TIMEZONE } from "@/lib/queryClient";
+import { localDayOf } from "@shared/timezone";
 import { invalidateDomain } from "@/lib/cache-bus";
 import { useToast } from "@/hooks/use-toast";
 import { useDocSnoozeMap } from "@/lib/docSnooze";
@@ -1231,18 +1232,11 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   const habitsDoneCount = habitsRollup.habitsComplete;
   // The last seven days (today included) a habit was scheduled, and how many
   // of them were kept. A day before the habit existed is not a missed day.
-  const localDayOf = (instant: unknown): string => {
-    const raw = String(instant || "");
-    if (!raw) return "";
-    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-    const d = new Date(raw);
-    return Number.isNaN(d.getTime()) ? raw.slice(0, 10) : d.toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE });
-  };
   const habitWeek = (h: any): { done: number; due: number } => {
     // The day it was created in the user's zone: createdAt is a UTC instant,
     // and its first ten characters are tomorrow every US evening, which read
     // "0 / 0 days" for a habit made today (2026-12-01).
-    const born = localDayOf(h?.createdAt);
+    const born = localDayOf(h?.createdAt, BROWSER_TIMEZONE) || "";
     let due = 0, done = 0;
     for (let k = 0; k < 7; k++) {
       const day = ymdMinus(todayStr, k);
