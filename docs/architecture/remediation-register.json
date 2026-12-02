@@ -1380,13 +1380,13 @@
    "area": "tests",
    "severity": "S1",
    "phase": "0",
-   "title": "Test doubles answer any unknown storage method with an empty list",
-   "evidence": "tests/helpers/route-harness.ts and four per-test proxies",
+   "title": "Test doubles answer any unknown storage method with an empty list (the route harness and 56 per-test proxies)",
+   "evidence": "tests/helpers/route-harness.ts; `new Proxy(... : async () => [])` in 56 test files (counted 2026-12-02)",
    "depends_on": [],
    "validation": "validated",
    "validated_note": "Re-read in source 2026-12-02",
    "status": "in_progress",
-   "change": "tests/helpers/route-harness.ts throws on a storage method it does not model; lists it has no rows for are declared one by one; single-row reads answer from its own rows (a read-back that 'found' [] used to pass write verification). 18 tests in 9 files had depended on invented empty answers. REMAINING: the four per-test proxies (chat-autopay, chat-payment-recorded, confirm-extraction-actions, cron-routes) still answer [] for other unknown methods",
+   "change": "tests/helpers/route-harness.ts throws on a storage method it does not model; lists it has no rows for are declared one by one; single-row reads answer from its own rows (a read-back that 'found' [] used to pass write verification). 18 tests in 9 files had depended on invented empty answers. REMAINING: 56 test files build their own catch-all proxy (`unknown method -> []` or `-> undefined`); they move to one strict helper that throws on an unmodelled method, file by file",
    "verification": "tests/phase0-no-silent-data-loss.test.ts; the 64 harness test files (1,073 tests) pass on the strict harness"
   },
   {
