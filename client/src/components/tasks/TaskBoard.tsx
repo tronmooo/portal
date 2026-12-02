@@ -24,7 +24,7 @@ import {
   Package, Repeat, CalendarDays, Trash2, type LucideIcon,
 } from "lucide-react";
 import type { Task, Profile } from "@shared/schema";
-import {
+import { tabShowingItem,
   BOARD_FILTERS, BOARD_SORTS, BOARD_TILES, boardCategories, buildBoard, filterByKind, findInBoard, sortBoardItems,
   type BoardItem, type BoardKind, type BoardSort, type BoardTab, type BadgeTone,
 } from "@shared/task-board";
@@ -68,6 +68,7 @@ export function TaskBoard({
   initialTab = "today",
   scopeHidden = null,
   query = "",
+  revealId = null,
 }: {
   /** The tasks in view (the profile scope already applied). */
   tasks: Task[];
@@ -79,6 +80,8 @@ export function TaskBoard({
   scopeHidden?: { count: number; label: string; onClear: () => void } | null;
   /** What is typed in the "Add or find a task…" box: the rows are filtered by it. */
   query?: string;
+  /** A task this page just added: the board shows the tab that lists it (tabShowingItem). */
+  revealId?: string | null;
 }) {
   const { toast } = useToast();
   const [tab, setTab] = useState<BoardTab>(initialTab);
@@ -116,6 +119,15 @@ export function TaskBoard({
     () => buildBoard({ tasks: shownTasks, profilesById, today, timezone: BROWSER_TIMEZONE, keep, showAllDone }),
     [shownTasks, profilesById, today, keep, showAllDone],
   );
+  // A task just added on this page is shown: once per task, the board moves to
+  // the tab that lists it and drops the kind / category filters that would
+  // hide it. A view change, nothing is written (Rule 3).
+  const [revealed, setRevealed] = useState<string | null>(null);
+  if (revealId && revealId !== revealed && board.items.all.some((i) => i.id === revealId)) {
+    setRevealed(revealId);
+    const to = tabShowingItem(board.items, revealId, tab);
+    if (to !== tab || kind !== "all" || category !== null) { setTab(to); setKind("all"); setCategory(null); }
+  }
   // Completed lists every done task, whatever tile is open; the rest filter
   // the open tile's rows. Then the category chip, the find box, the sort.
   const base = useMemo(() => kind === "completed" ? board.completed : filterByKind(board.items[tab], kind), [board, tab, kind]);

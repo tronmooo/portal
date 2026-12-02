@@ -101,6 +101,12 @@ async function snapshot(ctx: Ctx) {
   if (!f || typeof f.totalAssetValue !== "number" || typeof f.totalLiabilities !== "number" || typeof f.totalMonthlySpend !== "number") throw new Error("financeSnapshot has no totals");
   return f;
 }
+/** The month's money IN from the snapshot's one cash-flow figure (IS5). Strict: a snapshot without it is an error, never 0. */
+function monthIn(f: any): number {
+  const v = f?.cashFlow?.in;
+  if (typeof v !== "number") throw new Error("financeSnapshot.cashFlow.in is missing");
+  return v;
+}
 /** Count page loads while a scenario works on a surface: a reload would hide a stale screen. */
 function watchReloads(s: any) {
   let n = 0;
@@ -407,9 +413,16 @@ scenario({
       const id = rows[0]?.id;
       if (!id) continue;
       for (const twin of rows.slice(1)) must(await ctx.api("DELETE", `/incomes/${twin.id}`), "remove the twin");
-      // derived: an income that starts today counts once in this month's income to date
+      // derived: an income that starts today counts once in this month's income to date.
+      // The figure is the month's money IN (IS5, owner 2026-12-02: "money counts
+      // on its day" — received, plus a pay day that has come and is not yet
+      // confirmed). This used to read `monthlyIncome`, which since IS6 is the
+      // RECEIVED money only, so a source whose first pay day is today read 0
+      // here while the tiles below (rightly) showed it. Brought in line with
+      // the later rule (I13); the paycheck checks further down still read
+      // `monthlyIncome`, because received is what they are about.
       const snap1 = await snapshot(ctx);
-      ctx.near("derived", O.cents(snap1.monthlyIncome - snap0.monthlyIncome), amount, L("this month's income rose by the amount"));
+      ctx.near("derived", O.cents(monthIn(snap1) - monthIn(snap0)), amount, L("this month's income rose by the amount"));
       const rowSel = t(`income-${id}`);
       ctx.check("screen", await seen(vis(s, rowSel)), L("the Income list shows it without a reload"));
       const tile = await showsAmount(s, t("money-income"), O.cents(snap0.monthlyIncome + amount), 1);
@@ -440,7 +453,7 @@ scenario({
       rows = await ctx.db.rows("incomes", q);
       ctx.check("db", rows.length === 1, L("still one income row"), `${rows.length}`);
       const snap2 = await snapshot(ctx);
-      ctx.near("derived", O.cents(snap2.monthlyIncome - snap0.monthlyIncome), newAmount, L("this month's income follows the edit"));
+      ctx.near("derived", O.cents(monthIn(snap2) - monthIn(snap0)), newAmount, L("this month's income follows the edit"));
       const rowShows = await showsAmount(s, rowSel, newAmount, 0.005);
       ctx.check("screen", rowShows.ok, L("the row shows the new amount without a reload"), rowShows.text.slice(0, 140));
 

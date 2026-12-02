@@ -20,7 +20,9 @@ import { formatApiError } from "@/lib/formatError";
 import { useActiveCreateProfileId } from "@/hooks/useProfileScope";
 import { useToast } from "@/hooks/use-toast";
 
-export function QuickAddTask({ onQueryChange, onNew }: {
+export function QuickAddTask({ onQueryChange, onNew, onCreated }: {
+  /** A task was added from the box: its id, so the board can show it. */
+  onCreated?: (id: string) => void;
   /** The board's find: called with what is typed. */
   onQueryChange?: (text: string) => void;
   /** + on an empty box: the full New Task form. */
@@ -55,6 +57,7 @@ export function QuickAddTask({ onQueryChange, onNew }: {
     },
     onSuccess: (task) => {
       invalidateDomain("tasks");
+      if (task?.id) onCreated?.(String(task.id));
       toast({ title: `"${task?.title ?? "Task"}" added` });
     },
     onError: (err, typed) => {

@@ -404,3 +404,18 @@ export function findInBoard(items: readonly BoardItem[], query: string): BoardIt
     return words.every((w) => hay.includes(w));
   });
 }
+
+/**
+ * The tab a just-added task is shown on. The board opens on Today, which by
+ * the task-day rule holds only what is overdue, due today, undated or done
+ * today; a task added for Saturday is not on it. Saved and not on screen reads
+ * as not saved (Rule 4), so the board moves to the first tab that lists the
+ * task: the one that is open when it is there, else Due Soon, else All. An id
+ * the board does not hold changes nothing.
+ */
+export function tabShowingItem(items: Record<BoardTab, readonly { id: string }[]>, id: string, current: BoardTab): BoardTab {
+  const has = (tab: BoardTab) => (items[tab] || []).some((i) => i.id === id);
+  if (has(current)) return current;
+  if (has("soon")) return "soon";
+  return has("all") ? "all" : current;
+}

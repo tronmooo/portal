@@ -1,6 +1,7 @@
 // What a person sees when the network or the session lets them down mid-save
 // (desktop mouse, phone touch). Each case checks the stored rows straight from
 // the database and what the screen claims.
+import { showEveryTask } from "../tasks-view";
 import { scenario, type Ctx } from "../framework";
 
 const t = (id: string) => `[data-testid="${id}"]`;
@@ -10,6 +11,7 @@ const tapIt = (s: any, loc: any) => (s.surface === "phone" ? loc.tap() : loc.cli
 const goto = async (s: any, route: string, pageId: string) => {
   await s.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, route);
   await s.page.waitForSelector(t(pageId), { timeout: 30000 });
+  if (route === "/tasks") await showEveryTask(s);
 };
 const taskRows = (ctx: Ctx, title: string) => ctx.db.rows("tasks", `title=eq.${encodeURIComponent(title)}&deleted_at=is.null`);
 

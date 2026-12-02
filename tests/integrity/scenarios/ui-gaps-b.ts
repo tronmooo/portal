@@ -305,7 +305,7 @@ scenario({
         await vis(s, t("attachment-panel")).waitFor({ timeout: 15000 });
         await s.press(t("button-send-attachment"));
         await s.page.waitForSelector(t("page-document-review"), { timeout: 30000 });
-        await vis(s, t("btn-confirm-all")).waitFor({ timeout: 15000 });
+        await vis(s, t("btn-save-selected")).waitFor({ timeout: 15000 });
       };
       const carUnchanged = async (what: string) => {
         const now = await ctx.db.row("profiles", car.id);
@@ -317,7 +317,7 @@ scenario({
       await openReview();
       ctx.check("action", true, L("attaching the file in Chat opens its review"));
       await carUnchanged("opening the review changes nothing on the car");
-      await s.press(t("btn-skip-all"));
+      await s.press(t("btn-save-document-only"));
       await sleep(1500);
       await carUnchanged("Skip All writes nothing to the car");
       ctx.same("db", await ctx.db.count("events", "deleted_at=is.null"), events0, L("…and makes no calendar event"));
@@ -335,19 +335,19 @@ scenario({
       // 3. a failed confirm (dropped once): nothing written, no success, still on the review
       let dropped = 0;
       await s.page.route("**/api/chat/confirm-extraction", (route: any) => { dropped++; return route.abort("failed"); });
-      await s.press(t("btn-confirm-all"));
+      await s.press(t("btn-save-selected"));
       await sleep(2500);
       await s.page.unroute("**/api/chat/confirm-extraction");
       ctx.check("action", dropped === 1, L("the first confirm request was dropped (simulated network failure)"), `${dropped}`);
       await carUnchanged("a failed confirm writes nothing to the car");
-      const stillOnReview = await vis(s, t("btn-confirm-all")).isVisible().catch(() => false);
+      const stillOnReview = await vis(s, t("btn-save-selected")).isVisible().catch(() => false);
       ctx.check("screen", stillOnReview && !(await s.page.getByText("Extraction confirmed").first().isVisible().catch(() => false)), L("after the failure the review is still open and no success is shown"));
 
       // 4. confirm, pressed twice
       let confirms = 0;
       const onReq = (r: any) => { if (r.url().includes("/api/chat/confirm-extraction") && r.method() === "POST") confirms++; };
       s.page.on("request", onReq);
-      await pressTwice(s, t("btn-confirm-all"));
+      await pressTwice(s, t("btn-save-selected"));
       const left = await s.page.waitForFunction((id: string) => window.location.hash.startsWith(`#/documents/${id}`) && !window.location.hash.includes("/review"), doc.id, { timeout: 20000 }).then(() => true).catch(() => false);
       await sleep(1500);
       s.page.off("request", onReq);

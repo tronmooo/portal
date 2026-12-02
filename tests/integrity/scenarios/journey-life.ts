@@ -8,6 +8,7 @@
 // screen (desktop mouse and phone touch) after a reload, and again after
 // signing out and back in.
 // Expected values come from this file's own bookkeeping, never from the app.
+import { showEveryTask } from "../tasks-view";
 import { scenario, listOf, must, type Ctx } from "../framework";
 import * as O from "../oracle";
 import { LIVE_EMAIL, LIVE_PASSWORD } from "../../helpers/live-account";
@@ -267,6 +268,7 @@ scenario({
       const L = (x: string) => `[${s.surface}] ${phase}: ${x}`;
       await s.page.evaluate(() => { window.location.hash = "#/tasks"; });
       await s.page.waitForSelector(t("page-tasks"), { timeout: 30000 });
+      await showEveryTask(s);
       if (openTask) ctx.check("screen", await s.page.locator(t(`card-task-${openTask.id}`)).first().waitFor({ timeout: 15000 }).then(() => true).catch(() => false), L("an open task is listed"));
       if (goneTask) { await sleep(800); ctx.check("screen", (await s.page.locator(t(`card-task-${goneTask.id}`)).count()) === 0, L("a deleted task is not")); }
       await s.page.evaluate((id: string) => { window.location.hash = `#/profiles/${id}`; }, person.id);

@@ -19,6 +19,7 @@
 // side that is "another device" exactly as a second phone would be. Every
 // figure B shows is held to the change A made, measured as a delta from what B
 // showed before, and every row is read straight from the database.
+import { showEveryTask } from "../tasks-view";
 import { scenario, must, type Ctx, settleAsAnotherDevice } from "../framework";
 import * as O from "../oracle";
 
@@ -33,6 +34,7 @@ const goto = async (s: any, route: string, pageId: string) => {
   await s.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, route);
   if (pageId) await s.page.waitForSelector(t(pageId), { timeout: 30000 });
   else { await s.page.waitForFunction((r: string) => window.location.hash.startsWith(`#${r}`), route, { timeout: 15000 }); await s.page.waitForSelector("main", { timeout: 30000 }); }
+  if (route === "/tasks") await showEveryTask(s);
 };
 async function until(fn: () => Promise<boolean>, ms: number, every = 500): Promise<boolean> {
   const end = Date.now() + ms;
@@ -62,7 +64,8 @@ async function readB(s: any) {
   await goto(s, "/dashboard", "page-dashboard");
   await s.page.waitForSelector(t("hub-kpi-tasks"), { timeout: 20000 });
   await sleep(800);
-  const tasksDue = Number((/Tasks Due\s*(\d+)/i.exec(await words(s, t("hub-kpi-tasks"))) || [])[1]);
+  // The chip reads "Due Today" since the task-day rule (owner, 2026-12-02); it read "Tasks Due".
+  const tasksDue = Number((/Due Today\s*(\d+)/i.exec(await words(s, t("hub-kpi-tasks"))) || [])[1]);
   const dashExpenses = money(await words(s, t("exec-money-month")), /Expenses/);
   return { tasksDue, dashExpenses };
 }

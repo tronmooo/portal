@@ -4,6 +4,7 @@
 // row straight from the database, the figure that depends on it against the
 // oracle, and the OTHER screens that show it, reached inside the app without a
 // page reload.
+import { showEveryTask } from "../tasks-view";
 import { scenario, must, type Ctx } from "../framework";
 import * as O from "../oracle";
 
@@ -46,6 +47,7 @@ const goto = async (s: any, route: string, pageId: string) => {
   await s.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, route);
   if (pageId) await s.page.waitForSelector(t(pageId), { timeout: 30000 });
   else { await s.page.waitForFunction((r: string) => window.location.hash.startsWith(`#${r}`), route, { timeout: 15000 }); await s.page.waitForSelector("main", { timeout: 30000 }); }
+  if (route === "/tasks") await showEveryTask(s);
 };
 /** A click on desktop, a tap on the phone. */
 const hit = async (s: any, loc: any, timeout = 15000) => {

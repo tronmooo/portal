@@ -182,3 +182,29 @@ describe("the owner's 2026-12-02 design: categories, find, sort, Completed", () 
     expect(filterByKind(board.items.today, "completed").map((i) => i.id)).toEqual(["gym"]);
   });
 });
+
+// A task just added on the page is shown (Rule 4): the board opens on Today,
+// which lists only today's work, so a task added for a later day used to be
+// saved and nowhere on screen (isolated integrity run, browser.task-form,
+// red since the task-day change of 2026-12-02).
+describe("tabShowingItem: the tab a just-added task is shown on", () => {
+  const items = (over: Partial<Record<string, string[]>>) => {
+    const all = { today: [], soon: [], recurring: [], assets: [], liabilities: [], all: [], ...over } as Record<string, string[]>;
+    return Object.fromEntries(Object.entries(all).map(([k, ids]) => [k, ids.map((id) => ({ id }))])) as any;
+  };
+  it("stays on the open tab when the task is already listed there", async () => {
+    const { tabShowingItem } = await import("../shared/task-board");
+    expect(tabShowingItem(items({ today: ["a"], soon: ["a"], all: ["a"] }), "a", "today")).toBe("today");
+    expect(tabShowingItem(items({ recurring: ["a"], all: ["a"] }), "a", "recurring")).toBe("recurring");
+  });
+  it("moves to Due Soon for a task due in the next days, else to All", async () => {
+    const { tabShowingItem } = await import("../shared/task-board");
+    expect(tabShowingItem(items({ soon: ["a"], all: ["a"] }), "a", "today")).toBe("soon");
+    expect(tabShowingItem(items({ all: ["a"] }), "a", "today")).toBe("all");
+    expect(tabShowingItem(items({ all: ["a"] }), "a", "assets")).toBe("all");
+  });
+  it("changes nothing for a task the board does not hold", async () => {
+    const { tabShowingItem } = await import("../shared/task-board");
+    expect(tabShowingItem(items({ today: ["b"], all: ["b"] }), "a", "today")).toBe("today");
+  });
+});

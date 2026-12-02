@@ -102,3 +102,19 @@ ships the fix. Each entry says how it was observed.
 15. **Seen on production, minor (2026-11-30):** a two-tap confirm armed just
    before a background refresh lands is lost (the second tap arms again; safe
    direction). Building an AI mode takes ~25 s and a chat turn up to 18 s.
+16. **Integrity scenario `ui-gaps-b.upload-review-confirm` is stale against the
+   redesigned document review (DI5, 2026-12-01), and has been red on the
+   isolated stack since.** It pressed `btn-confirm-all` / `btn-skip-all`,
+   which the panel no longer has; those now read Save Selected Actions / Save
+   Document Only (renamed in the scenario 2026-12-02, so its first part runs
+   again). It then sets rows to "skip" and expects ticked rows on the chosen
+   car, but under DI4 every row defaults to "Saved with document" and a row is
+   sent to a profile from its Destination menu: steps 2-5 need rewriting to
+   the new model, not loosening. Seen on the same screen (2026-12-02,
+   isolated stack): the app's own bookkeeping key "Calendar Opt Out
+   [\"serviceDate\"]" is listed as an extracted field, and Document Details
+   shows the document's name under "Category". Check both when rewriting.
+17. **`ui-gaps-b.connected-bank-edit` errored in CI (a 20 s wait) on four
+   branch heads on 2026-12-02 and passes when run alone on the isolated
+   stack.** Order-dependent or timing; not yet reproduced locally.
+

@@ -1,6 +1,7 @@
 // The app itself, in a real browser, as a desktop mouse and as a phone with
 // touch: what is typed into a form is in the database, and every screen that
 // shows it does so without a page reload.
+import { showEveryTask } from "../tasks-view";
 import { scenario, listOf, must, type Ctx } from "../framework";
 import * as O from "../oracle";
 
@@ -15,10 +16,12 @@ async function waitRows(ctx: Ctx, table: string, query: string, want: (n: number
     await sleep(500);
   }
 }
-const goto = async (s: any, route: string, pageId: string) => {
+const goto = async (s: any, route: string, pageId: string, opts: { defaultTaskView?: boolean } = {}) => {
   await s.page.evaluate((r: string) => { window.location.hash = `#${r}`; }, route);
   // not every page carries a page-* id: those are awaited by the address and the app's <main>
   if (pageId) await s.page.waitForSelector(t(pageId), { timeout: 30000 });
+  // Looking for one task: the view that lists every open task (tests/integrity/tasks-view.ts).
+  if (route === "/tasks" && !opts.defaultTaskView) await showEveryTask(s);
   else { await s.page.waitForFunction((r: string) => window.location.hash.startsWith(`#${r}`), route, { timeout: 15000 }); await s.page.waitForSelector("main", { timeout: 30000 }); }
 };
 const surfaces = (ctx: Ctx) => [ctx.ui!.desktop, ctx.ui!.phone];
@@ -51,7 +54,9 @@ scenario({
       const L = (x: string) => `[${s.surface}] ${x}`;
       const title = `${ctx.tag} ${s.surface} water plants`;
       const due = O.addDays(ctx.today, 4);
-      await goto(s, "/tasks", "page-tasks");
+      // On the page's DEFAULT view (Today), where a task due in four days is not
+      // listed: the board must move to show what was just added.
+      await goto(s, "/tasks", "page-tasks", { defaultTaskView: true });
       let reloads = 0;
       s.page.on("load", () => { reloads++; });
       ctx.step(L(`open #/tasks, press "New task", type the title "${title}" and the due date ${due}, press Save twice quickly`));

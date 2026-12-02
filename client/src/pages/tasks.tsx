@@ -77,6 +77,7 @@ function TaskDialog({
   task,
   draft,
   onCreateFailed,
+  onCreated,
 }: {
   open: boolean;
   onClose: () => void;
@@ -88,6 +89,8 @@ function TaskDialog({
    *  expired session used to throw the typed task away — 2026-11-28,
    *  resilience.session-expired-save). */
   onCreateFailed?: (draft: TaskDraft) => void;
+  /** A new task was saved: its id, so the board can show it. */
+  onCreated?: (id: string) => void;
 }) {
   const { toast } = useToast();
   const isEdit = !!task;
@@ -226,6 +229,7 @@ function TaskDialog({
         );
       }
       invalidateTaskQueries();
+      if (!isEdit && data?.id) onCreated?.(String(data.id));
       // `warning` is set when the server stripped unsafe markup from the title
       // or description — surface it instead of silently changing their text.
       toast({
@@ -514,6 +518,8 @@ export default function TasksPage() {
   // Rules 23/24: `?highlight=task:<id>` (a search result, a chat receipt, a
   // calendar tap, a dashboard row — lib/open-tasks) scrolls to and flashes
   // that task's row. The board opens on All for it, so the row is there.
+  // The task this page just added, so the board shows it wherever it belongs.
+  const [revealId, setRevealId] = useState<string | null>(null);
   const [highlighting] = useState(() => typeof window !== "undefined" && /[?&]highlight=task:/.test(window.location.hash || ""));
   useRecordHighlight("task");
   // QA Bug 7: when the command palette sends us here with ?new=1, auto-open
@@ -586,7 +592,7 @@ export default function TasksPage() {
 
       {/* "Add or find a task…": it filters the board as you type; Enter or +
           adds; + on an empty box opens the New Task form. */}
-      <QuickAddTask onQueryChange={setFind} onNew={() => setCreateOpen(true)} />
+      <QuickAddTask onQueryChange={setFind} onNew={() => setCreateOpen(true)} onCreated={setRevealId} />
 
       <div className="min-w-0">
         <MultiProfileFilter onChange={() => {}} compact />
@@ -628,6 +634,7 @@ export default function TasksPage() {
           onEdit={setEditTask}
           initialTab={highlighting ? "all" : "today"}
           query={find}
+          revealId={revealId}
           scopeHidden={hiddenByScope > 0 ? { count: hiddenByScope, label: scopeLabels[0] ?? "profile", onClear: () => setFilterEveryone() } : null}
         />
       )}
@@ -639,6 +646,7 @@ export default function TasksPage() {
           onClose={() => { setCreateOpen(false); setFailedDraft(null); }}
           draft={failedDraft}
           onCreateFailed={(d) => { setFailedDraft(d); setCreateOpen(true); }}
+          onCreated={setRevealId}
         />
       )}
 
