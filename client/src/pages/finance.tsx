@@ -572,10 +572,11 @@ export default function FinancePage() {
   // Paychecks — profile-scoped like every other query here (BUG-20260709):
   // the bare query leaked all profiles' paychecks into the "Expected Paychecks"
   // list under every profile. Server filters /api/paychecks by profileIds.
-  const { data: paychecks = [] } = useQuery<any[]>({
+  const { data: paychecksData } = useQuery<any[]>({
     queryKey: ["/api/paychecks", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", `/api/paychecks${profileParam}`).then(r => r.json()),
   });
+  const paychecks: any[] = paychecksData ?? [];
   // RACE FIX: payload passed as variables — see addExpenseMutation comment.
   // (User hit "400: source is required" because the form was reset before the
   // mutation read it.)
@@ -732,10 +733,11 @@ export default function FinancePage() {
   // that have no income. The server already scopes /api/incomes by profileIds
   // (orphans fall through to the self profile only), so passing the param is
   // all that's needed; keying on mode/ids makes switching profiles refetch.
-  const { data: incomes = [] } = useQuery<any[]>({
+  const { data: incomesData } = useQuery<any[]>({
     queryKey: ["/api/incomes", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", `/api/incomes${profileParam}`).then(r => r.json()),
   });
+  const incomes: any[] = incomesData ?? [];
 
   // RACE FIX: payload passed as variables — see addExpenseMutation comment.
   type NewIncomeVars = {
@@ -949,13 +951,16 @@ export default function FinancePage() {
   // for the month — everything on its day, a pay day still ahead not counted.
   const [cfPeriod, setCfPeriod] = useState<CashFlowPeriod>("month");
   const periodFlow: PeriodCashFlow | null = useMemo(() => {
-    if (!Array.isArray(expenses) || !Array.isArray(obligations)) return null;
+    // Every list must have LOADED: a list still on its way is not an empty
+    // one (Rule 7) — the tab counted a paycheck as missing while its list
+    // was in flight (live check, 2026-12-02).
+    if (!Array.isArray(expenses) || !Array.isArray(obligations) || !Array.isArray(incomesData) || !Array.isArray(paychecksData)) return null;
     return cashFlowForPeriod(cfPeriod, {
       incomes: incomes || [], paychecks: paychecks || [], expenses: expenses as any[],
       obligations: obligations as any[], profiles: (profiles || []) as any[],
       today: new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE }),
     });
-  }, [cfPeriod, expenses, obligations, incomes, paychecks, profiles]);
+  }, [cfPeriod, expenses, obligations, incomesData, paychecksData, profiles]);
   /** The period's figures in the shape every card reads; the month falls back
    *  to the snapshot's own while the lists load. Null: still loading. */
   const flowFigures = (snap: any): MonthCashFlow | null => periodFlow
