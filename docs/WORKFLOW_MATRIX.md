@@ -16,7 +16,7 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 Screens: 33 pages (52 routes). 0 are opened by no live browser check, 0 by none in a touch (phone) context.
 Write routes no screen calls: 59 (chat-only, script-only or dead).
-Test files read: 875. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 876. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -396,11 +396,11 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 |---|---|---:|---:|
 | `GET /api/tasks` | yes | 36 | 24 |
 | `POST /api/tasks` | yes | 12 | 32 |
-| `DELETE /api/tasks/:id` | yes | 5 | 38 |
+| `DELETE /api/tasks/:id` | yes | 6 | 38 |
 | `GET /api/tasks/:id` | yes | 5 | **0** |
 | `PATCH /api/tasks/:id` | yes | 7 | 9 |
 | `POST /api/tasks/:id/occurrence` | yes | 5 | 3 |
-| `PATCH /api/tasks/:id/restore` | yes | 1 | 3 |
+| `PATCH /api/tasks/:id/restore` | yes | 2 | 3 |
 | `POST /api/tasks/:id/schedule` | yes | 2 | 3 |
 
 | Chat tool | Kind | Local tests | Deployed tests |
@@ -452,7 +452,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `DELETE /api/habits/:id` | yes | 2 | 13 |
 | `GET /api/habits/:id` | **no** | **0** | 1 |
 | `PATCH /api/habits/:id` | yes | 2 | 1 |
-| `POST /api/habits/:id/checkin` | yes | 3 | 8 |
+| `POST /api/habits/:id/checkin` | yes | 2 | 8 |
 | `DELETE /api/habits/:id/checkin/:checkinId` | **no** | 2 | 2 |
 | `PATCH /api/habits/:id/restore` | yes | **0** | 2 |
 | `POST /api/habits/:id/uncheck` | yes | 1 | **0** |
