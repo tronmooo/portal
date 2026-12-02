@@ -40,7 +40,7 @@ export type TrackableBasis = "health_metric" | "measured" | "money" | "numeric";
 
 /** Why a value did NOT. Returned so a refusal can be explained, not just made. */
 export type NotTrackableReason =
-  | "metadata" | "date" | "identifier" | "count" | "year"
+  | "metadata" | "date" | "time" | "identifier" | "count" | "year"
   | "text" | "prose" | "no_number";
 
 export interface TrackableInput {
@@ -89,6 +89,13 @@ const IDENT =
 const QUANTITY =
   /(balance|amount|total|premium|payment|value|price|cost|\bfees?\b|rate|percent|mileage|odometer|weight|height|pressure|temperature|level|reading|score|limit|deductible|coverage|salary|income|distance|duration|capacity|volume|usage|consumption)/i;
 
+const TIME_OF_DAY = /^\s*\d{1,2}:\d{2}(:\d{2})?\s*([ap]\.?m\.?)?\s*$/i;
+
+/** "transactionTime" → "transaction Time", so a word boundary can see it. */
+function spaced(s: string): string {
+  return s.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+}
+
 const COUNT = /(quantity|qty|\bcount\b|number of|# of|\bunits?\b|\bitems?\b|\bpcs\b)/i;
 
 const YEARISH = /(year|built|manufactured|model year|vintage)/i;
@@ -127,6 +134,12 @@ export function notTrackableReason(input: TrackableInput): NotTrackableReason | 
   if (roles.includes("actionable_date")) return "date";
   if (bareDateOf(raw)) return "date";
   if (DATEISH.test(both) && !QUANTITY.test(both)) return "date";
+  // A time of day describes WHEN as well. "Transaction Time 11:47 AM" parsed
+  // as the number 11 and was offered as a tracker (owner, 2026-12-01). A
+  // DURATION ("Total Time 45 min") is a quantity and is not caught here.
+  if (TIME_OF_DAY.test(raw)) return "time";
+  if (/\b(time|timestamp)\b/i.test(spaced(both)) && !/(duration|elapsed|minutes|hours|total time|time spent|sleep)/i.test(both)
+    && !/\d\s*(min|mins|minutes|h|hr|hrs|hours|sec|s)\b/i.test(raw)) return "time";
 
   if (COUNT.test(both)) return "count";
   if (YEARISH.test(both) && /^\d{4}$/.test(raw) && Number(raw) >= 1000 && Number(raw) <= 2999) {

@@ -60,7 +60,7 @@ export const MCP_CORE_TOOLS: ReadonlySet<string> = new Set([
   "search", "recall_memory", "get_summary", "get_profile_data", "query_tasks", "query_calendar",
   "query_expenses", "spending_analytics", "get_budget_summary", "get_cashflow", "get_accounts",
   "get_liability_summary", "get_loan_schedule", "query_net_worth_history", "get_goal_progress",
-  "read_journal", "search_notes", "search_documents", "retrieve_document", "get_related", "get_asset_rollup", "get_record_details",
+  "read_journal", "search_notes", "search_documents", "retrieve_document", "get_related", "get_asset_rollup", "get_asset_financials", "get_record_details",
   // add and change
   "create_task", "update_task", "complete_task", "create_event", "update_event",
   "create_expense", "update_expense", "log_income", "log_tracker_entry", "create_tracker",

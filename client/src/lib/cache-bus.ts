@@ -329,6 +329,7 @@ export const DERIVED_ENDPOINT_DEPENDENCIES: Readonly<Record<string, readonly Dom
   // stored assumptions and values), valuation records (assets), expenses
   // (repair costs), documents (warranty dates).
   "/api/assets/lifecycle": ["profiles", "assets", "expenses", "documents"],
+  "/api/assets/financials": ["profiles", "assets", "expenses", "incomes"],
 };
 
 /**

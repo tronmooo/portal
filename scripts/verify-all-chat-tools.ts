@@ -88,6 +88,7 @@ const STEPS: Step[] = [
   s("link_asset_owner", `${T} Truck belongs to ${T} Alice — make her the owner`),
   s("split_ownership", `Split ownership of ${T} Truck 50/50 between me and ${T} Alice`),
   s("get_asset_rollup", `Give me the asset rollup for ${T} Truck, including anything nested under it`),
+  s("get_asset_financials", `How much income does each of my assets generate, and which ones cost more than they make?`),
   s("create_liability", `Add an auto loan called ${T} Loan with a balance of $9,000 at 5% APR and a $250 monthly payment`),
   s("update_liability", `Change ${T} Loan's interest rate to 4.5%`),
   s("link_liability_asset", `${T} Loan is the loan on ${T} Truck — link the loan to that asset`),

@@ -15,6 +15,7 @@ import {
   perPaymentAmount,
   skippedIncomeDays,
   withIncomeLinks,
+  incomeLinkIds,
   withIncomeTerms,
   withSkippedDay,
   type IncomeKind,
@@ -251,7 +252,7 @@ export async function setIncomePayment(
 export async function setIncomeLinks(
   storage: IncomeStorage & { getProfiles(): Promise<any[]> },
   id: string,
-  input: { accountId?: unknown; linkIds?: unknown },
+  input: { accountId?: unknown; linkIds?: unknown; shares?: unknown },
 ): Promise<OpResult<Income>> {
   const profiles = await storage.getProfiles();
   const known = new Set(profiles.map((p: any) => p.id));
@@ -271,9 +272,29 @@ export async function setIncomeLinks(
     const missing = linkIds.filter((l) => !known.has(l));
     if (missing.length) return { ok: false, status: 400, error: "linkIds must name your own records" };
   }
+  // A linked record's share of the income, in percent (null: an even split).
+  let shares: Record<string, number | null> | undefined;
+  if (input.shares !== undefined && input.shares !== null) {
+    if (typeof input.shares !== "object" || Array.isArray(input.shares)) return { ok: false, status: 400, error: "shares must map a linked record to a percent" };
+    shares = {};
+    for (const [k, v] of Object.entries(input.shares as Record<string, unknown>)) {
+      if (!known.has(k)) return { ok: false, status: 400, error: "shares must name your own records" };
+      if (v === null || v === "") { shares[k] = null; continue; }
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 100) return { ok: false, status: 400, error: "a share is a percent from 0 to 100" };
+      shares[k] = n;
+    }
+  }
   return writeFromStoredRow<Income, Partial<Income>>({
     read: () => readIncome(storage, id),
-    compute: (row) => ({ patch: { tags: withIncomeLinks(row.tags, { accountId, linkIds }) } }),
+    compute: (row) => {
+      if (shares) {
+        const linked = new Set(linkIds ?? incomeLinkIds(row));
+        const notLinked = Object.keys(shares).filter((k) => !linked.has(k));
+        if (notLinked.length) return { status: 400, error: "a share must be for a record the income is linked to" };
+      }
+      return { patch: { tags: withIncomeLinks(row.tags, { accountId, linkIds, shares }) } };
+    },
     write: (patch) => storage.updateIncome(id, { tags: patch.tags }),
   });
 }

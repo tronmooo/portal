@@ -200,10 +200,14 @@ export function perPaymentAmount(
 const SKIP_RE = /^income-skip:(\d{4}-\d{2}-\d{2})$/;
 const ACCOUNT_RE = /^income-account:(.+)$/;
 const LINK_RE = /^income-link:(.+)$/;
+//   income-share:<profileId>:<percent>  that linked record's share of the
+//   income, when it is not split evenly (owner, 2026-12-01: "income across
+//   multiple assets with explicit allocation")
+const SHARE_RE = /^income-share:(.+):(\d+(?:\.\d+)?)$/;
 
 export function isIncomeMarkTag(t: unknown): boolean {
   const s = String(t ?? "");
-  return SKIP_RE.test(s) || ACCOUNT_RE.test(s) || LINK_RE.test(s);
+  return SKIP_RE.test(s) || ACCOUNT_RE.test(s) || LINK_RE.test(s) || SHARE_RE.test(s);
 }
 
 export function skippedIncomeDays(i: Tagged): Set<string> {
@@ -223,6 +227,32 @@ export function incomeLinkIds(i: Tagged): string[] {
   return out;
 }
 
+/**
+ * Each linked record's share of the income (0..1). A stated share is kept;
+ * what is left is split evenly among the links with none. Stated shares over
+ * 100% are scaled down so the income is never counted more than once.
+ */
+export function incomeLinkShares(i: Tagged): Map<string, number> {
+  const ids = incomeLinkIds(i);
+  const stated = new Map<string, number>();
+  for (const t of tagsOf(i)) {
+    const m = SHARE_RE.exec(t);
+    if (m && ids.includes(m[1])) stated.set(m[1], Math.max(0, Number(m[2])) / 100);
+  }
+  const out = new Map<string, number>();
+  if (!ids.length) return out;
+  const statedSum = Array.from(stated.values()).reduce((a, b) => a + b, 0);
+  const rest = ids.filter((id) => !stated.has(id));
+  if (statedSum >= 1 || !rest.length) {
+    const scale = statedSum > 1 ? 1 / statedSum : 1;
+    for (const id of ids) out.set(id, (stated.get(id) ?? 0) * scale);
+    return out;
+  }
+  const each = (1 - statedSum) / rest.length;
+  for (const id of ids) out.set(id, stated.has(id) ? stated.get(id)! : each);
+  return out;
+}
+
 /** Tags with one pay day skipped (true) or un-skipped (false). */
 export function withSkippedDay(tags: ReadonlyArray<unknown> | null | undefined, day: string, skipped: boolean): string[] {
   const keep = (tags || []).map(String).filter((t) => t !== `income-skip:${day}`);
@@ -233,7 +263,7 @@ export function withSkippedDay(tags: ReadonlyArray<unknown> | null | undefined, 
 /** Tags with the destination account and the links replaced (undefined: unchanged). */
 export function withIncomeLinks(
   tags: ReadonlyArray<unknown> | null | undefined,
-  change: { accountId?: string | null; linkIds?: string[] | null },
+  change: { accountId?: string | null; linkIds?: string[] | null; shares?: Record<string, number | null> | null },
 ): string[] {
   let keep = (tags || []).map(String);
   if (change.accountId !== undefined) {
@@ -243,6 +273,15 @@ export function withIncomeLinks(
   if (change.linkIds !== undefined) {
     keep = keep.filter((t) => !LINK_RE.test(t));
     for (const id of Array.from(new Set(change.linkIds || []))) if (id) keep.push(`income-link:${id}`);
+    // A share belongs to a link: an unlinked record loses its share.
+    const linked = new Set(change.linkIds || []);
+    keep = keep.filter((t) => { const m = SHARE_RE.exec(t); return !m || linked.has(m[1]); });
+  }
+  if (change.shares) {
+    for (const [id, pct] of Object.entries(change.shares)) {
+      keep = keep.filter((t) => { const m = SHARE_RE.exec(t); return !m || m[1] !== id; });
+      if (pct != null && Number.isFinite(pct) && pct >= 0 && pct <= 100) keep.push(`income-share:${id}:${Math.round(pct * 100) / 100}`);
+    }
   }
   return keep;
 }

@@ -605,11 +605,76 @@ records on file, never created — Rule 13). The asset's Financials tab
 this year, the asset's expenses this year and the net; link an existing
 source or create one there. Linked income is still ONE income in every total.
 *Guards:* `tests/income-ledger.test.ts`, `tests/income-payments.dom.test.tsx`.
-*Not built (2026-12-01):* splitting one source across several assets by
-share; ROI, total cost of ownership and projected profitability on the
-asset page; undoing a statement import does not un-confirm a pay day it
+**IS11. An asset's financial profile is one computation** (owner, 2026-12-01:
+"gross revenue, net cash flow, ROI, total cost of ownership … projected
+profitability"; "Which assets are costing me more than they're making?").
+`computeAssetFinancials` (`shared/asset-financials.ts`), read once by
+`readAssetFinancials` (`server/asset-financials.ts`) and served as
+`GET /api/assets/financials` (`?id=` for one) — the asset page's Financials →
+Income section and chat's `get_asset_financials` both read it (Rule 1). Revenue
+is RECEIVED money from the ledger (IS6) times the asset's share of each linked
+income (`incomeLinkShares`: `income-share:<id>:<pct>` where stated, else an
+even split, never over 100% in total), so an income linked to several assets
+counts once. Costs are linked expenses on the DEEPEST asset (LC3). A parent's
+`total` adds every descendant's own figures once. ROI = (net all time + value
+change) ÷ purchase price; cost of ownership = purchase + costs − today's
+value; next 12 months = expected income − the last year's average monthly
+cost. A share is set on the stored income (`POST /api/incomes/:id/links`
+`{shares}`, chat `linkShares`), only for a linked record. Nothing is stored
+and net worth never sees future income.
+*Guards:* `tests/asset-financials.test.ts`, `tests/chat-asset-financials.test.ts`,
+`tests/asset-financials.dom.test.tsx`.
+*Not built (2026-12-02):* undoing a statement import does not un-confirm a pay day it
 matched; an "irregular" schedule (a variable source is an
 estimate on a fixed schedule).
+
+## Document intelligence rules (what a document is FOR decides what it creates)
+
+Owner, 2026-12-01, a cafe receipt under review offering five "Start tracking"
+charts and no expense: "Redesign the Universal Document Intelligence and
+Suggested Actions System … Do not use numeric data types alone to determine
+tracker eligibility." Read these before touching `shared/document-purpose.ts`,
+`planExtractionActions` (`shared/extraction-actions.ts`),
+`shared/trackable-values.ts`, `client/src/pages/document-review.tsx` or
+`client/src/components/document-review/SuggestedActionsPanel.tsx`.
+*Guards:* `tests/document-purpose.test.ts`, `tests/document-review-receipt.dom.test.tsx`.
+**DI1. Purpose first, one module.** `classifyDocumentPurpose` reads the
+document's type and its rows (never a model) into purchase / bill / income /
+statement / coverage / measurement / identity / agreement / prescription /
+general, and the modules each may feed (`modulesFor`). Every pass that decides
+a consequence reads it; add a purpose or a module there, never a document-type
+branch in the planner.
+**DI2. One transaction, one record.** `readTransaction` groups merchant,
+total, subtotal, tax, tip, line items, date, time and references into ONE
+expense (or, for a pay stub, ONE income) card, built before the per-fact pass
+so it claims every fact about its rows — a subtotal, a tax or an item price is
+never its own expense, tracker or profile field. The card searches first: the
+same amount on the same day already in Finance is a LINK (the document is
+attached, nothing new written). An unpaid bill is shown, never booked (Rule 3).
+The upload's own `pendingFinancial.expense` is never sent or written beside it
+(`planOwnsTransaction`: page, chat pane, confirm route), and the upload writes
+no auto-expense for a transactional document.
+**DI3. A tracker is a measurement, judged in context** (`trackerVerdict`):
+never part of a transaction, a time of day, metadata or a reference; no money
+or rate on a transactional document; money elsewhere only APPENDS to a tracker
+the person already keeps; a NEW tracker is always offered unticked, appending
+to an existing one ticked.
+**DI4. Every value is saved with the document.** On a transactional document,
+rows that would land on the person's own profile default to "Saved with
+document" (`reference`); each row's Destination / Use can still send it to a
+profile. "Save Document Only" writes no action and no field.
+**DI5. The panel is the owner's design:** one card per module, only the
+modules the purpose names, each showing what it creates / updates / appends to
+/ links, the grouped values (editable: amount, merchant, date, category,
+profile, itemized purchases), existing matches and a tick; a card can switch
+the transaction between expense and income, and Calendar / Tracker can be
+added by hand from a value on the document. Clear All Selections, Save
+Selected Actions, Save Document Only.
+*Not built (2026-12-01):* the Analysis / Raw Text tabs of the design; editing
+a tracker or calendar suggestion's values in place (they are ticked or not);
+an expense's line items as their own stored rows (they name the expense and
+stay on the linked document); the same consolidated card in the chat's inline
+review pane (it gets the new plan, in its existing layout).
 
 ## Liability rules (a debt reads the same everywhere, and a confirmed change is a stored change)
 

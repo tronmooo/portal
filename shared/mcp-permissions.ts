@@ -134,7 +134,7 @@ export const MCP_CROSS_CATEGORY_TOOLS: ReadonlySet<string> = new Set([
 export const MCP_FILTERED_TOOLS: ReadonlySet<string> = new Set(["search", "query_calendar"]);
 
 const TOOL_CATEGORY_RULES: Array<[RegExp, McpCategory[]]> = [
-  [/^(convert_expense_to_asset|query_net_worth_history|link_liability_asset|link_asset_to_liability|unlink_asset_from_liability|move_liability_to_asset)$/, ["finance", "assets"]],
+  [/^(convert_expense_to_asset|query_net_worth_history|get_asset_financials|link_liability_asset|link_asset_to_liability|unlink_asset_from_liability|move_liability_to_asset)$/, ["finance", "assets"]],
   [/^link_liability_owner$/, ["finance", "people"]],
   [/^(link_asset_owner|split_ownership)$/, ["assets", "people"]],
   [/task/, ["tasks"]],

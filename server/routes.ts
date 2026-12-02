@@ -49,6 +49,7 @@ import { enrichNutritionEntry, rescaleNutritionEntry, forgetEnrichmentMode } fro
 import { enrichItem, type EnrichmentTarget } from "./item-enrichment";
 import { isNutritionTrackerLike, NUTRITION_FIRST_ESTIMATE_NOTE } from "@shared/nutrition-enrichment";
 import { getValuationSnapshot, refreshValuation, isValuableProfile, getValuationStatus } from "./valuation/service";
+import { readAssetFinancials } from "./asset-financials";
 import { computeLifecycles } from "./asset-lifecycle-service";
 import { isAutoValuationEnabled } from "@shared/valuation/context";
 import { encodeWriteManifest, WRITE_MANIFEST_HEADER } from "@shared/write-manifest";
@@ -113,7 +114,7 @@ import { applyTaskOccurrenceAction, applyTaskSchedule, freqToUnit } from "@share
 import { routineSeriesIds } from "@shared/routine-completion";
 import { markOccurrence as markRecurringOccurrence, pruneOccurrenceTags as pruneRecurringOccurrenceTags, setSeriesFlag as setRecurringSeriesFlag, applySeriesSettings, RECURRING_KINDS, type SeriesSettingsPatch } from "@shared/recurring-dates";
 import type { CalendarDateDecision } from "@shared/extraction-calendar";
-import { itemsClaimedByActions, documentDateOptOuts, type ProposedAction } from "@shared/extraction-actions";
+import { itemsClaimedByActions, documentDateOptOuts, planOwnsTransaction, type ProposedAction } from "@shared/extraction-actions";
 import { classifyFinancialDocKind, decideExpenseCreation, detectExpenseInstruction, inferFinancialStatus, isFinancialStatus } from "@shared/financial-status";
 import { executeActions } from "./action-executor";
 import { seriesFromAll } from "@shared/calendar-adapters";
@@ -4555,6 +4556,16 @@ ${JSON.stringify(ctx, null, 2)}`;
       // fields), and the user's explicit word outranks all of it
       // (shared/financial-status.decideExpenseCreation). Refusal is a 200 with
       // `expenseSkipped`, not a failure: nothing went wrong, nothing was owed.
+      // ONE TRANSACTION, ONE DOOR (owner, 2026-12-01). When the reviewed plan
+      // carries the document's transaction (shared/document-purpose — the
+      // consolidated expense or income card the person saw and edited), the
+      // upload's own `pendingFinancial.expense` proposal is the same money a
+      // second time. Whatever the client sent, it is not written: ticked, the
+      // plan's card records it; unticked, the person said no.
+      if (planOwnsTransaction(req.body.actions) && req.body.createExpense) {
+        log.info("[confirm-extraction] createExpense ignored — the plan's transaction action owns this money");
+        req.body.createExpense = undefined;
+      }
       let expenseSkipped: { reason: string; status: string } | null = null;
       const expenseGate = (() => {
         const exp = req.body.createExpense;
@@ -6770,6 +6781,22 @@ Generate 0-5 action items (only real, actionable ones). Generate 2-4 highlights 
       rows = rows.filter((r) => passesProfileFilter([r.profileId], ctx));
     }
     res.json({ rows, computedAt: new Date().toISOString() });
+  }));
+
+  // GET /api/assets/financials — each asset's financial profile (revenue from
+  // its linked income by share, costs, net cash flow, value change, ROI, total
+  // cost of ownership, 12 months, a projection; nested assets rolled up), the
+  // one computation the asset page and chat read (shared/asset-financials).
+  // Writes nothing. `?id=` answers one asset.
+  app.get("/api/assets/financials", asyncHandler(async (req, res) => {
+    const rows = await readAssetFinancials(storage, getUserToday(getTimezone(req)));
+    const id = typeof req.query.id === "string" ? req.query.id : "";
+    if (id) {
+      const row = rows.find((r) => r.id === id);
+      if (!row) return res.status(404).json({ error: "Not an asset" });
+      return res.json(row);
+    }
+    res.json({ rows });
   }));
 
   app.post("/api/profiles/:id/valuation/refresh", asyncHandler(async (req, res) => {
