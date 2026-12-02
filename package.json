@@ -35,7 +35,6 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.1",
-    "@capacitor/cli": "^7.6.1",
     "@capacitor/core": "^8.6.3",
     "@capacitor/ios": "^8.6.3",
     "@capacitor/keyboard": "^8.0.6",
@@ -140,6 +139,7 @@
     "zod-validation-error": "^5.0.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
     "@modelcontextprotocol/client": "^2.4.0",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
