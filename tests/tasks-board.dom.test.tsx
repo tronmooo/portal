@@ -184,8 +184,12 @@ describe("ticking", () => {
     fireEvent.click(within(page).getByTestId("checkbox-task-lawn"));
     await waitFor(() => expect(toasts.map(x => x.title)).toContain(`Lawn Mowing: done for today. Next: ${new Date(`${addDays(today, 14)}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}.`));
     expect(writes).toEqual([{ method: "PATCH", url: "/api/tasks/lawn", body: { status: "done" } }]);
+    // One row for the routine: today's, Completed, naming the next date —
+    // never a second unticked "Lawn Mowing" beside it (2026-12-01).
+    expect(rows(page)).not.toContain("lawn-2");
+    expect(within(page).getByTestId("text-task-kind-lawn").textContent).toMatch(/next /);
     fireEvent.click(tab(page, "recurring"));
-    await waitFor(() => expect(rows(page)).toEqual(["phone", "oil", "lawn-2", "lawn"]));
+    await waitFor(() => expect(rows(page)).toEqual(["phone", "oil", "lawn"]));
     expect(within(page).getByTestId("task-badge-lawn").textContent).toContain("Completed");
   });
 

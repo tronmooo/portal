@@ -1759,7 +1759,11 @@ Today is the agenda (late, today, the next `DUE_SOON_DAYS`, undated, done
 today, today's habits); the ring is only what is due today. Today's habits are
 rows too, ticked through the habit check-in queue (`lib/habit-checkin-queue`).
 A ticked row STAYS, struck through and "Completed", for the visit (`keep`): a
-tick never makes a row vanish under the finger. A repeating task's tick counts
+tick never makes a row vanish under the finger. A repeating task is ONE row:
+once its date is done today (or ticked this visit) that row reads Completed and
+names the next date, and the next date's row is not on Today or Due Soon until
+its day (2026-12-01: "Pet my dog" — tomorrow's row stood unticked beside
+today's and 22 taps on it were refused). A repeating task's tick counts
 for its scheduled date and says the next (`routineCompletionMessage`,
 `shared/routine-completion.ts`); the storage layer refuses to complete an
 occurrence a completion created moments ago before its date has come

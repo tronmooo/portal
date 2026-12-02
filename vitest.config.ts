@@ -48,6 +48,7 @@ export default defineConfig({
       'tests/income-ledger.test.ts',
       'tests/income-payments.dom.test.tsx',
       'tests/income-one-source.test.ts',
+      'tests/finance-income-not-hidden.test.ts',
       'tests/scope-ready.dom.test.ts',
       'tests/warm-profile-detail.test.ts',
       'tests/schema-expectations.test.ts',

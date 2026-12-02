@@ -2058,151 +2058,9 @@ export default function FinancePage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* ── Deeper tools (collapsible) ── paychecks, income, loans, cashflow */}
-      <button
-        onClick={() => setShowMore(v => {
-          const next = !v;
-          // The section opens BELOW the fold, so the first click looked like it
-          // did nothing and people clicked again (which closed it). Scroll to
-          // what was just revealed.
-          if (next) requestAnimationFrame(() => moreRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
-          return next;
-        })}
-        ref={moreRef}
-        className="flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors pt-2"
-        data-testid="finance-toggle-more"
-      >
-        <ChevronDown className={`h-4 w-4 transition-transform ${showMore ? "rotate-180" : ""}`} />
-        {showMore ? "Hide" : "More"} — paychecks, income, loan schedules, cash flow
-      </button>
-      {showMore && (<>
-      {/* ── Paychecks Section ── */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <h2 className="micro-label text-muted-foreground flex items-center gap-1.5">
-            <Wallet className="h-3.5 w-3.5" /> Expected Paychecks ({paychecks.length})
-          </h2>
-          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setAddPaycheckOpen(true)} data-testid="button-add-paycheck">
-            <Plus className="h-3 w-3 mr-1" /> Add Paycheck
-          </Button>
-        </div>
-        {paychecks.length === 0 ? (
-          <div className="rounded-xl border border-border/40 px-3 py-6 text-center">
-            <p className="text-sm text-muted-foreground">No paychecks scheduled.</p>
-          </div>
-        ) : (
-          <div className="rounded-xl border border-border/40 divide-y divide-border/30 overflow-hidden">
-            {/* Most recent expected date first (was alphabetical by source, which
-                buried recent paychecks under old stale ones the user flagged). */}
-            {(() => {
-              // QA 2026-09-18 BUG-07: the pending twin of a received paycheck
-              // (same day, same amount) reads Received, not Overdue.
-              const matched = new Map<any, any>();
-              for (const r of reconcileExpectedPaychecks(paychecks as any[])) if (r.matchedTo) matched.set(r.paycheck, r.matchedTo);
-              return paychecks.slice().sort((a: any, b: any) => new Date(b.expected_date || '').getTime() - new Date(a.expected_date || '').getTime() || (a.source || '').localeCompare(b.source || '')).map((pc: any) => {
-              const matchedTo = matched.get(pc) as any | undefined;
-              // Round-6 fix (BUG-024): user reported the "Received" badge appearing on
-              // paychecks before their expected date. The server allowed confirm at any
-              // time. Gate the Received button at the UI layer so a paycheck can only be
-              // marked received once expected_date has actually arrived (in the user's TZ).
-              const todayISO = new Date().toLocaleDateString('en-CA', { timeZone: BROWSER_TIMEZONE });
-              const expectedISO = (pc.expected_date || '').slice(0, 10);
-              const isFuture = expectedISO && expectedISO > todayISO;
-              // ONE status rule (shared/obligation-windows): a row a received
-              // twin already covers reads "Covered", never "Overdue" (F-14).
-              const status = paycheckStatus(pc, paychecks, todayISO);
-              return (
-              <ExpandableRow
-                key={pc.id}
-                testId={`paycheck-${pc.id}`}
-                summary={
-                  <>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium truncate">{pc.source}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        Expected {formatLocalDate(pc.expected_date, { month: 'short', day: 'numeric', year: 'numeric' })}
-                      </p>
-                    </div>
-                    <span className="text-xs font-bold tabular-nums">{formatMoney(pc.actual_amount || pc.amount)}</span>
-                    {pc.confirmed ? (
-                      <span className="text-[11px] font-semibold text-green-500 flex items-center gap-0.5 shrink-0"><Check className="h-3 w-3" /> Received</span>
-                    ) : status === "satisfied" || matchedTo ? (
-                      <span className="text-[11px] font-medium text-muted-foreground shrink-0" title={matchedTo ? `Covered by the received "${matchedTo.source}" paycheck for the same day and amount` : "A received paycheck for the same day and amount already covers this one"}>Covered</span>
-                    ) : isFuture ? (
-                      <span className="text-[11px] font-medium text-muted-foreground shrink-0">Upcoming</span>
-                    ) : (
-                      <span className="text-[11px] font-semibold text-red-500 shrink-0">Overdue</span>
-                    )}
-                  </>
-                }
-                detail={
-                  <div className="space-y-2 pt-1">
-                    <p className="text-[11px] text-muted-foreground">
-                      Expected {formatLocalDate(pc.expected_date, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}
-                      {pc.confirmed && pc.received_date && <> · Received {formatLocalDate(pc.received_date, { month: 'long', day: 'numeric', year: 'numeric' })}</>}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      {!pc.confirmed && !isFuture && (
-                        <Button variant="outline" size="sm" className="h-7 text-xs gap-1 text-green-600 border-green-500/30"
-                          disabled={confirmPaycheckMut.isPending}
-                          onClick={stopProp(() => confirmPaycheckMut.mutate({ id: pc.id }))}>
-                          <Check className="h-3 w-3" /> Mark received
-                        </Button>
-                      )}
-                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1 text-destructive"
-                        type="button"
-                        disabled={deletePaycheckMut.isPending}
-                        data-testid={`btn-delete-paycheck-${pc.id}`}
-                        onClick={stopProp(() => setPaycheckToDelete(pc))}>
-                        {deletePaycheckMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />} Delete
-                      </Button>
-                    </div>
-                  </div>
-                }
-              />
-              );
-              });
-            })()}
-          </div>
-        )}
-      </div>
-
-      {/* Add Paycheck Dialog */}
-      <Dialog open={addPaycheckOpen} onOpenChange={(open) => { if (!open) setNewPaycheck({ source: "", amount: "", expectedDate: "" }); setAddPaycheckOpen(open); }}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Add Paycheck</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div><Label className="text-xs">Source Name <span className="text-destructive">*</span></Label>
-              <Input placeholder="e.g. Employer, Freelance" value={newPaycheck.source} onChange={e => setNewPaycheck(p => ({ ...p, source: e.target.value }))} data-testid="input-paycheck-source" /></div>
-            <div className="grid grid-cols-2 gap-3">
-              {/* U5: enforce non-negative paycheck amounts */}
-              <div><Label className="text-xs">Expected Amount ($) <span className="text-destructive">*</span></Label>
-                <Input type="number" inputMode="decimal" step="0.01" min="0" max="999999999" placeholder="0.00" value={newPaycheck.amount} onChange={e => setNewPaycheck(p => ({ ...p, amount: e.target.value }))} data-testid="input-paycheck-amount" /></div>
-              {/* U12: paycheck is expected/future income — disallow past dates */}
-              <div><Label className="text-xs">Expected Date <span className="text-destructive">*</span></Label>
-                <Input type="date" min={localTodayISO()} value={newPaycheck.expectedDate} onChange={e => setNewPaycheck(p => ({ ...p, expectedDate: e.target.value }))} data-testid="input-paycheck-date" /></div>
-            </div>
-            <Button className="w-full" onClick={() => {
-              if (!newPaycheck.source.trim() || !newPaycheck.amount || parseFloat(newPaycheck.amount) <= 0 || !newPaycheck.expectedDate) return;
-              // Two $2,000 paychecks for the same day slipped in unnoticed.
-              const twin = (paychecks || []).find((pc: any) =>
-                Math.abs(Number(pc.amount) - parseFloat(newPaycheck.amount)) < 0.005
-                && String(pc.expected_date || "").slice(0, 10) === newPaycheck.expectedDate);
-              if (twin && !window.confirm(`"${twin.source}" already expects ${formatMoney(Number(twin.amount))} on that day. Add another?`)) return;
-              // Snapshot payload BEFORE resetting the form (race fix).
-              addPaycheckMut.mutate({ source: newPaycheck.source, amount: parseFloat(newPaycheck.amount), expectedDate: newPaycheck.expectedDate });
-              // Close immediately — optimistic insert already populated the list.
-              setAddPaycheckOpen(false);
-              setNewPaycheck({ source: "", amount: "", expectedDate: "" });
-            }} disabled={!newPaycheck.source.trim() || !newPaycheck.amount || parseFloat(newPaycheck.amount) <= 0 || !newPaycheck.expectedDate || addPaycheckMut.isPending} data-testid="button-save-paycheck">
-              {addPaycheckMut.isPending ? "Saving..." : "Add Paycheck"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
+      {/* ── Income sources: always on the Finance tab (owner, 2026-12-01: "a
+          dedicated Income Sources section … Allow me to add income manually").
+          It sat behind "More" until then, so Add Income was out of sight. */}
       {/* ── Income Section ── */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
@@ -2511,8 +2369,6 @@ export default function FinancePage() {
           </div>
         </DialogContent>
       </Dialog>
-
-      {/* Delete Income Confirmation */}
       <AlertDialog open={incomeToDelete !== null} onOpenChange={(open) => { if (!open) setIncomeToDelete(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -2534,6 +2390,174 @@ export default function FinancePage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AlertDialog open={paycheckToDelete !== null} onOpenChange={(open) => { if (!open) setPaycheckToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this paycheck?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {paycheckToDelete ? `“${paycheckToDelete.source}” ($${Number(paycheckToDelete.actual_amount ?? paycheckToDelete.amount ?? 0).toLocaleString()}) will be removed.` : "This paycheck will be removed."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              data-testid="btn-confirm-delete-paycheck"
+              onClick={() => {
+                if (paycheckToDelete) deletePaycheckMut.mutate(paycheckToDelete);
+                setPaycheckToDelete(null);
+              }}
+            >Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {/* ── Deeper tools (collapsible) ── paychecks, loans, cashflow */}
+      <button
+        onClick={() => setShowMore(v => {
+          const next = !v;
+          // The section opens BELOW the fold, so the first click looked like it
+          // did nothing and people clicked again (which closed it). Scroll to
+          // what was just revealed.
+          if (next) requestAnimationFrame(() => moreRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+          return next;
+        })}
+        ref={moreRef}
+        className="flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors pt-2"
+        data-testid="finance-toggle-more"
+      >
+        <ChevronDown className={`h-4 w-4 transition-transform ${showMore ? "rotate-180" : ""}`} />
+        {showMore ? "Hide" : "More"} — paychecks, loan schedules, cash flow
+      </button>
+      {showMore && (<>
+      {/* ── Paychecks Section ── */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="micro-label text-muted-foreground flex items-center gap-1.5">
+            <Wallet className="h-3.5 w-3.5" /> Expected Paychecks ({paychecks.length})
+          </h2>
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setAddPaycheckOpen(true)} data-testid="button-add-paycheck">
+            <Plus className="h-3 w-3 mr-1" /> Add Paycheck
+          </Button>
+        </div>
+        {paychecks.length === 0 ? (
+          <div className="rounded-xl border border-border/40 px-3 py-6 text-center">
+            <p className="text-sm text-muted-foreground">No paychecks scheduled.</p>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-border/40 divide-y divide-border/30 overflow-hidden">
+            {/* Most recent expected date first (was alphabetical by source, which
+                buried recent paychecks under old stale ones the user flagged). */}
+            {(() => {
+              // QA 2026-09-18 BUG-07: the pending twin of a received paycheck
+              // (same day, same amount) reads Received, not Overdue.
+              const matched = new Map<any, any>();
+              for (const r of reconcileExpectedPaychecks(paychecks as any[])) if (r.matchedTo) matched.set(r.paycheck, r.matchedTo);
+              return paychecks.slice().sort((a: any, b: any) => new Date(b.expected_date || '').getTime() - new Date(a.expected_date || '').getTime() || (a.source || '').localeCompare(b.source || '')).map((pc: any) => {
+              const matchedTo = matched.get(pc) as any | undefined;
+              // Round-6 fix (BUG-024): user reported the "Received" badge appearing on
+              // paychecks before their expected date. The server allowed confirm at any
+              // time. Gate the Received button at the UI layer so a paycheck can only be
+              // marked received once expected_date has actually arrived (in the user's TZ).
+              const todayISO = new Date().toLocaleDateString('en-CA', { timeZone: BROWSER_TIMEZONE });
+              const expectedISO = (pc.expected_date || '').slice(0, 10);
+              const isFuture = expectedISO && expectedISO > todayISO;
+              // ONE status rule (shared/obligation-windows): a row a received
+              // twin already covers reads "Covered", never "Overdue" (F-14).
+              const status = paycheckStatus(pc, paychecks, todayISO);
+              return (
+              <ExpandableRow
+                key={pc.id}
+                testId={`paycheck-${pc.id}`}
+                summary={
+                  <>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-medium truncate">{pc.source}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Expected {formatLocalDate(pc.expected_date, { month: 'short', day: 'numeric', year: 'numeric' })}
+                      </p>
+                    </div>
+                    <span className="text-xs font-bold tabular-nums">{formatMoney(pc.actual_amount || pc.amount)}</span>
+                    {pc.confirmed ? (
+                      <span className="text-[11px] font-semibold text-green-500 flex items-center gap-0.5 shrink-0"><Check className="h-3 w-3" /> Received</span>
+                    ) : status === "satisfied" || matchedTo ? (
+                      <span className="text-[11px] font-medium text-muted-foreground shrink-0" title={matchedTo ? `Covered by the received "${matchedTo.source}" paycheck for the same day and amount` : "A received paycheck for the same day and amount already covers this one"}>Covered</span>
+                    ) : isFuture ? (
+                      <span className="text-[11px] font-medium text-muted-foreground shrink-0">Upcoming</span>
+                    ) : (
+                      <span className="text-[11px] font-semibold text-red-500 shrink-0">Overdue</span>
+                    )}
+                  </>
+                }
+                detail={
+                  <div className="space-y-2 pt-1">
+                    <p className="text-[11px] text-muted-foreground">
+                      Expected {formatLocalDate(pc.expected_date, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })}
+                      {pc.confirmed && pc.received_date && <> · Received {formatLocalDate(pc.received_date, { month: 'long', day: 'numeric', year: 'numeric' })}</>}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      {!pc.confirmed && !isFuture && (
+                        <Button variant="outline" size="sm" className="h-7 text-xs gap-1 text-green-600 border-green-500/30"
+                          disabled={confirmPaycheckMut.isPending}
+                          onClick={stopProp(() => confirmPaycheckMut.mutate({ id: pc.id }))}>
+                          <Check className="h-3 w-3" /> Mark received
+                        </Button>
+                      )}
+                      <Button variant="outline" size="sm" className="h-7 text-xs gap-1 text-destructive"
+                        type="button"
+                        disabled={deletePaycheckMut.isPending}
+                        data-testid={`btn-delete-paycheck-${pc.id}`}
+                        onClick={stopProp(() => setPaycheckToDelete(pc))}>
+                        {deletePaycheckMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />} Delete
+                      </Button>
+                    </div>
+                  </div>
+                }
+              />
+              );
+              });
+            })()}
+          </div>
+        )}
+      </div>
+
+      {/* Add Paycheck Dialog */}
+      <Dialog open={addPaycheckOpen} onOpenChange={(open) => { if (!open) setNewPaycheck({ source: "", amount: "", expectedDate: "" }); setAddPaycheckOpen(open); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Add Paycheck</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div><Label className="text-xs">Source Name <span className="text-destructive">*</span></Label>
+              <Input placeholder="e.g. Employer, Freelance" value={newPaycheck.source} onChange={e => setNewPaycheck(p => ({ ...p, source: e.target.value }))} data-testid="input-paycheck-source" /></div>
+            <div className="grid grid-cols-2 gap-3">
+              {/* U5: enforce non-negative paycheck amounts */}
+              <div><Label className="text-xs">Expected Amount ($) <span className="text-destructive">*</span></Label>
+                <Input type="number" inputMode="decimal" step="0.01" min="0" max="999999999" placeholder="0.00" value={newPaycheck.amount} onChange={e => setNewPaycheck(p => ({ ...p, amount: e.target.value }))} data-testid="input-paycheck-amount" /></div>
+              {/* U12: paycheck is expected/future income — disallow past dates */}
+              <div><Label className="text-xs">Expected Date <span className="text-destructive">*</span></Label>
+                <Input type="date" min={localTodayISO()} value={newPaycheck.expectedDate} onChange={e => setNewPaycheck(p => ({ ...p, expectedDate: e.target.value }))} data-testid="input-paycheck-date" /></div>
+            </div>
+            <Button className="w-full" onClick={() => {
+              if (!newPaycheck.source.trim() || !newPaycheck.amount || parseFloat(newPaycheck.amount) <= 0 || !newPaycheck.expectedDate) return;
+              // Two $2,000 paychecks for the same day slipped in unnoticed.
+              const twin = (paychecks || []).find((pc: any) =>
+                Math.abs(Number(pc.amount) - parseFloat(newPaycheck.amount)) < 0.005
+                && String(pc.expected_date || "").slice(0, 10) === newPaycheck.expectedDate);
+              if (twin && !window.confirm(`"${twin.source}" already expects ${formatMoney(Number(twin.amount))} on that day. Add another?`)) return;
+              // Snapshot payload BEFORE resetting the form (race fix).
+              addPaycheckMut.mutate({ source: newPaycheck.source, amount: parseFloat(newPaycheck.amount), expectedDate: newPaycheck.expectedDate });
+              // Close immediately — optimistic insert already populated the list.
+              setAddPaycheckOpen(false);
+              setNewPaycheck({ source: "", amount: "", expectedDate: "" });
+            }} disabled={!newPaycheck.source.trim() || !newPaycheck.amount || parseFloat(newPaycheck.amount) <= 0 || !newPaycheck.expectedDate || addPaycheckMut.isPending} data-testid="button-save-paycheck">
+              {addPaycheckMut.isPending ? "Saving..." : "Add Paycheck"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+
+      {/* Delete Income Confirmation */}
 
       {/* ── Loan Amortization Section ── */}
       <div className="space-y-2">
@@ -2777,27 +2801,6 @@ export default function FinancePage() {
       </>)}{/* end collapsible More */}
 
       {/* U2 fix: Delete Paycheck Confirmation — mirrors the expense pattern below. */}
-      <AlertDialog open={paycheckToDelete !== null} onOpenChange={(open) => { if (!open) setPaycheckToDelete(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this paycheck?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {paycheckToDelete ? `“${paycheckToDelete.source}” ($${Number(paycheckToDelete.actual_amount ?? paycheckToDelete.amount ?? 0).toLocaleString()}) will be removed.` : "This paycheck will be removed."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              data-testid="btn-confirm-delete-paycheck"
-              onClick={() => {
-                if (paycheckToDelete) deletePaycheckMut.mutate(paycheckToDelete);
-                setPaycheckToDelete(null);
-              }}
-            >Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       {/* Delete Expense Confirmation */}
       <AlertDialog open={deleteConfirmId !== null} onOpenChange={(open) => { if (!open) setDeleteConfirmId(null); }}>
