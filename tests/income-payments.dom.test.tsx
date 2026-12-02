@@ -77,3 +77,20 @@ describe("a payment's own actions", () => {
     await waitFor(() => expect(h.calls[0]?.[2]).toMatchObject({ action: "received", amount: 2150 }));
   });
 });
+
+// Owner, 2026-12-02: "let me add an income source manually" — the form's only
+// button was at the bottom of a long page. It opens from the top of Finance
+// (under the tiles) and from the Income popup.
+import { MoneyOverview } from "../client/src/components/finance/MoneyOverview";
+
+describe("Add income source is at the top of Finance", () => {
+  it("the button under the tiles and the one in the Income popup both open the form", () => {
+    const add = vi.fn();
+    wrap(<MoneyOverview netWorth={0} assets={0} liabilities={0} momPct={null} nwSeries={[]} cashIn={0} cashOut={0} spendMtd={0} spendTrendPct={null} budgets={[]} assetBreakdown={[]} liabilityBreakdown={[]} monthLabel="Dec" onAddIncome={add} {...({} as any)} />);
+    fireEvent.click(screen.getByTestId("money-add-income"));
+    cleanup();
+    wrap(<IncomePopup open onOpenChange={() => {}} incomes={[]} paychecks={[]} monthlyIncome={0} onAddIncome={add} />);
+    fireEvent.click(screen.getByTestId("income-popup-add"));
+    expect(add).toHaveBeenCalledTimes(2);
+  });
+});

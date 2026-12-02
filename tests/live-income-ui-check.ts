@@ -49,8 +49,10 @@ async function main() {
     await page.waitForSelector(t("page-dashboard"), { timeout: 40000 });
 
     await page.goto(`${UI_BASE}/#/finance`);
-    await page.locator(t("button-add-income")).scrollIntoViewIfNeeded({ timeout: 30000 });
-    await page.tap(t("button-add-income"));
+    // The button under the top tiles (owner, 2026-12-02), no scrolling.
+    await page.locator(t("money-add-income")).waitFor({ timeout: 30000 });
+    check("Add income source is on the first screen", ((await page.locator(t("money-add-income")).boundingBox())?.y ?? 9999) < 1300, "");
+    await page.tap(t("money-add-income"));
     await page.fill(t("input-income-description"), NAME);
     await page.tap(t("income-basis-year"));
     await page.fill(t("input-income-amount"), "78000");
