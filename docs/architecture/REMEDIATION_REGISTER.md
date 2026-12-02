@@ -7,19 +7,19 @@ The diagnosis these findings come from is `docs/architecture/DIAGNOSIS.md`; the 
 
 | Status | Findings | Meaning |
 |---|---|---|
-| open | 89 | Not started |
-| in_progress | 2 | Work has begun; the old implementation still exists |
+| open | 86 | Not started |
+| in_progress | 5 | Work has begun; the old implementation still exists |
 | fixed | 4 | Code changed and covered by automated tests on this commit; not yet shown on a real database |
 | verified_isolated | 5 | Shown on the isolated real-Postgres stack on the candidate commit (the evidence is named) |
 | verified_production | 0 | Also confirmed by the production smoke check after deploy |
 | closed | 0 | verified_production AND the implementation it replaced is deleted |
 
-Validated in source: 22 of 100. Not a defect: 0.
+Validated in source: 24 of 100. Not a defect: 0.
 
 | Phase | What | Open | In progress | Fixed | Verified (isolated) | Verified (production) | Closed |
 |---|---|---|---|---|---|---|---|
 | 0 | Stop silent data loss | 0 | 0 | 4 | 5 | 0 | 0 |
-| 1 | One write path per entity (command services) | 24 | 1 | 0 | 0 | 0 | 0 |
+| 1 | One write path per entity (command services) | 21 | 4 | 0 | 0 | 0 | 0 |
 | 2 | Typed schema for money, recurrence and relationships | 23 | 0 | 0 | 0 | 0 | 0 |
 | 3 | One definition per calculated figure | 22 | 0 | 0 | 0 | 0 | 0 |
 | 4 | Client cache and synchronization | 11 | 0 | 0 | 0 | 0 | 0 |
@@ -103,11 +103,11 @@ Validated in source: 22 of 100. Not a defect: 0.
 |---|---|---|---|---|---|---|---|---|---|
 | F56 | S1 | 0 | Any error in the chat tool loop returned a keyword parser that wrote again | server/ai-engine.ts processMessageInner catch → fallbackParse |  | validated — Re-read in source 2026-12-02 | **fixed** | A failed chat turn returns failedTurnReply: it writes nothing; what the turn saved before failing is reported from its own operations with the mutation manifest (server/ai-engine.ts) | tests/phase0-no-silent-data-loss.test.ts (POST /api/chat with the model unavailable; fails on the previous code). NOT yet shown on the isolated stack with a model that fails mid-turn |
 | F57 | S1 | 0 | The fallback parser bypassed every guard and the undo ledger; the amount was the first number in the message | server/ai-engine.ts fallbackParse | F56 | validated — Re-read in source 2026-12-02 | **fixed** | fallbackParse is deleted. Only the read-only 'open my <document>' lookup remains in the failure path (server/ai-engine.ts) | tests/phase0-no-silent-data-loss.test.ts |
-| F58 | S2 | 1 | autoLinkToProfiles returns on its first line, yet ten callers still rely on it | server/ai-engine.ts autoLinkToProfiles |  | validated — Re-read in source 2026-12-02 | **open** |  |  |
+| F58 | S2 | 1 | autoLinkToProfiles returns on its first line, yet ten callers still rely on it | server/ai-engine.ts autoLinkToProfiles |  | validated — Re-read 2026-12-02: the function returns on its first statement | **in_progress** | create_expense no longer calls autoLinkToProfiles (server/ai-engine.ts). REMAINING: the other callers and the function itself are deleted as each entity moves to its command | tests/expense-command-doors.test.ts |
 | F59 | S1 | 1 | The journal fast path writes around the journal service and can reply 'saved for <name>' when no profile matched | server/ai-engine.ts tryFastPath |  | reported | **open** |  |  |
-| F60 | S1 | 1 | Ownership is written twice and the second write is swallowed (task, expense, goal, income, notes) | server/ai-engine.ts linkProfileTo call sites; server/content-service.ts |  | reported | **open** |  |  |
+| F60 | S1 | 1 | Ownership is written twice and the second write is swallowed (task, expense, goal, income, notes) | server/ai-engine.ts linkProfileTo call sites; server/content-service.ts |  | validated — Re-read 2026-12-02 (create_expense): owners were passed with the row AND written again by linkProfileTo with the error swallowed | **in_progress** | Expense: the owners go in with the row through the command; the second, swallowed linkProfileTo write is deleted. REMAINING: task, goal, income, notes and journal; and storage.createExpense itself logs and continues when setOwners fails after the insert (no transaction yet, Phase 2) | tests/isolated/storage-conformance.ts (expenses) |
 | F61 | S2 | 1 | Tasks have three writers with two de-duplication algorithms | server/routes.ts POST /api/tasks; server/ai-engine.ts create_task; server/action-executor.ts |  | reported | **open** |  |  |
-| F62 | S2 | 1 | Expenses get a different category, rounding and idempotency by door; two functions named guessExpenseCategory | server/routes.ts POST /api/expenses; server/ai-engine.ts create_expense; shared/expense-category-guess.ts; shared/document-purpose.ts |  | reported | **open** |  |  |
+| F62 | S2 | 1 | Expenses get a different category, rounding and idempotency by door; two functions named guessExpenseCategory | server/routes.ts POST /api/expenses; server/ai-engine.ts create_expense; shared/expense-category-guess.ts; shared/document-purpose.ts |  | validated — Re-read 2026-12-02: eleven call sites create an expense (routes.ts POST /api/expenses, confirm-extraction, backup import, CSV import; ai-engine.ts create_expense and the upload auto-expense; action-executor.ts; asset-purchase.ts; finance-import.ts; liability-payments.ts twice). Only the form's route cleaned text and stripped ghost payment tags; the document doors skipped the insert schema | **in_progress** | server/commands/expense.ts createExpense(ctx, input) with an explicit context (server/commands/context.ts: storage, timezone, source, idempotency key). The form's route, chat's create_expense, the document action executor, confirm-extraction and the upload auto-expense call it; their own validation, schema parse and write are deleted. REMAINING: (1) six pipeline and import callers still write through storage directly (asset-purchase.ts, finance-import.ts, liability-payments.ts x2, the backup import and the CSV import in routes.ts); (2) OWNER DECISION: how a category is chosen when none is given still differs by door (the form asks a model, chat matches keywords and the owner's type, documents use what they extracted); (3) owner resolution is still each door's; (4) chat's own 'over $1,000,000, please confirm' refusal stays in its door | tests/isolated/storage-conformance.ts (expenses: 14 checks on real Postgres — one row per submission key, ten concurrent copies one row, identical expenses separate, today in the person's zone, refusals store nothing, markup removed, ghost payment tags dropped, a foreign owner refused, isolation between accounts, a failed write throws, update / soft delete / restore); integrity scenarios browser.expense-form, ui-money.*, ui-gaps-b.*, money.*, api-rest.*, records.*, hardening.*, accounts.export-import on the isolated stack (48 pass, 2026-12-02); tests/expense-command-doors.test.ts (chat and the form's command hand storage the same write; fails on the previous chat code) |
 | F63 | S2 | 1 | Events: a 15-line REST handler and a 421-line chat case with different side effects | server/routes.ts POST /api/events; server/ai-engine.ts create_event |  | reported | **open** |  |  |
 | F64 | S2 | 1 | 'Same name, same owner updates the income source' exists only in chat | server/ai-engine.ts log_income; server/routes.ts POST /api/incomes; server/action-executor.ts |  | reported | **open** |  |  |
 | F65 | S2 | 1 | Duplicate profile: REST answers 409, chat merges into the existing record | server/routes.ts POST /api/profiles; server/ai-engine.ts create_profile |  | reported | **open** |  |  |

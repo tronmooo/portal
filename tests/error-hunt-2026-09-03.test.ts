@@ -3771,7 +3771,12 @@ describe("D282 payment tags on an expense must name a live payment of this user"
   });
   it("the expense create and edit routes run the strip", () => {
     const src = readFileSync(new URL("../server/routes.ts", import.meta.url), "utf8");
-    expect(src).toContain("(parsed.data as any).tags = await stripDanglingPaymentTags(storage, (parsed.data as any).tags);");
+    // Create: the strip is in the one expense command every door calls
+    // (server/commands/expense.ts); its behaviour is checked on real Postgres
+    // by tests/isolated/storage-conformance.ts ("a payment tag naming no
+    // payment is dropped").
+    const command = readFileSync(new URL("../server/commands/expense.ts", import.meta.url), "utf8");
+    expect(command).toContain("data.tags = await stripDanglingPaymentTags(ctx.storage, data.tags);");
     expect(src).toContain("if (Array.isArray(req.body.tags)) req.body.tags = await stripDanglingPaymentTags(storage, req.body.tags);");
   });
 });

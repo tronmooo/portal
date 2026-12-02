@@ -1,3 +1,4 @@
+import { createExpense as createExpenseCommand } from "./commands/expense";
 import { isLinkableAsset as isLinkableAssetProfile } from "./asset-links";
 import { missingAssetParts, missingAssetPartsInstruction, missingAssetPartsReply, requestedAssetParts, type CoverageCall } from "@shared/multi-action-coverage";
 import { logger } from "./logger";
@@ -3496,19 +3497,24 @@ Return ONLY the JSON object, nothing else.`;
         const profiles = await storage.getProfiles();
         const selfProfile = profiles.find(p => p.type === 'self');
         const expenseLinks = (existingProfileId ? [existingProfileId] : (selfProfile ? [selfProfile.id] : [])) as string[];
-        // P0.3a: validate through the same zod schema the REST route uses.
-        const expensePayload = validateAiPayload(insertExpenseSchema, {
-          amount: numAmount,
-          category,
-          description: String(desc),
-          date: typeof expenseDate === 'string' && expenseDate.match(/^\d{4}-\d{2}-\d{2}/) ? expenseDate : new Date().toLocaleDateString('en-CA', { timeZone: aiUserTimezone() }),
-          tags: ["from-document"],
-          linkedProfiles: expenseLinks,
-        }, "expense");
-        if (!expensePayload.ok) {
-          console.error("Auto-expense from document skipped:", expensePayload.error);
+        // The one expense command (server/commands/expense.ts, F62): validated,
+        // cleaned and rounded as for every door. A date the document did not
+        // print as a calendar day is today in the person's zone.
+        const madeExpense = await createExpenseCommand(
+          { storage, timezone: aiUserTimezone(), source: "document" },
+          {
+            amount: numAmount,
+            category,
+            description: String(desc),
+            date: typeof expenseDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(expenseDate) ? expenseDate.slice(0, 10) : undefined,
+            tags: ["from-document"],
+            linkedProfiles: expenseLinks,
+          },
+        );
+        if (!madeExpense.ok) {
+          console.error("Auto-expense from document skipped:", madeExpense.error);
         } else {
-          const expense = await storage.createExpense(expensePayload.data);
+          const expense = madeExpense.expense;
           // No ancestor propagation: multi-linking the same expense to Honda
           // AND Me is how costs get double-attributed. Ancestor visibility is
           // DERIVED (ownedAssetIds widening) from the single asset link.
@@ -12304,28 +12310,28 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // ledger (ai_chat_runs, by its Idempotency-Key), and the same tool
       // call re-issued in a later round of one turn carries the same
       // operation id and is answered from the action ledger.
-      // P0.3a: validate with the shared insert schema before writing.
-      const expensePayload = validateAiPayload(insertExpenseSchema, {
-        amount: parsedAmount,
-        category: inferredCategory,
-        description: input.description || "Expense",
-        date: expenseDate,
-        vendor: input.vendor,
-        tags: input.tags || [],
-        linkedProfiles: expenseLinkedProfiles,
-      }, "expense");
-      if (!expensePayload.ok) return { error: expensePayload.error };
-      const newExpense = await storage.createExpense(input.confirmDuplicate === true ? { ...expensePayload.data, __allowDuplicate: true } as any : expensePayload.data);
+      // Chat's door to the one expense command (server/commands/expense.ts,
+      // remediation register F62). What chat decides is above: the category
+      // when the model sent none, and whose expense it is, as ids. The command
+      // validates, cleans, rounds and writes exactly as it does for the form.
+      // The owners go in with the row; the second, swallowed "ensure the link"
+      // write that followed it is gone (F60), and so is the call to
+      // autoLinkToProfiles, which has done nothing since it was disabled (F58).
+      const made = await createExpenseCommand(
+        { storage, timezone: userTz, source: "chat" },
+        {
+          amount: parsedAmount,
+          category: inferredCategory,
+          description: input.description || "Expense",
+          date: expenseDate,
+          vendor: input.vendor,
+          tags: input.tags || [],
+          linkedProfiles: expenseLinkedProfiles,
+        },
+      );
+      if (!made.ok) return { error: made.error };
       markCreation(dedupUser, expDedupKey);
-      // If we already linked above, just ensure junction table is set. Otherwise auto-link.
-      if (expenseLinkedProfiles.length > 0) {
-        for (const pid of expenseLinkedProfiles) {
-          await storage.linkProfileTo(pid, "expense", newExpense.id).catch((e: any) => { console.warn("[AI] Profile linking failed:", e?.message); });
-        }
-      } else {
-        await autoLinkToProfiles("expense", newExpense.id, `${input.description || ""} ${input.vendor || ""}`, input.forProfile);
-      }
-      return newExpense;
+      return made.expense;
     }
 
     case "delete_expense": {

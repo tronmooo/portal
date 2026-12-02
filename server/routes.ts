@@ -1,3 +1,5 @@
+import { createExpense as createExpenseCommand } from "./commands/expense";
+import { sanitize, wasSanitized, SANITIZE_NOTICE } from "./text-sanitize";
 import { z } from "zod";
 import { buildProfileTree } from "./profile-tree";
 import { answeredAiUnavailable, isAiUnavailableError } from "./ai-unavailable";
@@ -1365,12 +1367,7 @@ function bustAllCaches(): void {
  * later with no explanation. Routes pass this to the response so the UI can say
  * so plainly.
  */
-export function wasSanitized(input: string): boolean {
-  return typeof input === "string" && sanitize(input) !== input.trim().slice(0, 10000);
-}
 
-/** The one message the UI shows when input was altered for safety. */
-export const SANITIZE_NOTICE = "Some unsafe formatting was removed from your text.";
 
 /** Escape text for interpolation into HTML (outbound email bodies). */
 function htmlEscape(input: unknown): string {
@@ -1396,24 +1393,6 @@ function sanitizeLongText(input: unknown): string {
   return sanitize(input, LONG_TEXT_MAX);
 }
 
-function sanitize(input: unknown, max = 10000): string {
-  // A non-string (an array or object where a title was expected) is not
-  // text to clean; returning "" lets the schema reject it as empty instead
-  // of `.replace` throwing halfway through the handler (a 500).
-  if (typeof input !== "string") return "";
-  return input
-    .replace(/javascript:/gi, '')
-    .replace(/on\w+\s*=/gi, '')
-    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<iframe[^>]*>[\s\S]*?<\/iframe>/gi, '')
-    .replace(/<object[^>]*>[\s\S]*?<\/object>/gi, '')
-    .replace(/<embed[^>]*>/gi, '')
-    .replace(/<link[^>]*>/gi, '')
-    .replace(/data:text\/html/gi, '')
-    .replace(/vbscript:/gi, '')
-    .trim()
-    .slice(0, max);
-}
 
 /** Text fields of an account must be strings when present (an object or array is not a name). */
 function validateAccountTextFields(body: Record<string, any> | null | undefined): string | null {
@@ -4626,17 +4605,16 @@ ${JSON.stringify(ctx, null, 2)}`;
             const selfForExpense = (await storage.getProfiles()).find((p: any) => p.type === 'self');
             if (selfForExpense) expenseLinks = [selfForExpense.id];
           }
-          const expense = await storage.createExpense({
-            description: exp.description,
-            amount: amt,
-            // One vocabulary: "transportation"/"auto"/"car" all fold to their
-            // canonical bucket so the dashboard never splits one category.
-            category: canonicalExpenseCategory(exp.category || 'general'),
-            vendor: exp.vendor,
-            date: exp.date || getUserToday(getTimezone(req)),
-            tags: [],
-            linkedProfiles: expenseLinks,
-          });
+          // The one expense command (server/commands/expense.ts, F62): the
+          // category is folded to its canonical bucket and a missing date is
+          // today in the person's zone there, as for every door.
+          const madeExpense = await createExpenseCommand(
+            { storage, timezone: getTimezone(req), source: "document" },
+            { description: exp.description, amount: amt, category: exp.category || "general", vendor: exp.vendor,
+              date: exp.date || undefined, tags: [], linkedProfiles: expenseLinks },
+          );
+          if (!madeExpense.ok) throw new Error(madeExpense.error);
+          const expense = madeExpense.expense;
           saved.push(`Created expense: $${amt.toFixed(2)} ${exp.description}`);
           // Link document to expense
           try { await storage.linkProfileTo(expense.id, "document", extractionId); } catch {}
@@ -7941,96 +7919,56 @@ Rules:
     }
     res.json(expense);
   }));
+  // The form's door to the one expense command (server/commands/expense.ts):
+  // it decides what only a form knows — the category when none was picked, and
+  // the profile the screen is showing — and the command does the rest, the
+  // same for every door (remediation register F62).
   app.post("/api/expenses", asyncHandler(async (req, res) => {
-    if (!req.body.amount || typeof req.body.amount !== "number" || req.body.amount <= 0) {
-      return res.status(400).json({ error: "Positive amount required" });
-    }
-    // Upper bound as well as lower (QA 2026-07-29 EDGE-001: a `1e10` expense was
-    // accepted and rendered as -$9,999,972,024 in Cash Flow). insertExpenseSchema
-    // enforces the same ceiling, but check here too so the caller gets the plain
-    // message rather than a Zod issue array.
-    {
-      const amountError = validateTransactionAmount(req.body.amount);
-      if (amountError) return res.status(400).json({ error: amountError });
-      req.body.amount = toCents(req.body.amount);
-    }
-    if (!req.body.description || typeof req.body.description !== "string" || !req.body.description.trim()) {
-      return res.status(400).json({ error: "Description required" });
-    }
-    // Fold the category to its canonical spelling instead of accepting several
-    // at once. The old allowlist admitted BOTH "utilities" and "utility" (and
-    // "other" alongside "general"), so grouped views showed the same bucket
-    // twice — the reported "Utility and Utilities" / "Liability and Other".
-    if (req.body.category !== undefined) {
-      req.body.category = canonicalExpenseCategory(req.body.category);
-    }
-    if (req.body.date !== undefined) {
-      const parsed_date = new Date(req.body.date);
-      if (isNaN(parsed_date.getTime())) {
-        return res.status(400).json({ error: "Date must be a valid date" });
-      }
-    }
-    const expenseSanitized = wasSanitized(req.body.description) || (!!req.body.vendor && wasSanitized(req.body.vendor));
-    req.body.description = sanitize(req.body.description);
-    if (req.body.vendor) req.body.vendor = sanitize(req.body.vendor);
-
-    // Wave 1 #1 — AI categorize when caller didn't provide a meaningful category.
-    // Only fires for missing / "other" / "general" — and never when the form
-    // says the category is the user's own pick (`categoryChosen`). "General" is
-    // both a form's default and a real choice; without that flag a deliberate
-    // "General" was indistinguishable from "not given" and was stored as
-    // Entertainment (2026-11-19).
-    const categoryChosen = req.body.categoryChosen === true;
-    delete req.body.categoryChosen;
-    if (!categoryChosen && (!req.body.category || req.body.category === "other" || req.body.category === "general")) {
+    const body: Record<string, any> = { ...(req.body || {}) };
+    // AI categorize when the caller gave no meaningful category. Only for a
+    // missing / "other" / "general" one, and never when the form says the
+    // category is the user's own pick (`categoryChosen`): "General" is both a
+    // form's default and a real choice, and a deliberate "General" was once
+    // stored as Entertainment (2026-11-19). Not asked for a request the
+    // command will refuse anyway.
+    const worthAsking = typeof body.amount === "number" && body.amount > 0 && typeof body.description === "string" && body.description.trim();
+    const givenCategory = body.category === undefined ? undefined : canonicalExpenseCategory(body.category);
+    if (worthAsking && body.categoryChosen !== true && (!givenCategory || givenCategory === "general")) {
       try {
+        const vendorLine = body.vendor ? "\nVendor: \"" + sanitize(body.vendor) + "\"" : "";
         const decision = await aiPickIndex({
           task: "expense-create-category",
           question: "Which expense category does this transaction belong to?",
-          context: `Description: "${req.body.description}"${req.body.vendor ? `\nVendor: "${req.body.vendor}"` : ""}\nAmount: $${req.body.amount}`,
+          context: "Description: \"" + sanitize(body.description) + "\"" + vendorLine + "\nAmount: " + String(body.amount) + " dollars",
           options: [...EXPENSE_CATEGORIES],
           timeoutMs: 3000,
           minConfidence: 0.55,
           fallback: () => -1,
         });
-        if (decision.value.index >= 0) {
-          req.body.category = EXPENSE_CATEGORIES[decision.value.index];
-        }
+        if (decision.value.index >= 0) body.category = EXPENSE_CATEGORIES[decision.value.index];
       } catch (e: any) {
-        console.error(`[expense-create] AI categorize failed silently: ${e?.message || e}`);
+        console.error("[expense-create] AI categorize failed, keeping the category as sent: " + (e?.message || e));
       }
     }
-
     // Profile isolation (QA 2026-07-29 PROP-005): an expense created while a
     // single profile is in scope belongs to that profile, whether or not the
-    // form remembered to say so.
-    applyActiveProfileScope(req, req.body);
-    // Rule 35: `allowDuplicate` is the caller's answer to the duplicate
-    // question, not a stored field.
-    const allowDuplicateExpense = req.body.allowDuplicate === true;
-    delete req.body.allowDuplicate;
+    // form remembered to say so. The door turns the scope into explicit owners.
+    applyActiveProfileScope(req, body);
 
-    const parsed = insertExpenseSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Validation failed", issues: parsed.error.issues });
-    // Only the payment pipeline may mark an expense as a bill payment (D282).
-    if (Array.isArray((parsed.data as any).tags)) (parsed.data as any).tags = await stripDanglingPaymentTags(storage, (parsed.data as any).tags);
-    // An expense is never refused, or held back as a question, because its
-    // amount, description or date matches another (owner, 2026-11-27:
-    // "Identical expenses must be allowed… Prevent technical duplicates
-    // through idempotency keys, request identifiers, and retry protection").
-    // The request's key names the submission: the same key is the same
-    // expense (a double tap, a retry after a timeout) and answers with the
-    // first row; a different key, or none, is always a new expense.
-    const expenseDupWarning: string | null = null;
-    const expenseKey = idempotencyKeyOf(req);
-    const newExpense = await storage.createExpense(expenseKey ? { ...parsed.data, __requestId: expenseKey } as any : parsed.data);
-    const expenseReplayed = (newExpense as any).__replayed === true;
-    delete (newExpense as any).__replayed;
+    const done = await createExpenseCommand(
+      { storage, timezone: getTimezone(req), source: "form", idempotencyKey: idempotencyKeyOf(req) },
+      { amount: body.amount, description: body.description, category: body.category, vendor: body.vendor, date: body.date,
+        tags: body.tags, linkedProfiles: body.linkedProfiles, isRecurring: body.isRecurring },
+    );
+    if (!done.ok) return res.status(done.status).json({ error: done.error, ...(done.issues ? { issues: done.issues } : {}) });
     const uid_e1 = cacheUserKey(req as AuthenticatedRequest);
-    bustCache(`expenses:${uid_e1}`); bustCache(`stats:${uid_e1}`);
+    bustCache("expenses:" + uid_e1); bustCache("stats:" + uid_e1);
+    // The same submission again (a double tap, a retry after a timeout) is
+    // answered with the first row; identical expenses under different keys are
+    // separate expenses (owner, 2026-11-27).
+    if (done.replayed) return res.status(200).json({ ...done.expense, replayed: true });
     // Tell the caller when their text was altered — never change it silently.
-    if (expenseReplayed) return res.status(200).json({ ...newExpense, replayed: true });
-    res.status(201).json(expenseSanitized ? { ...newExpense, warning: SANITIZE_NOTICE } : expenseDupWarning ? { ...newExpense, warning: expenseDupWarning } : newExpense);
+    res.status(201).json(done.sanitized ? { ...done.expense, warning: SANITIZE_NOTICE } : done.expense);
   }));
   app.patch("/api/expenses/:id", asyncHandler(async (req, res) => {
     {

@@ -29,6 +29,7 @@
 // makes this safe to retry.
 // =============================================================================
 
+import { createExpense as createExpenseCommand } from "./commands/expense";
 import { inferLiabilityLinkKind, roleForLinkKind } from "@shared/asset-relationships";
 import { storage } from "./storage";
 import { logger } from "./logger";
@@ -850,17 +851,25 @@ async function writeExpense(action: ProposedAction, documentId: string): Promise
   const description = itemNames.length
     ? `${baseDescription} — ${itemNames.join(", ")}`.slice(0, 240)
     : baseDescription;
-  const expense = await storage.createExpense({
-    description,
-    amount,
-    category: canonicalExpenseCategory(String(p.category || "general")),
-    vendor: p.vendor ? String(p.vendor) : undefined,
-    date,
-    ...(isRecurring ? { isRecurring: true } : {}),
-    ...(p.frequency ? { frequency: String(p.frequency) } : {}),
-    tags: isRecurring ? ["recurring"] : [],
-    linkedProfiles: owner ? [owner] : [],
-  } as any);
+  // The document's door to the one expense command (server/commands/expense.ts,
+  // remediation register F62): the same validation, cleaning and rounding as
+  // an expense typed into the form. A refusal is this action's failure.
+  // (`frequency` used to be passed here; no expense column ever held it.)
+  const made = await createExpenseCommand(
+    { storage, timezone: (storage as any)._timezone, source: "document" },
+    {
+      description,
+      amount,
+      category: String(p.category || "general"),
+      vendor: p.vendor ? String(p.vendor) : undefined,
+      date,
+      isRecurring,
+      tags: isRecurring ? ["recurring"] : [],
+      linkedProfiles: owner ? [owner] : [],
+    },
+  );
+  if (!made.ok) throw new Error(made.error);
+  const expense = made.expense;
   await linkExpenseToDocument(String((expense as any).id));
   return isRecurring
     ? `Created recurring expense: $${amount.toFixed(2)} ${(expense as any).description}`

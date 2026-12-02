@@ -267,7 +267,11 @@ describe("what the executor actually writes", () => {
     })]);
     expect(stubState.expenses).toHaveLength(1);
     expect(stubState.expenses[0].isRecurring).toBe(true);
-    expect(stubState.expenses[0].frequency).toBe("monthly");
+    // This used to assert `frequency: "monthly"` on what the fake storage was
+    // handed. No expense column holds a frequency (the real storage never wrote
+    // it), so it asserted something the database could not keep; the one
+    // expense command no longer passes it (remediation register F62).
+    expect("frequency" in stubState.expenses[0]).toBe(false);
   });
 
   it("income carries a description and its frequency", async () => {

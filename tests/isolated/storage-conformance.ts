@@ -26,6 +26,7 @@ import { createScopedStorage } from "../../server/storage";
 import { SupabaseStorage } from "../../server/supabase-storage";
 import { withUserLock, LockBusyError } from "../../server/user-lock";
 import { applyLiabilityPayment } from "../../server/liability-payments";
+import { createExpense } from "../../server/commands/expense";
 import { SMOKE_USER_ID } from "../smoke/fixture/account";
 
 const url = process.env.VITE_SUPABASE_URL || "";
@@ -236,6 +237,134 @@ const brokenStorage = () => new SupabaseStorage("http://127.0.0.1:9", key, USER)
     const left = await db.from("liability_payments").select("id").in("liability_profile_id", made);
     if (left.error) throw left.error;
     eq((left.data || []).length, 0, "payments left behind");
+  });
+}
+
+// ── Expenses: the one command, on the real storage (F62) ────────────────────
+{
+  const check = section("expenses");
+  const TZ = "America/Chicago";
+  const ctxFor = (userId = USER, over: Partial<{ idempotencyKey: string; source: any; timezone: string }> = {}) =>
+    ({ storage: storageFor(userId), timezone: TZ, source: "form" as const, ...over });
+  const expenseRows = async (description: string, userId = USER) => {
+    const { data, error } = await db.from("expenses").select("id, amount, description, vendor, category, date, tags, linked_profiles, deleted_at, source").eq("user_id", userId).eq("description", description);
+    if (error) throw error;
+    return data || [];
+  };
+  const made: Array<{ user: string; id: string }> = [];
+  const create = async (ctx: any, input: any) => {
+    const r = await createExpense(ctx, input);
+    if (r.ok) made.push({ user: USER, id: r.expense.id });
+    return r;
+  };
+  const name = (n: string) => `${RUN} expense ${n}`;
+
+  check("an expense is stored as sent: cents, canonical category, cleaned text, the day given", async () => {
+    const r = await create(ctxFor(), { amount: 12.5, description: name("lunch"), category: "Groceries", vendor: "Corner Deli", date: "2026-11-03" });
+    assert(r.ok, `refused: ${(r as any).error}`);
+    const rows = await expenseRows(name("lunch"));
+    eq(rows.length, 1, "rows");
+    eq([Number(rows[0].amount), rows[0].vendor, String(rows[0].date).slice(0, 10)], [12.5, "Corner Deli", "2026-11-03"], "amount, vendor, date");
+    assert(typeof rows[0].category === "string" && rows[0].category === rows[0].category.toLowerCase(), `a canonical category, got ${rows[0].category}`);
+  });
+  check("float noise is stored as cents (0.1 + 0.2 is 0.30)", async () => {
+    const r = await create(ctxFor(), { amount: 0.1 + 0.2, description: name("cents") });
+    assert(r.ok, `refused: ${(r as any).error}`);
+    eq(Number((await expenseRows(name("cents")))[0].amount), 0.3, "stored amount");
+  });
+  check("with no date it is TODAY in the person's zone, not the server's", async () => {
+    const r = await create(ctxFor(USER, { timezone: "Pacific/Kiritimati" }), { amount: 3, description: name("kiritimati") });
+    const r2 = await create(ctxFor(USER, { timezone: "Pacific/Pago_Pago" }), { amount: 3, description: name("pago") });
+    assert(r.ok && r2.ok, "refused");
+    const east = String((await expenseRows(name("kiritimati")))[0].date).slice(0, 10);
+    const west = String((await expenseRows(name("pago")))[0].date).slice(0, 10);
+    const day = (zone: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    eq(east, day("Pacific/Kiritimati"), "the day in UTC+14");
+    eq(west, day("Pacific/Pago_Pago"), "the day in UTC-11");
+    assert(east !== west, "two zones a day apart got the same day");
+  });
+  check("the same submission twice is ONE row, and the second answer says so", async () => {
+    const key = `${RUN}-key-a`;
+    const a = await create(ctxFor(USER, { idempotencyKey: key }), { amount: 20, description: name("retry") });
+    const b = await create(ctxFor(USER, { idempotencyKey: key }), { amount: 20, description: name("retry") });
+    assert(a.ok && b.ok, "refused");
+    eq([a.replayed, b.replayed], [false, true], "replayed flags");
+    eq(a.expense.id, b.expense.id, "the second answer is the first row");
+    eq((await expenseRows(name("retry"))).length, 1, "rows");
+  });
+  check("ten copies of one submission arriving together are ONE row", async () => {
+    const key = `${RUN}-key-burst`;
+    const all = await Promise.all(Array.from({ length: 10 }, () => create(ctxFor(USER, { idempotencyKey: key }), { amount: 7, description: name("burst") })));
+    eq(all.filter((r) => !r.ok).length, 0, "refusals");
+    eq((await expenseRows(name("burst"))).length, 1, "rows");
+  });
+  check("identical expenses under different submissions, or none, are separate rows (I14)", async () => {
+    await create(ctxFor(USER, { idempotencyKey: `${RUN}-k1` }), { amount: 18, description: name("twice"), date: "2026-11-05" });
+    await create(ctxFor(USER, { idempotencyKey: `${RUN}-k2` }), { amount: 18, description: name("twice"), date: "2026-11-05" });
+    await create(ctxFor(), { amount: 18, description: name("twice"), date: "2026-11-05" });
+    await create(ctxFor(), { amount: 18, description: name("twice"), date: "2026-11-05" });
+    eq((await expenseRows(name("twice"))).length, 4, "rows");
+  });
+  check("what is not an expense is refused and nothing is stored", async () => {
+    const bad: Array<[string, any]> = [
+      ["zero", { amount: 0, description: name("bad") }], ["negative", { amount: -5, description: name("bad") }],
+      ["a string amount", { amount: "12", description: name("bad") }], ["over the ceiling", { amount: 1e10, description: name("bad") }],
+      ["a third decimal", { amount: 1.005, description: name("bad") }], ["no description", { amount: 5, description: "   " }],
+      ["an unreal date", { amount: 5, description: name("bad"), date: "2026-02-31x" }],
+    ];
+    for (const [what, input] of bad) {
+      const r = await createExpense(ctxFor(), input);
+      assert(!r.ok && r.status === 400, `${what}: expected a 400 refusal, got ${JSON.stringify(r).slice(0, 120)}`);
+    }
+    eq((await expenseRows(name("bad"))).length, 0, "rows stored by refused requests");
+  });
+  check("unsafe markup is removed from the text and the answer says so", async () => {
+    const r = await create(ctxFor(), { amount: 9, description: `${name("xss")}<script>alert(1)</script>`, vendor: "Shop<iframe src=x></iframe>" });
+    assert(r.ok, "refused");
+    eq(r.sanitized, true, "sanitized flag");
+    const rows = await expenseRows(name("xss"));
+    eq([rows.length, rows[0]?.vendor], [1, "Shop"], "the stored text");
+  });
+  check("a payment tag naming no payment is dropped; the app's own pipeline keeps its tags", async () => {
+    const ghost = `payment:${randomUUID()}`;
+    const a = await create(ctxFor(), { amount: 4, description: name("tag-form"), tags: [ghost, "coffee"] });
+    const b = await create(ctxFor(USER, { source: "system" }), { amount: 4, description: name("tag-system"), tags: [ghost, "coffee"] });
+    assert(a.ok && b.ok, "refused");
+    eq((await expenseRows(name("tag-form")))[0].tags, ["coffee"], "a form's tags");
+    eq((await expenseRows(name("tag-system")))[0].tags, [ghost, "coffee"], "the pipeline's tags");
+  });
+  check("an owner that is not this account's profile is refused, and nothing is stored", async () => {
+    await rejects(createExpense(ctxFor(), { amount: 5, description: name("stranger"), linkedProfiles: [randomUUID()] }), "an expense owned by a profile that does not exist");
+    eq((await expenseRows(name("stranger"))).length, 0, "rows");
+  });
+  check("one account's expense is invisible to another", async () => {
+    await create(ctxFor(), { amount: 6, description: name("mine") });
+    const theirs = await storageFor(OTHER).getExpenses();
+    eq(theirs.filter((e: any) => String(e.description).startsWith(`${RUN} expense`)).length, 0, "this run's expenses seen by the other account");
+  });
+  check("a failed write THROWS: it is never reported as created", async () => {
+    await rejects(createExpense({ storage: new SupabaseStorage("http://127.0.0.1:9", key, USER), timezone: TZ, source: "form" }, { amount: 5, description: name("down") }), "createExpense on an unreachable database");
+    eq((await expenseRows(name("down"))).length, 0, "rows");
+  });
+  check("update keeps what was not sent; delete is soft and restore brings the same row back", async () => {
+    const r = await create(ctxFor(), { amount: 30, description: name("life"), vendor: "Hardware", date: "2026-11-07", tags: ["tools"] });
+    assert(r.ok, "refused");
+    const s = storageFor();
+    await s.updateExpense(r.expense.id, { amount: 31 } as any);
+    let row = (await expenseRows(name("life")))[0];
+    eq([Number(row.amount), row.vendor, String(row.date).slice(0, 10), row.tags], [31, "Hardware", "2026-11-07", ["tools"]], "after an amount-only update");
+    await s.deleteExpense(r.expense.id);
+    row = (await expenseRows(name("life")))[0];
+    assert(row && row.deleted_at, "the row is kept, marked deleted");
+    eq((await storageFor().getExpenses()).some((e: any) => e.id === r.expense.id), false, "listed after delete");
+    eq(await storageFor().restoreEntity("expense", r.expense.id), true, "restore answered");
+    eq((await storageFor().getExpenses()).some((e: any) => e.id === r.expense.id), true, "listed after restore");
+  });
+  check("cleanup: this run's expenses are removed", async () => {
+    const { error } = await db.from("expenses").delete().eq("user_id", USER).like("description", `${RUN} expense%`);
+    if (error) throw error;
+    const { data } = await db.from("expenses").select("id").eq("user_id", USER).like("description", `${RUN} expense%`);
+    eq((data || []).length, 0, "rows left");
   });
 }
 

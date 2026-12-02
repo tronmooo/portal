@@ -58,7 +58,11 @@ describe("wiring: one rule, one place", () => {
   it("events and tasks run duplicate detection before insert; an expense is keyed by its request", () => {
     const routes = read("server/routes.ts");
     expect(routes).not.toMatch(/findDuplicate\(dedupRecordFromExpense\(parsed\.data\)/);
-    expect(routes).toMatch(/createExpense\(expenseKey \? \{ \.\.\.parsed\.data, __requestId: expenseKey \}/);
+    // An expense's request key is applied by the one expense command now
+    // (server/commands/expense.ts); that the same key is one row is shown on
+    // real Postgres by tests/isolated/storage-conformance.ts (expenses).
+    expect(routes).toMatch(/createExpenseCommand\(\s*\{ storage, timezone: getTimezone\(req\), source: "form", idempotencyKey: idempotencyKeyOf\(req\) \}/);
+    expect(read("server/commands/expense.ts")).toMatch(/__requestId: ctx\.idempotencyKey/);
     expect(routes).toMatch(/createIncome\(incomeKey \? \{ \.\.\.parsed\.data, __requestId: incomeKey \}/);
     expect(routes).toMatch(/findDuplicate\(dedupRecordFromEvent\(parsed\.data\)/);
     expect(routes).toMatch(/findDuplicate\(dedupRecordFromTask\(parsed\.data\)/);
