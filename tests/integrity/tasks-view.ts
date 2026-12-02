@@ -10,11 +10,27 @@ const t = (id: string) => `[data-testid="${id}"]`;
 /** On the Tasks page: show every open task. Changes a view; writes nothing. */
 export async function showEveryTask(s: any): Promise<void> {
   const page = s.page;
-  await page.waitForSelector(t("tasks-tabs"), { timeout: 20000 }).catch(() => undefined); // an empty account has no board
-  if ((await page.locator(t("tasks-tabs")).count()) === 0) return;
-  if (await page.locator(t("tasks-showing-all")).first().isVisible().catch(() => false)) return;
-  const open = page.locator(`${t("tasks-tabs")} [aria-selected="true"]`).first();
-  const tile = (await open.count()) > 0 ? open : page.locator(t("tasks-tab-today")).first();
-  await (s.surface === "phone" ? tile.tap() : tile.click());
-  await page.waitForSelector(t("tasks-showing-all"), { timeout: 10000 });
+  const seen = (id: string) => page.locator(t(id)).first().isVisible().catch(() => false);
+  // The board is redrawn while its list loads, and an account with no task has
+  // no board at all (the page's empty state), so this looks again rather than
+  // holding on to one element: a tile that was replaced under the pointer is
+  // simply found again (CI, 2026-12-02: "element was detached from the DOM").
+  const end = Date.now() + 15000;
+  let boardSeen = false;
+  while (Date.now() < end) {
+    if (await seen("tasks-showing-all")) return;
+    if (await seen("tasks-tabs")) {
+      boardSeen = true;
+      const open = page.locator(`${t("tasks-tabs")} [aria-selected="true"]`).first();
+      const tile = (await open.count()) > 0 ? open : page.locator(t("tasks-tab-today")).first();
+      await (s.surface === "phone" ? tile.tap({ timeout: 1500 }) : tile.click({ timeout: 1500 })).catch(() => undefined);
+      if (await page.waitForSelector(t("tasks-showing-all"), { timeout: 1500 }).then(() => true).catch(() => false)) return;
+    } else if (Date.now() > end - 9000) {
+      return; // six seconds in and no board on the page: the account has no task to look for
+    }
+    await page.waitForTimeout(250);
+  }
+  // A board that was there and is gone (the last task was removed as the page
+  // loaded) is an empty account again: nothing to open.
+  if (boardSeen && (await seen("tasks-tabs"))) throw new Error("the Tasks board never showed every open task");
 }

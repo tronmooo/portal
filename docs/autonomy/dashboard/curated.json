@@ -1,6 +1,6 @@
 {
  "_about": "Hand-kept tables of the Project Status dashboard snapshot. Runs edit these rows (docs/autonomy/DASHBOARD.md); scripts/autonomy/dashboard-snapshot.ts adds the tables it can derive and writes the file the dashboard reads. github_ci and prs here are only the fallback when GitHub cannot be read.",
- "_updated_at": "2026-12-02T20:25:00Z",
+ "_updated_at": "2026-12-02T21:20:00Z",
  "features": {
   "rows": [
    {
@@ -453,14 +453,6 @@
     "next_step": "Phase 0 remainder: read-back for every chat write tool (F71), no invented bill due date (F67), the last lock loop (F12), the four per-test proxies (F92). Then Phase 0b: payment and expense sections of tests/isolated/storage-conformance.ts; then Phase 1 command services, expense first."
    },
    {
-    "priority": "P1",
-    "kind": "Regression",
-    "title": "Rewrite integrity scenario ui-gaps-b.upload-review-confirm for the redesigned review",
-    "why": "Red on every branch since the 2026-12-01 review redesign; it keeps the ui-planning-browser shard red, so auto-merge has no green signal",
-    "evidence": "docs/autonomy/OPEN_ISSUES.md; isolated run 2026-12-02",
-    "next_step": "Send the mileage and oil-type rows to the car through their Destination menu, keep the rest with the document, then the failed-confirm and double-press checks against Save Selected Actions"
-   },
-   {
     "priority": "P0",
     "kind": "Bug",
     "title": "Net worth history: graph and % from one series rebuilt from the records",
@@ -578,6 +570,13 @@
  },
  "memory_log": {
   "rows": [
+   {
+    "date": "2026-12-02",
+    "kind": "Regression test",
+    "title": "upload-review and connected-bank scenarios pass again",
+    "detail": "upload-review-confirm rewritten for the redesigned review (rows are sent to the car through their Destination menu). connected-bank-edit seeded rows behind the app and read a page that had no reason to re-read; it loads the page once before its no-reload watch, and its disconnect check waits as a person would.",
+    "ref": "tests/integrity/scenarios/ui-gaps-b.ts"
+   },
    {
     "date": "2026-12-02",
     "kind": "Fix",
@@ -849,13 +848,6 @@
     "kind": "Deployment",
     "title": "PRs 98 and 99 merged by the owner; production serves 7ab9c45",
     "detail": "Monitor now runs after every 'Production serves main' check (3 runs, newest 14:28 UTC success); chat freshness audit scenarios on main",
-    "ref": "https://github.com/tronmooo/portal/pull/98"
-   },
-   {
-    "date": "2026-11-30",
-    "kind": "Fix",
-    "title": "Production monitor also runs after every deploy check (PR 98)",
-    "detail": "GitHub's 15-minute schedule had 0 runs in 5 h; monitor.yml now runs on workflow_run after Production serves main; runs probe production when it is silent",
     "ref": "https://github.com/tronmooo/portal/pull/98"
    }
   ],

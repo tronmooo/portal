@@ -102,19 +102,24 @@ ships the fix. Each entry says how it was observed.
 15. **Seen on production, minor (2026-11-30):** a two-tap confirm armed just
    before a background refresh lands is lost (the second tap arms again; safe
    direction). Building an AI mode takes ~25 s and a chat turn up to 18 s.
-16. **Integrity scenario `ui-gaps-b.upload-review-confirm` is stale against the
-   redesigned document review (DI5, 2026-12-01), and has been red on the
-   isolated stack since.** It pressed `btn-confirm-all` / `btn-skip-all`,
-   which the panel no longer has; those now read Save Selected Actions / Save
-   Document Only (renamed in the scenario 2026-12-02, so its first part runs
-   again). It then sets rows to "skip" and expects ticked rows on the chosen
-   car, but under DI4 every row defaults to "Saved with document" and a row is
-   sent to a profile from its Destination menu: steps 2-5 need rewriting to
-   the new model, not loosening. Seen on the same screen (2026-12-02,
-   isolated stack): the app's own bookkeeping key "Calendar Opt Out
-   [\"serviceDate\"]" is listed as an extracted field, and Document Details
-   shows the document's name under "Category". Check both when rewriting.
-17. **`ui-gaps-b.connected-bank-edit` errored in CI (a 20 s wait) on four
-   branch heads on 2026-12-02 and passes when run alone on the isolated
-   stack.** Order-dependent or timing; not yet reproduced locally.
+16. **On the document review, the app's own bookkeeping is listed as extracted
+   data.** Seen 2026-12-02 on the isolated stack (a vehicle service receipt
+   reached from Chat): a row "Calendar Opt Out [\"serviceDate\"]" among the
+   extracted fields, and Document Details showing the document's name under
+   "Category". Not investigated. (The scenario that found it,
+   `ui-gaps-b.upload-review-confirm`, was rewritten for the redesigned review
+   the same day and passes.)
+17. **A bank sync does not tell open screens anything.** `server/finance-sync.ts`
+   writes connected accounts and transactions without the write journal, and
+   no `/api/finance/*` key is in the client's domain map
+   (`client/src/lib/cache-bus.ts`), so a sync that runs elsewhere (the webhook,
+   the cron, another device) is not shown until the three-minute stale time
+   passes and the page is opened again. Found 2026-12-02 through
+   `ui-gaps-b.connected-bank-edit`, whose phone surface showed the desktop
+   surface's bank. Remediation register F85 (same category); no production
+   use of connected banks yet.
+18. **`ui-gaps-a.ai-mode` failed once in CI on its phone surface** ("the builder
+   answers with a proposal to review", then a 15 s wait for
+   `mode-review-discard`; branch head cce2147, 2026-12-02) and passes on the
+   isolated stack locally, alone and in sequence. Not reproduced.
 

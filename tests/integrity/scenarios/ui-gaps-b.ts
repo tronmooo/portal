@@ -325,7 +325,21 @@ scenario({
       // 2. pick the car, keep only mileage and oil type, leave every suggested action off
       await openReview();
       await vis(s, t("select-review-profile")).selectOption(car.id);
-      for (const row of ["field-shopname", "field-servicedate"]) await vis(s, t(`review-action-${row}`)).selectOption("skip");
+      // The redesigned review (DI4/DI5, owner 2026-12-01) keeps every row "Saved
+      // with document" by default; a row goes onto a record through its
+      // Destination menu. This step used to set the unwanted rows to "skip"
+      // and rely on the rest landing on the car, which was the older review's
+      // default. Brought in line (I13): mileage and oil type are SENT to the
+      // car, shop name and service date are left with the document.
+      const sendToRecord = async (rowId: string) => {
+        const sel = vis(s, t(`review-destination-${rowId}`));
+        await sel.waitFor({ timeout: 15000 });
+        const offered: string[] = await sel.locator("option").evaluateAll((os: any[]) => os.map((o) => o.value));
+        const pick = ["entity_field", "profile", "entity_record", "structured_append"].find((v) => offered.includes(v));
+        if (!pick) throw new Error(`the row ${rowId} offers no record destination (${offered.join(", ")})`);
+        await sel.selectOption(pick);
+      };
+      for (const row of ["field-currentmileage", "field-oiltype"]) await sendToRecord(row);
       for (const box of await s.page.locator('[data-testid^="suggested-action-check-"]').all()) {
         if ((await box.getAttribute("data-state")) === "checked" && !(await box.getAttribute("data-testid"))?.includes("act-attach-")) await tapIt(s, box).catch(() => undefined);
       }
@@ -423,7 +437,6 @@ scenario({
     const range = `startDate=${month}-01&endDate=${ctx.today}`;
     for (const s of surfaces(ctx)) {
       const L = (x: string) => `[${s.surface}] ${x}`;
-      const reloads = watchReloads(s);
       const bank = `${ctx.tag} ${s.surface} Bank`;
       const balance = ctx.int(100000, 900000);           // minor units
       const coffee = ctx.int(300, 1500);
@@ -440,6 +453,16 @@ scenario({
       const txn = txns[0];
       ctx.cleanup(() => service("DELETE", `financial_transaction_overrides?financial_transaction_id=in.(${txns.map((x: any) => x.id).join(",")})`).then(() => service("DELETE", `financial_transactions?financial_account_id=eq.${acct.id}`)));
       ctx.step(L(`seeded ${bank}: checking ${balance / 100}, coffee ${coffee / 100}, grocer ${grocer / 100}`));
+      // The rows above were written straight into the database, behind the
+      // app: no request of the app's made them, so a page that already holds
+      // the connected figures (this surface was on Finance in an earlier
+      // scenario) has nothing telling it to read again, and showed the OTHER
+      // surface's bank (CI, 2026-12-02; alone, the scenario passed). The page is
+      // loaded afresh once, BEFORE the no-reload watch starts: everything this
+      // scenario checks after that is a change made through the app.
+      await s.page.reload();
+      await s.page.waitForSelector("main", { timeout: 30000 });
+      const reloads = watchReloads(s);
 
       const sum0 = must(await ctx.api("GET", `/finance/summary?${range}`), "summary");
       const nw0 = minorTotal(sum0.netWorth?.netWorth);
@@ -537,8 +560,13 @@ scenario({
       const listed = must(await ctx.api("GET", "/finance/connections"), "connections");
       const mine = (listed?.connections ?? listed ?? []).find?.((x: any) => x.id === conn.id);
       ctx.check("derived", !mine || mine.connectionStatus === "disconnected", L("the app reports it disconnected"), JSON.stringify(mine ?? null).slice(0, 160));
-      const gone = await s.page.locator(t(`btn-disconnect-${conn.id}`)).locator("visible=true").count().then((n: number) => n === 0).catch(() => false)
+      // Read as a person would see it: the card follows within a few seconds of
+      // the confirm (it re-reads the connections). One instant read raced that
+      // re-read and failed or passed by timing.
+      const goneNow = async () => await s.page.locator(t(`btn-disconnect-${conn.id}`)).locator("visible=true").count().then((n: number) => n === 0).catch(() => false)
         || await s.page.locator(t(`finance-connection-${conn.id}`)).innerText().then((x: string) => /disconnect/i.test(x)).catch(() => false);
+      let gone = false;
+      for (let i = 0; i < 16 && !(gone = await goneNow()); i++) await sleep(500);
       ctx.check("screen", gone, L("the Settings card no longer offers it as connected, without a reload"));
       endSurface(ctx, s, L, reloads, await s.overflow());
     }
