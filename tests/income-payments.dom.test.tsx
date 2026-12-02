@@ -41,11 +41,12 @@ const { rows, totals } = monthIncome([acme], [
 describe("the Income breakdown lists the payments behind its figure", () => {
   it("every payment, its status, and the totals they add up to", () => {
     const open = vi.fn();
-    wrap(<IncomePopup open onOpenChange={() => {}} incomes={[acme]} paychecks={[]} monthlyIncome={totals.expected}
-      receivedIncome={totals.received} ledger={rows} onOpenSource={open} />);
-    const list = screen.getByTestId("income-ledger");
-    expect(list.textContent).toContain("Payments this month (2)");
-    expect(list.textContent).toContain("$2,000 received · $4,000 expected");
+    // Owner, 2026-12-02: what came in and what is still to come are two
+    // lists; only the first is in the figure.
+    wrap(<IncomePopup open onOpenChange={() => {}} incomes={[acme]} paychecks={[]} monthlyIncome={totals.arrived}
+      receivedIncome={totals.received} comingIncome={totals.upcoming} ledger={rows} onOpenSource={open} />);
+    expect(screen.getByTestId("income-ledger").textContent).toContain("Came in (1)");
+    expect(screen.getByTestId("income-coming").textContent).toContain("$2,000");
     expect(screen.getByTestId("income-payment-status-inc-acme:2026-12-04").textContent).toBe("Received");
     expect(screen.getByTestId("income-payment-status-inc-acme:2026-12-18").textContent).toBe("Expected");
     fireEvent.click(screen.getAllByText("Acme Corp")[0]);

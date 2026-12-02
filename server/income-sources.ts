@@ -154,7 +154,7 @@ function payDayToConfirm(income: Income, paychecks: any[], today: string): strin
   const prev = (() => { const d = new Date(`${ym}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
   const rows = [...incomeLedgerForMonth([income as any], paychecks, prev, today), ...incomeLedgerForMonth([income as any], paychecks, ym, today)]
     .filter((r) => r.sourceId === income.id && r.kind === "scheduled" && r.day);
-  const due = rows.filter((r) => r.status === "overdue" || (r.status === "expected" && r.day === today));
+  const due = rows.filter((r) => r.status === "assumed" || (r.status === "expected" && r.day === today));
   if (due.length) return due[due.length - 1].day!;
   const soon = rows.find((r) => r.status === "expected" && r.day! > today && daysBetween(today, r.day!) <= 3);
   return soon?.day ?? today;
@@ -331,7 +331,7 @@ export async function matchIncomeDeposit(
   if (paychecks.some((p) => String(p.notes || "").includes(`import-uid:${txn.id}`))) return { matched: true, sourceName: income.description };
   const months = [txn.date.slice(0, 7), shiftYm(txn.date.slice(0, 7), -1), shiftYm(txn.date.slice(0, 7), 1)];
   const rows = months.flatMap((ym) => incomeLedgerForMonth([income as any], paychecks, ym, today))
-    .filter((r) => r.kind === "scheduled" && r.day && (r.status === "overdue" || r.status === "expected") && Math.abs(daysBetween(txn.date, r.day)) <= 5);
+    .filter((r) => r.kind === "scheduled" && r.day && (r.status === "assumed" || r.status === "expected") && Math.abs(daysBetween(txn.date, r.day)) <= 5);
   const due = Number(income.amount) || 0;
   const fits = rows.filter((r) => isVariableIncome(income) || (due > 0 && Math.abs(txn.amount - due) <= due * 0.15));
   if (!fits.length) return { matched: false };

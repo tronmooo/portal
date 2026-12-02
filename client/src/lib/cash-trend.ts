@@ -10,6 +10,7 @@
 import { localDayOf } from "@shared/timezone";
 import { type ReceivedPaycheckInput } from "@shared/obligation-windows";
 import { monthIncome } from "@shared/income-ledger";
+import { buildBillsTimeline, type BillsTimelineObligation } from "@shared/bills-timeline";
 
 export interface CashTrendPoint { month: string; inflow: number; outflow: number; net: number }
 
@@ -32,6 +33,13 @@ export interface CashTrendOptions {
    * same month. Adding it to the current month's bar makes the two agree.
    */
   pendingOutflowThisMonth?: number;
+  /**
+   * The bills: each bill date that came with nothing recorded is money out ON
+   * ITS DAY (assumed paid), in its own month's bar — the same OUT the Finance
+   * figures read (shared/cash-flow-period). Given, it replaces
+   * `pendingOutflowThisMonth`.
+   */
+  obligations?: ReadonlyArray<BillsTimelineObligation> | null;
 }
 
 export function buildCashTrend(
@@ -53,6 +61,15 @@ export function buildCashTrend(
     const k = date.slice(0, 7);
     outByMonth[k] = (outByMonth[k] || 0) + (Number(e?.amount) || 0);
   }
+  const assumedByMonth: Record<string, number> = {};
+  if (opts.obligations) {
+    const pastDays = 31 * (months + 1);
+    for (const r of buildBillsTimeline(opts.obligations, todayISO, { pastDays }).past) {
+      if (r.state !== "assumed") continue;
+      const k = r.date.slice(0, 7);
+      assumedByMonth[k] = (assumedByMonth[k] || 0) + (Number(r.amount) || 0);
+    }
+  }
   const out: CashTrendPoint[] = [];
   for (let i = months - 1; i >= 0; i--) {
     const key = monthKeyBack(todayISO, i);
@@ -63,8 +80,12 @@ export function buildCashTrend(
     // Each month's EXPECTED income from the payments ledger
     // (shared/income-ledger), the figure the cards above it show: confirmed
     // amounts where a payment was confirmed, the schedule where not.
-    const inflow = Math.round(monthIncome(incomes as any, opts.paychecks as any, key, todayISO).totals.expected);
-    const pending = key === thisMonthKey ? Number(opts.pendingOutflowThisMonth) || 0 : 0;
+    // Income that CAME IN that month, each payment on its day (owner,
+    // 2026-12-02): received + pay days that came (assumed). A pay day still
+    // ahead this month is not in the bar.
+    const inflow = Math.round(monthIncome(incomes as any, opts.paychecks as any, key, todayISO).totals.arrived);
+    const pending = opts.obligations ? (assumedByMonth[key] || 0)
+      : key === thisMonthKey ? Number(opts.pendingOutflowThisMonth) || 0 : 0;
     const outflow = Math.round((outByMonth[key] || 0) + pending);
     out.push({ month: label, inflow, outflow, net: inflow - outflow });
   }

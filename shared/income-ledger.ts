@@ -35,7 +35,15 @@ import {
 import { incomeRunsInMonth, isVariableIncome, skippedIncomeDays } from "./income-status";
 import { getUserCurrentMonth, getUserToday } from "./timezone";
 
-export type IncomePaymentStatus = "expected" | "received" | "partial" | "overdue" | "skipped";
+/**
+ * expected — the pay day is still ahead (not counted yet);
+ * assumed  — the pay day has come and nobody confirmed it: counted as income ON
+ *            that day (owner, 2026-12-02: "if it's due on the 29th I want it to
+ *            show up on the 29th the assumed income"), until confirmed, edited,
+ *            skipped or deleted;
+ * received / partial — confirmed; skipped — not coming.
+ */
+export type IncomePaymentStatus = "expected" | "received" | "partial" | "assumed" | "skipped";
 
 export interface LedgerIncome {
   id?: string | null;
@@ -160,7 +168,7 @@ export function incomeLedgerForMonth(
       const actual = match ? round2(paycheckAmount(match as any)) : null;
       const status: IncomePaymentStatus = match
         ? (actual! + 0.005 < amount && !variable ? "partial" : "received")
-        : skipped.has(d) ? "skipped" : d < today ? "overdue" : "expected";
+        : skipped.has(d) ? "skipped" : d <= today ? "assumed" : "expected";
       rows.push({
         key: `${i.id}:${d}`, sourceId: i.id, sourceName: name, day: d,
         receivedDay: match ? paycheckReceivedDay(match as any) : null,
@@ -199,7 +207,7 @@ export function incomeLedgerForMonth(
     if (rows.some((r) => r.kind === "scheduled" && r.day === exp && (r.sourceName && norm(r.sourceName) === norm(p.source)))) continue;
     rows.push({
       key: `paycheck:${p.id ?? exp}`, sourceId: null, sourceName: String(p.source || "Paycheck"), day: exp, receivedDay: null,
-      expected: round2(Number(p.amount) || 0), actual: null, status: exp < today ? "overdue" : "expected",
+      expected: round2(Number(p.amount) || 0), actual: null, status: exp <= today ? "assumed" : "expected",
       paycheckId: p.id ?? null, variable: false, kind: "unscheduled", profileIds: [],
     });
   }
@@ -212,9 +220,12 @@ export interface IncomeTotals {
   expected: number;
   /** Confirmed money that arrived in the month (one-time income included). */
   received: number;
-  /** Due, not confirmed, day passed. */
-  overdue: number;
-  /** Due, still ahead. */
+  /** Pay day come, not confirmed: counted on its day as assumed income. */
+  assumed: number;
+  /** What has come in so far: received in the month + assumed. The month's
+   *  income figure on every screen (shared/cash-flow-period). */
+  arrived: number;
+  /** Due, still ahead: not counted yet. */
   upcoming: number;
   skipped: number;
   count: number;
@@ -222,7 +233,7 @@ export interface IncomeTotals {
 
 /** The month's figures, from its ledger rows (and nothing else). */
 export function incomeTotals(rows: ReadonlyArray<IncomePayment>, ym?: string): IncomeTotals {
-  const t: IncomeTotals = { expected: 0, received: 0, overdue: 0, upcoming: 0, skipped: 0, count: rows.length };
+  const t: IncomeTotals = { expected: 0, received: 0, assumed: 0, arrived: 0, upcoming: 0, skipped: 0, count: rows.length };
   for (const r of rows) {
     if (r.status === "skipped") { t.skipped += r.expected ?? 0; continue; }
     if (r.status === "received" || r.status === "partial") {
@@ -231,10 +242,11 @@ export function incomeTotals(rows: ReadonlyArray<IncomePayment>, ym?: string): I
       continue;
     }
     t.expected += r.expected ?? 0;
-    if (r.status === "overdue") t.overdue += r.expected ?? 0;
+    if (r.status === "assumed") t.assumed += r.expected ?? 0;
     else t.upcoming += r.expected ?? 0;
   }
-  for (const k of ["expected", "received", "overdue", "upcoming", "skipped"] as const) t[k] = round2(t[k]);
+  t.arrived = t.received + t.assumed;
+  for (const k of ["expected", "received", "assumed", "arrived", "upcoming", "skipped"] as const) t[k] = round2(t[k]);
   return t;
 }
 
@@ -253,16 +265,17 @@ export const INCOME_STATUS_LABELS: Record<IncomePaymentStatus, string> = {
   expected: "Expected",
   received: "Received",
   partial: "Partly received",
-  overdue: "Overdue",
+  assumed: "Assumed received",
   skipped: "Skipped",
 };
 
-/** This month's EXPECTED income in the user's zone (the headline figure), for
- *  a screen that has the lists but no finance snapshot yet. */
-export function incomeExpectedNow(
+/** This month's income so far in the user's zone (received + assumed on its
+ *  pay day — the headline figure), for a screen that has the lists but no
+ *  finance snapshot yet. */
+export function incomeArrivedNow(
   incomes: ReadonlyArray<LedgerIncome> | null | undefined,
   paychecks: ReadonlyArray<LedgerPaycheck> | null | undefined,
   timezone: string,
 ): number {
-  return monthIncome(incomes, paychecks, getUserCurrentMonth(timezone), getUserToday(timezone)).totals.expected;
+  return monthIncome(incomes, paychecks, getUserCurrentMonth(timezone), getUserToday(timezone)).totals.arrived;
 }

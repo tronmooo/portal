@@ -84,11 +84,15 @@ export function CashFlowWaterfallPopup({
   debtPrincipalPaid?: number;
   incomes: any[]; spendByCategory: Record<string, number>;
 }) {
+  // Everything on its day (shared/cash-flow-period; owner, 2026-12-02): IN is
+  // what came in (received + pay days that came, assumed), OUT what went out
+  // (spent + bill dates that came, assumed paid). `recurringOut` is those
+  // assumed bills; nothing still ahead is counted.
   const cashOut = spendMtd + recurringOut;
-  // Like with like: the month's income (received + still expected) against
-  // the month's outflow (spent + still due).
-  const cashIn = expectedIn != null && Number.isFinite(expectedIn) ? Math.max(receivedIn, expectedIn) : receivedIn;
-  const stillExpected = Math.max(0, cashIn - receivedIn);
+  const cashIn = expectedIn != null && Number.isFinite(expectedIn) ? expectedIn : receivedIn;
+  const counted = (Array.isArray(ledger) ? ledger : []).filter((r) => r.status === "received" || r.status === "partial" || r.status === "assumed");
+  const assumedIn = counted.filter((r) => r.status === "assumed").reduce((s2, r) => s2 + (r.expected ?? 0), 0);
+  const confirmedIn = Math.max(0, cashIn - assumedIn);
   const net = cashIn - cashOut;
   const sky = "hsl(203 92% 60%)";
 
@@ -99,8 +103,8 @@ export function CashFlowWaterfallPopup({
   const lvl1 = cashIn, lvl2 = cashIn - recurringOut, lvl3 = net;
   const cols = [
     { label: "IN", from: 0, to: lvl1, color: "hsl(155 65% 45%)", value: cashIn, sign: "+" },
-    { label: "RECURRING", from: lvl2, to: lvl1, color: "hsl(0 72% 58%)", value: recurringOut, sign: "−" },
-    { label: "ONE-TIME", from: lvl3, to: lvl2, color: "hsl(38 96% 54%)", value: spendMtd, sign: "−" },
+    { label: "BILLS", from: lvl2, to: lvl1, color: "hsl(0 72% 58%)", value: recurringOut, sign: "−" },
+    { label: "SPENT", from: lvl3, to: lvl2, color: "hsl(38 96% 54%)", value: spendMtd, sign: "−" },
     { label: "NET", from: 0, to: Math.max(0, lvl3), color: sky, value: net, sign: net >= 0 ? "+" : "−" },
   ];
   const X = (i: number) => 16 + i * 82;
@@ -125,9 +129,7 @@ export function CashFlowWaterfallPopup({
       title={`Cash Flow · ${monthLabel}`} icon={Waves} accent={SKY}>
       <PopupHero accent={SKY} value={signed(net)}
         valueTone={net >= 0 ? sky : "hsl(38 96% 54%)"}
-        caption={stillExpected > 0 || recurringOut > 0
-          ? <span data-testid="cashflow-so-far">expected for {monthLabel}<br />so far: +{formatMoneyRound(receivedIn)} in · −{formatMoneyRound(spendMtd)} out</span>
-          : <>how money moved<br />through this month</>} />
+        caption={<span data-testid="cashflow-so-far">what came in and went out · {monthLabel}<br />each on its day — nothing still ahead is counted</span>} />
 
       <div className="space-y-3">
         {/* Waterfall */}
@@ -174,16 +176,17 @@ export function CashFlowWaterfallPopup({
         {/* Money in / money out side-by-side */}
         <div className="grid grid-cols-2 gap-3">
           <div className="min-w-0 space-y-2">
-            <StatTile label="Money in" value={formatMoneyRound(cashIn)} basis={stillExpected > 0
-                ? `${formatMoneyRound(receivedIn)} received · ${formatMoneyRound(stillExpected)} still expected`
-                : `received · ${monthLabel} to date`}
+            <StatTile label="Money in" value={formatMoneyRound(cashIn)} basis={assumedIn > 0
+                ? `${formatMoneyRound(confirmedIn)} received · ${formatMoneyRound(assumedIn)} assumed on its pay day`
+                : `received · ${monthLabel}`}
               icon={ArrowDownToLine} hs="155 65%" i={0} />
             <div className="px-1">
-              {Array.isArray(ledger) && ledger.length > 0 ? (
+              {Array.isArray(ledger) ? (
                 <>
                   <p className="micro-label text-muted-foreground mb-1.5">Payments · {monthLabel}</p>
+                  {counted.length === 0 && <p className="text-[11px] text-muted-foreground">Nothing came in yet.</p>}
                   <ul className="space-y-1.5" data-testid="cashflow-income-payments">
-                    {ledger.filter((r) => r.status !== "skipped").map((r) => (
+                    {counted.map((r) => (
                       <li key={r.key} className="flex items-baseline justify-between gap-2 text-xs">
                         <span className="truncate">{r.sourceName}{r.day ? ` · ${r.day.slice(8, 10).replace(/^0/, "")}` : ""} <span className="text-muted-foreground">{INCOME_STATUS_LABELS[r.status].toLowerCase()}</span></span>
                         <span className="tabular-nums font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">{formatMoneyRound(r.actual ?? r.expected ?? 0)}</span>
@@ -208,8 +211,8 @@ export function CashFlowWaterfallPopup({
           </div>
           <div className="min-w-0 space-y-2">
             <StatTile label="Money out" value={formatMoneyRound(cashOut)} basis={recurringOut > 0
-                ? `${formatMoneyRound(spendMtd)} spent · ${formatMoneyRound(recurringOut)} bills still due`
-                : `spent · ${monthLabel} to date`}
+                ? `${formatMoneyRound(spendMtd)} spent · ${formatMoneyRound(recurringOut)} bills assumed paid on their day`
+                : `spent · ${monthLabel}`}
               icon={ArrowUpFromLine} hs="0 72%" i={1} />
             <div className="px-1">
               <p className="micro-label text-muted-foreground mb-1.5">Where it went · {monthLabel}</p>
@@ -220,7 +223,7 @@ export function CashFlowWaterfallPopup({
               )}
               <ul className="space-y-1.5">
                 <li className="flex items-baseline justify-between gap-2 text-xs">
-                  <span className="truncate flex items-center gap-1"><RefreshCw className="h-3 w-3 text-muted-foreground" /> Recurring</span>
+                  <span className="truncate flex items-center gap-1"><RefreshCw className="h-3 w-3 text-muted-foreground" /> Bills (assumed paid)</span>
                   <span className="tabular-nums font-semibold text-red-600 dark:text-red-400 shrink-0">{formatMoneyRound(recurringOut)}</span>
                 </li>
                 {topCats.map((c) => (
@@ -403,137 +406,61 @@ export function SpendPopup({
 const STREAM_COLORS = ["155 65% 45%", "173 60% 44%", "199 89% 60%", "262 80% 66%", "38 96% 54%", "330 80% 62%", "0 72% 58%", "240 10% 60%"];
 
 export function IncomePopup({
-  open, onOpenChange, incomes, paychecks = [], monthlyIncome, receivedIncome, ym, onDeleteIncome, onDeletePaycheck, onEditIncome,
-  ledger, onOpenSource, onAddIncome,
+  open, onOpenChange, incomes, paychecks = [], monthlyIncome, receivedIncome, assumedIncome = 0, comingIncome = 0, periodLabel,
+  onDeleteIncome, onDeletePaycheck, onEditIncome, ledger, onOpenSource, onAddIncome,
 }: {
   /** Opens the Add Income form. */
   onAddIncome?: () => void;
-  /** The month's payments (financeSnapshot.incomeLedger) — the rows the figure is the sum of. */
+  /** The payments behind the figure (shared/cash-flow-period): what came in —
+   *  received, and pay days that came (assumed) — then pay days still to come. */
   ledger?: IncomePayment[] | null;
   onOpenSource?: (sourceId: string) => void;
   open: boolean; onOpenChange: (o: boolean) => void;
   incomes: any[];
-  /** Expected paychecks — the received ones are part of this month's income. */
   paychecks?: any[];
-  /** The month's EXPECTED income (shared/month-cash-flow). */
+  /** The period's income: received + assumed on its pay day. */
   monthlyIncome: number;
-  /** What has arrived so far this month, shown beside it. */
   receivedIncome?: number;
-  /** "YYYY-MM" the figure is for. Defaults to the browser's current month. */
+  assumedIncome?: number;
+  /** This month's pay days still to come — listed, not counted. */
+  comingIncome?: number;
+  /** "DEC", "30 days", … — what the figure covers. */
+  periodLabel?: string;
+  /** Kept for older callers; the period is the ledger's. */
   ym?: string;
   onDeleteIncome?: (income: any) => void;
   onDeletePaycheck?: (paycheck: any) => void;
   onEditIncome?: (income: any) => void;
 }) {
   const emerald = "hsl(155 65% 45%)";
-  const month = ym || new Date().toLocaleDateString("en-CA").slice(0, 7);
-  // Everything INCOME · MTD is made of, and nothing it isn't. The popup used
-  // to list recurring streams only, so a $2,000 paycheck marked received
-  // showed up in the number with nothing anywhere to explain or delete it.
-  const groups = useMemo(() => {
-    const recurring: any[] = [];
-    const oneTime: any[] = [];
-    for (const i of incomes || []) {
-      const freq = canonicalIncomeFrequency(i?.frequency) ?? "monthly";
-      const start = typeof i?.date === "string" ? i.date.slice(0, 7) : "";
-      if (freq === "once") {
-        if (start === month) oneTime.push({ id: i.id, label: i.description || i.name || i.source || "Income", raw: Number(i.amount) || 0, monthly: Number(i.amount) || 0, freq, date: i.date, source: i });
-        continue;
-      }
-      if (start && start > month) continue;   // starts after this month
-      recurring.push({ id: i.id, label: i.description || i.name || i.source || "Income", raw: Number(i.amount) || 0, monthly: toMonthlyAmount(Number(i.amount) || 0, i.frequency), freq, date: i.date, source: i });
-    }
-    const received = (paychecks || [])
-      .filter((p) => isReceivedPaycheck(p) && (paycheckReceivedDay(p) || "").slice(0, 7) === month)
-      .map((p) => ({ id: p.id, label: p.source || "Paycheck", raw: paycheckAmount(p), monthly: paycheckAmount(p), freq: "received", date: paycheckReceivedDay(p), source: p }));
-    const sort = (a: any, b: any) => b.monthly - a.monthly;
-    return { recurring: recurring.sort(sort), oneTime: oneTime.sort(sort), received: received.sort(sort) };
-  }, [incomes, paychecks, month]);
-  const all = [...groups.recurring, ...groups.oneTime, ...groups.received];
-  const recurringTotal = groups.recurring.reduce((s, x) => s + x.monthly, 0);
-  const total = all.reduce((s, x) => s + x.monthly, 0) || monthlyIncome || 1;
-  const top = all.slice().sort((a, b) => b.monthly - a.monthly)[0];
-
-  const Section = ({ title, hint, rows, kind }: { title: string; hint: string; rows: any[]; kind: "income" | "paycheck" }) => (
-    <div>
-      <div className="flex items-baseline justify-between mb-1">
-        <p className="micro-label text-muted-foreground">{title} <span className="text-foreground/70">({rows.length})</span></p>
-        <p className="text-[11px] text-muted-foreground">{hint}</p>
-      </div>
-      {rows.length === 0 ? (
-        <p className="text-[11px] text-muted-foreground px-1 py-2">None this month.</p>
-      ) : (
-        <div className="bubble divide-y divide-border/60">
-          {rows.map((s, i) => {
-            const share = Math.round((s.monthly / total) * 100);
-            const color = STREAM_COLORS[i % STREAM_COLORS.length];
-            const onDelete = kind === "income" ? onDeleteIncome : onDeletePaycheck;
-            return (
-              <div key={s.id} className="px-3 py-2.5" data-testid={`income-source-${s.id}`}>
-                <div className="flex items-center gap-2.5">
-                  <span className="h-8 w-1 rounded-full shrink-0" style={{ background: `hsl(${color})` }} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold truncate">{s.label}</p>
-                    <p className="text-[11px] text-muted-foreground capitalize">
-                      {s.freq === "received" ? `Received ${s.date ? formatLocalDate(s.date, { month: "short", day: "numeric" }) : ""}`
-                        : s.freq === "once" ? `One-time · ${s.date ? formatLocalDate(s.date, { month: "short", day: "numeric" }) : ""}`
-                        : `${s.freq}${s.freq !== "monthly" ? ` · $${fmt(s.raw)} each` : ""}`}
-                    </p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-xs font-bold tabular-nums" style={{ color: `hsl(${color})` }}>
-                      ${fmt(s.monthly)}{s.freq !== "once" && s.freq !== "received" && <span className="text-muted-foreground font-normal">/mo</span>}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground tabular-nums">{share}% of income</p>
-                  </div>
-                  {(onDelete || (kind === "income" && onEditIncome)) && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      {kind === "income" && onEditIncome && (
-                        <Button variant="ghost" size="sm" className="h-7 w-7 p-0" aria-label={`Edit ${s.label}`}
-                          onClick={() => onEditIncome(s.source)} data-testid={`income-popup-edit-${s.id}`}>
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                      {onDelete && (
-                        <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive" aria-label={`Delete ${s.label}`}
-                          onClick={() => onDelete(s.source)} data-testid={`income-popup-delete-${s.id}`}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="mt-1.5 ml-3.5 h-1 rounded-full bg-muted overflow-hidden">
-                  <div className="h-full rounded-full" style={{ width: `${share}%`, background: `hsl(${color})` }} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
+  // ONE list (owner, 2026-12-02: "it still says $2000 … I have no idea where
+  // that came from"): the figure, the counts and every row below are the same
+  // payments. A payment entered on its own (no source) is named as such and
+  // can be deleted where it is shown.
+  const rows = Array.isArray(ledger) ? ledger : [];
+  const cameIn = rows.filter((r) => r.status === "received" || r.status === "partial" || r.status === "assumed");
+  const coming = rows.filter((r) => r.status === "expected");
+  const sourceNames = Array.from(new Set(cameIn.map((r) => r.sourceName)));
+  const deletePaycheck = (id: string) => {
+    const pc = (paychecks || []).find((p: any) => p.id === id);
+    if (pc && onDeletePaycheck) onDeletePaycheck(pc);
+  };
+  const label = periodLabel && periodLabel.length > 3 ? `last ${periodLabel.toLowerCase()}` : "this month";
+  const tiles: Array<[string, string, string]> = [
+    ["Payments", String(cameIn.length), "income-tile-payments"],
+    ["From", sourceNames.length ? `${sourceNames.length} source${sourceNames.length > 1 ? "s" : ""}` : "—", "income-tile-from"],
+    ["Still to come", comingIncome > 0.5 ? `$${fmt(comingIncome)}` : "—", "income-tile-coming"],
+  ];
 
   return (
     <BubbleModal open={open} onClose={() => onOpenChange(false)} testId="popup-income"
-      title="Income · this month" icon={Sparkles} accent={EMERALD}>
-      {/* The yearly figure projects the RECURRING part only — twelve times a
-          one-off bonus or a single paycheck is not a run-rate. */}
+      title={label === "this month" ? "Income · this month" : `Income · ${label}`} icon={Sparkles} accent={EMERALD}>
       <PopupHero accent={EMERALD} value={`$${fmt(monthlyIncome)}`}
-        caption={<>{receivedIncome != null && <><span className="font-semibold text-foreground" data-testid="income-received-so-far">${fmt(receivedIncome)}</span> received so far · </>}recurring <span className="font-semibold text-foreground">${fmt(recurringTotal)}</span>
-          {" · "}one-time <span className="font-semibold text-foreground">${fmt(groups.oneTime.reduce((s, x) => s + x.monthly, 0))}</span>
-          {" · "}paychecks <span className="font-semibold text-foreground">${fmt(groups.received.reduce((s, x) => s + x.monthly, 0))}</span>
-          {recurringTotal > 0 && <> · ≈ <span className="font-semibold text-foreground">${fmt(recurringTotal * 12)}</span> / year recurring</>}</>} />
-        {all.length > 0 && (
-          <div className="mt-3">
-            <div className="flex h-3 w-full overflow-hidden rounded-full">
-              {all.map((s, i) => (
-                <div key={s.id} title={`${s.label} · $${fmt(s.monthly)}`}
-                  style={{ width: `${(s.monthly / total) * 100}%`, background: `hsl(${STREAM_COLORS[i % STREAM_COLORS.length]})` }} />
-              ))}
-            </div>
-          </div>
-        )}
+        caption={<>
+          <span className="font-semibold text-foreground" data-testid="income-received-so-far">${fmt(receivedIncome ?? 0)}</span> received
+          {assumedIncome > 0.5 && <> · <span className="font-semibold text-foreground" data-testid="income-assumed">${fmt(assumedIncome)}</span> assumed on its pay day</>}
+          {comingIncome > 0.5 && <> · <span className="font-semibold text-foreground" data-testid="income-coming">${fmt(comingIncome)}</span> still to come (not counted yet)</>}
+        </>} />
 
       <div className="space-y-3">
         {onAddIncome && (
@@ -542,41 +469,57 @@ export function IncomePopup({
           </Button>
         )}
         <div className="grid grid-cols-3 gap-2">
-          {[
-            ["Sources", String(all.length)],
-            ["Largest", top ? `${Math.round((top.monthly / total) * 100)}%` : "—"],
-            ["Avg / source", all.length ? `$${fmt(total / all.length)}` : "—"],
-          ].map(([l, v]) => (
-            <div key={l} className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-2 py-2 text-center">
+          {tiles.map(([l, v, id]) => (
+            <div key={id} className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-2 py-2 text-center" data-testid={id}>
               <p className="micro-label text-muted-foreground">{l}</p>
               <p className="text-sm font-bold tabular-nums" style={{ color: emerald }}>{v}</p>
             </div>
           ))}
         </div>
 
-        {/* Exactly the payments the figure above is made of (shared/income-ledger). */}
-        {Array.isArray(ledger) && (
-          <div className="bubble p-3" data-testid="income-ledger">
-            <div className="flex items-baseline justify-between mb-1">
-              <p className="micro-label text-muted-foreground">Payments this month ({ledger.length})</p>
-              <p className="text-[11px] text-muted-foreground tabular-nums">
-                ${fmt(incomeTotals(ledger).received)} received · ${fmt(incomeTotals(ledger).expected)} expected
-              </p>
-            </div>
-            {ledger.length === 0
-              ? <p className="text-xs text-muted-foreground py-2">No payments are due this month.</p>
-              : <ul className="divide-y divide-border/30">{ledger.map((r) => <IncomePaymentRow key={r.key} row={r} showSource actions={false} onOpenSource={onOpenSource} />)}</ul>}
+        {/* Exactly the payments the figure above is made of. */}
+        <div className="bubble p-3" data-testid="income-ledger">
+          <p className="micro-label text-muted-foreground mb-1">Came in ({cameIn.length})</p>
+          {cameIn.length === 0
+            ? <p className="text-xs text-muted-foreground py-2" data-testid="income-none">Nothing came in {label}. A pay day counts on its day.</p>
+            : <ul className="divide-y divide-border/30">{cameIn.map((r) => (
+                <IncomePaymentRow key={r.key} row={r} showSource onOpenSource={onOpenSource} onDeletePaycheck={onDeletePaycheck ? deletePaycheck : undefined} />
+              ))}</ul>}
+        </div>
+        {coming.length > 0 && (
+          <div className="bubble p-3" data-testid="income-coming-list">
+            <p className="micro-label text-muted-foreground mb-1">Still to come this month — counted on its day</p>
+            <ul className="divide-y divide-border/30">{coming.map((r) => (
+              <IncomePaymentRow key={r.key} row={r} showSource onOpenSource={onOpenSource} onDeletePaycheck={onDeletePaycheck ? deletePaycheck : undefined} />
+            ))}</ul>
           </div>
         )}
-        {all.length === 0 ? (
-          <p className="text-xs text-muted-foreground text-center py-6">No income this month — add a recurring or one-time income from the Finance tab.</p>
-        ) : (
-          <>
-            <Section title="Recurring" hint="every month, monthly-equivalent" rows={groups.recurring} kind="income" />
-            <Section title="One-time" hint="dated this month" rows={groups.oneTime} kind="income" />
-            <Section title="Paychecks received" hint="marked received this month" rows={groups.received} kind="paycheck" />
-          </>
-        )}
+
+        {/* The sources themselves, whatever they paid in this period. */}
+        <div className="bubble p-3" data-testid="income-sources-list">
+          <p className="micro-label text-muted-foreground mb-1">Your income sources ({(incomes || []).length})</p>
+          {(incomes || []).length === 0
+            ? <p className="text-xs text-muted-foreground py-2">No income sources. Add one above.</p>
+            : <ul className="divide-y divide-border/30">{(incomes || []).map((i: any) => (
+                <li key={i.id} className="flex items-center justify-between gap-2 py-1.5 text-xs" data-testid={`income-source-${i.id}`}>
+                  <button type="button" className="min-w-0 truncate text-left font-medium hover:underline" onClick={() => onOpenSource?.(i.id)}>
+                    {i.description || i.source || "Income"} <span className="text-muted-foreground font-normal">· ${fmt(Number(i.amount) || 0)} {String(i.frequency || "monthly").replace("_", "-")}</span>
+                  </button>
+                  <span className="flex items-center gap-1 shrink-0">
+                    {onEditIncome && (
+                      <Button variant="ghost" size="sm" className="h-7 w-7 p-0" aria-label={`Edit ${i.description}`} onClick={() => onEditIncome(i)} data-testid={`income-popup-edit-${i.id}`}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                    {onDeleteIncome && (
+                      <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive" aria-label={`Delete ${i.description}`} onClick={() => onDeleteIncome(i)} data-testid={`income-popup-delete-${i.id}`}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </span>
+                </li>
+              ))}</ul>}
+        </div>
       </div>
     </BubbleModal>
   );
@@ -677,7 +620,7 @@ export function SavingsRatePopup({
           </div>
           <span className="text-lg font-bold text-muted-foreground text-center">−</span>
           <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-2.5 text-center">
-            <p className="micro-label text-muted-foreground">Spent + bills</p>
+            <p className="micro-label text-muted-foreground">Money out</p>
             <p className="text-sm font-bold tabular-nums text-amber-500">${fmt(spendMtd)}</p>
           </div>
           <span className="text-lg font-bold text-muted-foreground text-center">=</span>
@@ -719,7 +662,7 @@ export function SavingsRatePopup({
           </div>
         )}
         <p className="text-[11px] text-muted-foreground text-center pb-1">
-          Savings rate = (this month&apos;s income − what was spent and the bills still due) ÷ income.
+          Savings rate = (income that came in − what went out, each on its day) ÷ income.
         </p>
       </div>
     </BubbleModal>

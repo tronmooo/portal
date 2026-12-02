@@ -9,14 +9,14 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 | | Total | No test at all | Not exercised on the deployed app |
 |---|---:|---:|---:|
-| API write routes | 228 | 0 | 61 |
-| API read routes | 125 | 0 | 42 |
-| Chat tools that write | 112 | 1 | 1 |
+| API write routes | 229 | 0 | 62 |
+| API read routes | 126 | 0 | 43 |
+| Chat tools that write | 113 | 2 | 2 |
 | Chat tools that read | 43 | 0 | 0 |
 
 Screens: 33 pages (52 routes). 0 are opened by no live browser check, 0 by none in a touch (phone) context.
 Write routes no screen calls: 59 (chat-only, script-only or dead).
-Test files read: 880. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 881. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -24,7 +24,7 @@ Test files read: 880. Test files no config runs: 2 (`tests/critical-flows.test.t
 |---|---:|---:|---:|---:|---:|---:|
 | Account & access | 22 | 0 | 7 | 10 | 0 | 0 |
 | Profiles | 13 | 0 | 3 | 16 | 10 | 0 |
-| Assets & ownership | 5 | 0 | 1 | 11 | 6 | 0 |
+| Assets & ownership | 6 | 0 | 2 | 12 | 7 | 1 |
 | Accounts & net worth | 4 | 0 | 1 | 2 | 5 | 0 |
 | Liabilities | 21 | 0 | 1 | 6 | 16 | 0 |
 | Auto Pay | 2 | 0 | 0 | 0 | 0 | 0 |
@@ -184,6 +184,8 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `PATCH /api/asset-party-links/:id` | yes | **0** | 1 |
 | `GET /api/assets/:id/liabilities` | yes | 2 | **0** |
 | `GET /api/assets/:id/parties` | yes | **0** | 1 |
+| `GET /api/assets/:id/purchase-payment` | yes | 1 | **0** |
+| `POST /api/assets/:id/purchase-payment` | yes | 1 | **0** |
 | `GET /api/assets/financials` | yes | 3 | 1 |
 | `GET /api/assets/lifecycle` | yes | 2 | 3 |
 | `GET /api/assets/stale-valuations` | **no** | 1 | **0** |
@@ -198,6 +200,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
 | `get_asset_financials` | read | 1 | 1 |
+| `record_asset_purchase` | write | **0** | **0** |
 | `link_asset_owner` | write | 3 | 2 |
 | `split_ownership` | write | 2 | 2 |
 | `revalue_asset` | write | 2 | 2 |

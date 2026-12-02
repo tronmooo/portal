@@ -146,6 +146,7 @@ import { sanitizeTrackerEntryValues } from "./tracker-entry-guard";
 import { monthIncome } from "../shared/income-ledger";
 import { UPCOMING_BILL_WINDOW_DAYS, toMonthlyAmount, MS_PER_DAY, isActiveObligation, monthlyObligationsTotal, canonicalIncomeFrequency, sumBillsDueThroughMonth, sumReceivedPaychecksForMonth } from "../shared/obligation-windows";
 import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "../shared/bills-timeline";
+import { cashFlowForPeriod, cashFlowSummary } from "../shared/cash-flow-period";
 import { isAutoPayOn, autoPayRemindersOn, withAutoPaySince } from "../shared/autopay";
 
 /** `YYYY-MM` → the first day of the following month (`YYYY-MM-01`). */
@@ -8763,6 +8764,14 @@ export class SupabaseStorage implements IStorage {
         // The payments behind the income figures, so every total can list them.
         incomeLedger: incomeMonth.rows,
         incomeTotals: incomeMonth.totals,
+        // THE month's cash flow, everything on its day (shared/cash-flow-period;
+        // owner, 2026-12-02): income received + pay days that have come
+        // (assumed), against spending + bill dates that have come (assumed
+        // paid). Pay days and bills still ahead are listed, not counted.
+        cashFlow: cashFlowSummary(cashFlowForPeriod("month", {
+          incomes: allIncomesEnh as any[], paychecks: allPaychecksEnh as any[],
+          expenses: allExpenses as any[], obligations: allObligations as any[], today,
+        })),
         // This month's change in net worth, rebuilt from the records
         // (shared/net-worth-history change(): delta, pct or "Insufficient
         // history", and what moved it). Every surface reads this one figure.

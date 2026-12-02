@@ -4535,6 +4535,21 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
     },
   },
 
+  {
+    name: "record_asset_purchase",
+    description: "Record the CASH that left when an asset was bought: a down payment ('I put $2,000 down on the motorcycle') or a cash purchase ('I paid $1,200 cash for the TV'). Writes ONE expense linked to the asset, counted as spending on its day. Use it whenever the person says they put money down or paid cash for something, together with creating the asset and its loan — the loan covers only what was financed. The asset must already be on file (create it first). The same asset's down payment twice is one expense.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        assetName: { type: "string", description: "The asset's name as on file." },
+        amount: { type: "number", description: "Dollars paid in cash at purchase." },
+        kind: { type: "string", enum: ["down_payment", "cash_purchase"], description: "down_payment when the rest was financed; cash_purchase when it was paid in full." },
+        date: { type: "string", description: "YYYY-MM-DD the money was paid; default today." },
+      },
+      required: ["assetName", "amount"],
+    },
+  },
+
   // --- Paychecks, Loans, Cashflow ---
   {
     name: "log_expected_paycheck",
@@ -6963,6 +6978,7 @@ WHEN TO USE WHICH TOOL:
 - update_liability → editing a liability (rate change, balance correction, term change, lender change, refinance — set refinance:true to reset originalBalance + log refinancedAt).
 - link_liability_asset → connect a liability to the asset it belongs to, with its RELATIONSHIP: "financing" (a loan/mortgage/HELOC on or financing it — its balance reduces the asset's equity) or "operating" (insurance, a subscription, a maintenance plan, registration — a cost of owning it that NEVER reduces equity). "the auto loan is on the Tesla" → financing; "the insurance is for the motorcycle" → operating; "treat the warranty as an operating cost" → call it again with relationship:"operating" (it updates the existing link). Income an asset earns is log_income/update_income with linkTo, not this tool.
 - ONE MESSAGE, SEVERAL PARTS: "I bought a motorcycle for $12,000, financed $9,000 at 7%, insurance is $90/month, and remind me to change the oil every 3 months" is FOUR actions — create_profile (the motorcycle), create_liability (linkAssetName:"Motorcycle", relationship:"financing"), create_obligation (forAsset:"Motorcycle"), create_task (recurrence:"quarterly", forProfile:"Motorcycle"). Do every one; the reply names what was done for EACH part and never says "all set" for parts that were not done.
+- record_asset_purchase → the cash paid when something was bought: "put $2,000 down" (down_payment) or "paid cash" (cash_purchase). Bought with a loan = the asset + the loan for what was financed + record_asset_purchase for the down payment ("I bought a motorcycle for $8,500 and put $2,000 down" is ALSO record_asset_purchase $2,000), so the money that left is spending on its day.
 - link_liability_owner → assign ownership / responsibility / co-signers ("my wife and I share the mortgage 50/50", "my dad co-signed the student loan", "add my brother as authorized user on the Visa"). "Me"/"Self"/"I"/"myself"/"my" → resolves to the self profile.
 - get_liability_summary → user asks "what do I owe?", "how much debt do I have?", "show me my liabilities", "how long until I pay off X?", "what's my mortgage balance?".
 
@@ -8381,7 +8397,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         const ledger = monthIncome(incomesForSummary as any[], await storage.getPaychecks().catch(() => [] as any[]),
           getUserCurrentMonth(aiUserTimezone()), getUserToday(aiUserTimezone()));
         summary.incomes = { count: incomesForSummary.length, monthlyRecurring,
-          thisMonth: { expected: ledger.totals.expected, received: ledger.totals.received, overdue: ledger.totals.overdue,
+          thisMonth: { cameInSoFar: ledger.totals.arrived, received: ledger.totals.received, assumedOnItsPayDay: ledger.totals.assumed, stillToCome: ledger.totals.upcoming,
+            note: "Income counts on its pay day: a pay day that has come is assumed received until confirmed; later pay days are still to come and not counted yet.",
             payments: ledger.rows.slice(0, 30).map((r) => ({ source: r.sourceName, day: r.day, expected: r.expected, received: r.actual, status: r.status })) },
           items: incomesForSummary.slice(-10).map((i: any) => ({ id: i.id, source: i.source || i.description, amount: i.amount, frequency: i.frequency || "once", date: i.date })) };
       }
@@ -11030,6 +11047,26 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const r = await storage.confirmPaycheck(paycheckId, input.actual_amount, typeof input.received_date === "string" ? input.received_date : undefined);
       return { result: r, actions: [{ type: "update", category: "paycheck", data: r }] };
     }
+    case "record_asset_purchase": {
+      const { recordAssetPurchase } = await import("./asset-purchase");
+      const { isValuableProfile } = await import("./valuation/service");
+      const profiles = await storage.getProfiles();
+      const want = String(input.assetName || "").trim();
+      const assets = profiles.filter((p: any) => isValuableProfile(p));
+      const asset = assets.find((p: any) => p.name.toLowerCase() === want.toLowerCase())
+        || assets.find((p: any) => nameLooselyMatches(p.name, want.toLowerCase()));
+      if (!asset) return { error: `No asset named "${want}" is on file. Create it first, then record what was paid.`, assets: assets.map((a: any) => a.name).slice(0, 20) };
+      const r = await recordAssetPurchase(storage as any, asset.id, { amount: input.amount, date: input.date, kind: input.kind }, getUserToday(aiUserTimezone()));
+      if (!r.ok) return { error: r.error };
+      const e: any = r.row;
+      return {
+        success: true,
+        ...(r.existing ? { alreadyRecorded: true, note: "This was already recorded; nothing new was written." } : {}),
+        expense: { id: e.id, description: e.description, amount: e.amount, date: e.date, category: e.category },
+        message: `${r.existing ? "Already recorded" : "Recorded"}: ${e.description}, $${Number(e.amount).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} on ${e.date} — counted as spending that day.`,
+      };
+    }
+
     case "set_income_payment": {
       const all = await storage.getIncomes();
       const m = safeMatchEntity(all, String(input.source || ""), (i: any) => i.description, { isDestructive: false });
@@ -21424,6 +21461,7 @@ export const TOOL_ACTION_MAP: Record<string, ParsedAction["type"]> = {
   confirm_paycheck_received: "log_paycheck",
   set_income_payment: "update_entity",
   delete_paycheck: "delete_entity",
+  record_asset_purchase: "log_expense",
   // Budgets
   create_budget: "set_budget",
   set_budget: "set_budget",

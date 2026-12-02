@@ -49,6 +49,7 @@ export default defineConfig({
       'tests/asset-financials.test.ts',
       'tests/chat-asset-financials.test.ts',
       'tests/asset-financials.dom.test.tsx',
+      'tests/asset-purchase-payment.test.ts',
       'tests/asset-relationships.test.ts',
       'tests/multi-action-coverage.test.ts',
       'tests/chat-asset-relationships.test.ts',

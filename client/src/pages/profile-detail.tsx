@@ -1,4 +1,5 @@
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
+import { AssetPurchasePayment } from "@/components/asset/AssetPurchasePayment";
 import { AssetIncomeSection } from "@/components/asset/AssetIncomeSection";
 import { AssetPositionSection } from "@/components/asset/AssetPositionSection";
 import type { AssetFinancials } from "@shared/asset-financials";
@@ -13952,7 +13953,10 @@ export default function ProfileDetailPage() {
                       6. Bills & expenses — recorded costs, including what its
                          linked liabilities' payments recorded. */}
                   {["asset","vehicle","property","investment","business"].includes(profile.type) && (
-                    <AssetPositionSection assetId={profile.id} assetName={profile.name} tasks={(profile as any).relatedTasks} />
+                    <>
+                      <AssetPurchasePayment assetId={profile.id} assetName={profile.name} />
+                      <AssetPositionSection assetId={profile.id} assetName={profile.name} tasks={(profile as any).relatedTasks} />
+                    </>
                   )}
                   <RebuildFinancials profile={profile as any} treeData={pageTreeData as any} />
                   {["asset","vehicle","property","investment","account"].includes(profile.type) && (
