@@ -217,6 +217,7 @@ import { buildExtractionItems } from "@shared/extraction-destinations";
 import { reasonAboutDocument } from "./semantic-reasoner";
 import { emptySemanticDocument } from "@shared/semantic-document";
 import { planExtractionActions } from "@shared/extraction-actions";
+import { classifyDocumentPurpose, isTransactional } from "@shared/document-purpose";
 import { buildEntityIndex } from "./entity-index";
 import { entityFamily } from "@shared/entity-shape";
 import { aggregateTimeSeries, classifyMetric, pickGranularity, pickChartField, type AggMode } from "@shared/chart-data";
@@ -3426,7 +3427,31 @@ Return ONLY the JSON object, nothing else.`;
     // this closes was an unpaid $549.50 estimate becoming an expense here.
     // The decision was made once above (`financial`): explicit instruction
     // > structured data > deterministic rule, and the rule is "paid" only.
-    const autoExpenseWanted = Boolean(numAmount && isFinite(numAmount) && numAmount > 0 && classification.destinations.expense !== true);
+    //
+    // ── ONE TRANSACTION, ONE DOOR (owner, 2026-12-01) ────────────────────
+    // A document whose purpose is a transaction (shared/document-purpose: a
+    // purchase, a bill, a pay stub) gets ONE reviewable expense or income card
+    // in the review, with its merchant, date and items. Writing an expense
+    // here as well — unreviewed, dated today rather than on the receipt's own
+    // day — was the same money twice. The review is that document's only door.
+    const uploadPurpose = (() => {
+      try {
+        const flat = flattenExtractedData(parsed.extractedData || {});
+        const rows = Object.entries(flat).map(([k, v], i) => ({ id: `r${i}`, key: k, label: k, value: v }));
+        return classifyDocumentPurpose({
+          documentType: `${classification.documentClass || ""} ${parsed.documentType || ""}`,
+          label: classification.label || parsed.label,
+          rows,
+          financialStatus: financial.status.status,
+        });
+      } catch { return null; }
+    })();
+    const reviewOwnsTransaction = Boolean(uploadPurpose && isTransactional(uploadPurpose.purpose));
+    const autoExpenseWanted = Boolean(numAmount && isFinite(numAmount) && numAmount > 0
+      && classification.destinations.expense !== true && !reviewOwnsTransaction);
+    if (reviewOwnsTransaction && numAmount && numAmount > 0) {
+      logger.info("financial-status", `auto-expense skipped for "${fileName}": a ${uploadPurpose!.purpose} — the review offers it as one card`);
+    }
     if (autoExpenseWanted && !financial.decision.create) {
       logger.info("financial-status", `auto-expense refused for "${fileName}": $${numAmount} status=${financial.status.status} via=${financial.decision.source} — ${financial.decision.reason}`);
       savedItems.push(`$${numAmount} noted as ${financial.status.status} — no expense created`);

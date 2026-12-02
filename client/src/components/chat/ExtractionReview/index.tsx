@@ -27,7 +27,7 @@ import {
   extractionDateRows, isUpcomingWithinWindow, UPCOMING_WINDOW_DAYS,
   type ExtractionDateRow, type CalendarDateDecision,
 } from "@shared/extraction-calendar";
-import { itemsClaimedByActions, type ProposedAction } from "@shared/extraction-actions";
+import { itemsClaimedByActions, planOwnsTransaction, type ProposedAction } from "@shared/extraction-actions";
 import { DocumentUnderstanding } from "./DocumentUnderstanding";
 import { ProposedActions } from "./ProposedActions";
 import { ActionGroupSection } from "./ActionGroupSection";
@@ -464,7 +464,9 @@ export function ExtractionConfirmation({
       trackerEntries: hasItems
         ? []
         : (extraction.trackerEntries || []).filter((_: any, i: number) => selectedTrackers[i]),
-      createExpense: expensePayload,
+      // The plan's transaction card IS the expense (shared/document-purpose);
+      // the upload's own proposal would be the same money twice.
+      createExpense: hasPlan && planOwnsTransaction(actions) ? undefined : expensePayload,
       createObligation: createObligation ? extraction.pendingFinancial?.obligation : undefined,
     });
     if (success) {

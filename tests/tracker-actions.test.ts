@@ -216,13 +216,15 @@ describe("tracker suggestions are generated from the document, not from a tag", 
     }
   });
 
-  it("a new chart is only pre-ticked when the app really understands the value", () => {
-    // Shape alone ⇒ proposed, unticked. The user opts in.
+  it("a new chart is never pre-ticked; adding to one already kept is", () => {
+    // Owner, 2026-12-01: "leave new tracker creation unselected by default".
+    // This replaces the 2026-08-26 rule that pre-ticked a new chart for a
+    // recognised health metric.
     expect(plan(vehicleDoc()).actions.find((a) => a.destination === "tracker")!.selected).toBe(false);
-    // A recognised health metric ⇒ pre-ticked.
     const med = plan(medicalReport).actions.filter(
       (a) => a.destination === "tracker" && a.operation === "CREATE");
-    expect(med.some((a) => a.selected)).toBe(true);
+    expect(med.length).toBeGreaterThan(0);
+    expect(med.some((a) => a.selected)).toBe(false);
   });
 
   it("never proposes two trackers for one row", () => {

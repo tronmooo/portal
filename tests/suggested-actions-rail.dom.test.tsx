@@ -122,7 +122,7 @@ describe("the Suggested Actions rail shows the expiration and everything it caus
 
   it("Confirm sends the rail's actions and no side-channel calendar dates", async () => {
     const { onConfirm, expiry } = renderScreen();
-    fireEvent.click(screen.getByTestId("btn-confirm-all"));
+    fireEvent.click(screen.getByTestId("btn-save-selected"));
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
     const payload = (onConfirm.mock.calls.at(-1) as any)[0];
     expect(payload.calendarDates).toEqual([]);

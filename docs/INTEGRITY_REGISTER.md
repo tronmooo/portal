@@ -292,6 +292,44 @@ clear the trackers cache (`sendUncheck`, `server/routes.ts`).
 and a scan that fails if any of the three screens sends a check-in or
 un-check itself), `tests/habit-checkin-queue.test.ts`.
 
+### R15. A document's numbers routed by shape, not by what the document is for
+
+**Seen.** 2026-12-01 (owner, production): a Sunny Day Cafe receipt was
+reviewed with "Start tracking Subtotal / Tax / Tax Rate / Total Amount /
+Transaction Time" and no expense ("it wouldn't create a tracker for the total
+amount … just have it as an expense because it's a receipt"). Confirming it
+would also have written `totalAmount: 19.16` onto the person's own profile.
+
+**Root cause.** No step asked what the document was FOR. An expense existed
+only when the reasoner tagged a fact `financial` WITH a kind (it had tagged the
+total without one, and a degraded upload tags nothing); the tracker pass then
+read every row by shape ("does it parse as a number?"), so a total, a tax
+rate and a time of day were all "measurements"; and every unclaimed row
+defaulted to the person's profile. Two more doors wrote the same money: the
+upload's own `pendingFinancial.expense`, sent silently on confirm, and an
+unreviewed auto-expense at upload dated today.
+
+**Safeguard.** ONE module, `shared/document-purpose.ts`, asked once per plan
+by `planExtractionActions` (`shared/extraction-actions.ts`):
+`classifyDocumentPurpose` (purchase, bill, income, statement, coverage,
+measurement, identity, agreement, prescription, general → the modules it may
+feed), `readTransaction` (the rows that ARE one transaction: merchant, total,
+subtotal, tax, tip, items, date, time, references), and `trackerVerdict`
+(never a transaction's part, a time, metadata or money on a transactional
+document; money elsewhere only appends to an existing tracker; a new chart is
+always unticked). The planner builds ONE consolidated expense or income card
+that claims every fact about the transaction, links to an existing expense of
+the same amount and day instead of adding one, and defaults a transactional
+document's rows to "Saved with document". `planOwnsTransaction` keeps the
+upload's own proposal out of the confirm on the review page, the chat pane and
+the confirm route; the upload skips its auto-expense for a transactional
+document.
+
+**Guard.** `tests/document-purpose.test.ts` (the owner's receipt through the
+real planner, degraded and with a vague reasoner; a bill, a pay stub, a lab
+report, a service invoice, a duplicate already in Finance; the doors),
+`tests/document-review-receipt.dom.test.tsx` (the real review page).
+
 ---
 
 ## Open structural weaknesses (next increments)

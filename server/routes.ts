@@ -113,7 +113,7 @@ import { normalizeEntityDateFields, impossibleCalendarDays, isRealCalendarDay, c
 import { applyTaskOccurrenceAction, applyTaskSchedule, freqToUnit } from "@shared/recurrence";
 import { markOccurrence as markRecurringOccurrence, pruneOccurrenceTags as pruneRecurringOccurrenceTags, setSeriesFlag as setRecurringSeriesFlag, applySeriesSettings, RECURRING_KINDS, type SeriesSettingsPatch } from "@shared/recurring-dates";
 import type { CalendarDateDecision } from "@shared/extraction-calendar";
-import { itemsClaimedByActions, documentDateOptOuts, type ProposedAction } from "@shared/extraction-actions";
+import { itemsClaimedByActions, documentDateOptOuts, planOwnsTransaction, type ProposedAction } from "@shared/extraction-actions";
 import { classifyFinancialDocKind, decideExpenseCreation, detectExpenseInstruction, inferFinancialStatus, isFinancialStatus } from "@shared/financial-status";
 import { executeActions } from "./action-executor";
 import { seriesFromAll } from "@shared/calendar-adapters";
@@ -4555,6 +4555,16 @@ ${JSON.stringify(ctx, null, 2)}`;
       // fields), and the user's explicit word outranks all of it
       // (shared/financial-status.decideExpenseCreation). Refusal is a 200 with
       // `expenseSkipped`, not a failure: nothing went wrong, nothing was owed.
+      // ONE TRANSACTION, ONE DOOR (owner, 2026-12-01). When the reviewed plan
+      // carries the document's transaction (shared/document-purpose — the
+      // consolidated expense or income card the person saw and edited), the
+      // upload's own `pendingFinancial.expense` proposal is the same money a
+      // second time. Whatever the client sent, it is not written: ticked, the
+      // plan's card records it; unticked, the person said no.
+      if (planOwnsTransaction(req.body.actions) && req.body.createExpense) {
+        log.info("[confirm-extraction] createExpense ignored — the plan's transaction action owns this money");
+        req.body.createExpense = undefined;
+      }
       let expenseSkipped: { reason: string; status: string } | null = null;
       const expenseGate = (() => {
         const exp = req.body.createExpense;
