@@ -14,9 +14,9 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 | Chat tools that write | 112 | 1 | 1 |
 | Chat tools that read | 42 | 0 | 0 |
 
-Screens: 33 pages (52 routes). 1 are opened by no live browser check, 1 by none in a touch (phone) context.
+Screens: 33 pages (52 routes). 0 are opened by no live browser check, 0 by none in a touch (phone) context.
 Write routes no screen calls: 59 (chat-only, script-only or dead).
-Test files read: 866. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 868. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -60,10 +60,10 @@ reached only by clicking through is not detected).
 | DocumentReviewPage | `/documents/:id/review` | 1 | 1 | 1 |
 | EditorPage | `/editor/new/:type` `/editor/:id` | 4 | 3 | 3 |
 | FillWorkspacePage | `/workspace/fill` | 2 | 2 | **0** |
-| FinancePage | `/dashboard/finance` `/finance` | 2 | 1 | 1 |
+| FinancePage | `/dashboard/finance` `/finance` | 2 | 2 | 1 |
 | GoalsPage | `/goals` `/dashboard/goals` | 1 | 1 | **0** |
 | HabitsPage | `/dashboard/habits` `/habits` | 1 | 1 | 1 |
-| IncomeDetailPage | `/finance/income/:id` | **0** | **0** | **0** |
+| IncomeDetailPage | `/finance/income/:id` | **0** | 1 | **0** |
 | InsightsPage | `/insights` | 1 | 1 | **0** |
 | JournalPage | `/dashboard/journal` `/journal` | 1 | 1 | 1 |
 | JournalWorkspacePage | `/workspace/journal` | 2 | 3 | 4 |
@@ -79,7 +79,7 @@ reached only by clicking through is not detected).
 | RootRedirect | `/` | 2 | 2 | **0** |
 | SettingsPage | `/settings` | 2 | 3 | 1 |
 | ShareViewPage | `/share/:token` | 1 | 1 | **0** |
-| TasksPage | `/dashboard/tasks` `/tasks` | 3 | 2 | 7 |
+| TasksPage | `/dashboard/tasks` `/tasks` | 3 | 2 | 6 |
 | TermsPage | `/terms` | 1 | 1 | **0** |
 | TrackersPage | `/trackers` `/linked` `/liabilities` | 5 | 3 | 3 |
 | WellnessPage | `/wellness` `/dashboard/health` `/health` | 1 | 3 | 1 |
@@ -138,7 +138,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/profile-bootstrap/:id` | yes | 5 | **0** |
 | `GET /api/profile-types` | yes | 1 | **0** |
 | `GET /api/profile-types/:typeKey` | **no** | 1 | **0** |
-| `GET /api/profiles` | yes | 58 | 24 |
+| `GET /api/profiles` | yes | 57 | 24 |
 | `POST /api/profiles` | yes | 6 | 53 |
 | `DELETE /api/profiles/:id` | yes | 4 | 56 |
 | `GET /api/profiles/:id` | yes | 6 | 9 |
@@ -157,7 +157,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/profiles/:id/photo` | yes | **0** | 1 |
 | `GET /api/profiles/:id/tree` | yes | 1 | 2 |
 | `POST /api/profiles/:id/unlink` | yes | 2 | 2 |
-| `GET /api/profiles/lite` | yes | 12 | 7 |
+| `GET /api/profiles/lite` | yes | 11 | 7 |
 | `GET /api/relationships/graph/:id` | yes | 1 | **0** |
 | `POST /api/relationships/move-liability` | **no** | 1 | **0** |
 
@@ -346,18 +346,18 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `PATCH /api/finance/transactions/:id` | yes | **0** | 2 |
 | `GET /api/finance/transfers` | **no** | **0** | 1 |
 | `POST /api/finance/transfers/:id` | **no** | **0** | 1 |
-| `GET /api/incomes` | yes | 6 | 6 |
-| `POST /api/incomes` | yes | 5 | 8 |
-| `DELETE /api/incomes/:id` | yes | 1 | 8 |
+| `GET /api/incomes` | yes | 6 | 8 |
+| `POST /api/incomes` | yes | 6 | 8 |
+| `DELETE /api/incomes/:id` | yes | 1 | 10 |
 | `PATCH /api/incomes/:id` | yes | 3 | 3 |
 | `POST /api/incomes/:id/links` | yes | 1 | **0** |
 | `POST /api/incomes/:id/payments/:day` | yes | 2 | **0** |
 | `POST /api/incomes/:id/received` | **no** | 1 | **0** |
 | `POST /api/incomes/:id/status` | **no** | 1 | **0** |
 | `POST /api/incomes/:id/terms` | **no** | 1 | **0** |
-| `GET /api/paychecks` | yes | **0** | 3 |
+| `GET /api/paychecks` | yes | **0** | 5 |
 | `POST /api/paychecks` | yes | **0** | 3 |
-| `DELETE /api/paychecks/:id` | yes | 1 | 5 |
+| `DELETE /api/paychecks/:id` | yes | 1 | 7 |
 | `PATCH /api/paychecks/:id/confirm` | yes | 1 | 2 |
 | `POST /api/receipt-extract` | yes | 1 | **0** |
 
@@ -392,12 +392,12 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | API route | A screen calls it | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `GET /api/tasks` | yes | 37 | 24 |
+| `GET /api/tasks` | yes | 36 | 24 |
 | `POST /api/tasks` | yes | 12 | 32 |
-| `DELETE /api/tasks/:id` | yes | 4 | 38 |
-| `GET /api/tasks/:id` | yes | 6 | **0** |
-| `PATCH /api/tasks/:id` | yes | 6 | 9 |
-| `POST /api/tasks/:id/occurrence` | yes | 4 | 3 |
+| `DELETE /api/tasks/:id` | yes | 5 | 38 |
+| `GET /api/tasks/:id` | yes | 5 | **0** |
+| `PATCH /api/tasks/:id` | yes | 7 | 9 |
+| `POST /api/tasks/:id/occurrence` | yes | 5 | 3 |
 | `PATCH /api/tasks/:id/restore` | yes | 1 | 3 |
 | `POST /api/tasks/:id/schedule` | yes | 2 | 3 |
 
@@ -445,12 +445,12 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | API route | A screen calls it | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `GET /api/habits` | yes | 5 | 14 |
+| `GET /api/habits` | yes | 6 | 14 |
 | `POST /api/habits` | yes | 1 | 12 |
 | `DELETE /api/habits/:id` | yes | 2 | 13 |
 | `GET /api/habits/:id` | **no** | **0** | 1 |
 | `PATCH /api/habits/:id` | yes | 2 | 1 |
-| `POST /api/habits/:id/checkin` | yes | 2 | 8 |
+| `POST /api/habits/:id/checkin` | yes | 3 | 8 |
 | `DELETE /api/habits/:id/checkin/:checkinId` | **no** | 2 | 2 |
 | `PATCH /api/habits/:id/restore` | yes | **0** | 2 |
 | `POST /api/habits/:id/uncheck` | yes | 1 | **0** |
@@ -532,7 +532,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/activity` | **no** | 1 | **0** |
 | `GET /api/ai-digest` | yes | 1 | **0** |
 | `GET /api/dashboard-bootstrap` | yes | 12 | 5 |
-| `GET /api/dashboard-enhanced` | yes | 16 | 29 |
+| `GET /api/dashboard-enhanced` | yes | 16 | 30 |
 | `GET /api/dashboard/ai-suggestions` | yes | 2 | **0** |
 | `GET /api/exec-widgets/suggest` | yes | 3 | 1 |
 | `GET /api/insights` | yes | 3 | **0** |
@@ -703,7 +703,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 |---|---|---:|---:|
 | `POST /api/ai-transform` | yes | 1 | **0** |
 | `POST /api/ai/summary` | yes | 3 | 2 |
-| `POST /api/chat` | yes | 5 | 36 |
+| `POST /api/chat` | yes | 5 | 37 |
 | `POST /api/chat/confirm-extraction` | yes | 9 | 2 |
 | `GET /api/chat/runs/:requestId` | yes | 1 | **0** |
 | `GET /api/chat/warmup` | yes | 1 | **0** |
