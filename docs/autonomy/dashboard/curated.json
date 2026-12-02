@@ -1,6 +1,6 @@
 {
  "_about": "Hand-kept tables of the Project Status dashboard snapshot. Runs edit these rows (docs/autonomy/DASHBOARD.md); scripts/autonomy/dashboard-snapshot.ts adds the tables it can derive and writes the file the dashboard reads. github_ci and prs here are only the fallback when GitHub cannot be read.",
- "_updated_at": "2026-12-02T22:50:00Z",
+ "_updated_at": "2026-12-02",
  "features": {
   "rows": [
    {
@@ -449,8 +449,8 @@
     "kind": "Reliability",
     "title": "Architectural remediation: the 2026-12-02 mandate (100 findings)",
     "why": "Owner mandate 2026-12-02: stabilization before features. Four structural flaws (untyped data model, no single write path, copied client cache, tests on stand-ins) produce the recurring defects.",
-    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (5 verified on real Postgres, 4 fixed, 2 in progress, 89 open; 22 of 100 validated in source)",
-    "next_step": "Owner decision on F67 (a bill with no due date: ask, or keep the disclosed assumption). Phase 0 is otherwise done. Next: expense and task sections of the storage conformance (Phase 0b), then Phase 1 command services, expense first; the 45 chat write tools without a read-back gain one as their entity moves."
+    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (5 verified on real Postgres, 4 fixed, 5 in progress, 86 open; 25 of 100 validated in source)",
+    "next_step": "Owner decisions: F67 (a bill with no due date: ask, or keep the disclosed assumption) and F62 (how an expense's category is chosen when none is given: one rule for every door). Phase 1 has begun: the form, chat and documents create an expense through one command. Next: the six pipeline and import callers, then tasks."
    },
    {
     "priority": "P0",
@@ -570,6 +570,13 @@
  },
  "memory_log": {
   "rows": [
+   {
+    "date": "2026-12-02",
+    "kind": "Fix",
+    "title": "One command creates an expense for the form, chat and documents",
+    "detail": "server/commands/expense.ts replaces five separate validations and writes. 14 expense checks on real Postgres (31 of 31 in all) and 48 scenarios on the isolated stack; the doors test fails on the previous chat code. Six pipeline and import callers remain, held by a guard that only shrinks. Not merged.",
+    "ref": "docs/architecture/REMEDIATION_REGISTER.md (F62)"
+   },
    {
     "date": "2026-12-02",
     "kind": "Test run",
