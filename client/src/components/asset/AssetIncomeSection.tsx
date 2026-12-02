@@ -10,6 +10,11 @@
 // shared/income-ledger) over the same income and paycheck lists the Finance
 // tab reads; the asset's own costs are its expenses. Nothing is stored here,
 // and an income linked to an asset is still ONE income in every total.
+//
+// The figures (revenue by share, costs, net, value change, ROI, total cost of
+// ownership, 12 months, a projection, nested assets rolled up) are the
+// server's one computation, GET /api/assets/financials (shared/asset-financials)
+// — the same answer chat's `get_asset_financials` gives (Rule 1).
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
@@ -21,54 +26,38 @@ import { formatMoney } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { buildIncomeSourceView } from "@shared/income-sources";
+import type { AssetFinancials } from "@shared/asset-financials";
 import { incomeLinkIds } from "@shared/income-status";
 
 const listOf = (d: any): any[] => (Array.isArray(d) ? d : Array.isArray(d?.items) ? d.items : []);
 
-/** Income linked to an asset, and what it earned after the asset's costs. */
-export function assetIncomeSummary(
-  assetId: string,
-  incomes: any[],
-  paychecks: any[],
-  expenses: any[],
-  today: string,
-) {
-  const year = today.slice(0, 4);
-  const linked = incomes.filter((i) => incomeLinkIds(i).includes(assetId));
-  const views = linked.map((i) => buildIncomeSourceView(i, paychecks, today));
-  const monthly = views.reduce((s, v) => s + (v.monthly || 0), 0);
-  const receivedYear = views.reduce((s, v) => s + v.received.year, 0);
-  const receivedAll = views.reduce((s, v) => s + v.received.allTime, 0);
-  const costYear = expenses
-    .filter((e) => String(e?.date || "").startsWith(year))
-    .reduce((s, e) => s + (Number(e?.amount) || 0), 0);
-  const round = (n: number) => Math.round(n * 100) / 100;
-  return {
-    views,
-    monthly: round(monthly),
-    receivedYear: round(receivedYear),
-    receivedAll: round(receivedAll),
-    costYear: round(costYear),
-    netYear: round(receivedYear - costYear),
-  };
-}
+const money = (n: number | null | undefined) => n == null ? "—" : `${n < 0 ? "−" : ""}${formatMoney(Math.abs(n))}`;
 
-export function AssetIncomeSection({ assetId, assetName, expenses }: { assetId: string; assetName: string; expenses: any[] }) {
+export function AssetIncomeSection({ assetId, assetName }: { assetId: string; assetName: string; expenses?: any[] }) {
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const today = localTodayISO();
   const incomesQ = useQuery<any>({ queryKey: ["/api/incomes", "income-source"], queryFn: () => apiRequest("GET", "/api/incomes").then((r) => r.json()) });
   const paychecksQ = useQuery<any>({ queryKey: ["/api/paychecks", "income-source"], queryFn: () => apiRequest("GET", "/api/paychecks").then((r) => r.json()) });
+  const finQ = useQuery<AssetFinancials>({
+    queryKey: ["/api/assets/financials", assetId],
+    queryFn: () => apiRequest("GET", `/api/assets/financials?id=${encodeURIComponent(assetId)}`).then((r) => r.json()),
+  });
   const incomes = listOf(incomesQ.data);
-  const sum = useMemo(
-    () => (incomesQ.data && paychecksQ.data ? assetIncomeSummary(assetId, incomes, listOf(paychecksQ.data), expenses || [], today) : null),
-    [incomesQ.data, paychecksQ.data, assetId, expenses, today],
+  const views = useMemo(
+    () => (incomesQ.data && paychecksQ.data
+      ? incomes.filter((i) => incomeLinkIds(i).includes(assetId)).map((i) => buildIncomeSourceView(i, listOf(paychecksQ.data), today))
+      : null),
+    [incomesQ.data, paychecksQ.data, assetId, today],
   );
+  const fin = finQ.data;
+  const [shareEdit, setShareEdit] = useState<{ id: string; pct: string } | null>(null);
   const [adding, setAdding] = useState<"" | "link" | "new">("");
   const [pick, setPick] = useState("");
   const [form, setForm] = useState({ name: "", amount: "", frequency: "monthly", date: today });
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["/api/incomes"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/assets/financials"] });
     queryClient.invalidateQueries({ queryKey: ["/api/dashboard-enhanced"] });
   };
   const link = useMutation({
@@ -78,6 +67,13 @@ export function AssetIncomeSection({ assetId, assetName, expenses }: { assetId: 
     },
     onSuccess: () => { refresh(); setAdding(""); toast({ title: "Income linked" }); },
     onError: (e: Error) => toast({ title: "Couldn't link it", description: e.message, variant: "destructive" }),
+  });
+  // This asset's share of an income linked to several records (blank: even split).
+  const setShare = useMutation({
+    mutationFn: async ({ incomeId, pct }: { incomeId: string; pct: string }) =>
+      (await apiRequest("POST", `/api/incomes/${incomeId}/links`, { shares: { [assetId]: pct.trim() === "" ? null : Number(pct) } })).json(),
+    onSuccess: () => { refresh(); setShareEdit(null); toast({ title: "Share saved" }); },
+    onError: (e: Error) => toast({ title: "Couldn't save the share", description: e.message, variant: "destructive" }),
   });
   const create = useMutation({
     mutationFn: async () => {
@@ -92,12 +88,12 @@ export function AssetIncomeSection({ assetId, assetName, expenses }: { assetId: 
     onError: (e: Error) => toast({ title: "Couldn't add the income", description: e.message, variant: "destructive" }),
   });
 
-  if (incomesQ.isError || paychecksQ.isError) {
+  if (incomesQ.isError || paychecksQ.isError || finQ.isError) {
     return (
       <section data-testid="asset-income">
         <p className="micro-label text-muted-foreground mb-2 px-0.5">Income</p>
         <div className="rounded-xl border border-destructive/40 p-3 text-xs">Couldn't load this asset's income.{" "}
-          <Button size="sm" variant="outline" className="h-6 ml-1" onClick={() => { incomesQ.refetch(); paychecksQ.refetch(); }}>Retry</Button></div>
+          <Button size="sm" variant="outline" className="h-6 ml-1" onClick={() => { incomesQ.refetch(); paychecksQ.refetch(); finQ.refetch(); }}>Retry</Button></div>
       </section>
     );
   }
@@ -113,38 +109,44 @@ export function AssetIncomeSection({ assetId, assetName, expenses }: { assetId: 
           </div>
         )}
       </div>
-      {!sum ? <p className="text-xs text-muted-foreground px-0.5">Loading…</p> : (
+      {!views || !fin ? <p className="text-xs text-muted-foreground px-0.5">Loading…</p> : (
         <div className="rounded-xl border border-border/40 p-3 space-y-2">
-          {sum.views.length === 0 ? (
+          <AssetFinancialFiguresView fin={fin} />
+          {views.length === 0 ? (
             <p className="text-xs text-muted-foreground">No income linked to {assetName}. Link a source (rent, deliveries, dividends) to see what it earns after its costs.</p>
           ) : (
-            <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" data-testid="asset-income-figures">
-                {[
-                  ["Expected / month", formatMoney(sum.monthly)],
-                  ["Received this year", formatMoney(sum.receivedYear)],
-                  ["Costs this year", formatMoney(sum.costYear)],
-                  ["Net this year", `${sum.netYear < 0 ? "−" : ""}${formatMoney(Math.abs(sum.netYear))}`],
-                ].map(([l, v]) => (
-                  <div key={l} className="rounded-lg border border-border/40 px-2 py-1.5 min-w-0">
-                    <p className="micro-label text-muted-foreground truncate">{l}</p>
-                    <p className="text-sm font-bold tabular-nums truncate">{v}</p>
-                  </div>
-                ))}
-              </div>
-              <p className="text-[11px] text-muted-foreground">Net = income received this year − this asset's expenses this year. Received all time: {formatMoney(sum.receivedAll)}.</p>
-              <ul className="divide-y divide-border/30">
-                {sum.views.map((v) => (
-                  <li key={v.id}>
-                    <button type="button" className="w-full flex items-center justify-between gap-2 py-1.5 text-xs text-left" onClick={() => navigate(`/finance/income/${v.id}`)} data-testid={`asset-income-source-${v.id}`}>
+            <ul className="divide-y divide-border/30" data-testid="asset-income-sources">
+              {views.map((v) => {
+                const link = fin.incomes.find((x) => x.incomeId === v.id);
+                const shared = incomeLinkIds(incomes.find((i) => i.id === v.id)).length > 1;
+                return (
+                  <li key={v.id} className="py-1.5">
+                    <button type="button" className="w-full flex items-center justify-between gap-2 text-xs text-left" onClick={() => navigate(`/finance/income/${v.id}`)} data-testid={`asset-income-source-${v.id}`}>
                       <span className="flex items-center gap-1.5 min-w-0"><TrendingUp className="h-3.5 w-3.5 text-emerald-500 shrink-0" /><span className="truncate">{v.name}</span>
                         <span className="text-muted-foreground">· {v.scheduleLabel}{v.status !== "active" ? ` · ${v.status}` : ""}</span></span>
                       <span className="tabular-nums font-semibold shrink-0">{formatMoney(v.perPayment)}</span>
                     </button>
+                    {(shared || (link && link.share < 1)) && (
+                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-1 pl-5">
+                        {shareEdit?.id === v.id ? (
+                          <>
+                            <Input className="h-7 w-20" inputMode="decimal" placeholder="Even" value={shareEdit.pct} onChange={(e) => setShareEdit({ id: v.id, pct: e.target.value })} data-testid={`asset-income-share-input-${v.id}`} />
+                            <span>%</span>
+                            <Button size="sm" className="h-7" disabled={setShare.isPending || (shareEdit.pct.trim() !== "" && !(Number(shareEdit.pct) >= 0 && Number(shareEdit.pct) <= 100))}
+                              onClick={() => setShare.mutate({ incomeId: v.id, pct: shareEdit.pct })} data-testid={`asset-income-share-save-${v.id}`}>Save</Button>
+                            <Button size="sm" variant="ghost" className="h-7" onClick={() => setShareEdit(null)}>Cancel</Button>
+                          </>
+                        ) : (
+                          <button type="button" className="underline-offset-2 hover:underline" onClick={() => setShareEdit({ id: v.id, pct: link ? String(Math.round(link.share * 1000) / 10) : "" })} data-testid={`asset-income-share-${v.id}`}>
+                            {assetName}'s share: {link ? `${Math.round(link.share * 1000) / 10}%` : "0%"} — change
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </li>
-                ))}
-              </ul>
-            </>
+                );
+              })}
+            </ul>
           )}
           {adding === "link" && (
             <div className="flex flex-wrap items-end gap-2">
@@ -173,5 +175,49 @@ export function AssetIncomeSection({ assetId, assetName, expenses }: { assetId: 
         </div>
       )}
     </section>
+  );
+}
+
+/** The asset's money at a glance: this year, all time, value and return, the
+ *  last 12 months and the next 12. Every figure is the server's. */
+function AssetFinancialFiguresView({ fin }: { fin: AssetFinancials }) {
+  const t = fin.total;
+  const nested = fin.childIds.length > 0;
+  const tiles: Array<[string, string, string]> = [
+    ["Income this year", money(t.revenueYear), "fin-revenue-year"],
+    ["Costs this year", money(t.costsYear), "fin-costs-year"],
+    ["Net this year", money(t.netYear), "fin-net-year"],
+    ["Expected / month", money(t.expectedMonthlyIncome), "fin-expected-month"],
+    ["Value change", money(fin.totalValueChange), "fin-value-change"],
+    ["Return (ROI)", fin.roiPct == null ? "—" : `${fin.roiPct}%`, "fin-roi"],
+    ["Cost of ownership", money(fin.totalCostOfOwnership), "fin-tco"],
+    ["Next 12 months", money(t.projectedNext12), "fin-projection"],
+  ];
+  const peak = Math.max(1, ...t.months.map((m) => Math.max(m.revenue, m.costs)));
+  return (
+    <div className="space-y-2" data-testid="asset-financials">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {tiles.map(([l, v, id]) => (
+          <div key={id} className="rounded-lg border border-border/40 px-2 py-1.5 min-w-0" data-testid={id}>
+            <p className="micro-label text-muted-foreground truncate">{l}</p>
+            <p className="text-sm font-bold tabular-nums truncate">{v}</p>
+          </div>
+        ))}
+      </div>
+      <div className="flex items-end gap-1 h-14" aria-label="Income and costs, last 12 months" data-testid="fin-months">
+        {t.months.map((m) => (
+          <div key={m.month} className="flex-1 flex items-end gap-px h-full" title={`${m.month}: income ${money(m.revenue)}, costs ${money(m.costs)}`}>
+            <div className="flex-1 bg-emerald-500/70 rounded-t-sm" style={{ height: `${(m.revenue / peak) * 100}%` }} />
+            <div className="flex-1 bg-rose-500/60 rounded-t-sm" style={{ height: `${(m.costs / peak) * 100}%` }} />
+          </div>
+        ))}
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        {fin.verdict === "costing" ? "This year it has cost more than it brought in. " : fin.verdict === "earning" ? "This year it brought in more than it cost. " : ""}
+        Income is money received (this asset's share of each linked source); costs are expenses linked to it.
+        {nested ? " Includes what is nested under it." : ""} All time: {money(t.revenueAllTime)} in, {money(t.costsAllTime)} out.
+        {" "}ROI = (net cash flow + value change) ÷ purchase price. Cost of ownership = purchase price + costs − today's value. Next 12 months = expected income − the last year's average cost.
+      </p>
+    </div>
   );
 }

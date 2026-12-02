@@ -49,6 +49,7 @@ import { enrichNutritionEntry, rescaleNutritionEntry, forgetEnrichmentMode } fro
 import { enrichItem, type EnrichmentTarget } from "./item-enrichment";
 import { isNutritionTrackerLike, NUTRITION_FIRST_ESTIMATE_NOTE } from "@shared/nutrition-enrichment";
 import { getValuationSnapshot, refreshValuation, isValuableProfile, getValuationStatus } from "./valuation/service";
+import { readAssetFinancials } from "./asset-financials";
 import { computeLifecycles } from "./asset-lifecycle-service";
 import { isAutoValuationEnabled } from "@shared/valuation/context";
 import { encodeWriteManifest, WRITE_MANIFEST_HEADER } from "@shared/write-manifest";
@@ -6769,6 +6770,22 @@ Generate 0-5 action items (only real, actionable ones). Generate 2-4 highlights 
       rows = rows.filter((r) => passesProfileFilter([r.profileId], ctx));
     }
     res.json({ rows, computedAt: new Date().toISOString() });
+  }));
+
+  // GET /api/assets/financials — each asset's financial profile (revenue from
+  // its linked income by share, costs, net cash flow, value change, ROI, total
+  // cost of ownership, 12 months, a projection; nested assets rolled up), the
+  // one computation the asset page and chat read (shared/asset-financials).
+  // Writes nothing. `?id=` answers one asset.
+  app.get("/api/assets/financials", asyncHandler(async (req, res) => {
+    const rows = await readAssetFinancials(storage, getUserToday(getTimezone(req)));
+    const id = typeof req.query.id === "string" ? req.query.id : "";
+    if (id) {
+      const row = rows.find((r) => r.id === id);
+      if (!row) return res.status(404).json({ error: "Not an asset" });
+      return res.json(row);
+    }
+    res.json({ rows });
   }));
 
   app.post("/api/profiles/:id/valuation/refresh", asyncHandler(async (req, res) => {

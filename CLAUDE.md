@@ -605,9 +605,26 @@ records on file, never created — Rule 13). The asset's Financials tab
 this year, the asset's expenses this year and the net; link an existing
 source or create one there. Linked income is still ONE income in every total.
 *Guards:* `tests/income-ledger.test.ts`, `tests/income-payments.dom.test.tsx`.
-*Not built (2026-12-01):* splitting one source across several assets by
-share; ROI, total cost of ownership and projected profitability on the
-asset page; undoing a statement import does not un-confirm a pay day it
+**IS11. An asset's financial profile is one computation** (owner, 2026-12-01:
+"gross revenue, net cash flow, ROI, total cost of ownership … projected
+profitability"; "Which assets are costing me more than they're making?").
+`computeAssetFinancials` (`shared/asset-financials.ts`), read once by
+`readAssetFinancials` (`server/asset-financials.ts`) and served as
+`GET /api/assets/financials` (`?id=` for one) — the asset page's Financials →
+Income section and chat's `get_asset_financials` both read it (Rule 1). Revenue
+is RECEIVED money from the ledger (IS6) times the asset's share of each linked
+income (`incomeLinkShares`: `income-share:<id>:<pct>` where stated, else an
+even split, never over 100% in total), so an income linked to several assets
+counts once. Costs are linked expenses on the DEEPEST asset (LC3). A parent's
+`total` adds every descendant's own figures once. ROI = (net all time + value
+change) ÷ purchase price; cost of ownership = purchase + costs − today's
+value; next 12 months = expected income − the last year's average monthly
+cost. A share is set on the stored income (`POST /api/incomes/:id/links`
+`{shares}`, chat `linkShares`), only for a linked record. Nothing is stored
+and net worth never sees future income.
+*Guards:* `tests/asset-financials.test.ts`, `tests/chat-asset-financials.test.ts`,
+`tests/asset-financials.dom.test.tsx`.
+*Not built (2026-12-02):* undoing a statement import does not un-confirm a pay day it
 matched; an "irregular" schedule (a variable source is an
 estimate on a fixed schedule).
 

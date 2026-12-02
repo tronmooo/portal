@@ -10,7 +10,7 @@ import { incomeLedgerForMonth, incomeTotals, monthIncome } from "../shared/incom
 import { withIncomeTerms, withSkippedDay, incomeLinkIds, incomeAccountId } from "../shared/income-status";
 import { seriesFromIncomes } from "../shared/calendar-adapters";
 import { matchIncomeDeposit } from "../server/income-sources";
-import { assetIncomeSummary } from "../client/src/components/asset/AssetIncomeSection";
+import { computeAssetFinancials } from "../shared/asset-financials";
 import { startHarness, type Harness } from "./helpers/route-harness";
 
 const TODAY = "2026-12-10";
@@ -97,9 +97,15 @@ describe("links and the calendar", () => {
   it("an asset's income: expected a month, received this year, its costs, its net", () => {
     const rent = { id: "inc-rent", description: "Rent from Oak St", amount: 2500, frequency: "monthly", date: "2026-01-01", tags: ["income-link:house-1"] };
     const got = [{ id: "r1", source: "Rent from Oak St", amount: 2500, expected_date: "2026-11-01", received_date: "2026-11-02", confirmed: true, notes: "income:inc-rent" }];
-    const s = assetIncomeSummary("house-1", [rent, acme()], got, [{ amount: 400, date: "2026-06-10" }, { amount: 99, date: "2025-06-10" }], TODAY);
-    expect(s.views.map((v) => v.name)).toEqual(["Rent from Oak St"]);
-    expect(s).toMatchObject({ monthly: 2500, receivedYear: 2500, costYear: 400, netYear: 2100 });
+    // (The asset page's figures are the server's computation since 2026-12-02: shared/asset-financials.)
+    const f = computeAssetFinancials({
+      assets: [{ id: "house-1", name: "Oak St", currentValue: null, purchasePrice: null }],
+      incomes: [rent, acme()], paychecks: got,
+      expenses: [{ amount: 400, date: "2026-06-10", linkedProfiles: ["house-1"] }, { amount: 99, date: "2025-06-10", linkedProfiles: ["house-1"] }],
+      today: TODAY,
+    }).get("house-1")!;
+    expect(f.incomes.map((v) => v.name)).toEqual(["Rent from Oak St"]);
+    expect(f.own).toMatchObject({ expectedMonthlyIncome: 2500, revenueYear: 2500, costsYear: 400, netYear: 2100 });
   });
 });
 

@@ -157,6 +157,7 @@ export const PARITY_MATRIX: ParityRow[] = [
   { entity: "Asset", operation: "Link / unlink liability", ui: "Asset & liability detail pages", aiTools: ["link_liability_asset", "link_asset_to_liability", "unlink_asset_from_liability"], status: "covered" },
   { entity: "Asset", operation: "Move liability to another asset", ui: "Liability detail → Move", aiTools: ["move_liability_to_asset"], status: "covered" },
   { entity: "Asset", operation: "Read rollup / relationships", ui: "Assets tab / Net-worth popup", aiTools: ["get_asset_rollup", "get_relationships", "get_related"], status: "covered" },
+  { entity: "Asset", operation: "Read financial profile (income, costs, ROI, cost of ownership)", ui: "Asset page → Financials", aiTools: ["get_asset_financials"], status: "covered" },
   { entity: "Asset", operation: "Generic entity link", ui: "Profile → Link entity", aiTools: ["link_entities"], status: "covered" },
   { entity: "Net worth", operation: "Read history / cashflow", ui: "Hero KPIs + popups", aiTools: ["query_net_worth_history", "get_cashflow"], status: "covered" },
 

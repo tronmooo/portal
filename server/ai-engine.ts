@@ -4496,6 +4496,18 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
     },
   },
 
+  {
+    name: "get_asset_financials",
+    description: "Answer how an asset, vehicle, property or business is doing financially: income it brings in (its linked income sources, by share), its costs (expenses linked to it), net cash flow, value change since purchase, return on investment, total cost of ownership, the last 12 months and the next 12 projected; nested assets roll up into their parent. Use for 'How profitable is my delivery business after vehicle expenses?', 'How much income does each of my assets generate?', 'Which assets are costing me more than they're making?'. Reads only. Omit assetName to answer for every asset.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        assetName: { type: "string", description: "The asset's name as on file (e.g. 'Honda CR-V', 'Rental property'). Omit for all assets." },
+      },
+      required: [],
+    },
+  },
+
   // --- Paychecks, Loans, Cashflow ---
   {
     name: "log_expected_paycheck",
@@ -6028,6 +6040,7 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
         hoursPerWeek: { type: "number", description: "Hours worked per week, with hourlyRate." },
         variable: { type: "boolean", description: "true when the amount varies and is an estimate ('around $200 a day, but it varies', gig / delivery / tips)." },
         linkTo: { type: "array", items: { type: "string" }, description: "Names of EXISTING assets, businesses or employers this income comes from: 'I use my Honda CR-V for deliveries' → ['Honda CR-V']; 'my rental property generates $2,500 a month' → ['Rental Property']. Never invent one; a name that is not on file is reported back, not created." },
+        linkShares: { type: "array", items: { type: "number" }, description: "Only when the person says how the income is SPLIT across the linked records: each one's percent, in linkTo's order ('60% from the Honda, 40% from the van' → [60, 40]). Omit for an even split." },
         paidInto: { type: "string", description: "The EXISTING account the pay lands in ('paid into my Chase checking' → 'Chase checking')." },
         kind: { type: "string", enum: ["salary", "hourly", "variable", "gig", "self-employment", "rental", "investment", "pension", "one-time", "other"], description: "What sort of income it is." },
         source: { type: "string", description: "Income source (employer, client, freelance, etc.)" },
@@ -6047,7 +6060,7 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
       type: "object" as const,
       properties: {
         description: { type: "string", description: "Description/source of the income to update (partial match, e.g. 'freelance')" },
-        changes: { type: "object", description: "Fields to update — any of 'description', 'amount' (number, per payment), 'frequency' (once|daily|weekly|biweekly|semimonthly|monthly|quarterly|yearly), 'category', 'date' (YYYY-MM-DD, first pay day), 'annualAmount' (yearly salary — each payment is re-cut from the schedule), 'hourlyRate' + 'hoursPerWeek', 'variable' (boolean), 'status' ('active'|'paused'|'ended'), 'statusDate' (YYYY-MM-DD the pause or end takes effect; default today), 'linkTo' (names of existing assets/businesses/employers to link — added to the ones already linked), 'paidInto' (an existing account's name)" },
+        changes: { type: "object", description: "Fields to update — any of 'description', 'amount' (number, per payment), 'frequency' (once|daily|weekly|biweekly|semimonthly|monthly|quarterly|yearly), 'category', 'date' (YYYY-MM-DD, first pay day), 'annualAmount' (yearly salary — each payment is re-cut from the schedule), 'hourlyRate' + 'hoursPerWeek', 'variable' (boolean), 'status' ('active'|'paused'|'ended'), 'statusDate' (YYYY-MM-DD the pause or end takes effect; default today), 'linkTo' (names of existing assets/businesses/employers to link — added to the ones already linked), 'linkShares' (percents in linkTo's order, only when the person states the split), 'paidInto' (an existing account's name)" },
       },
       required: ["description", "changes"],
     },
@@ -7741,16 +7754,22 @@ export function validateToolInput(toolName: string, input: Record<string, any>):
  * them on the source through the same operation as its page. Answers which
  * names were linked and which are not on file.
  */
-async function applyIncomeLinksFromChat(incomeId: string, linkTo: unknown, paidInto: unknown): Promise<{ linked: string[]; account?: string; notFound: string[] }> {
+async function applyIncomeLinksFromChat(incomeId: string, linkTo: unknown, paidInto: unknown, linkShares?: unknown): Promise<{ linked: string[]; account?: string; notFound: string[]; shares?: Record<string, number> }> {
   const names = Array.isArray(linkTo) ? linkTo.map(String).filter(Boolean) : typeof linkTo === "string" && linkTo ? [linkTo] : [];
-  const out = { linked: [] as string[], account: undefined as string | undefined, notFound: [] as string[] };
+  const out = { linked: [] as string[], account: undefined as string | undefined, notFound: [] as string[], shares: undefined as Record<string, number> | undefined };
   if (!names.length && !paidInto) return out;
   const profiles = await storage.getProfiles();
   const ids: string[] = [];
-  for (const n of names) {
+  const pct = Array.isArray(linkShares) ? linkShares.map(Number) : [];
+  const shares: Record<string, number> = {};
+  const shareNames: Record<string, number> = {};
+  names.forEach((n, idx) => {
     const p = matchProfileByName(profiles.filter((x: any) => x.type !== "account" && x.type !== "self"), n);
-    if (p) { ids.push(p.id); out.linked.push(p.name); } else out.notFound.push(n);
-  }
+    if (!p) { out.notFound.push(n); return; }
+    ids.push(p.id); out.linked.push(p.name);
+    const v = pct[idx];
+    if (Number.isFinite(v) && v >= 0 && v <= 100) { shares[p.id] = v; shareNames[p.name] = v; }
+  });
   let accountId: string | undefined;
   if (paidInto) {
     const a = matchProfileByName(profiles.filter((x: any) => x.type === "account"), String(paidInto));
@@ -7760,8 +7779,10 @@ async function applyIncomeLinksFromChat(incomeId: string, linkTo: unknown, paidI
   const r = await setIncomeLinks(storage as any, incomeId, {
     ...(ids.length ? { linkIds: Array.from(new Set([...incomeLinkIds(current), ...ids])) } : {}),
     ...(accountId ? { accountId } : {}),
+    ...(Object.keys(shares).length ? { shares } : {}),
   });
   if (!r.ok) { out.notFound.push(...out.linked); out.linked = []; }
+  else if (Object.keys(shareNames).length) out.shares = shareNames;
   return out;
 }
 
@@ -10841,6 +10862,50 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         };
       });
       return { month, totalBudget, totalSpent, remaining: totalBudget - totalSpent, categories };
+    }
+
+    case "get_asset_financials": {
+      // The one computation the asset page reads (shared/asset-financials via
+      // server/asset-financials): revenue is received income by share, costs
+      // are each expense on its deepest asset, nested assets roll up.
+      const { readAssetFinancials } = await import("./asset-financials");
+      const rows = await readAssetFinancials(storage, getUserToday(aiUserTimezone()));
+      const want = String(input.assetName || "").trim().toLowerCase();
+      let pick = rows;
+      if (want) {
+        const exact = rows.filter((r) => r.name.toLowerCase() === want);
+        pick = exact.length ? exact : rows.filter((r) => nameLooselyMatches(r.name, want));
+        if (!pick.length) return { error: `No asset named "${input.assetName}" is on file.`, assets: rows.map((r) => r.name) };
+      }
+      const brief = (r: (typeof rows)[number]) => ({
+        name: r.name,
+        verdict: r.verdict,
+        incomeThisYear: r.total.revenueYear,
+        costsThisYear: r.total.costsYear,
+        netThisYear: r.total.netYear,
+        incomeAllTime: r.total.revenueAllTime,
+        costsAllTime: r.total.costsAllTime,
+        netAllTime: r.total.netAllTime,
+        expectedMonthlyIncome: r.total.expectedMonthlyIncome,
+        averageMonthlyCost: r.total.averageMonthlyCost,
+        projectedNext12Months: r.total.projectedNext12,
+        currentValue: r.totalValue,
+        purchasePrice: r.totalPurchase,
+        valueChange: r.totalValueChange,
+        roiPercent: r.roiPct,
+        totalCostOfOwnership: r.totalCostOfOwnership,
+        incomeSources: r.incomes.map((i) => ({ name: i.name, sharePercent: Math.round(i.share * 1000) / 10, receivedThisYear: i.receivedYear, expectedMonthly: i.expectedMonthly })),
+        nestedAssets: r.childIds.map((id) => rows.find((x) => x.id === id)?.name).filter(Boolean),
+        months: want ? r.total.months : undefined,
+      });
+      // Top-level assets only in the overview: a nested asset is inside its parent's figures.
+      const list = want ? pick : pick.filter((r) => !r.parentProfileId || !rows.some((x) => x.id === r.parentProfileId));
+      const costing = list.filter((r) => r.verdict === "costing").map((r) => r.name);
+      return {
+        assets: list.map(brief),
+        costingMoreThanTheyMake: costing,
+        note: "Income counts money received (by each asset's share of a linked income source). Costs are expenses linked to the asset. A parent's figures include what is nested under it; ROI = (net cash flow + value change) ÷ purchase price.",
+      };
     }
 
     case "query_net_worth_history": {
@@ -15801,7 +15866,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       if (incomeProfileId) {
         await storage.linkProfileTo(incomeProfileId, "income", created.id).catch(() => { /* non-fatal */ });
       }
-      const incomeLinks = await applyIncomeLinksFromChat(created.id, input.linkTo, input.paidInto);
+      const incomeLinks = await applyIncomeLinksFromChat(created.id, input.linkTo, input.paidInto, input.linkShares);
       const everyLabel: Record<string, string> = {
         daily: "every day", weekly: "every week", biweekly: "every other week", semimonthly: "twice a month", monthly: "every month",
         quarterly: "every quarter", yearly: "every year",
@@ -15813,6 +15878,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         frequency: incomeFrequency,
         forProfile: input.forProfile,
         ...(incomeLinks.linked.length || incomeLinks.account ? { linkedTo: incomeLinks.linked, paidInto: incomeLinks.account } : {}),
+        ...(incomeLinks.shares ? { sharePercents: incomeLinks.shares } : {}),
         ...(incomeLinks.notFound.length ? { notLinked: incomeLinks.notFound, note: `Not on file, so not linked: ${incomeLinks.notFound.join(", ")}. Say so; do not claim they were linked.` } : {}),
         message: recurLabel
           ? `Logged $${input.amount}${input.variable === true ? " (an estimate — it varies)" : ""} from ${input.source}${input.forProfile ? ` for ${input.forProfile}` : ""} — recurring ${recurLabel}${statedAnnual ? ` ($${statedAnnual.toLocaleString("en-US")} a year)` : statedRate && statedHours ? ` ($${statedRate}/hour × ${statedHours} h/week)` : ""}. Say it is recurring in your reply; do NOT tell the user recurring income is unsupported or that they must log each payment by hand.`
@@ -15855,7 +15921,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           row = st.row;
         }
         if (wantsLinks) {
-          const l = await applyIncomeLinksFromChat(match.id, c.linkTo, c.paidInto);
+          const l = await applyIncomeLinksFromChat(match.id, c.linkTo, c.paidInto, c.linkShares);
           notApplied.push(...l.notFound.map((n) => `link:${n}`));
           row = (await storage.getIncomes()).find((i: any) => i.id === match.id) || row;
         }
@@ -15863,7 +15929,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         for (const k of ["description", "category", "date"] as const) if (c[k] !== undefined) plain[k] = c[k];
         if (c.amount !== undefined && !wantsTerms) plain.amount = Number(c.amount);
         if (Object.keys(plain).length) row = (await storage.updateIncome(match.id, plain)) || row;
-        for (const k of Object.keys(c)) if (!["description", "category", "date", "amount", "frequency", "annualAmount", "hourlyRate", "hoursPerWeek", "variable", "status", "statusDate", "linkTo", "paidInto"].includes(k)) notApplied.push(k);
+        for (const k of Object.keys(c)) if (!["description", "category", "date", "amount", "frequency", "annualAmount", "hourlyRate", "hoursPerWeek", "variable", "status", "statusDate", "linkTo", "linkShares", "paidInto"].includes(k)) notApplied.push(k);
         const view = buildIncomeSourceView(row, await storage.getPaychecks().catch(() => []), todayInc);
         return {
           updated: true,
@@ -20044,7 +20110,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           const execMs = Date.now() - tExecStart;
 
           // Invalidate context cache after any write operation
-          const readOnlyToolNames = ["search", "get_record_details", "find_records_by_detail", "get_summary", "get_profile_data", "recall_memory", "recall_actions", "get_goal_progress", "get_related", "navigate", "set_dashboard_scope", "open_document", "retrieve_document", "get_asset_rollup", "search_documents", "search_notes", "read_journal", "get_entity_history", "find_orphans", "validate_profile_isolation", "find_duplicates", "validate_dashboard_counts", "explain_dashboard_item"];
+          const readOnlyToolNames = ["search", "get_record_details", "find_records_by_detail", "get_summary", "get_profile_data", "recall_memory", "recall_actions", "get_goal_progress", "get_related", "navigate", "set_dashboard_scope", "open_document", "retrieve_document", "get_asset_rollup", "get_asset_financials", "search_documents", "search_notes", "read_journal", "get_entity_history", "find_orphans", "validate_profile_isolation", "find_duplicates", "validate_dashboard_counts", "explain_dashboard_item"];
           if (!readOnlyToolNames.includes(toolUse.name)) {
             invalidateContextCache(userId);
           }
@@ -20246,7 +20312,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
 
           // Log the action to in-memory history
           const entityName = inp.name || inp.title || inp.description || inp.key || inp.query || inp.trackerName || toolUse.name;
-          const readOnlyTools = ["search", "get_record_details", "find_records_by_detail", "get_summary", "get_profile_data", "recall_memory", "recall_actions", "get_goal_progress", "get_related", "navigate", "set_dashboard_scope", "open_document", "retrieve_document", "get_asset_rollup", "search_documents", "search_notes", "read_journal", "get_entity_history", "find_orphans", "validate_profile_isolation", "find_duplicates", "validate_dashboard_counts", "explain_dashboard_item"];
+          const readOnlyTools = ["search", "get_record_details", "find_records_by_detail", "get_summary", "get_profile_data", "recall_memory", "recall_actions", "get_goal_progress", "get_related", "navigate", "set_dashboard_scope", "open_document", "retrieve_document", "get_asset_rollup", "get_asset_financials", "search_documents", "search_notes", "read_journal", "get_entity_history", "find_orphans", "validate_profile_isolation", "find_duplicates", "validate_dashboard_counts", "explain_dashboard_item"];
           if (!readOnlyTools.includes(toolUse.name) && result && !result.error) {
             logAction(toolUse.name, actionType, String(entityName), entityId, userId);
           }
@@ -21107,7 +21173,7 @@ export const READ_ONLY_TOOLS = new Set<string>([
   "search", "get_summary", "get_profile_data", "recall_actions", "get_goal_progress",
   "get_related", "get_relationships", "get_liability_summary", "get_cashflow",
   "get_budget_summary", "query_net_worth_history", "get_loan_schedule", "query_calendar",
-  "query_expenses", "query_tasks", "spending_analytics", "get_asset_rollup",
+  "query_expenses", "query_tasks", "spending_analytics", "get_asset_rollup", "get_asset_financials",
   "search_documents", "retrieve_document", "open_document", "navigate", "set_dashboard_scope",
   "generate_chart", "generate_table", "generate_report", "refresh_ai_summary",
   "get_entity_history",
