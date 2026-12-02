@@ -209,9 +209,9 @@
    ],
    "validation": "validated",
    "validated_note": "Re-read in source 2026-12-02",
-   "status": "in_progress",
-   "change": "One helper, server/user-lock.ts withUserLock; record-details, content-versions, ai-modes, ai-memory, mcp-connections, notification-service, liability-payments and mcp-routes use it (the dismissed-alerts path also failed open; it now fails closed). REMAINING: withOwnerSetLock in server/supabase-storage.ts keeps its own re-entrant loop",
-   "verification": "tests/phase0-no-silent-data-loss.test.ts; tests/isolated/storage-conformance.ts"
+   "status": "verified_isolated",
+   "change": "One helper, server/user-lock.ts withUserLock, used by every waiting lock: record-details, content-versions, ai-modes, ai-memory, mcp-connections, notification-service, liability-payments, mcp-routes and withOwnerSetLock in server/supabase-storage.ts (re-entrancy kept). The dismissed-alerts and payment paths failed open; they fail closed. Three try-once claims remain by design (statement import, backup import, MCP token sweep: already running means refuse or skip, never proceed)",
+   "verification": "tests/isolated/storage-conformance.ts (17 of 17, real Postgres) and integrity scenarios concurrency.owner-set-replace, ui-profiles.asset-ownership and assets.* on the isolated stack, 2026-12-02; tests/owner-set-lock-reentrant.test.ts; tests/phase0-no-silent-data-loss.test.ts"
   },
   {
    "id": "F13",
@@ -1019,8 +1019,8 @@
    "title": "Chat invents a bill's due date when none was given",
    "evidence": "server/ai-engine.ts create_obligation",
    "depends_on": [],
-   "validation": "reported",
-   "validated_note": "",
+   "validation": "validated",
+   "validated_note": "Re-read 2026-12-02 (server/ai-engine.ts create_obligation). Two cases: a monthly, quarterly or yearly bill with no date takes today's day of the month one period out and the tool result carries a note saying so (a deliberate earlier fix, 'BUG-H'); any other frequency with no date silently takes today + 30 days. AWAITING OWNER DECISION: ask for the due day, or keep the disclosed assumption. Not changed",
    "status": "open",
    "change": "",
    "verification": ""
@@ -1079,8 +1079,8 @@
    "depends_on": [
     "F69"
    ],
-   "validation": "reported",
-   "validated_note": "",
+   "validation": "validated",
+   "validated_note": "Re-read 2026-12-02 (server/ai-envelope.ts): 'Tools absent from this map still get the envelope … but no verification'; a read-back that throws sets readFailed / rows = null and the result stays a success",
    "status": "open",
    "change": "",
    "verification": ""

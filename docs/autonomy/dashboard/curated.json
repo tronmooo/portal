@@ -1,6 +1,6 @@
 {
  "_about": "Hand-kept tables of the Project Status dashboard snapshot. Runs edit these rows (docs/autonomy/DASHBOARD.md); scripts/autonomy/dashboard-snapshot.ts adds the tables it can derive and writes the file the dashboard reads. github_ci and prs here are only the fallback when GitHub cannot be read.",
- "_updated_at": "2026-12-02T21:20:00Z",
+ "_updated_at": "2026-12-02T21:45:00Z",
  "features": {
   "rows": [
    {
@@ -449,8 +449,8 @@
     "kind": "Reliability",
     "title": "Architectural remediation: the 2026-12-02 mandate (100 findings)",
     "why": "Owner mandate 2026-12-02: stabilization before features. Four structural flaws (untyped data model, no single write path, copied client cache, tests on stand-ins) produce the recurring defects.",
-    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (7 fixed or verified on real Postgres, 3 in progress, 90 open)",
-    "next_step": "Phase 0 remainder: read-back for every chat write tool (F71), no invented bill due date (F67), the last lock loop (F12), the four per-test proxies (F92). Then Phase 0b: payment and expense sections of tests/isolated/storage-conformance.ts; then Phase 1 command services, expense first."
+    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (5 verified on real Postgres, 3 fixed, 2 in progress, 90 open; 22 of 100 validated in source)",
+    "next_step": "Owner decision on F67 (a bill with no due date: ask, or keep the disclosed assumption). Then F71 (read-back for every chat write tool) and F92 (one strict test double for 56 catch-all proxies); then payment and expense sections of the storage conformance; then Phase 1 command services, expense first."
    },
    {
     "priority": "P0",

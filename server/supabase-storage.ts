@@ -10,6 +10,7 @@ import { writeWithOptionalColumns, isMissingColumnError } from "./optional-colum
 import { EXPECTED_COLUMNS, EXPECTED_TABLES, isMissingSchemaError, type SchemaGap } from "../shared/schema-expectations";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { dedupeActivityRows } from "@shared/activity-description";
+import { withUserLock } from "./user-lock";
 import { randomUUID, createHash } from "crypto";
 
 import { formatMoneyMajor } from "@shared/money";
@@ -9131,20 +9132,12 @@ export class SupabaseStorage implements IStorage {
     // on the isolated stack, 2026-11-28, ui-profiles.asset-ownership).
     const held = ownerSetLocksHeld.getStore();
     if (held?.has(name)) return fn();
-    const deadline = Date.now() + 20_000;
-    let delay = 60;
-    while (!(await this.acquireUserLock(name, 30_000))) {
-      if (Date.now() > deadline) {
-        const busy: any = new Error("Ownership is being changed elsewhere — try again in a moment.");
-        busy.code = "OWNERSHIP_BUSY";
-        throw busy;
-      }
-      await new Promise((r) => setTimeout(r, delay + Math.floor(Math.random() * 40)));
-      delay = Math.min(delay * 2, 800);
-    }
-    try {
-      return await ownerSetLocksHeld.run(new Set([...(held ?? []), name]), fn);
-    } finally { await this.releaseUserLock(name).catch(() => undefined); }
+    // The one lock helper (server/user-lock.ts): it fails closed, so a
+    // replacement that cannot get the lock in 20 s does not run.
+    return withUserLock(this, name, {
+      ttlMs: 30_000, waitMs: 20_000, everyMs: 150,
+      busy: () => Object.assign(new Error("Ownership is being changed elsewhere — try again in a moment."), { code: "OWNERSHIP_BUSY" }),
+    }, () => ownerSetLocksHeld.run(new Set([...(held ?? []), name]), fn));
   }
   /**
    * Release THIS holder's claim only. It used to delete the row whoever held
