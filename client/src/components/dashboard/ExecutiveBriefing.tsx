@@ -24,7 +24,7 @@
 import { checkInHabit } from "@/lib/habit-checkin-queue";
 import { monthCashFlow } from "@shared/month-cash-flow";
 import { UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation-windows";
-import { incomeExpectedNow } from "@shared/income-ledger";
+import { incomeArrivedNow } from "@shared/income-ledger";
 import { setEventOccurrence } from "@/lib/event-occurrence";
 import { daysUntilDue } from "@shared/task-day";
 import { useTaskDay } from "@/hooks/useTaskDay";
@@ -1235,8 +1235,8 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // The month's EXPECTED income (shared/month-cash-flow) — the row reads
   // "Coming in this month", and OUT below is the month's whole outflow.
   const monthlyIncome = snap?.monthlyIncome != null
-    ? monthCashFlow(snap).expectedIn
-    : incomeExpectedNow(incomes, null, BROWSER_TIMEZONE);
+    ? monthCashFlow(snap).incomeIn
+    : incomeArrivedNow(incomes, null, BROWSER_TIMEZONE);
   const monthlySpendBase = snap?.totalMonthlySpend ?? stats?.monthlySpend;
   // Bills still owed, not the monthly-equivalent of bills already paid — that
   // counted every paid bill in both terms (see HubKpiStrip).

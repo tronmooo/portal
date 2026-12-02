@@ -9,13 +9,24 @@ import { buildValuationContext, currentAssetValue, isAutoValuationEnabled } from
 import { isValuableProfile } from "./valuation/service";
 
 export async function readAssetFinancials(storage: IStorage, today: string): Promise<AssetFinancials[]> {
-  const [profiles, records, incomes, paychecks, expenses] = await Promise.all([
+  // The links are read like every other input (Rule 7): a failed read is an
+  // error, never "no debt against it" — that would overstate equity.
+  const [profiles, records, incomes, paychecks, expenses, links] = await Promise.all([
     storage.getProfiles(),
     Promise.resolve().then(() => storage.listAssetValuations()).catch(() => ({} as Record<string, any>)),
     storage.getIncomes(),
     storage.getPaychecks(),
     storage.getExpenses(),
+    storage.getLiabilityAssetLinks(),
   ]);
+  const liabilityIds = new Set((links as any[]).map((l) => l.liabilityProfileId));
+  const liabilities = (profiles as any[]).filter((p) => liabilityIds.has(p.id) && !p.deletedAt);
+  // payment id → liability id, so the expense a linked liability's payment
+  // logged (its `payment:` / `payment-cost:` tag) is the asset's cost too.
+  const paymentToLiability = new Map<string, string>();
+  const payments = await Promise.all(liabilities.map((l) =>
+    Promise.resolve().then(() => storage.getLiabilityPayments(l.id)).catch(() => [] as any[])));
+  payments.forEach((rows, i) => { for (const r of rows || []) if (r?.id) paymentToLiability.set(String(r.id), liabilities[i].id); });
   const assets = (profiles as any[]).filter((p) => !p.deletedAt && isValuableProfile(p));
   const now = new Date(`${today}T12:00:00Z`);
   const input = assets.map((p) => {
@@ -35,6 +46,9 @@ export async function readAssetFinancials(storage: IStorage, today: string): Pro
       purchaseDate: ctx.purchase.date,
     };
   });
-  const map = computeAssetFinancials({ assets: input, incomes: incomes as any[], paychecks: paychecks as any[], expenses: expenses as any[], today });
+  const map = computeAssetFinancials({
+    assets: input, incomes: incomes as any[], paychecks: paychecks as any[], expenses: expenses as any[],
+    liabilityLinks: links as any[], liabilities, paymentToLiability, today,
+  });
   return input.map((a) => map.get(a.id)!).filter(Boolean);
 }

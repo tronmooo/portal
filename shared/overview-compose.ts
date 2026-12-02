@@ -361,7 +361,21 @@ export function computeDerivedMetrics(
     const p = firstMoney(canonicalFields(r.fields), PAYMENT_KEYS);
     if (p) { monthly += p.value; carryInputs.push(`${r.name}.${p.key}`); }
   }
+  // Operating costs linked to the asset (insurance, a plan, a subscription —
+  // shared/asset-relationships): a cost of holding it, never debt against it.
+  const countedObligations = new Set<string>();
+  if (!isLiability) {
+    for (const r of related.filter(r => r.relation === "insurance" || r.relation === "warranty" || r.relation === "obligation")) {
+      const cf = canonicalFields(r.fields);
+      const amt = parseMoney((r.fields || {}).amount);
+      const perMonth = Number.isFinite(amt) && amt > 0 && (r.fields || {}).frequency
+        ? monthlyEquivalent(amt, (r.fields || {}).frequency)
+        : firstMoney(cf, PAYMENT_KEYS)?.value || 0;
+      if (perMonth > 0) { monthly += perMonth; carryInputs.push(`${r.name}.payment`); countedObligations.add(r.id); }
+    }
+  }
   for (const o of input.obligations || []) {
+    if (o.id && countedObligations.has(o.id)) continue;
     const amt = parseMoney(o.amount);
     if (Number.isFinite(amt) && amt > 0) {
       monthly += monthlyEquivalent(amt, o.frequency);

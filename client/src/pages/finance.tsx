@@ -22,7 +22,7 @@ import { incomeStatus, annualSalaryOf, perPaymentAmount } from "@shared/income-s
 import { monthCashFlow } from "@shared/month-cash-flow";
 import { incomeScheduleLabel, nextIncomePayDay } from "@shared/income-sources";
 import { toMonthlyAmount, canonicalIncomeFrequency, latePaychecks, reconcileExpectedPaychecks, paycheckStatus } from "@shared/obligation-windows";
-import { incomeExpectedNow } from "@shared/income-ledger";
+import { incomeArrivedNow } from "@shared/income-ledger";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { dateInputState, isCommittableDay, UNFINISHED_DATE_MESSAGE } from "@/lib/date-input";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -80,6 +80,8 @@ import { TimeRangeSelector } from "@/components/ui/time-range";
 import { accentScope, tone, SectionTitle } from "@/components/tracker-detail";
 import { CategoryBreakdown, FINANCE_HS, rankSlices, trendMonths, periodLabel, axisDollars } from "@/components/finance/finance-visuals";
 import { netWorthFromTotals } from "@shared/net-worth";
+import { cashFlowForPeriod, CASH_FLOW_PERIODS, CASH_FLOW_PERIOD_LABELS, type CashFlowPeriod, type PeriodCashFlow } from "@shared/cash-flow-period";
+import type { MonthCashFlow } from "@shared/month-cash-flow";
 
 // The Expenses card's date range. A view of the list held in page state —
 // never persisted (rule 4), and named in the ActiveFilterNotice when it hides rows.
@@ -157,6 +159,14 @@ function ExpandableRow({
       )}
     </div>
   );
+}
+
+/** "$X received · $Y assumed · $Z still to come" under the Income figure. */
+function incomePartsLabel(cf: MonthCashFlow): string {
+  const parts = [`${formatMoney(cf.receivedIn)} received`];
+  if (cf.assumedIn > 0.5) parts.push(`${formatMoney(cf.assumedIn)} assumed on its pay day`);
+  if (cf.comingIn > 0.5) parts.push(`${formatMoney(cf.comingIn)} still to come`);
+  return parts.join(" · ");
 }
 
 export default function FinancePage() {
@@ -406,8 +416,6 @@ export default function FinancePage() {
   // Finance redesign (2026-07): deeper tools (paychecks, income, loan
   // schedules, cashflow grid) collapse below the Money overview so the tab
   // leads with the snapshot. Default collapsed.
-  const [showMore, setShowMore] = useState(false);
-  const moreRef = useRef<HTMLButtonElement | null>(null);
   // Command-center drill-down popups (the SAME dashboard popups — reused).
   // Every Money KPI card now opens its OWN bespoke popup (2026-07 redesign) —
   // previously spend/income/bills/savings all funneled into "cashflow".
@@ -564,10 +572,11 @@ export default function FinancePage() {
   // Paychecks — profile-scoped like every other query here (BUG-20260709):
   // the bare query leaked all profiles' paychecks into the "Expected Paychecks"
   // list under every profile. Server filters /api/paychecks by profileIds.
-  const { data: paychecks = [] } = useQuery<any[]>({
+  const { data: paychecksData } = useQuery<any[]>({
     queryKey: ["/api/paychecks", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", `/api/paychecks${profileParam}`).then(r => r.json()),
   });
+  const paychecks: any[] = paychecksData ?? [];
   // RACE FIX: payload passed as variables — see addExpenseMutation comment.
   // (User hit "400: source is required" because the form was reset before the
   // mutation read it.)
@@ -724,10 +733,11 @@ export default function FinancePage() {
   // that have no income. The server already scopes /api/incomes by profileIds
   // (orphans fall through to the self profile only), so passing the param is
   // all that's needed; keying on mode/ids makes switching profiles refetch.
-  const { data: incomes = [] } = useQuery<any[]>({
+  const { data: incomesData } = useQuery<any[]>({
     queryKey: ["/api/incomes", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", `/api/incomes${profileParam}`).then(r => r.json()),
   });
+  const incomes: any[] = incomesData ?? [];
 
   // RACE FIX: payload passed as variables — see addExpenseMutation comment.
   type NewIncomeVars = {
@@ -932,6 +942,32 @@ export default function FinancePage() {
     queryKey: ["/api/net-worth/history", filterMode, ...filterIds],
     queryFn: () => apiRequest("GET", `/api/net-worth/history${profileParam}${profileParam ? "&" : "?"}lookbackDays=120`).then(r => r.json()),
   });
+
+  // ── The Finance tab's period (owner, 2026-12-02: "a 30 / 90 / 1 year cash
+  // flow … that filter for the finance tab in general and all time"). A view,
+  // never stored (Rule 4): every visit opens on this month. Every in / out /
+  // net / savings / spending figure and popup below reads ONE computation for
+  // the period (shared/cash-flow-period), the one the server's snapshot uses
+  // for the month — everything on its day, a pay day still ahead not counted.
+  const [cfPeriod, setCfPeriod] = useState<CashFlowPeriod>("month");
+  const periodFlow: PeriodCashFlow | null = useMemo(() => {
+    // Every list must have LOADED: a list still on its way is not an empty
+    // one (Rule 7) — the tab counted a paycheck as missing while its list
+    // was in flight (live check, 2026-12-02).
+    if (!Array.isArray(expenses) || !Array.isArray(obligations) || !Array.isArray(incomesData) || !Array.isArray(paychecksData)) return null;
+    return cashFlowForPeriod(cfPeriod, {
+      incomes: incomes || [], paychecks: paychecks || [], expenses: expenses as any[],
+      obligations: obligations as any[], profiles: (profiles || []) as any[],
+      today: new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE }),
+    });
+  }, [cfPeriod, expenses, obligations, incomesData, paychecksData, profiles]);
+  /** The period's figures in the shape every card reads; the month falls back
+   *  to the snapshot's own while the lists load. Null: still loading. */
+  const flowFigures = (snap: any): MonthCashFlow | null => periodFlow
+    ? { receivedIn: periodFlow.received, assumedIn: periodFlow.assumedIn, incomeIn: periodFlow.in,
+        comingIn: cfPeriod === "month" ? periodFlow.comingInTotal : 0, spent: periodFlow.spent,
+        assumedBills: periodFlow.assumedBills, out: periodFlow.out, net: periodFlow.net, savingsRatePct: periodFlow.savingsRatePct }
+    : cfPeriod === "month" ? monthCashFlow(snap) : null;
 
   // The Finance Bills card and popup have no Pay button (owner 2026-11-21):
   // a recurring bill's elapsed due dates are assumed paid
@@ -1411,7 +1447,7 @@ export default function FinancePage() {
         // aside, never as the headline.
         const monthlyIncome = snap.monthlyIncome != null
           ? Number(snap.monthlyIncome) || 0
-          : incomeExpectedNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
+          : incomeArrivedNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
         const projectedIncome = snap.projectedIncome != null ? Number(snap.projectedIncome) || 0 : null;
         // The one-off part of this month's income, so the card can say what
         // the figure is made of (the snapshot's recurringIncome includes it).
@@ -1423,17 +1459,19 @@ export default function FinancePage() {
         // The month's cash flow, savings rate and income — ONE definition for
         // every surface (shared/month-cash-flow): the month's expected income
         // against what was spent plus the bills still due.
-        const cf = monthCashFlow(snap);
+        const cf: MonthCashFlow = flowFigures(snap) ?? monthCashFlow(snap);
         const cashOut = cf.out;
         const savingsRate = cf.savingsRatePct;
 
-        // Budgets: limit from /api/budgets, spent from snapshot.spendByCategory.
-        const spendByCat: Record<string, number> = snap.spendByCategory || {};
+        // Budgets are monthly: their spent is the MONTH's (snapshot); the
+        // category breakdown follows the period picked.
+        const monthSpendByCat: Record<string, number> = snap.spendByCategory || {};
+        const spendByCat: Record<string, number> = periodFlow ? periodFlow.spendByCategory : monthSpendByCat;
         const budgetRows = (budgets || [])
           .map((b: any) => ({
             category: String(b.category || "general"),
             limit: Number(b.amount ?? b.limit ?? 0),
-            spent: Number(spendByCat[String(b.category || "").toLowerCase()] ?? spendByCat[b.category] ?? 0),
+            spent: Number(monthSpendByCat[String(b.category || "").toLowerCase()] ?? monthSpendByCat[b.category] ?? 0),
           }))
           .filter((b: { limit: number }) => b.limit > 0);
 
@@ -1444,7 +1482,9 @@ export default function FinancePage() {
         const billsTimeline = readBillsTimeline(snap);
         const upcomingBillsList = billsTimeline.upcoming;
 
-        const monthLabel = new Date().toLocaleDateString("en-US", { month: "short", timeZone: BROWSER_TIMEZONE }).toUpperCase();
+        const monthLabel = cfPeriod === "month"
+          ? new Date().toLocaleDateString("en-US", { month: "short", timeZone: BROWSER_TIMEZONE }).toUpperCase()
+          : CASH_FLOW_PERIOD_LABELS[cfPeriod].toUpperCase();
 
         // Financial alerts & insights — derived, honest, each deep-links.
         const alerts: Array<{ id: string; text: string; tone: "pos" | "neg" | "warn"; onClick?: () => void }> = [];
@@ -1459,7 +1499,7 @@ export default function FinancePage() {
         if (lateRows.length > 0) alerts.push({
           id: "paychecks-late", tone: "warn",
           text: `${lateRows.length} expected paycheck${lateRows.length > 1 ? "s are" : " is"} past its date and not marked received (${formatMoney(lateRows.reduce((sum: number, pc: any) => sum + (Number(pc.actual_amount ?? pc.amount) || 0), 0))}).`,
-          onClick: () => setShowMore(true),
+          onClick: () => document.querySelector('[data-testid="finance-paychecks"]')?.scrollIntoView({ behavior: "smooth", block: "start" }),
         });
         const soonBill = upcomingBillsList.filter((b: any) => b.daysUntil >= 0 && b.daysUntil <= 7);
         if (soonBill.length > 0) alerts.push({ id: "soon", tone: "warn", text: `${soonBill.length} bill${soonBill.length > 1 ? "s" : ""} due in the next 7 days totaling $${soonBill.reduce((s: number, b: any) => s + (Number(b.amount) || 0), 0).toLocaleString()}.`, onClick: () => setFinancePopup("bills") });
@@ -1467,13 +1507,24 @@ export default function FinancePage() {
         // Multi-month cash-flow trend (last 6 months) — shared helper so the
         // Cash Flow Overview popup plots the exact same series.
         const cashTrend = buildCashTrend(expenses as any[], incomes || [], localTodayISO(), BROWSER_TIMEZONE,
-          { paychecks: paychecks || [], pendingOutflowThisMonth: billsStillOwed });
+          { paychecks: paychecks || [], obligations: (obligations || []) as any[] });
         // Per-KPI mini-chart series.
         const spendSeries = cashTrend.map(c => c.outflow);
         const incomeSeries = cashTrend.map(c => c.inflow);
         const billsSeries = upcomingBillsList.map((b: any) => Number(b.amount) || 0);
 
         return (
+          <>
+          {/* The period every figure below is for (a view, not stored). */}
+          <div className="flex gap-1.5 overflow-x-auto pb-1" data-swipe-ignore data-testid="finance-period">
+            {CASH_FLOW_PERIODS.map((p) => (
+              <button key={p} type="button" onClick={() => setCfPeriod(p)} data-testid={`finance-period-${p}`}
+                aria-pressed={cfPeriod === p}
+                className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold ${cfPeriod === p ? "bg-primary text-primary-foreground border-primary" : "border-border/60 text-muted-foreground hover:text-foreground"}`}>
+                {CASH_FLOW_PERIOD_LABELS[p]}
+              </button>
+            ))}
+          </div>
           <MoneyOverview
             netWorth={netWorth}
             assets={assetValue}
@@ -1482,14 +1533,13 @@ export default function FinancePage() {
             nwInsufficient={nwInsufficient}
             nwChangeFailed={nwChangeFailed}
             nwSeries={nwSeries}
-            cashIn={cf.expectedIn}
+            cashIn={cf.incomeIn}
             cashOut={cashOut}
-            spendMtd={spendMtd}
-            spendTrendPct={typeof snap.spendTrend === "number" ? snap.spendTrend : null}
-            incomeMtd={cf.expectedIn}
+            spendMtd={cf.spent}
+            spendTrendPct={cfPeriod === "month" && typeof snap.spendTrend === "number" ? snap.spendTrend : null}
+            incomeMtd={cf.incomeIn}
             savingsRatePct={savingsRate}
-            incomeParts={`${formatMoney(cf.receivedIn)} received${cf.stillExpectedIn > 0.5 ? ` · ${formatMoney(cf.stillExpectedIn)} still expected` : ""}`
-              + (oneTimeIncomeNow > 0 ? ` · one-time ${formatMoney(oneTimeIncomeNow)}` : "")}
+            incomeParts={incomePartsLabel(cf)}
             budgets={budgetRows}
             budgetsStatus={budgetData != null ? "ready" : budgetsFailed ? "error" : budgetsLoading ? "loading" : "ready"}
             onRetryBudgets={() => { void refetchBudgets(); }}
@@ -1514,6 +1564,7 @@ export default function FinancePage() {
             onOpenOverview={() => setFinancePopup("overview")}
             onCategoryClick={(cat) => { setFilterCategory(cat === "all" ? "all" : canonicalExpenseCategory(cat)); setSearchQuery(""); }}
           />
+          </>
         );
       })()}
 
@@ -1527,50 +1578,61 @@ export default function FinancePage() {
         const snap = enhanced?.financeSnapshot || {};
         const monthlyIncome = snap.monthlyIncome != null
           ? Number(snap.monthlyIncome) || 0
-          : incomeExpectedNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
+          : incomeArrivedNow(incomes || [], paychecks || [], BROWSER_TIMEZONE);
         const spendMtd = Number(snap.totalMonthlySpend || 0);
         // The popups plot the same OUT the cards do — bills still owed, not the
         // monthly-equivalent of bills already paid (see the Money overview).
         const recurringOut = Number(snap.unpaidBillsThisMonth ?? snap.monthlyObligationTotal ?? 0) || 0;
-        // ONE month cash flow for every popup (shared/month-cash-flow).
-        const cfP = monthCashFlow(snap);
-        const spendByCat: Record<string, number> = snap.spendByCategory || {};
-        const monthLabel = new Date().toLocaleDateString("en-US", { month: "short", timeZone: BROWSER_TIMEZONE }).toUpperCase();
+        // ONE cash flow for every popup: the period the tab shows.
+        const cfP: MonthCashFlow = flowFigures(snap) ?? monthCashFlow(snap);
+        const spendByCat: Record<string, number> = periodFlow ? periodFlow.spendByCategory : (snap.spendByCategory || {});
+        const monthLabel = cfPeriod === "month"
+          ? new Date().toLocaleDateString("en-US", { month: "short", timeZone: BROWSER_TIMEZONE }).toUpperCase()
+          : CASH_FLOW_PERIOD_LABELS[cfPeriod];
         const ymNow = new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE }).slice(0, 7);
         const todayNow = new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE });
         // Actual spend: this month AND not after today (shared/domain/financial-period).
-        const monthExpenses = (Array.isArray(expenses) ? expenses : []).filter((e: any) => String(e.date || "").slice(0, 7) === ymNow && String(e.date || "").slice(0, 10) <= todayNow);
+        const monthExpenses = periodFlow ? (periodFlow.expenseRows as any[])
+          : (Array.isArray(expenses) ? expenses : []).filter((e: any) => String(e.date || "").slice(0, 7) === ymNow && String(e.date || "").slice(0, 10) <= todayNow);
+        // The payments behind the income figure: what came in (received and
+        // assumed on its pay day), then this month's pay days still to come.
+        const periodLedger = periodFlow ? [...periodFlow.incomeRows, ...periodFlow.comingIn]
+          : (Array.isArray((snap as any).incomeLedger) ? (snap as any).incomeLedger : null);
         const cashTrend = buildCashTrend(expenses as any[], incomes || [], localTodayISO(), BROWSER_TIMEZONE,
-          { paychecks: paychecks || [], pendingOutflowThisMonth: recurringOut });
+          { paychecks: paychecks || [], obligations: (obligations || []) as any[] });
         const closer = (o: boolean) => !o && setFinancePopup(null);
         return (
           <>
             <NetWorthPopup open={financePopup === "networth"} onOpenChange={closer} filterMode={fc} filterIds={filterIds} />
-            <BudgetPopup open={financePopup === "budget"} onOpenChange={closer} filterMode={fc} filterIds={filterIds} monthlyIncome={cfP.expectedIn} />
+            <BudgetPopup open={financePopup === "budget"} onOpenChange={closer} filterMode={fc} filterIds={filterIds} monthlyIncome={monthCashFlow(snap).incomeIn} />
             <CashFlowWaterfallPopup open={financePopup === "cashflow"} onOpenChange={closer}
-              monthLabel={monthLabel} cashIn={monthlyIncome} spendMtd={spendMtd} recurringOut={recurringOut}
-              expectedIn={cfP.expectedIn}
-              ledger={Array.isArray((snap as any).incomeLedger) ? (snap as any).incomeLedger : null}
+              monthLabel={monthLabel} cashIn={cfP.incomeIn} spendMtd={cfP.spent} recurringOut={cfP.assumedBills}
+              expectedIn={cfP.incomeIn}
+              ledger={periodLedger}
               debtPrincipalPaid={Number((snap as any).debtPrincipalPaidThisMonth) || 0}
               incomes={incomes || []} spendByCategory={spendByCat} />
             <SpendPopup open={financePopup === "spend"} onOpenChange={closer}
-              monthLabel={monthLabel} spendMtd={spendMtd}
-              spendTrendPct={typeof snap.spendTrend === "number" ? snap.spendTrend : null}
+              monthLabel={monthLabel} spendMtd={cfP.spent}
+              spendTrendPct={cfPeriod === "month" && typeof snap.spendTrend === "number" ? snap.spendTrend : null}
               spendByCategory={spendByCat} monthExpenses={monthExpenses} />
             <IncomePopup open={financePopup === "income"} onOpenChange={closer}
-              incomes={incomes || []} paychecks={paychecks || []} monthlyIncome={cfP.expectedIn} receivedIncome={cfP.receivedIn} ym={ymNow}
-              ledger={Array.isArray((snap as any).incomeLedger) ? (snap as any).incomeLedger : null}
+              incomes={incomes || []} paychecks={paychecks || []} monthlyIncome={cfP.incomeIn} receivedIncome={cfP.receivedIn}
+              assumedIncome={cfP.assumedIn} comingIncome={cfP.comingIn} periodLabel={monthLabel} ym={ymNow}
+              ledger={periodLedger}
               onOpenSource={(sid) => { setFinancePopup(null); navigate(`/finance/income/${sid}`); }}
               onAddIncome={() => { setFinancePopup(null); setAddIncomeOpen(true); }}
               onEditIncome={(inc) => { setFinancePopup(null); setEditingIncome(inc); }}
               onDeleteIncome={(inc) => { setFinancePopup(null); setIncomeToDelete(inc); }}
-              onDeletePaycheck={(pc) => { setFinancePopup(null); setPaycheckToDelete(pc); }} />
+              // The row's two taps ARE the confirmation (Rule 8); deleting
+              // in place keeps the popup open so the figure is seen to drop.
+              // Undo is offered by the toast.
+              onDeletePaycheck={(pc) => deletePaycheckMut.mutate(pc)} />
             <BillsDuePopup open={financePopup === "bills"} onOpenChange={closer}
               timeline={readBillsTimeline(snap)} />
             <SavingsRatePopup open={financePopup === "savings"} onOpenChange={closer}
-              incomeMtd={cfP.expectedIn} spendMtd={cfP.out} />
+              incomeMtd={cfP.incomeIn} spendMtd={cfP.out} />
             <CashFlowOverviewPopup open={financePopup === "overview"} onOpenChange={closer}
-              cashIn={cfP.expectedIn} cashOut={cfP.out}
+              cashIn={cfP.incomeIn} cashOut={cfP.out}
               cashTrend={cashTrend} monthLabel={monthLabel} />
           </>
         );
@@ -2413,26 +2475,12 @@ export default function FinancePage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {/* ── Deeper tools (collapsible) ── paychecks, loans, cashflow */}
-      <button
-        onClick={() => setShowMore(v => {
-          const next = !v;
-          // The section opens BELOW the fold, so the first click looked like it
-          // did nothing and people clicked again (which closed it). Scroll to
-          // what was just revealed.
-          if (next) requestAnimationFrame(() => moreRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
-          return next;
-        })}
-        ref={moreRef}
-        className="flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors pt-2"
-        data-testid="finance-toggle-more"
-      >
-        <ChevronDown className={`h-4 w-4 transition-transform ${showMore ? "rotate-180" : ""}`} />
-        {showMore ? "Hide" : "More"} — paychecks, loan schedules, cash flow
-      </button>
-      {showMore && (<>
+      {/* ── Paychecks, loan schedules and cash flow are on the page (owner,
+          2026-12-02): the collapsed "More" block hid an expected paycheck
+          that was in the income figure with no way to find it. */}
+      <>
       {/* ── Paychecks Section ── */}
-      <div className="space-y-2">
+      <div className="space-y-2" data-testid="finance-paychecks">
         <div className="flex items-center justify-between">
           <h2 className="micro-label text-muted-foreground flex items-center gap-1.5">
             <Wallet className="h-3.5 w-3.5" /> Expected Paychecks ({paychecks.length})
@@ -2800,7 +2848,7 @@ export default function FinancePage() {
         </DialogContent>
       </Dialog>
 
-      </>)}{/* end collapsible More */}
+      </>
 
       {/* U2 fix: Delete Paycheck Confirmation — mirrors the expense pattern below. */}
 

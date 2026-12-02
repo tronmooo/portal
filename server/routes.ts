@@ -51,6 +51,7 @@ import { enrichItem, type EnrichmentTarget } from "./item-enrichment";
 import { isNutritionTrackerLike, NUTRITION_FIRST_ESTIMATE_NOTE } from "@shared/nutrition-enrichment";
 import { getValuationSnapshot, refreshValuation, isValuableProfile, getValuationStatus } from "./valuation/service";
 import { readAssetFinancials } from "./asset-financials";
+import { recordAssetPurchase, suggestedDownPayment } from "./asset-purchase";
 import { computeLifecycles } from "./asset-lifecycle-service";
 import { isAutoValuationEnabled } from "@shared/valuation/context";
 import { encodeWriteManifest, WRITE_MANIFEST_HEADER } from "@shared/write-manifest";
@@ -6803,6 +6804,18 @@ Generate 0-5 action items (only real, actionable ones). Generate 2-4 highlights 
       return res.json(row);
     }
     res.json({ rows });
+  }));
+
+  // The cash that left when an asset was bought (server/asset-purchase):
+  // GET suggests the down payment (price − what its loans financed) and says
+  // whether one is recorded; POST records it as ONE expense on its day.
+  app.get("/api/assets/:id/purchase-payment", asyncHandler(async (req, res) => {
+    res.json(await suggestedDownPayment(storage as any, req.params.id));
+  }));
+  app.post("/api/assets/:id/purchase-payment", asyncHandler(async (req, res) => {
+    const r = await recordAssetPurchase(storage as any, req.params.id, req.body || {}, getUserToday(getTimezone(req)));
+    if (!r.ok) return res.status(r.status).json({ error: r.error });
+    res.status(r.existing ? 200 : 201).json({ expense: r.row, existing: r.existing });
   }));
 
   app.post("/api/profiles/:id/valuation/refresh", asyncHandler(async (req, res) => {

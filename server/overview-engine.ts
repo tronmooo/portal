@@ -18,6 +18,7 @@
 // a balance and the next Overview shows the new balance with the same layout;
 // add a field or link a mortgage and the layout itself is re-reasoned.
 
+import { relationshipKindForLink } from "@shared/asset-relationships";
 import type { IStorage } from "./storage";
 import { getAnthropicClient } from "./anthropic-client";
 import { selectModel, callModel } from "./model-router";
@@ -127,22 +128,32 @@ export async function buildOverviewInput(
   }));
 
   const related: ComposeRelated[] = [];
+  const linkFor = new Map<string, any>();
+  for (const l of assetLinks) linkFor.set(l.liabilityProfileId, l);
+  // From an asset, a linked liability is financing ONLY when its relationship
+  // is (shared/asset-relationships): insurance, a plan or a subscription is an
+  // operating cost and never "Estimated equity" against it. From a liability,
+  // the linked asset is what it relates to.
+  const liabilityRelation = (p: any, link?: any): RelationKind => {
+    const kind = relationshipKindForLink(link ?? null, p);
+    if (kind === "financing") return "financing";
+    const r = relationFor(p);
+    return r === "insurance" || r === "warranty" ? r : "obligation";
+  };
   for (const id of counterpartIds) {
     const p = linkedProfiles.get(id);
     if (!p) continue;
-    // From an asset, a linked liability is (usually) its financing. From a
-    // liability, the linked asset is what it is secured by.
     const relation: RelationKind = isLiability
       ? "containedBy"
-      : relationFor(p) === "linked" && isLiabilityTabProfile(p) ? "financing" : relationFor(p);
+      : isLiabilityTabProfile(p) ? liabilityRelation(p, linkFor.get(p.id)) : relationFor(p);
     related.push({ id: p.id, name: p.name, kind: p.type_key || p.type, relation, fields: p.fields });
   }
 
-  // Nested profiles: a child liability (a service plan under a TV) is
-  // financing/coverage; a child asset is contained.
+  // Nested profiles: a child liability (a service plan under a TV) is read
+  // the same way (financing or an operating cost); a child asset is contained.
   for (const child of detail.childProfiles || []) {
     const relation: RelationKind = isLiabilityTabProfile(child as any)
-      ? (relationFor(child as any) === "linked" ? "financing" : relationFor(child as any))
+      ? liabilityRelation(child as any)
       : "contains";
     if (related.some(r => r.id === child.id)) continue;
     related.push({ id: child.id, name: child.name, kind: (child as any).type_key || child.type, relation, fields: child.fields });

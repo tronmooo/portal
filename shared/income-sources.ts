@@ -173,7 +173,7 @@ export function buildIncomeSourceView(
       received.allTime += amt;
       if (got.startsWith(today.slice(0, 4))) received.year += amt;
       if (got.slice(0, 7) === thisYm) received.month += amt;
-    } else if (r.status === "overdue" && (r.day ?? "").startsWith(today.slice(0, 4))) {
+    } else if (r.status === "assumed" && (r.day ?? "").startsWith(today.slice(0, 4))) {
       notConfirmedThisYear += r.expected ?? 0;
     }
   }

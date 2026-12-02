@@ -155,6 +155,7 @@ import { payoffMissingFields } from "@shared/liability-payoff";
 import { PayoffOutlook } from "@/components/liability/PayoffOutlook";
 import { getRecordTemporalStatus } from "@shared/temporal-status";
 import { DynamicOverview } from "@/components/overview/DynamicOverview";
+import { inferLiabilityLinkKind, relationshipKindForLink, roleForLinkKind, RELATIONSHIP_LABELS, LIABILITY_LINK_KINDS } from "@shared/asset-relationships";
 
 interface LiabilityProfileLike {
   id: string;
@@ -452,11 +453,11 @@ const PROFILE_LINK_ROLES: { value: string; label: string }[] = [
   { value: "authorized_user", label: "Authorized user" },
 ];
 
-const ASSET_LINK_ROLES: { value: string; label: string }[] = [
-  { value: "collateral", label: "Collateral" },
-  { value: "secured_by", label: "Secured by" },
-  { value: "associated", label: "Associated" },
-];
+// A link says HOW the liability relates to the asset (shared/asset-relationships):
+// financing debt reduces the asset's equity, an operating cost does not.
+const ASSET_LINK_ROLES: { value: string; label: string; hint: string }[] = LIABILITY_LINK_KINDS.map((k) => ({
+  value: roleForLinkKind(k), label: RELATIONSHIP_LABELS[k].label, hint: RELATIONSHIP_LABELS[k].effect,
+}));
 
 export function LiabilityProfilePage({ profile }: LiabilityProfilePageProps) {
   const [, navigate] = useLocation();
@@ -1753,7 +1754,10 @@ export function LiabilityProfilePage({ profile }: LiabilityProfilePageProps) {
                           : !assetLinksQuery.data ? "Loading…"
                           : linkedAssets.length === 0
                             ? <button type="button" className="font-semibold text-cyan-400" onClick={() => openLinks(true)} data-testid="link-asset-add">+ Add</button>
-                            : linkedAssets.map((a) => a.name).join(", ")}
+                            : linkedAssets.map((a) => {
+                                const link = (assetLinksQuery.data || []).find((l: any) => l.assetProfileId === a.id);
+                                return `${a.name} · ${RELATIONSHIP_LABELS[relationshipKindForLink(link, profile as any)].label}`;
+                              }).join(", ")}
                         onEdit={() => openLinks(!!assetLinksQuery.data && linkedAssets.length === 0)}
                         editLabel={linkedAssets.length === 0 ? "Link an asset" : "Manage linked assets"}
                       />
@@ -2058,7 +2062,7 @@ export function LiabilityProfilePage({ profile }: LiabilityProfilePageProps) {
           <div className="space-y-4">
             <section data-testid="overview-linked-assets">
               <p className="micro-label text-muted-foreground mb-2 px-0.5">Linked assets</p>
-              <LinkedAssetsCard liabilityId={profile.id} openSignal={linkAssetSignal} onOpened={() => setLinkAssetSignal(0)} />
+              <LinkedAssetsCard liabilityId={profile.id} liability={profile} openSignal={linkAssetSignal} onOpened={() => setLinkAssetSignal(0)} />
             </section>
             {/* Ownership — fractional owner shares, atomic + validated
                 (PUT /api/profiles/:id/liability-owners replaces the whole set
@@ -2754,14 +2758,16 @@ interface LiabilityAssetLinkRow {
   notes?: string | null;
 }
 
-function LinkedAssetsCard({ liabilityId, openSignal, onOpened }: { liabilityId: string; openSignal?: number; onOpened?: () => void }) {
+function LinkedAssetsCard({ liabilityId, liability, openSignal, onOpened }: { liabilityId: string; liability?: any; openSignal?: number; onOpened?: () => void }) {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [pickerOpen, setPickerOpen] = useState(false);
   // The Overview's "Linked asset: Add" row asks for the picker.
   useEffect(() => { if (openSignal) { setPickerOpen(true); onOpened?.(); } }, [openSignal]); // eslint-disable-line react-hooks/exhaustive-deps
   const [selectedAssetId, setSelectedAssetId] = useState<string>("");
-  const [selectedRole, setSelectedRole] = useState<string>("collateral");
+  // The picker starts on what this liability IS (insurance → operating, a loan
+  // → financing); the person can change it before or after linking.
+  const [selectedRole, setSelectedRole] = useState<string>(() => roleForLinkKind(inferLiabilityLinkKind(liability)));
 
   const linksQuery = useQuery<LiabilityAssetLinkRow[]>({
     queryKey: [`/api/liabilities/${liabilityId}/assets`],
@@ -2907,6 +2913,9 @@ function LinkedAssetsCard({ liabilityId, openSignal, onOpened }: { liabilityId: 
                 <X className="w-4 h-4" />
               </Button>
             </div>
+            <p className="text-xs text-muted-foreground" data-testid="link-asset-role-hint">
+              {ASSET_LINK_ROLES.find((r) => r.value === selectedRole)?.hint}
+            </p>
           </div>
         )}
 
@@ -2924,6 +2933,7 @@ function LinkedAssetsCard({ liabilityId, openSignal, onOpened }: { liabilityId: 
                 <AssetLinkRow
                   key={link.id}
                   link={link}
+                  kindRole={roleForLinkKind(relationshipKindForLink(link, liability))}
                   assetId={link.assetProfileId}
                   assetName={asset?.name || "Unknown asset"}
                   assetType={asset?.type || ""}
@@ -2941,6 +2951,7 @@ function LinkedAssetsCard({ liabilityId, openSignal, onOpened }: { liabilityId: 
 
 function AssetLinkRow({
   link,
+  kindRole,
   assetId,
   assetName,
   assetType,
@@ -2948,6 +2959,7 @@ function AssetLinkRow({
   onDelete,
 }: {
   link: LiabilityAssetLinkRow;
+  kindRole: string;
   assetId: string;
   assetName: string;
   assetType: string;
@@ -2974,8 +2986,8 @@ function AssetLinkRow({
           <div className="font-medium truncate">{assetName}</div>
           <div className="text-xs text-muted-foreground">{assetType}</div>
         </button>
-        <Select value={link.role} onValueChange={(v) => onChange({ role: v })}>
-          <SelectTrigger className="w-36" data-testid="asset-link-role">
+        <Select value={kindRole} onValueChange={(v) => onChange({ role: v })}>
+          <SelectTrigger className="w-40" data-testid="asset-link-role" title={ASSET_LINK_ROLES.find((r) => r.value === kindRole)?.hint}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -3189,6 +3201,9 @@ function LinkedProfilesCard({ liabilityId }: { liabilityId: string }) {
                 <X className="w-4 h-4" />
               </Button>
             </div>
+            <p className="text-xs text-muted-foreground" data-testid="link-asset-role-hint">
+              {ASSET_LINK_ROLES.find((r) => r.value === selectedRole)?.hint}
+            </p>
           </div>
         )}
 

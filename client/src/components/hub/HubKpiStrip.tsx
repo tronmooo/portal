@@ -13,7 +13,7 @@
 // lands, and its key/URL match the trackers page exactly so the cache is
 // shared with the Trackers tab.
 import { monthCashFlow } from "@shared/month-cash-flow";
-import { incomeExpectedNow } from "@shared/income-ledger";
+import { incomeArrivedNow } from "@shared/income-ledger";
 import { BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { useState, useMemo, useRef, useCallback, useEffect, lazy, Suspense } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -181,7 +181,7 @@ export function HubKpiStrip() {
   const incomes: any[] = Array.isArray(incomesRaw) ? incomesRaw : incomesRaw?.items || [];
   const monthlyIncome = snap?.monthlyIncome != null
     ? Number(snap.monthlyIncome) || 0
-    : incomeExpectedNow(incomes, null, BROWSER_TIMEZONE);
+    : incomeArrivedNow(incomes, null, BROWSER_TIMEZONE);
   const monthlySpend = snap?.totalMonthlySpend ?? stats?.monthlySpend;
   // The month's expected income against its whole outflow (shared/month-cash-flow).
   const cashFlow = monthlySpend != null

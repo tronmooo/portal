@@ -16,7 +16,7 @@
 // Names match exactly (case-insensitive); fuzzy match falls back to substring.
 
 import { netWorthFromTotals } from "@shared/net-worth";
-import { incomeExpectedNow } from "@shared/income-ledger";
+import { incomeArrivedNow } from "@shared/income-ledger";
 import { BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { localTodayISO } from "@/lib/dates";
 import { useEffect, useMemo, useState } from "react";
@@ -90,7 +90,7 @@ export function useSheetSnapshot(enabled: boolean = true): Snapshot {
         // that actually landed this month — so a sheet agrees with the tiles.
         const monthlyIncome = enh.financeSnapshot?.monthlyIncome != null
           ? Number(enh.financeSnapshot.monthlyIncome) || 0
-          : incomeExpectedNow(Array.isArray(incRes) ? incRes : [], null, BROWSER_TIMEZONE);
+          : incomeArrivedNow(Array.isArray(incRes) ? incRes : [], null, BROWSER_TIMEZONE);
 
         // Budgets — current month's amounts. Compute spent per category from monthlyExpenseRecords if present.
         const monthExpenses: any[] = enh.monthlyExpenseRecords || [];

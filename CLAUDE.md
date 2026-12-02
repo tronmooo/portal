@@ -552,29 +552,54 @@ recurring source stated again under the same name and owner is updated, never
 duplicated; a payment already recorded for that day and amount is answered,
 not booked twice. *Guards:* `tests/income-sources.test.ts`,
 `tests/chat-income-sources.test.ts`.
-**IS5. The month is expected against expected** (owner, 2026-12-01: "cash
-flow and income should not be zeros because there's an income source").
-Every cash-flow, monthly-income and savings-rate figure — the Finance cards
-and popups, the header chip, the Executive Money card, the dashboard — is
-`monthCashFlow(financeSnapshot)` (`shared/month-cash-flow.ts`): IN is the
-month's expected income (`projectedIncome`, received included), OUT is spent
-plus bills still due, the savings rate is net ÷ IN. What has arrived so far is
-its own labelled figure ("$0 received · $9,750 still expected"), never the
-headline. Never subtract a projected OUT from a received-only IN on a screen.
-*Guard:* `tests/month-cash-flow.dom.test.tsx`.
+**IS5. Money counts on its day, over the period picked** (owner, 2026-12-02,
+replacing 2026-12-01's "expected against expected": "expected paychecks should
+only … be accounted for when the month comes and they get the paycheck or if
+it's due on the 29th I want to show up on the 29th the assumed income"; "a 30 /
+90 / 1 year cash flow … that filter for the finance tab in general and all
+time"). Every in / out / net / savings-rate / spending figure — the Finance
+tiles and popups, the header chip, the Executive Money card, the dashboard,
+the six-month trend — is `cashFlowForPeriod` / `cashFlowBetween`
+(`shared/cash-flow-period.ts`): IN = income received in the period + pay days
+that came with nothing confirmed (ASSUMED received on that day); OUT = expenses
+dated in the period + bill dates that came with nothing recorded (assumed
+paid, A7). A pay day or bill still ahead is NOT counted; this month's coming
+pay days are listed as "still to come". The server's snapshot carries the
+month as `financeSnapshot.cashFlow` (`cashFlowSummary`), read through
+`monthCashFlow` (`shared/month-cash-flow.ts`); the Finance tab's period chips
+(This month / 30 days / 90 days / 1 year / All time — a view, never stored)
+run the same function over the same lists. Never subtract a projection from
+what came in on a screen.
+**IS5a. One list behind every income figure.** The Income popup's figure, its
+counts and its rows are the period's payments; a payment entered on its own
+(an expected paycheck with no source) says so and is deleted where it is shown
+(two taps). Nothing on the Finance tab sits behind a collapsed block
+(2026-12-02: a $2,000 expected paycheck was in the figure and listed only
+under the hidden "More").
+**IS5b. Buying something records the cash that left** (owner, 2026-12-02: "I
+put $2000 down on the motorcycle … there's no expense"; "yes, spending this
+month"). `recordAssetPurchase` (`server/asset-purchase.ts`;
+`POST /api/assets/:id/purchase-payment`; chat `record_asset_purchase`) writes
+ONE expense tagged `asset-purchase:<asset>:down_payment|cash_purchase`, linked
+to the asset, on its day; the same asset and kind again is that expense. The
+asset's Financials tab (`AssetPurchasePayment`) suggests price − what its
+linked loans financed.
+*Guards:* `tests/month-cash-flow.dom.test.tsx`, `tests/money-popups.test.tsx`,
+`tests/asset-purchase-payment.test.ts`, `tests/finance-income-not-hidden.test.ts`.
 **IS6. One payments ledger** (owner, 2026-12-01: "automatically generate
 expected payments … Confirmed payments must be included in actual cash flow
 based on when they were received … the same centralized financial logic").
 `incomeLedgerForMonth` / `monthIncome` (`shared/income-ledger.ts`) is every
 pay day of every source with ONE status — expected (ahead), received, partial
-(confirmed under what was due; never for a variable source), overdue (passed,
-not confirmed), skipped (`income-skip:<day>`). A one-time income is received on
+(confirmed under what was due; never for a variable source), assumed (its day
+has come, not confirmed: counted as income on that day, IS5), skipped
+(`income-skip:<day>`). A one-time income is received on
 its date; an unmatched confirmed paycheck is its own row; a payment that
 arrived in another month is expected in its pay day's month and received
 (`lateFor`) in the month it arrived. EXPECTED = confirmed amounts + what is
 due − skipped; RECEIVED = confirmed money in the month it arrived. The finance
 snapshot (`monthlyIncome` = received, `projectedIncome` = expected,
-`incomeLedger`, `incomeTotals`), the Cash Flow Trend, chat's summary, the
+`incomeLedger`, `incomeTotals` with `arrived` = received + assumed, `cashFlow`), the Cash Flow Trend, chat's summary, the
 Calendar (`seriesFromIncomes` marks confirmed and skipped days, stops at an
 end) and every income figure read it. *Guard:* `tests/income-one-source.test.ts`
 fails on the old month-income helpers anywhere else.
@@ -627,6 +652,66 @@ and net worth never sees future income.
 *Not built (2026-12-02):* undoing a statement import does not un-confirm a pay day it
 matched; an "irregular" schedule (a variable source is an
 estimate on a fixed schedule).
+
+## Asset relationship rules (a link says what the liability is to the asset)
+
+Owner, 2026-12-02 (the motorcycle's insurance was not linked, and the reply
+said the four-part request was done): "linking a liability to an asset does
+not automatically mean it reduces the asset's net equity … Centralize these
+calculation and relationship rules". Read these before touching
+`shared/asset-relationships.ts`, `server/asset-links.ts`,
+`shared/multi-action-coverage.ts`, `AssetPositionSection`, the asset /
+liability link UIs or the link tools in `server/ai-engine.ts`.
+*Guards:* `tests/asset-relationships.test.ts`, `tests/chat-asset-relationships.test.ts`,
+`tests/multi-action-coverage.test.ts`, `tests/asset-position.dom.test.tsx`.
+**AR-1. Three relationships, one module.** Financing (a loan, mortgage, HELOC
+on or financing the asset: its principal REDUCES equity, its interest is a cost
+of ownership, its principal repayments only pay the debt down — A4); operating
+(insurance, subscriptions, maintenance plans, registration, storage: cash flow
+and cost of ownership, NEVER equity); income (an income's `income-link:` tag,
+IS10). The link's `role` column stores "financing" / "operating";
+`relationshipKindForLink` reads it. Every OLDER role — "collateral",
+"financed", "secured_by", empty — is read from what the liability IS (a
+recurring bill is operating): those were the only choices before, and
+production holds insurance linked "secured_by" (2026-12-02). Never subtract a
+linked liability's balance from an asset without asking it.
+**AR-2. One computation.** `computeAssetPosition` (market value, financing
+debt, net equity, operating costs a month, income, monthly cash flow = income −
+operating − loan payments, cost of ownership = operating + interest) is carried
+by `computeAssetFinancials` (`position` / `totalPosition`) to the asset's
+Financials tab (`AssetPositionSection`), chat's `get_asset_financials`, the
+Overview's equity (`server/overview-engine.ts` marks an operating link as
+insurance / warranty / obligation, never financing) and the Financial
+Breakdown. A linked liability's recorded payments are the asset's costs once
+(`expensesWithLinkedLiabilities`, by the liability or its payment tag).
+**AR-3. Chat links, and says so.** `server/asset-links.ts` is the one door:
+`link_liability_asset` (an existing pair is UPDATED to the asked relationship,
+never linked twice), `create_liability` with `linkAssetName` / `relationship`,
+`create_obligation` with `forAsset` (or a `forProfile` that names an asset). An
+asset created by another call in the same round is waited for, briefly, before
+a stub is made. A bill whose link could not be made says so (`linkNotMade`).
+The person changes the relationship on the liability page (Linked assets) or
+the asset page (Linked Liabilities).
+**AR-5. The asset's Financials tab reads it once, top to bottom** (owner,
+2026-12-02: the loan printed twice, insurance "(loan)", "Spent this month $0"
+beside $285.84/mo of linked bills). Ownership & cash flow
+(`AssetPositionSection`) → Financial Breakdown (`FinancialsBreakdown`: owned
+things and FINANCING only, a debt's figure once under Liab., labelled
+"financing"; a loan already nested in the tree is not added again; no Value
+Rollup card repeating its total) → Linked Liabilities (manage each link and
+its type) → Income → Loan (only when the asset carries a loan of its own; no
+empty heading) → Bills & expenses (`AssetFinancesTab`: the server's
+`costEntries` — what linked liabilities' payments recorded, "via <name>",
+counted once — and a Monthly Burn of the linked schedule plus the average of
+everything else, so a scheduled payment is never also "average spend").
+*Guard:* `tests/asset-position.dom.test.tsx`.
+**AR-4. Every part of a request is checked.** `requestedAssetParts` reads the
+parts a message asks for around an asset (the asset, financing, insurance,
+another operating cost, a recurring task, income); `missingAssetParts` checks
+each against the calls that COMPLETED (an error is not a completion; a bill not
+linked is a gap). One more round names exactly what is missing; whatever is
+still missing is stated in the reply ("Not done yet: …"). A task can repeat
+every N months (`recur:every-<n>-months`, `quarterly` in `create_task`).
 
 ## Document intelligence rules (what a document is FOR decides what it creates)
 
