@@ -86,6 +86,7 @@ export function getSharedSupabaseClient(url: string, serviceKey: string): Supaba
   return _sharedClient;
 }
 import { getUserToday, getUserCurrentMonth, parseLocalDate, toLocalDateStr, localDayOf, addDays as tzAddDays, DEFAULT_TIMEZONE } from "../shared/timezone";
+import { classifyTask } from "../shared/task-day";
 import { prepareProfileFields } from "../shared/registry-fields";
 import { readMonthlyPayment, stampRateUnit } from "../shared/liability-fields";
 import { sumExpenses } from "../shared/expense-ledger";
@@ -93,7 +94,7 @@ import { validateEntityIntegrity, resolveCanonicalFields } from "../shared/entit
 import { logIntegrity } from "./integrity-log";
 import { resolveProfileTypeForCreate } from "../shared/domain";
 import { nextRecurringTaskSpawn, rollForwardRecurringTask } from "../shared/recurrence";
-import { checkRoutineCompletion, RoutineJustCompletedError } from "../shared/routine-completion";
+import { checkRoutineCompletion, RoutineJustCompletedError, routinesToReopen } from "../shared/routine-completion";
 import { isLegacyReminderTask, LEGACY_REMINDER_TASK_SOURCE } from "../shared/legacy-reminder-tasks";
 import { addMonthsClamped, addYearsClamped, weekdaySetFor } from "../shared/date-math";
 import { trackerIdentityKey } from "../shared/tracker-identity";
@@ -541,7 +542,7 @@ function generateInsights(
     }
   }
 
-  const overdueTasks = tasks.filter(t => { if (t.status === "done" || !t.dueDate) return false; const dueDay = localDayOf(t.dueDate, insightTz); return !!dueDay && dueDay < todayLocal; });
+  const overdueTasks = tasks.filter(t => classifyTask(t, todayLocal, insightTz) === "overdue");
   if (overdueTasks.length > 0) {
     insights.push({ id: randomUUID(), type: "reminder", title: `${overdueTasks.length} overdue task${overdueTasks.length > 1 ? "s" : ""}`, description: overdueTasks.map(t => t.title).join(", "), severity: "negative", data: { taskIds: overdueTasks.map(t => t.id) }, createdAt: now.toISOString() });
   }
@@ -4257,12 +4258,12 @@ export class SupabaseStorage implements IStorage {
    * drifted off the 31st, and an undated task stepped from the HOST's clock.
    * `_freq` is kept for the caller's signature; the rule is read from the tags.
    */
-  private async spawnNextRecurringTask(prev: Task, _freq: string): Promise<void> {
+  private async spawnNextRecurringTask(prev: Task, _freq: string): Promise<boolean> {
     const next = nextRecurringTaskSpawn(
       { dueDate: prev.dueDate, tags: prev.tags },
       getUserToday(this._timezone),
     );
-    if (!next) return; // not recurring, or the series has reached its end
+    if (!next) return false; // not recurring, or the series has reached its end
     // IDEMPOTENT. The spawn fires on every todo → done transition, so
     // un-checking and re-checking the same chore produced a SECOND clone for
     // the same next date (live repro 2026-09-02). If the next occurrence —
@@ -4279,7 +4280,7 @@ export class SupabaseStorage implements IStorage {
     if (sibErr) throw sibErr;
     const alreadySpawned = (siblings || []).some((r: any) =>
       r.id !== prev.id && sameTitle(r.title) && ownersKey(r.linked_profiles) === ownersKey(prev.linkedProfiles));
-    if (alreadySpawned) return;
+    if (alreadySpawned) return false;
     // Two completions racing past the read above (a double tap, two tabs)
     // both saw no sibling. The clone's id is derived from the series row and
     // the next date, so the second insert hits the primary key and is dropped
@@ -4299,9 +4300,10 @@ export class SupabaseStorage implements IStorage {
         linkedProfiles: prev.linkedProfiles || [],
       } as any);
     } catch (e: any) {
-      if (isUniqueViolationError(e)) return; // the other completion won
+      if (isUniqueViolationError(e)) return false; // the other completion won
       throw e;
     }
+    return true;
   }
 
   /** The deterministic id of the occurrence spawned from `prevId` for `dueDate` (a v5-shaped uuid). */
@@ -4425,6 +4427,44 @@ export class SupabaseStorage implements IStorage {
     }
     if (advanced || ended) this.clearRequestMemo();
     return { advanced, ended };
+  }
+
+  /**
+   * Reopen every repeating task that is finished with nothing open
+   * (shared/routine-completion `routinesToReopen`): its next occurrence is made
+   * by the same step a completion takes (`spawnNextRecurringTask` — idempotent
+   * by id and by a same-day sibling check), so a routine whose completion
+   * never made its next row comes back on its next date. Returns how many.
+   */
+  async reopenFinishedRoutines(todayISO: string): Promise<number> {
+    const today = String(todayISO || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) return 0;
+    const cols = "id, title, status, due_date, tags, linked_profiles, completed_at, updated_at, created_at, priority, description, due_time";
+    const [liveRes, goneRes] = await Promise.all([
+      this.supabase.from("tasks").select(cols)
+        .eq("user_id", this.userId).is("deleted_at", null).eq("is_test", false)
+        .limit(5000),
+      this.supabase.from("tasks").select("id, title, status, due_date, tags, linked_profiles")
+        .eq("user_id", this.userId).not("deleted_at", "is", null).eq("is_test", false)
+        .order("deleted_at", { ascending: false }).limit(2000),
+    ]);
+    if (liveRes.error) throw liveRes.error;
+    if (goneRes.error) throw goneRes.error;
+    const shape = (r: any) => ({
+      id: r.id, title: r.title, status: r.status, dueDate: r.due_date ?? null, dueTime: r.due_time ?? undefined,
+      tags: Array.isArray(r.tags) ? r.tags.map(String) : [], linkedProfiles: Array.isArray(r.linked_profiles) ? r.linked_profiles : [],
+      completedAt: r.completed_at ?? null, updatedAt: r.updated_at ?? null, createdAt: r.created_at ?? null,
+      priority: r.priority, description: r.description ?? undefined,
+    });
+    const recurring = (r: any) => Array.isArray(r.tags) && r.tags.some((t: unknown) => String(t).startsWith("recur:"));
+    const live = (liveRes.data || []).filter(recurring).map(shape);
+    const gone = (goneRes.data || []).filter(recurring).map(shape);
+    let reopened = 0;
+    for (const last of routinesToReopen(live, gone, today)) {
+      if (await this.spawnNextRecurringTask(last as any, "")) reopened++;
+    }
+    if (reopened) this.clearRequestMemo();
+    return reopened;
   }
 
   /** Trash the open `Reminder: …` tasks the retired reminder cron minted (shared/legacy-reminder-tasks). */
@@ -8662,7 +8702,7 @@ export class SupabaseStorage implements IStorage {
 
     // Calendar days in the user's zone: `new Date("YYYY-MM-DD") < now` listed a
     // task due TODAY as overdue on the dashboard widget for the whole day.
-    const overdueTasks = allTasks.filter(t => { if (t.status === 'done' || !t.dueDate) return false; const dueDay = localDayOf(t.dueDate, this._timezone); return !!dueDay && dueDay < today; }).map(t => ({ id: t.id, title: t.title, dueDate: t.dueDate!, priority: t.priority }));
+    const overdueTasks = allTasks.filter(t => classifyTask(t, today, this._timezone) === "overdue").map(t => ({ id: t.id, title: t.title, dueDate: t.dueDate!, priority: t.priority }));
 
     // BUG-NW-2/3 fix (2026-06-03): build asset / liability breakdown arrays here
     // so the Net Worth popup never recomputes its own per-row math. The popup

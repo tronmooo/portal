@@ -16,6 +16,7 @@
 //
 // score = urgency (shared curve) + impact. Higher surfaces sooner.
 
+import { classifyTask, daysUntilDue } from "./task-day";
 import { isQuietAutoPayBill } from "./autopay";
 import { isDateRowDismissed, alertIdsOfDateRow } from "./alert-ids";
 import { dayLabel, urgencyScore } from "./now-rank";
@@ -270,10 +271,12 @@ export function computeAttention(
   // ── Tasks ──────────────────────────────────────────────────────────────────
   if (cfg.includeTasks) {
     for (const t of input.tasks || []) {
-      if (!t?.id || t.status === "done") continue;
-      const du = daysBetween(today, t.dueDate);
-      // Undated tasks are a backlog, not an alert — they'd never stop showing.
-      if (du == null) continue;
+      // Open and dated, by the one task day (shared/task-day). Undated tasks are
+      // a backlog, not an alert — they'd never stop showing.
+      if (!t?.id) continue;
+      const bucket = classifyTask(t, today);
+      if (bucket !== "overdue" && bucket !== "today" && bucket !== "upcoming") continue;
+      const du = daysUntilDue(t, today)!;
       if (du > cfg.tasksWithinDays) continue;
       const prio = String(t.priority || "").toLowerCase();
       const impact = prio === "high" || prio === "urgent" ? 120 : prio === "low" ? -20 : 30;

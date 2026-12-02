@@ -183,7 +183,11 @@ describe("F-29: retired migrated reminders fold away", () => {
   });
   it("the Tasks page applies both", () => {
     const src = require("fs").readFileSync(require("path").resolve(__dirname, "../client/src/pages/tasks.tsx"), "utf8");
-    expect(src).toContain("isRetiredMigratedReminderTask(t, todayStr)");
+    // The live list is shared/task-day's `liveTasks` (which drops retired
+    // migrated reminders), read through useTaskDay — the same list every task
+    // screen counts.
+    expect(src).toContain("useTaskDay()");
+    expect(require("fs").readFileSync(require("path").resolve(__dirname, "../shared/task-day.ts"), "utf8")).toContain("isRetiredMigratedReminderTask(t as any, todayISO)");
     // The board's rows carry no tag chips (owner's design, 2026-12-01); the
     // editor's tag box lists only the person's labels (userTags), never the
     // migration's or the repeat rule's bookkeeping.

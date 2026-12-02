@@ -15,6 +15,7 @@
 // (`prompt`). Nothing on it is decoration that looks tappable.
 
 import { useMemo, useState, type ReactNode } from "react";
+import { liveTasks } from "@shared/task-day";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity, BarChart3, Brain, CalendarDays, Car, CheckSquare, ChevronRight, Coins, Droplet, Dumbbell,
@@ -135,7 +136,8 @@ export function useChatHome(enabled: boolean): { home: ChatHomeData; name: strin
   );
 
   const home = useMemo(() => {
-    const tasks = Array.isArray(tasksQ.data) ? tasksQ.data : undefined;
+    // The live list every task screen counts (shared/task-day `liveTasks`).
+    const tasks = Array.isArray(tasksQ.data) ? liveTasks(tasksQ.data, todayISO) : undefined;
     const timeline = Array.isArray(timelineQ.data) ? timelineQ.data : undefined;
     const eventsToday = timeline
       ?.filter((it: any) => it?.type === "event" && String(it?.date || "").slice(0, 10) === todayISO)

@@ -186,3 +186,46 @@ export function routineSeriesIds<T extends RoutineRow & { id: string }>(task: T,
   const ids = all.filter((t) => t.id !== task.id && isRoutine(t) && routineSeriesKey(t) === key).map((t) => t.id);
   return [task.id, ...ids];
 }
+
+/**
+ * Repeating tasks that are finished with nothing open: every live row of the
+ * routine is done, so nothing would ever bring it back (owner, 2026-12-02:
+ * "make sure the reoccurring tasks get reset and open up when it needs to open
+ * up"). Completing a date makes the next row at once, but a completion that
+ * failed to make it — or one recorded before that step existed — left the
+ * routine "done" forever. For each such routine this answers its LATEST done
+ * row; the storage layer makes that row's next occurrence (the same step a
+ * completion takes, idempotent by id). Left alone:
+ *   - a paused routine, and one whose series has ended (`runtil:`, `rcount:`
+ *     used up — the step itself answers nothing);
+ *   - a routine whose open row the person DELETED (a deleted row dated after
+ *     the last done one): taking it off the list was their choice.
+ */
+export function routinesToReopen<T extends RoutineRow & { id: string; completedAt?: string | null; updatedAt?: string | null }>(
+  live: readonly T[],
+  deleted: readonly T[] = [],
+  today?: string,
+): T[] {
+  const groups = new Map<string, T[]>();
+  for (const t of live) {
+    if (!isRoutine(t)) continue;
+    const k = routineSeriesKey(t);
+    const g = groups.get(k);
+    if (g) g.push(t); else groups.set(k, [t]);
+  }
+  const order = (t: T) => `${occurrenceDateOf(t) ?? ""}|${String(t.completedAt || t.updatedAt || "")}`;
+  const out: T[] = [];
+  for (const [key, rows] of Array.from(groups.entries())) {
+    if (rows.some((t) => t.status !== "done")) continue;
+    const last = rows.slice().sort((a, b) => order(b).localeCompare(order(a)))[0];
+    const tags = Array.isArray(last.tags) ? last.tags.map(String) : [];
+    if (tags.includes("rpaused")) continue;
+    if (!nextRecurringTaskSpawn({ dueDate: last.dueDate ?? null, tags }, today)) continue;
+    const lastDay = occurrenceDateOf(last) ?? "";
+    const removedLater = deleted.some((d) => isRoutine(d) && routineSeriesKey(d) === key
+      && (occurrenceDateOf(d) ?? "") > lastDay);
+    if (removedLater) continue;
+    out.push(last);
+  }
+  return out;
+}

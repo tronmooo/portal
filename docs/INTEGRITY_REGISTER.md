@@ -398,3 +398,46 @@ categories above with a guard.
 - **Static guards are pattern scans.** AG1/AG2 read source text; a new alias
   for a banned construct needs a new pattern. The agreement tests are the
   backstop.
+
+### R16. Each task screen decided "left, done, overdue, upcoming" on its own
+
+**Seen.** 2026-12-02 (owner, two screenshots, one profile selected): the
+dashboard's Tasks card read "4 Left · 0 Overdue · 2 Done" over rows dated
+Dec 10, 15 and 22, while the Tasks page read "2 of 2 done today", and the
+weekly "Put out the trash" was Completed on the page and open on the card.
+
+**Root cause.** Six rules for one question. The card's "Left" was every open
+task at any date; the header chip summed the same; the Tasks page's Today was
+a seven-day agenda and its ring counted late tasks; the page also folded a
+routine's next date into its done row, so one row stood for two occurrences;
+the Executive Today / Upcoming / Activity sections compared a UTC completion
+date with the local day; the Tasks chart, the custom widgets, Needs
+Attention, the upcoming-dates feed, the server's insights and dashboard
+snapshot, and the chat's `query_tasks` / `bulk_complete_tasks` /
+`get_summary` each filtered on their own. The Tasks page also read an
+unscoped list and scoped it in the browser, while the card read the
+server-scoped one.
+
+**Safeguard.** ONE module, `shared/task-day.ts`: `classifyTask` puts each
+occurrence in exactly one bucket (overdue, today, upcoming, undated, done
+today, done earlier; a completion read in the person's time zone) and
+`summarizeTaskDay` gives the lists, the counts and the "N of M done today"
+progress (done today ÷ done today + left today). A repeating task is one row
+per occurrence, each with its own state. Every screen reads ONE scoped list
+through `useTaskDay` (`client/src/hooks/useTaskDay.ts`: the
+`["/api/tasks", mode, ...ids]` slot, `liveTasks`, a today that turns over at
+midnight): the Executive card and headline tile, the header chip, the Tasks
+page (`shared/task-board.ts` builds its tiles and ring from the summary) and
+the chat home. The server reads the same module for insights, the dashboard
+snapshot, Needs Attention and the chat (`chatTaskDay`, a `taskDayLine` in the
+chat's context, a `today` block on `query_tasks` and `get_summary`).
+`shared/task-counts.ts` only re-exports it.
+
+**Guard.** `tests/architecture-guards.test.ts` (AG6: a task's due date
+compared with today, its due day or a completion's UTC day read anywhere but
+`shared/task-day.ts` fails; the screens read `useTaskDay`),
+`tests/task-day-agreement.dom.test.tsx` (the dashboard card, the header chip
+and the Tasks page mounted together in one profile scope: the numbers each
+DRAWS agree with each other and with the chat's line, through complete,
+reopen, add, delete and reschedule), `tests/task-board.test.ts`,
+`tests/tasks-board.dom.test.tsx`.

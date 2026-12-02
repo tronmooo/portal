@@ -61,7 +61,8 @@ describe("Rule 30: a failed /api/tasks is not 0 tasks", () => {
     fetchStub.mockImplementation(async (url: any) => {
       const u = String(url);
       const body = u.includes("/api/tasks")
-        ? [{ id: "t1", title: "Trash", status: "todo" }, { id: "t2", title: "Done", status: "done" }]
+        // Due today, so it is "left today" (shared/task-day).
+        ? [{ id: "t1", title: "Trash", status: "todo", dueDate: new Date().toLocaleDateString("en-CA", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) }, { id: "t2", title: "Done", status: "done" }]
         : [];
       return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
     });

@@ -171,6 +171,50 @@ describe("AG5 — one monthly cost of a bill", () => {
   });
 });
 
+describe("AG6 — one task day (owner, 2026-12-02)", () => {
+  // "The dashboard says four tasks remain and two are completed, while the
+  // Tasks page says two of two are completed today." Each screen had its own
+  // rule for left / done today / overdue / upcoming. Every one of them is
+  // shared/task-day (classifyTask, summarizeTaskDay); a screen picks a list,
+  // never a bucket. These are the shapes the old rules were written in.
+  const RULES: Array<[RegExp, string]> = [
+    [/\b(?:t|task)\.dueDate[^;\n]{0,40}(?:<|>|===|!==|<=|>=)\s*(?:today|todayStr|todayISO|todayLocal|now)\b/, "a task's due date compared with today"],
+    [/\b(?:today|todayStr|todayISO|todayLocal)\s*(?:<|>|===|!==|<=|>=)[^;\n]{0,30}\b(?:t|task)\.dueDate/, "today compared with a task's due date"],
+    [/localDayOf\(\s*(?:t|task)\.dueDate/, "a task's due day read on its own"],
+    [/daysBetween\(\s*(?:today|todayStr|todayISO)\s*,\s*(?:t|task)\.dueDate/, "days to a task's due date counted on its own"],
+    [/\b(?:completedAt|updatedAt)\b[^;\n]{0,40}\.slice\(0,\s*10\)[^;\n]{0,30}\b(?:today|todayStr|todayISO)\b/, "a completion stamp's UTC day compared with today"],
+  ];
+  // A placement, not a count: what a row SAYS once it is in a list.
+  const ALLOWED = new Set([
+    "shared/task-day.ts",
+    "shared/now-rank.ts", // labels the rows the server already bucketed (classifyTask)
+  ]);
+  it("no file outside shared/task-day.ts decides which day bucket a task is in", () => {
+    const hits: string[] = [];
+    for (const f of APP_FILES) {
+      if (ALLOWED.has(f.split(path.sep).join("/"))) continue;
+      const lines = code(f).split("\n");
+      lines.forEach((l, i) => { for (const [re, what] of RULES) if (re.test(l)) hits.push(`${f}:${i + 1} ${what}`); });
+    }
+    expect(hits).toEqual([]);
+  });
+  it("the guard sees the shapes it bans", () => {
+    const samples = [
+      "tasks.filter(t => t.status !== \"done\" && t.dueDate && t.dueDate < todayStr)",
+      "const d = localDayOf(t.dueDate, tz);",
+      "if (String(t.completedAt || \"\").slice(0, 10) === today) n++;",
+    ];
+    for (const s of samples) expect(RULES.some(([re]) => re.test(s))).toBe(true);
+  });
+  it("every task screen reads the one hook, and the board and the chat read the one module", () => {
+    for (const f of ["client/src/components/dashboard/ExecutiveBriefing.tsx", "client/src/components/hub/HubKpiStrip.tsx", "client/src/pages/tasks.tsx"]) {
+      expect(read(f), f).toMatch(/\buseTaskDay\(/);
+    }
+    expect(read("shared/task-board.ts")).toMatch(/summarizeTaskDay\(/);
+    expect(read("server/ai-engine.ts")).toMatch(/taskDayLine\(chatTaskDay\(/);
+  });
+});
+
 describe("AG3 — the integrity register is current", () => {
   const register = read("docs/INTEGRITY_REGISTER.md");
   const vitestConfig = read("vitest.config.ts");

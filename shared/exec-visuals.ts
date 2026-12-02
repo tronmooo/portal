@@ -20,6 +20,7 @@
 
 import { isHabitDueOn } from "./habit-schedule";
 import { localDayOf } from "./timezone";
+import { classifyTask, isDoneTask, taskCompletionDay, taskDueDay } from "./task-day";
 import { caloriesForStoredEntry } from "./fitness-metrics";
 import { isWorkoutTracker } from "./wellness-readout";
 import { nextBillDate } from "./bills-timeline";
@@ -82,16 +83,17 @@ export function taskDays(tasks: any[], todayISO: string, timezone?: string, back
   let earlierOverdue = 0, undated = 0;
   for (const t of tasks || []) {
     if (!t) continue;
-    if (t.status === "done") {
-      const day = localDayOf(t.completedAt || t.updatedAt || null, timezone);
+    // Buckets are shared/task-day's — the card, the page and the chat count the same.
+    if (isDoneTask(t)) {
+      const day = taskCompletionDay(t, timezone);
       const i = day ? at.get(day) : undefined;
       if (i != null) cols[i].values.done++;
       continue;
     }
-    const due = String(t.dueDate ?? "").slice(0, 10);
-    if (!DAY.test(due)) { undated++; continue; }
-    const i = at.get(due);
-    if (due < todayISO) { if (i != null) cols[i].values.overdue++; else earlierOverdue++; }
+    const bucket = classifyTask(t, todayISO, timezone);
+    if (bucket === "undated") { undated++; continue; }
+    const i = at.get(taskDueDay(t)!);
+    if (bucket === "overdue") { if (i != null) cols[i].values.overdue++; else earlierOverdue++; }
     else if (i != null) cols[i].values.due++;
   }
   return {
@@ -285,8 +287,10 @@ export function widgetVisuals(w: ExecWidget, data: WidgetData, todayISO: string,
         rows.push({ key: `event:${e.id}:${day}`, title: String(e.title || "Event"), daysUntil: dayDiff(todayISO, day), kind: "event", ...(e.time ? { reason: String(e.time).slice(0, 5) } : {}) });
       }
       if (w.source === "agenda") for (const t of data.tasks || []) {
-        const due = String(t?.dueDate ?? "").slice(0, 10);
-        if (!t || t.status === "done" || !DAY.test(due) || !has([t.title, t.description])) continue;
+        if (!t || !has([t.title, t.description])) continue;
+        const b = classifyTask(t, todayISO, timezone);
+        if (b !== "overdue" && b !== "today" && b !== "upcoming") continue;
+        const due = taskDueDay(t)!;
         rows.push({ key: `task:${t.id}`, title: String(t.title || "Task"), daysUntil: dayDiff(todayISO, due), kind: "task" });
       }
       return [datedLanes(rows, `Next ${span} days`, span).spec];

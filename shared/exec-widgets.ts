@@ -23,6 +23,7 @@ import { isActiveObligation } from "./obligation-windows";
 import { isWorkoutTracker } from "./wellness-readout";
 import { caloriesForStoredEntry } from "./fitness-metrics";
 import { localDayOf } from "./timezone";
+import { classifyTask, isDoneTask } from "./task-day";
 
 export const WIDGET_SOURCES = ["profiles", "trackers", "expenses", "bills", "events", "agenda", "journal", "notes", "tasks", "goals", "habits"] as const;
 export type WidgetSource = (typeof WIDGET_SOURCES)[number];
@@ -336,7 +337,7 @@ export function buildWidgetView(w: ExecWidget, data: WidgetData, todayISO: strin
 
   if (w.source === "profiles") {
     const types = new Set(w.types ?? []);
-    const openTasks = (data.tasks || []).filter((t) => t && t.status !== "done");
+    const openTasks = (data.tasks || []).filter((t) => t && !isDoneTask(t));
     rows = (data.profiles || [])
       .filter((p) => p && p.type !== "self" && (types.size === 0 || types.has(String(p.type))) && has([p.name, p.type_key ?? p.typeKey], needle))
       .map((p) => {
@@ -449,9 +450,12 @@ export function buildWidgetView(w: ExecWidget, data: WidgetData, todayISO: strin
     const within = addDays(today, w.days ?? 7);
     const items: Array<WidgetRow & { _at: string }> = [];
     for (const t of data.tasks || []) {
-      const due = String(t?.dueDate ?? "").slice(0, 10);
-      if (!t || t.status === "done" || !DAY.test(due) || due > within || !has([t.title, t.description], needle)) continue;
-      const late = due < today;
+      if (!t) continue;
+      const bucket = classifyTask(t, today);
+      if (bucket !== "overdue" && bucket !== "today" && bucket !== "upcoming") continue;
+      const due = String(t.dueDate).slice(0, 10);
+      if (due > within || !has([t.title, t.description], needle)) continue;
+      const late = bucket === "overdue";
       items.push({ key: `task:${t.id}`, title: String(t.title || "Task"), sub: late ? `Overdue · ${shortDay(due)}` : `Task · ${due === today ? "Today" : shortDay(due)}`, alert: late, href: routeForEntity("task", t.id), _at: due });
     }
     for (const e of data.events || []) {
@@ -482,7 +486,7 @@ export function buildWidgetView(w: ExecWidget, data: WidgetData, todayISO: strin
       .map((n) => ({ key: `note:${n.id}`, title: clip(n.title || n.content, 60) || "Note", sub: shortDay(n.updatedAt || n.createdAt), href: routeForEntity("note", n.id) }));
   } else if (w.source === "tasks") {
     rows = (data.tasks || [])
-      .filter((t) => t && t.status !== "done" && has([t.title, t.description, ...(Array.isArray(t.tags) ? t.tags : [])], needle))
+      .filter((t) => t && !isDoneTask(t) && has([t.title, t.description, ...(Array.isArray(t.tags) ? t.tags : [])], needle))
       .sort((a, b) => String(a.dueDate || "9999").localeCompare(String(b.dueDate || "9999")))
       .map((t) => ({ key: `task:${t.id}`, title: String(t.title || "Task"), sub: t.dueDate ? `Due ${shortDay(t.dueDate)}` : "No due date", href: routeForEntity("task", t.id) }));
   } else if (w.source === "goals") {

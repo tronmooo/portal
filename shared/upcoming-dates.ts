@@ -2,6 +2,7 @@
 // =============================================================================
 // Upcoming Dates — cross-app reminder aggregator
 // =============================================================================
+import { classifyTask } from "./task-day";
 import { parseRecurringMeta, nextOccurrence as rdNextOccurrence } from "./recurring-dates";
 import {
   rulesFromAll,
@@ -617,8 +618,9 @@ function extractTasks(tasks: any[]): UpcomingDate[] {
   const today = todayISO();
   for (const t of tasks || []) {
     if (!t || t.deletedAt) continue;
-    if (t.status === "done") continue;
-    if (!t.dueDate) continue;
+    // Due today or later and open, by the one task day (shared/task-day).
+    const bucket = classifyTask(t, today);
+    if (bucket !== "today" && bucket !== "upcoming") continue;
     const parsed = parseDate(t.dueDate);
     if (!parsed) continue;
     const next = isoFromDate(parsed);
