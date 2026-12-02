@@ -1,6 +1,6 @@
 {
  "_about": "Hand-kept tables of the Project Status dashboard snapshot. Runs edit these rows (docs/autonomy/DASHBOARD.md); scripts/autonomy/dashboard-snapshot.ts adds the tables it can derive and writes the file the dashboard reads. github_ci and prs here are only the fallback when GitHub cannot be read.",
- "_updated_at": "2026-12-01T15:20:00Z",
+ "_updated_at": "2026-12-02T18:40:00Z",
  "features": {
   "rows": [
    {
@@ -447,10 +447,10 @@
    {
     "priority": "P0",
     "kind": "Reliability",
-    "title": "Architectural integrity: one implementation per rule",
-    "why": "Owner mandate 2026-12-01: recurring defects are one architectural weakness (logic implemented several times, string-matched test data). Audit found net worth computed ~19 ways, spreadsheet NETWORTH/BUDGET/GOAL returning 0, budgets seed key never landing.",
-    "evidence": "docs/INTEGRITY_REGISTER.md (in review); Architectural integrity table in section 2",
-    "next_step": "Merge the register + CI ratchet; then one category per release (test-data isolation, net worth, dates, period totals, counts, cache keys), each lowering its baseline"
+    "title": "Architectural remediation: the 2026-12-02 mandate (100 findings)",
+    "why": "Owner mandate 2026-12-02: stabilization before features. Four structural flaws (untyped data model, no single write path, copied client cache, tests on stand-ins) produce the recurring defects.",
+    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (7 fixed or verified on real Postgres, 3 in progress, 90 open)",
+    "next_step": "Phase 0 remainder: read-back for every chat write tool (F71), no invented bill due date (F67), the last lock loop (F12), the four per-test proxies (F92). Then Phase 0b: payment and expense sections of tests/isolated/storage-conformance.ts; then Phase 1 command services, expense first."
    },
    {
     "priority": "P0",
@@ -570,6 +570,34 @@
  },
  "memory_log": {
   "rows": [
+   {
+    "date": "2026-12-02",
+    "kind": "Decision",
+    "title": "Architectural mandate: stabilization before features",
+    "detail": "Diagnosis saved (docs/architecture/DIAGNOSIS.md), 100 findings registered with severity, dependencies, validation and status; runs pick the next finding before feature work.",
+    "ref": "docs/architecture/MANDATE.md"
+   },
+   {
+    "date": "2026-12-02",
+    "kind": "Fix",
+    "title": "Phase 0: silent data loss in preferences, locks and the chat fallback",
+    "detail": "Preference reads and writes throw on a database error; locks carry an owner token and fail closed through one helper; a failed chat turn writes nothing; server-owned preference rows refused by the generic route.",
+    "ref": "F10 F11 F13 F14 F17 F56 F57"
+   },
+   {
+    "date": "2026-12-02",
+    "kind": "Regression test",
+    "title": "Storage conformance on real Postgres",
+    "detail": "tests/isolated/storage-conformance.ts drives the real SupabaseStorage on the isolated stack: 14 of 14 pass; 4 fail on the previous storage code. Runs in CI on every push and PR.",
+    "ref": "F90"
+   },
+   {
+    "date": "2026-12-02",
+    "kind": "Bug found",
+    "title": "Tests passed through the unlocked payment path",
+    "detail": "Making the payment lock fail closed turned 19 tests red: their fake storage answered [] to any unknown method, which the old code read as 'no lock, proceed'. The route harness now throws on a method it does not model (18 tests had depended on invented answers).",
+    "ref": "F92"
+   },
    {
     "date": "2026-12-01",
     "kind": "Decision",
@@ -821,34 +849,6 @@
     "title": "CI port clash on the isolated stack",
     "detail": "Docker could not bind 54321-54326 because they sit in the kernel ephemeral range. Fix in PR 91: reserve the ports, retry compose up",
     "ref": "https://github.com/tronmooo/portal/pull/91"
-   },
-   {
-    "date": "2026-11-30",
-    "kind": "Decision",
-    "title": "Owner rule: verified work deploys to main without separate approval",
-    "detail": "Every completed task passes tests, applies needed SQL, merges to main, deploys and is verified on portol.me",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-29",
-    "kind": "Deployment",
-    "title": "AI Mode tabs as interfaces (807e548)",
-    "detail": "Production serves main and Live E2E passed",
-    "ref": ""
-   },
-   {
-    "date": "2026-11-29",
-    "kind": "Failed attempt",
-    "title": "Production watchdog release (0e73bd9)",
-    "detail": "'Production serves main' failed for this commit; next release 807e548 passed",
-    "ref": "https://github.com/tronmooo/portal/actions/runs/46300811591"
-   },
-   {
-    "date": "2026-11-29",
-    "kind": "Incident",
-    "title": "Release 03bdcfd reverted",
-    "detail": "Revert of the 11-29 release (1454e9e), then account deletion and cached AI summaries reverted (e4523b0, a96f8c4). 60-second function timeouts stop after 17:10 UTC",
-    "ref": ""
    }
   ],
   "meta": [

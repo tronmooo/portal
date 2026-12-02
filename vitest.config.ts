@@ -11,6 +11,8 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: [
+      'tests/phase0-no-silent-data-loss.test.ts',
+      'tests/remediation-register.test.ts',
       'tests/db-migration-safety.test.ts',
       'tests/history-value-unit.test.ts',
       'tests/profile-tree-deleted-root.test.ts',

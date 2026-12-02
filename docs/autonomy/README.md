@@ -69,9 +69,20 @@ nothing private goes in it** (CLAUDE.md, "Data and credentials").
    since the last run row (verify `/api/version` and the gates for each, and
    record it). Each new finding becomes a request (step 6 order)
    unless `OPEN_ISSUES.md` or a request already holds it.
-6. **Pick one item**, in this order (owner, 2026-11-30):
+6. **Pick one item**, in this order (owner, 2026-11-30; the architectural
+   mandate was put second on 2026-12-02: "prioritize architectural
+   stabilization over new feature development"):
    1. critical production issues (site down, a gate red on `main`, an alert issue)
-   2. data integrity (wrong, lost, duplicated or orphaned records; wrong totals)
+   2. **the architectural remediation** (`docs/architecture/MANDATE.md`): the
+      next finding in `docs/architecture/remediation-register.json` by phase,
+      then severity, whose dependencies are at least `fixed`. Validate it in
+      source first; record status, change and evidence in the register and
+      regenerate `REMEDIATION_REGISTER.md` in the same change. A bug report
+      that is an instance of an open finding is worked AS that finding (fix
+      the category at its one home), not as its own patch. Levels 6-7 below
+      wait while any Phase 0-2 finding is open, unless the owner named the
+      feature after 2026-12-02.
+   2a. data integrity (wrong, lost, duplicated or orphaned records; wrong totals)
    3. security (access across accounts, advisors, secrets)
    4. synchronization (stale screens, caches, AI chat out of date)
    5. performance (slow answers, timeouts, request storms)

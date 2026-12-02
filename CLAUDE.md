@@ -9,6 +9,36 @@ This file is the short version: the rules that, when broken, have shipped
 real bugs to the owner. Every rule names the module that implements it and
 the test that will fail if you break it.
 
+## The architectural mandate comes first (owner, 2026-12-02)
+
+"Prioritize architectural stabilization over new feature development …
+permanently eliminate entire categories of defects rather than repeatedly
+patching their symptoms." Read `docs/architecture/MANDATE.md` before any
+change; the diagnosis is `docs/architecture/DIAGNOSIS.md` and the state of the
+work is the remediation register (`docs/architecture/remediation-register.json`,
+rendered by `npx tsx scripts/gen-remediation-register.ts`). In short:
+- **Validate a finding in source before changing the code it names**, and
+  record it. Work in phase order; new features wait unless the owner names one.
+- **One write path, one definition, one source of truth.** A new behaviour
+  goes on the consolidated path for its entity; consolidate, migrate every
+  entry point, and delete what was replaced. Nothing coexists indefinitely.
+- **No silent failure.** A storage read or write that fails THROWS
+  (`getPreference` / `setPreference` do; never `const { data } = await …`
+  without its `error`, never `.catch(() => [])` on a read that feeds a figure
+  or a write-back). A lock is taken through `withUserLock`
+  (`server/user-lock.ts`), which fails closed; never write a lock loop. A chat
+  turn that fails writes nothing (`failedTurnReply`).
+- **A test double may not invent an answer.** `tests/helpers/route-harness.ts`
+  throws on a storage method it does not model; add the method, do not add a
+  catch-all.
+- **Done is shown on a real database.** `tests/isolated/storage-conformance.ts`
+  drives the real `SupabaseStorage` on the isolated Postgres; a storage change
+  adds its checks there and runs them against the old code first. A unit test
+  passing closes nothing (the register's statuses say what each finding has
+  reached).
+*Guards:* `tests/remediation-register.test.ts`, `tests/phase0-no-silent-data-loss.test.ts`.
+*Real database:* `tests/isolated/up.sh`, then `npx tsx tests/isolated/storage-conformance.ts`.
+
 ## Before you push
 
 ```bash
@@ -2585,8 +2615,11 @@ screens have been verified." Read `tests/integrity/README.md` before touching
 `tests/integrity-run-fixes-2026-11-27.test.ts`.
 *Live run (deployed app, smoke account, desktop and phone):* `npm run integrity`
 (`npx tsx tests/integrity/run.ts --only <id> --seed <n>` for one scenario).
-It also runs after every production deploy and nightly
-(`.github/workflows/integrity.yml`); a red run opens an issue.
+The whole run is ON DEMAND against production since 2026-11-29 (that day a
+run on a release with a re-read loop took the database down for every user);
+it runs on the isolated stack for every push to a working branch and every
+pull request (`.github/workflows/integrity-isolated.yml`). A red run opens an
+issue.
 
 **I1. Every scenario owes evidence.** `action` (read back through the app),
 `db` (the row read straight from Postgres with the account's own token — not
