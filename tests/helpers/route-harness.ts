@@ -495,11 +495,44 @@ export function makeFakeStorage(db: FakeDb) {
 
   };
 
+  // What this fake does NOT hold, said out loud. Each of these used to be
+  // answered by a catch-all ("unknown read → []"), together with every method
+  // nobody had thought about: a route calling a new or renamed storage method
+  // passed its test on an empty answer, and a write the fake did not model
+  // "succeeded" without storing anything (docs/architecture, finding F92).
+  const declaredEmpty: Record<string, () => any> = {
+    // per-request memo and response-cache housekeeping: nothing to do here
+    clearRequestMemo: () => undefined, enableRequestMemo: () => undefined, disableRequestMemo: () => undefined,
+    cleanupResponseCache: () => undefined, sweepResponseCache: () => undefined,
+    // lists this fake has no rows for
+    getLiabilityProfileLinks: () => [], getAssetPartyLinks: () => [], getLiabilityAssetLinks: () => [],
+    getLiabilityAssetLinksForAsset: () => [], getHabits: () => [], getMemories: () => [], recallMemory: () => [],
+    getJournalEntries: () => [], getGoals: () => [], getDomains: () => [], getArtifacts: () => [],
+    getCaptures: () => [], listAssetValuations: () => [], search: () => [],
+    getAllBudgets: () => ({}), getBudgets: () => ({}),
+    // no recurring task in this fake is behind its schedule
+    repairRecurringTasks: () => ({ advanced: 0, ended: 0 }),
+    reopenFinishedRoutines: () => 0,
+  };
+  // Single-row reads answer from the rows this fake really holds (a read-back
+  // that "found" [] once passed every write verification).
+  if (!("getTrackerEntry" in impl)) impl.getTrackerEntry = async (entryId: string) => {
+    for (const t of (db.trackers || []) as any[]) { const e = (t.entries || []).find((x: any) => x.id === entryId); if (e) return e; }
+    return undefined;
+  };
+  if (!("getExpense" in impl)) impl.getExpense = async (expenseId: string) => (db.expenses || []).find((x: any) => x.id === expenseId);
+  // Captures: kept, so a route that files one can be read back.
+  const captures: any[] = [];
+  if (!("createCapture" in impl)) impl.createCapture = async (c: any) => { const row = { id: `cap-${captures.length + 1}`, ...c }; captures.push(row); return row; };
+  for (const [k, fn] of Object.entries(declaredEmpty)) if (!(k in impl)) impl[k] = async () => fn();
+
   return new Proxy(impl, {
     get(target, prop: string) {
       if (prop in target) return target[prop];
-      // Unknown read → empty result, never a crash. See the note above.
-      return async () => [];
+      if (typeof prop !== "string" || prop === "then" || prop === "toJSON") return undefined;
+      // Anything else is not modelled: calling it FAILS the test. Add the
+      // method to the fake (or to declaredEmpty when "none" is the truth).
+      return async () => { throw new Error(`route-harness: storage.${prop}() is not modelled by this fake — add it to tests/helpers/route-harness.ts`); };
     },
     set(target, prop: string, value) { target[prop] = value; return true; },
   });

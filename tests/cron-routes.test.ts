@@ -55,7 +55,9 @@ async function visited(opts: Parameters<typeof addAccount>[0] = {}): Promise<Acc
 /** A storage for the pay pipeline (Auto Pay), answering anything else with []. */
 function billStorage(profiles: any[], extra: Record<string, any> = {}) {
   const pay = payStorage(profiles);
-  const base = new Proxy(pay, { get: (t, p: string) => (p in t ? t[p] : async () => []) });
+  // A real lock: the pay pipeline fails closed without one (server/user-lock.ts).
+  const locked: Record<string, any> = { acquireUserLock: async () => true, releaseUserLock: async () => {} };
+  const base = new Proxy(pay, { get: (t, p: string) => (p in locked ? locked[p] : p in t ? t[p] : async () => []) });
   const counters = { versionBumps: 0 };
   const storage = withMethods(base, {
     getPreference: async () => null,

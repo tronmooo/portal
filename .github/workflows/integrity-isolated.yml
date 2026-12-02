@@ -78,6 +78,14 @@ jobs:
         run: |
           set -a; . tests/isolated/.run/app.env; set +a
           npx tsx tests/isolated/schema-check.ts
+      # The REAL storage class against this database (docs/architecture,
+      # findings F90-F92): preferences and locks today, one section per entity
+      # as each moves to a command service. Once per run, in the first shard.
+      - name: Storage conformance (real SupabaseStorage, real Postgres)
+        if: matrix.shard.name == 'money-accounts'
+        run: |
+          set -a; . tests/isolated/.run/app.env; set +a
+          npx tsx tests/isolated/storage-conformance.ts
       - name: Integrity run
         id: run
         env:

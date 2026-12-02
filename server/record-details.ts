@@ -11,6 +11,7 @@
 // different characteristics on the same record at once both land — neither
 // overwrites the other with an older copy (Rule 6).
 
+import { withUserLock } from "./user-lock";
 import { storage } from "./storage";
 import { routeForEntity } from "@shared/entity-routes";
 import {
@@ -32,20 +33,11 @@ export class DetailError extends Error {
 const LOCK_TTL_MS = 10_000;
 const LOCK_WAIT_MS = 4_000;
 
-async function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  let held = false;
-  while (!held) {
-    held = await storage.acquireUserLock(name, LOCK_TTL_MS);
-    if (held) break;
-    if (Date.now() > deadline) throw new DetailError(409, "Another change to this record is still saving — try again in a moment");
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  try {
-    return await fn();
-  } finally {
-    await storage.releaseUserLock(name).catch(() => { /* the ttl frees it */ });
-  }
+function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  return withUserLock(storage, name, {
+    ttlMs: LOCK_TTL_MS, waitMs: LOCK_WAIT_MS,
+    busy: () => new DetailError(409, "Another change to this record is still saving — try again in a moment"),
+  }, fn);
 }
 
 const DEFS_LOCK = "detail-definitions";

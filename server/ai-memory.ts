@@ -5,6 +5,7 @@
 //
 // These are the AI's OWN rows. Nothing here touches a note, an entry or any
 // other record the person owns.
+import { withUserLock } from "./user-lock";
 import { randomUUID } from "crypto";
 import { storage } from "./storage";
 import {
@@ -15,14 +16,8 @@ import {
 const LOCK_TTL_MS = 10_000;
 const LOCK_WAIT_MS = 3_000;
 
-async function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    if (await storage.acquireUserLock(name, LOCK_TTL_MS)) break;
-    if (Date.now() > deadline) throw new Error("memory lock busy");
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  try { return await fn(); } finally { await storage.releaseUserLock(name).catch(() => { /* the ttl frees it */ }); }
+function withLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  return withUserLock(storage, name, { ttlMs: LOCK_TTL_MS, waitMs: LOCK_WAIT_MS, busy: () => new Error("memory lock busy") }, fn);
 }
 
 export async function readAiMemory(app: MemoryApp): Promise<AiMemory> {

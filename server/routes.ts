@@ -12386,7 +12386,14 @@ No emojis. No prose outside the JSON.`,
       const key = req.params.key;
       // `details:` rows and the detail catalog are written only through
       // /api/details/*, which validates each value against its definition.
-      const PREF_KEY_PREFIX_DENY = ["gcal_", "oauth_", "system_", "internal_", "details:", "detail_definitions", "versions:", "ai_memory:", "ai_modes", "ai_mode_digest:", MCP_CONNECTIONS_PREF];
+      // So are the rows the server keeps under its own rules (remediation
+      // register F17): a lock (`lock:` — forging or clearing one defeats every
+      // serialized write), budgets (written compare-and-swap by /api/budgets),
+      // asset valuations and their history, the AI summary cache and the
+      // record of imported backups. None is written by any screen through
+      // this route.
+      const PREF_KEY_PREFIX_DENY = ["gcal_", "oauth_", "system_", "internal_", "details:", "detail_definitions", "versions:", "ai_memory:", "ai_modes", "ai_mode_digest:", MCP_CONNECTIONS_PREF,
+        "lock:", "budget:", "budget-drop:", "valuation:", "valuation-history:", "valuation-understanding:", "profile_ai_", "imported-backup:"];
       const PREF_KEY_DENYLIST = new Set([
         "gcal_refresh_token", "gcal_access_token",
         "onboarding_completed", "ai_digest", "admin_override",

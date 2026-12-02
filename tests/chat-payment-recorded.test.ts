@@ -31,6 +31,9 @@ const mergeFields = (id: string, patch: Record<string, any>) => {
 
 vi.mock("../server/storage", () => {
   const explicit: Record<string, any> = {
+    // A real lock: the pay pipeline fails closed without one (server/user-lock.ts).
+    acquireUserLock: async () => true,
+    releaseUserLock: async () => {},
     getProfiles: async () => db.profiles,
     getProfile: async (id: string) => find(id),
     getSelfProfile: async () => SELF,

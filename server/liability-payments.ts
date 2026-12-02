@@ -12,6 +12,7 @@
 // different rows depending on whether you typed it into a form or into chat.
 // That is not a synchronization bug, but it is the same disease: two code paths
 // answering one question. Both callers now land here.
+import { withUserLock, LockBusyError } from "./user-lock";
 import { isGeneratedBillReminderTask } from "@shared/bill-reminders";
 import { allocatePayment, roundCents, interestChargedInMonth, resolveAnnualRate } from "@shared/liability-calc";
 import { isRecurringBill, isRecurringBillProfile, normalizeLiabilityName } from "@shared/liability-types";
@@ -355,38 +356,31 @@ export async function applyLiabilityPayment(
   // other's row landed, so each charged the month's interest and each logged
   // an "interest & fees" expense for it (QA 2026-11-24, bug 10). One payment
   // at a time per liability: the second reads the first's row, and the
-  // liability as the first left it. A lock that cannot be had in time never
-  // blocks the payment — it proceeds as before.
+  // liability as the first left it.
+  //
+  // The lock FAILS CLOSED (remediation register F10). It used to say "a lock
+  // that cannot be had in time never blocks the payment", so under load the
+  // payment ran without it — the exact race it exists to stop. Now a payment
+  // that cannot get the lock is not recorded: nothing has been written yet at
+  // this point, the caller answers payment_failed and the person retries.
   const lockName = `liability-payment:${liability?.id}`;
-  const held = await acquirePaymentLock(storage, lockName);
-  try {
-    let current = liability;
-    if (held) {
-      const fresh = await Promise.resolve(storage.getProfile(liability.id)).catch(() => undefined);
-      if (fresh && typeof fresh === "object" && (fresh as any).id === liability.id) current = fresh;
-    }
-    return await applyLiabilityPaymentNow(storage, current, input, timezone);
-  } finally {
-    if (held) await Promise.resolve((storage as any).releaseUserLock(lockName)).catch(() => { /* the ttl frees it */ });
-  }
+  const canLock = typeof (storage as any).acquireUserLock === "function" && typeof (storage as any).releaseUserLock === "function";
+  // A store with no lock at all (a unit-test double) has one caller at a time.
+  if (!canLock) return applyLiabilityPaymentNow(storage, liability, input, timezone);
+  return withUserLock(storage, lockName, {
+    ttlMs: PAYMENT_LOCK_TTL_MS, waitMs: PAYMENT_LOCK_WAIT_MS, everyMs: 100,
+    busy: () => new LockBusyError(lockName, "Another payment on this is still being recorded. Try again in a moment."),
+  }, async () => {
+    // Inside the lock the liability is read again: a failed read is a failed
+    // payment, never a payment computed from the row as it was before.
+    const fresh = await storage.getProfile(liability.id);
+    const current = (fresh && typeof fresh === "object" && (fresh as any).id === liability.id) ? fresh : liability;
+    return applyLiabilityPaymentNow(storage, current, input, timezone);
+  });
 }
 
 const PAYMENT_LOCK_TTL_MS = 15_000;
 const PAYMENT_LOCK_WAIT_MS = 5_000;
-
-/** True when this request now holds the lock; false when the storage has none or it timed out. */
-async function acquirePaymentLock(storage: IStorage, name: string): Promise<boolean> {
-  const acquire = (storage as any).acquireUserLock;
-  if (typeof acquire !== "function" || typeof (storage as any).releaseUserLock !== "function") return false;
-  const deadline = Date.now() + PAYMENT_LOCK_WAIT_MS;
-  for (;;) {
-    let got: unknown = false;
-    try { got = await acquire.call(storage, name, PAYMENT_LOCK_TTL_MS); } catch { return false; }
-    if (got === true) return true;
-    if (got !== false || Date.now() > deadline) return false;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-}
 
 async function applyLiabilityPaymentNow(
   storage: IStorage,

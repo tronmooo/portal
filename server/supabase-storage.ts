@@ -778,6 +778,8 @@ export class SupabaseStorage implements IStorage {
   private supabase: SupabaseClient;
   private userId: string;
   _timezone: string = 'America/Los_Angeles'; // user's timezone for date calculations
+  /** Locks THIS request holds: name → the claim token written to the row (releaseUserLock). */
+  private heldLockTokens = new Map<string, string>();
 
   // PERF (2026-05-29): per-instance in-flight Promise cache for heavy list
   // methods. The bootstrap handler (and other multi-aggregate endpoints)
@@ -9058,20 +9060,22 @@ export class SupabaseStorage implements IStorage {
   // ============================================================
   // PREFERENCES
   // ============================================================
+  /**
+   * A failed read THROWS. It used to answer null, which every read-modify-write
+   * caller parsed as "no row yet" and then wrote back: one transient error
+   * could replace all of a person's AI modes, memories, saved versions or
+   * characteristic definitions with an empty list (remediation register F14).
+   * An absent row is still null (maybeSingle: zero rows is not an error).
+   */
   async getPreference(key: string): Promise<string | null> {
-    // maybeSingle (not single): an absent preference row is the NORMAL case
-    // (e.g. a key the user has never set). single() emits PostgREST 406 on zero
-    // rows — the harmless-but-noisy error the production log sample flagged.
-    const { data } = await this.supabase.from("preferences").select("value").eq("user_id", this.userId).eq("key", key).maybeSingle();
-    return data ? data.value : null;
-  }
-
-  /** getPreference that THROWS when the read fails: for a row that is then
-   *  written back whole, a failed read must never look like an empty row. */
-  async getPreferenceStrict(key: string): Promise<string | null> {
     const { data, error } = await this.supabase.from("preferences").select("value").eq("user_id", this.userId).eq("key", key).maybeSingle();
     if (error) throw error;
     return data ? data.value : null;
+  }
+
+  /** Kept for callers that name the strictness; getPreference is strict too. */
+  async getPreferenceStrict(key: string): Promise<string | null> {
+    return this.getPreference(key);
   }
 
   /**
@@ -9082,15 +9086,20 @@ export class SupabaseStorage implements IStorage {
    */
   async acquireUserLock(name: string, ttlMs: number): Promise<boolean> {
     const key = `lock:${name}`;
-    const now = new Date().toISOString();
-    const { error } = await this.supabase.from("preferences").insert({ user_id: this.userId, key, value: now });
-    if (!error) return true;
+    // The claim value is this holder's TOKEN: its time (so an expired claim can
+    // be taken over by comparing strings) plus a random part (so no two claims
+    // are ever equal). Release deletes only the row that still carries it.
+    const token = `${new Date().toISOString()}#${randomUUID()}`;
+    const { error } = await this.supabase.from("preferences").insert({ user_id: this.userId, key, value: token });
+    if (!error) { this.heldLockTokens.set(name, token); return true; }
     if (!isUniqueViolationError(error)) throw error;
     const cutoff = new Date(Date.now() - ttlMs).toISOString();
-    const { data, error: takeErr } = await this.supabase.from("preferences").update({ value: now })
+    const { data, error: takeErr } = await this.supabase.from("preferences").update({ value: token })
       .eq("user_id", this.userId).eq("key", key).lt("value", cutoff).select("key");
     if (takeErr) throw takeErr;
-    return Array.isArray(data) && data.length > 0;
+    const took = Array.isArray(data) && data.length > 0;
+    if (took) this.heldLockTokens.set(name, token);
+    return took;
   }
   /** Append one row to audit_log (the MCP activity log). Throws on failure: the caller decides. */
   async insertAuditLog(row: import("@shared/mcp-activity").AuditLogInsert): Promise<void> {
@@ -9137,8 +9146,20 @@ export class SupabaseStorage implements IStorage {
       return await ownerSetLocksHeld.run(new Set([...(held ?? []), name]), fn);
     } finally { await this.releaseUserLock(name).catch(() => undefined); }
   }
+  /**
+   * Release THIS holder's claim only. It used to delete the row whoever held
+   * it: a holder that outlived its ttl (a cold start, a slow model call) and
+   * was taken over would, on finishing, delete the new holder's lock and let a
+   * third writer in (remediation register F11). A lock this instance does not
+   * hold is left alone; an expired claim frees itself by its ttl.
+   */
   async releaseUserLock(name: string): Promise<void> {
-    await this.supabase.from("preferences").delete().eq("user_id", this.userId).eq("key", `lock:${name}`);
+    const token = this.heldLockTokens.get(name);
+    if (!token) return;
+    this.heldLockTokens.delete(name);
+    const { error } = await this.supabase.from("preferences").delete()
+      .eq("user_id", this.userId).eq("key", `lock:${name}`).eq("value", token);
+    if (error) throw error;
   }
 
   // ---- Asset valuations (server/valuation) ----
@@ -9232,15 +9253,24 @@ export class SupabaseStorage implements IStorage {
     return out;
   }
 
+  /**
+   * Write one preference row, or THROW. Every error used to be discarded, so
+   * a save that never reached the database still answered "Saved"
+   * (remediation register F13). Update first; when no row was there, insert;
+   * when another writer inserted in between ((user_id, key) is unique), update.
+   */
   async setPreference(key: string, value: string): Promise<void> {
-    // Upsert: try update, then insert. maybeSingle — a missing row is the
-    // expected insert path, not an error (avoids the 406 that single() raises).
-    const { data: existing } = await this.supabase.from("preferences").select("key").eq("user_id", this.userId).eq("key", key).maybeSingle();
-    if (existing) {
-      await this.supabase.from("preferences").update({ value }).eq("user_id", this.userId).eq("key", key);
-    } else {
-      await this.supabase.from("preferences").insert({ user_id: this.userId, key, value });
-    }
+    const update = async (): Promise<boolean> => {
+      const { data, error } = await this.supabase.from("preferences").update({ value })
+        .eq("user_id", this.userId).eq("key", key).select("key");
+      if (error) throw error;
+      return Array.isArray(data) && data.length > 0;
+    };
+    if (await update()) return;
+    const { error } = await this.supabase.from("preferences").insert({ user_id: this.userId, key, value });
+    if (!error) return;
+    if (!isUniqueViolationError(error)) throw error;
+    if (!(await update())) throw new Error(`preference "${key}" could not be saved`);
   }
 
   async deletePreference(key: string): Promise<void> {

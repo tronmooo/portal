@@ -13,6 +13,7 @@
 //  - USING: the mode's chat and its analysis tabs read ONLY the sources the
 //    STORED mode allows — the client never says what may be read. Its
 //    conversation and memories live in its own row (`ai_memory:mode-<id>`).
+import { withUserLock } from "./user-lock";
 import { storage } from "./storage";
 import { computeAiSensitiveStripKeys, deepStripKeys } from "./ai-summary-sanitizer";
 import { askModel, compact, factLines, fail, MODEL_FAILED, NO_MODEL, type AssistFailure } from "./workspace-ai";
@@ -36,14 +37,8 @@ const hasModel = () => !!process.env.ANTHROPIC_API_KEY;
 const LOCK_TTL_MS = 10_000;
 const LOCK_WAIT_MS = 3_000;
 
-async function withLock<T>(fn: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    if (await storage.acquireUserLock(AI_MODES_PREF, LOCK_TTL_MS)) break;
-    if (Date.now() > deadline) throw new Error("ai modes lock busy");
-    await new Promise((r) => setTimeout(r, 120));
-  }
-  try { return await fn(); } finally { await storage.releaseUserLock(AI_MODES_PREF).catch(() => { /* the ttl frees it */ }); }
+function withLock<T>(fn: () => Promise<T>): Promise<T> {
+  return withUserLock(storage, AI_MODES_PREF, { ttlMs: LOCK_TTL_MS, waitMs: LOCK_WAIT_MS, busy: () => new Error("ai modes lock busy") }, fn);
 }
 
 export async function readModes(): Promise<AiMode[]> {

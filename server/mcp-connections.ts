@@ -1,6 +1,7 @@
 // ── MCP connections: keys, OAuth tokens, and checking a credential ──────────
 // The rules are in shared/mcp-connections.ts. Only SHA-256 hashes are stored;
 // a credential exists in the clear once, in the answer that issued it.
+import { withUserLock } from "./user-lock";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "crypto";
 import { storage, createScopedStorage, isSupabaseStorage, type IStorage } from "./storage";
 import { writeJournalContext } from "./write-journal";
@@ -39,16 +40,8 @@ const LOCK = "mcp_connections";
 const LOCK_TTL_MS = 10_000;
 const LOCK_WAIT_MS = 5_000;
 
-async function withRowLock<T>(store: IStorage, fn: () => Promise<T>, busy: () => Error): Promise<T> {
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    if (await store.acquireUserLock(LOCK, LOCK_TTL_MS)) break;
-    if (Date.now() > deadline) throw busy();
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  try { return await fn(); } finally {
-    try { await store.releaseUserLock(LOCK); } catch { /* it expires on its own */ }
-  }
+function withRowLock<T>(store: IStorage, fn: () => Promise<T>, busy: () => Error): Promise<T> {
+  return withUserLock(store, LOCK, { ttlMs: LOCK_TTL_MS, waitMs: LOCK_WAIT_MS, everyMs: 100, busy }, fn);
 }
 const busyConflict = () => new McpConnectionError(409, "Another change to your connected apps is still saving. Try again in a moment.");
 const busyOAuth = () => new OAuthError("temporarily_unavailable", "Portol is busy. Try again in a moment.");

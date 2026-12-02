@@ -19528,6 +19528,10 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     }
   }
 
+  // What this turn has ALREADY written, visible to the catch below. A turn that
+  // fails part-way reports exactly that — it never guesses the message again
+  // from keywords and writes a second time (remediation register F56/F57).
+  let partialTurn: { actions: ParsedAction[]; results: any[]; operations: OperationOutcome[]; mutations: ChatMutation[] } | null = null;
   try {
     // Build the tool_use conversation loop.
     //
@@ -19643,6 +19647,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     // Creates this turn already performed, keyed by determiner-free name, so a
     // second create of the same thing is refused instead of producing a twin
     // record (2026-08-09: one "MacBook Pro m4" request → two profiles).
+    partialTurn = { actions: allActions, results: allResults, operations: allOperations, mutations: turnMutations };
     const turnCreates: TurnCreate[] = [];
     // Every write outcome of the turn, across rounds, for the deterministic
     // recap (QA 2026-09-18 BUG-04: a recap that saw one round under-counted).
@@ -21326,7 +21331,7 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     };
   } catch (err: any) {
     console.error("AI engine error:", err.message);
-    return fallbackParse(userMessage);
+    return failedTurnReply(userMessage, partialTurn);
   }
 }
 
@@ -21621,27 +21626,36 @@ function op_isArtifactResult(result: any): boolean {
     && typeof result.result.id === "string" && typeof result.result.title === "string" && "type" in result.result;
 }
 
-async function fallbackParse(message: string): Promise<{ reply: string; actions: ParsedAction[]; results: any[]; documentPreview?: { id: string; name: string; mimeType: string; data: string } }> {
-  const lower = message.toLowerCase();
-  const actions: ParsedAction[] = [];
-  const results: any[] = [];
-  let reply = "";
-
-  // With the model down this function guesses from keywords. A sentence that
-  // reports nothing of the user's (shared/not-reported.ts) is not guessed at:
-  // "my sister spent $200 on shoes" matched "spent" and was saved as the
-  // user's expense.
-  const notReported = whyNotReported(message);
-  if (notReported) {
+/**
+ * The honest answer when a chat turn failed (the model is down, or something
+ * threw part-way through). It WRITES NOTHING. It used to re-read the message
+ * by keywords ("spent", "$12", "remind") and create an expense or a task
+ * directly in storage — after a turn that may already have saved the same
+ * thing, with no validation, owner check, ledger row or undo, and with the
+ * first number in the sentence as the amount (remediation register F56/F57).
+ * What the turn saved before it failed is reported from its own operations,
+ * with the mutation manifest, so screens follow and nothing is claimed twice.
+ */
+export async function failedTurnReply(
+  message: string,
+  partial: { actions: ParsedAction[]; results: any[]; operations: OperationOutcome[]; mutations: ChatMutation[] } | null,
+): Promise<{ reply: string; actions: ParsedAction[]; results: any[]; operations?: OperationOutcome[]; mutations?: ChatMutation[]; documentPreview?: { id: string; name: string; mimeType: string; data: string } }> {
+  const saved = (partial?.operations || []).filter((o) => o.status === "ok" || o.status === "deduped");
+  if (partial && (saved.length > 0 || partial.mutations.length > 0 || partial.actions.length > 0)) {
+    const n = saved.length;
     return {
-      reply: notReported === "denied"
-        ? "Got it — nothing was recorded."
-        : "That sounds like someone else's, so I didn't record it as yours. Ask me to create a profile for them if you'd like to track it.",
-      actions, results,
+      reply: n > 0
+        ? `Something went wrong before I could finish. ${n === 1 ? "One change was" : `${n} changes were`} saved before that (listed below); nothing else was. Check them before asking again, so nothing is entered twice.`
+        : "Something went wrong before I could finish. Part of this may have been saved: check your records before asking again, so nothing is entered twice.",
+      actions: partial.actions,
+      results: partial.results,
+      operations: partial.operations.length > 0 ? partial.operations : undefined,
+      mutations: partial.mutations.length > 0 ? partial.mutations : synthesizeMutations(partial.actions),
     };
   }
 
-  // Document retrieval — works even when AI is completely down
+  // Opening a document is a read, so it still works with the model down.
+  const lower = message.toLowerCase();
   if (lower.match(/^(?:open|show|view|pull up|find|get)\s+(?:my\s+)?(.+)/)) {
     const searchTerm = lower.replace(/^(?:open|show|view|pull up|find|get)\s+(?:my\s+)?/, "").trim();
     try {
@@ -21652,8 +21666,6 @@ async function fallbackParse(message: string): Promise<{ reply: string; actions:
         return nameNorm.includes(normalized) || normalized.includes(nameNorm) || d.name.toLowerCase().includes(searchTerm);
       });
       if (matches.length > 0) {
-        // PERF: lazy preview — the client fetches the bytes via GET
-        // /api/documents/:id/file, so no full-document (binary) read here.
         const doc = matches[0];
         return {
           reply: `Here's your ${doc.name}.`,
@@ -21662,56 +21674,16 @@ async function fallbackParse(message: string): Promise<{ reply: string; actions:
           documentPreview: { id: doc.id, name: doc.name, mimeType: doc.mimeType, data: "__LAZY_LOAD__" },
         };
       }
-    } catch { /* continue to other handlers */ }
-  }
-
-  // Quick mood logging
-  const moodMatch = lower.match(/^(?:mood|feeling|i feel|i'm feeling)\s+(amazing|great|good|okay|neutral|bad|awful|terrible)/);
-  if (moodMatch) {
-    try {
-      const mood = moodMatch[1] as any;
-      const entry = await storage.createJournalEntry({ mood, content: "", tags: [] });
-      return { reply: `Logged mood: ${mood}`, actions: [{ type: "journal_entry" as const, category: "journal" as const, data: { mood } }], results: [entry] };
-    } catch { /* continue */ }
-  }
-
-  if (lower.startsWith("track ") || lower.startsWith("create tracker ")) {
-    const name = message.replace(/^(track|create tracker)\s+/i, "").replace(/^my\s+/i, "");
-    // Dedup: check for existing tracker with same name
-    const allTrackers = await storage.getTrackers();
-    const dupTracker = allTrackers.find(t => t.name.toLowerCase() === name.toLowerCase());
-    const tracker = dupTracker || await storage.createTracker({ name, category: "custom", fields: [{ name: "value", type: "number" }] });
-    actions.push({ type: "create_tracker", category: "custom", data: { name, _entityId: tracker.id } });
-    results.push(tracker);
-    reply = dupTracker
-      ? `Found existing tracker "${tracker.name}". You can log entries to it.`
-      : `Created a new tracker for "${name}". You can now log entries to it.`;
-  } else if (lower.includes("spent") || lower.includes("bought") || lower.match(/\$\d+/)) {
-    const amountMatch = message.match(/\$?([\d.]+)/);
-    const amount = amountMatch ? parseFloat(amountMatch[1]) : 0;
-    const desc = message.replace(/\$[\d.]+/, "").replace(/spent|bought|on/gi, "").trim();
-    if (amount > 0) {
-      const expense = await storage.createExpense({ amount, category: "general", description: desc || "Expense", tags: [], source: "chat" } as any);
-      // Auto-link to self profile so it shows in Finance tab
-      await autoLinkToProfiles("expense", expense.id, desc || "Expense");
-      actions.push({ type: "log_expense", category: "finance", data: { amount, description: desc, _entityId: expense.id } });
-      results.push(expense);
-      reply = `Logged expense: $${amount} — ${desc || "Expense"}`;
+    } catch (e: any) {
+      logger.warn("ai", `[failed-turn] document lookup failed: ${e?.message || e}`);
     }
-  } else if (lower.startsWith("remind") || lower.startsWith("todo") || lower.startsWith("task")) {
-    const title = message.replace(/^(remind me to|remind|todo|task)\s*/i, "").trim();
-    const task = await storage.createTask({ title, priority: "medium", tags: [], source: "chat" } as any);
-    // Auto-link to self profile so it shows in Tasks tab
-    await autoLinkToProfiles("task", task.id, title);
-    actions.push({ type: "create_task", category: "task", data: { title, _entityId: task.id } });
-    results.push(task);
-    reply = `Created task: "${title}"`;
-  } else {
-    // Try to handle as AI message — don't show offline mode
-    reply = `I couldn't process that right now — the AI is temporarily unavailable. Try simple commands like:\n• "weight 183" • "bp 120/80" • "$50 groceries"\n• "mood good" • "remind me to call mom"\n• "open my drivers license"\nOr refresh and try again.`;
   }
 
-  return { reply, actions, results };
+  return {
+    reply: "I couldn't process that right now, and nothing was saved. Please try again in a moment.",
+    actions: [],
+    results: [],
+  };
 }
 
 // ============================================================

@@ -8,6 +8,7 @@
 // an app session, never a credential in the address. The management routes
 // (/api/connected-apps, /api/oauth/approve) take the person's app session
 // only: a connection can never mint, widen or revoke a connection.
+import { withUserLock } from "./user-lock";
 import { randomUUID, createHash } from "crypto";
 import type { Express, Request, Response } from "express";
 import { storage, isSupabaseStorage, type IStorage } from "./storage";
@@ -231,13 +232,9 @@ export function registerMcpRoutes(
           const requestId = `mcp:${connectionId}:${short(requestKey)}`;
           const operationId = operationIdFor({ requestId, tool: chatTool, input: args, ordinal: 0 });
           const lock = `mcp-op:${operationId}`;
-          const deadline = Date.now() + SAME_REQUEST_WAIT_MS;
-          let held = false;
-          while (!(held = await storage.acquireUserLock(lock, SAME_REQUEST_LOCK_TTL_MS))) {
-            if (Date.now() > deadline) return { result: { error: "The same request is still being processed. Wait a moment, then read the record back before sending it again.", code: "REQUEST_IN_PROGRESS" } };
-            await new Promise((r) => setTimeout(r, 250));
-          }
+          class InProgress extends Error {}
           try {
+            return await withUserLock(storage, lock, { ttlMs: SAME_REQUEST_LOCK_TTL_MS, waitMs: SAME_REQUEST_WAIT_MS, everyMs: 250, busy: () => new InProgress() }, async () => {
             const prior: any = await storage.findAiActionByOperationId(operationId);
             if (prior && typeof prior === "object" && !Array.isArray(prior) && prior.operationId === operationId && !prior.undoneAt) {
               return {
@@ -251,9 +248,11 @@ export function registerMcpRoutes(
                 },
               };
             }
-            return { result: await execute(chatTool, args, false, { requestId, operationId }) };
-          } finally {
-            try { await storage.releaseUserLock(lock); } catch { /* it expires on its own */ }
+              return { result: await execute(chatTool, args, false, { requestId, operationId }) };
+            });
+          } catch (e) {
+            if (e instanceof InProgress) return { result: { error: "The same request is still being processed. Wait a moment, then read the record back before sending it again.", code: "REQUEST_IN_PROGRESS" } };
+            throw e;
           }
         },
         log: (note) => recordMcpActivity(storage, { ...note, connectionId, connectionName }),

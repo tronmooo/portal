@@ -38,6 +38,9 @@ const { stubState, stubStorage } = vi.hoisted(() => {
   const id = (p: string) => `${p}-${++seq}`;
 
   const impl: any = {
+    // A real lock: the pay pipeline fails closed without one (server/user-lock.ts).
+    acquireUserLock: async () => true,
+    releaseUserLock: async () => {},
     async getProfile(pid: string) { return state.profiles.get(pid); },
     async getProfiles() { return [...state.profiles.values()]; },
     async getProfilesLite() { return [...state.profiles.values()]; },

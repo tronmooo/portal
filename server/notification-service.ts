@@ -6,6 +6,7 @@
 // `dismissed_notifications` preference (a JSON array of id strings) and the
 // client filters by set membership. Caching and the profile filter stay in the
 // route — this module is pure "compute the list".
+import { withUserLock, LockBusyError } from "./user-lock";
 import { computeLifecycles } from "./asset-lifecycle-service";
 import { lifecycleAlertId } from "@shared/asset-lifecycle";
 import { isQuietAutoPayBill, missedPayments } from "@shared/autopay";
@@ -118,21 +119,13 @@ export async function restoreDismissedNotifications(storage: IStorage, ids: stri
 // an alert the user had just dismissed came back on the next load. Rule 6:
 // the read-modify-write runs under the user's lock and re-reads inside it.
 const DISMISSED_LOCK = "dismissed_notifications";
-async function withDismissedLock<T>(storage: IStorage, fn: () => Promise<T>): Promise<T> {
-  const deadline = Date.now() + 4_000;
-  let held = false;
-  try {
-    while (!held) {
-      held = await storage.acquireUserLock(DISMISSED_LOCK, 10_000);
-      if (held || Date.now() > deadline) break;
-      await new Promise((r) => setTimeout(r, 120));
-    }
-  } catch { /* a store without locks still merges; it just cannot serialize */ }
-  try {
-    return await fn();
-  } finally {
-    if (held) await storage.releaseUserLock(DISMISSED_LOCK).catch(() => { /* the ttl frees it */ });
-  }
+// Fails closed (server/user-lock.ts): without the lock the merge is not run,
+// because running it unserialized is exactly how a dismissal was lost.
+function withDismissedLock<T>(storage: IStorage, fn: () => Promise<T>): Promise<T> {
+  return withUserLock(storage, DISMISSED_LOCK, {
+    ttlMs: 10_000, waitMs: 4_000,
+    busy: () => new LockBusyError(DISMISSED_LOCK, "Another alert change is still saving. Try again in a moment."),
+  }, fn);
 }
 
 export interface DismissedAlert {
