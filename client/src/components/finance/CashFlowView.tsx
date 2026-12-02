@@ -18,7 +18,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { toMonthlyAmount } from "@shared/obligation-windows";
-import { incomeExpectedNow } from "@shared/income-ledger";
+import { incomeArrivedNow } from "@shared/income-ledger";
 import { CashFlowWaterfallPopup } from "@/components/finance/MoneyPopups";
 
 export function CashFlowView({ open, onOpenChange, filterMode, filterIds }: {
@@ -50,7 +50,7 @@ export function CashFlowView({ open, onOpenChange, filterMode, filterIds }: {
   // QA 2026-09-18 BUG-05), falling back to the streams alone on an older payload.
   const monthlyIncome = snap.monthlyIncome != null
     ? Number(snap.monthlyIncome) || 0
-    : incomeExpectedNow(incomes, null, BROWSER_TIMEZONE);
+    : incomeArrivedNow(incomes, null, BROWSER_TIMEZONE);
   const monthLabel = new Date().toLocaleDateString("en-US", { month: "short", timeZone: BROWSER_TIMEZONE }).toUpperCase();
 
   return (

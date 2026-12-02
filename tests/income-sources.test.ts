@@ -62,13 +62,14 @@ describe("pause and end", () => {
 });
 
 describe("the source's page", () => {
-  it("names each past pay day received (confirmed) or overdue (not confirmed), and the next one", () => {
+  // (owner, 2026-12-02: a pay day that has come counts as income on its day, ASSUMED received until confirmed — this replaces 2026-12-01's "overdue")
+  it("names each past pay day received (confirmed) or assumed (not confirmed), and the next one", () => {
     // Owner, 2026-12-01: payment status is expected / received / partially
     // received / overdue / skipped — an unconfirmed past pay day is OVERDUE
     // (this read "assumed" before).
     const paychecks = [{ id: "pc-1", source: "acme corp", amount: 3269.23, expected_date: "2026-11-20", received_date: "2026-11-20", confirmed: true }];
     const v = buildIncomeSourceView(salary(withIncomeTerms([], { annual: 85_000 })), paychecks, "2026-12-01");
-    expect(v.history.map((d) => [d.day, d.status])).toEqual([["2026-11-20", "received"], ["2026-11-06", "overdue"]]);
+    expect(v.history.map((d) => [d.day, d.status])).toEqual([["2026-11-20", "received"], ["2026-11-06", "assumed"]]);
     expect(v.nextPayDay).toBe("2026-12-04");
     expect(v.yearly).toBe(85_000);
     expect(v.scheduleLabel).toBe("Every 2 weeks");

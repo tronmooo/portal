@@ -1,29 +1,30 @@
-// Guard (owner, 2026-12-01: "Allow me to add income manually"): the Income
-// sources section, the Add / Edit Income forms and the delete confirmation
-// are mounted on the Finance tab itself, never inside the collapsed "More"
-// block. They sat inside it: Add Income could not be found, and the Income
-// popup's edit and delete buttons opened nothing while More was closed (the
-// live phone check tapped Add Income on production and no form appeared).
+// Guard (owner, 2026-12-01: "Allow me to add income manually"; 2026-12-02:
+// the $2,000 in the income figure was an expected paycheck that only the
+// collapsed "More" block listed): the Finance tab has no collapsed block. The
+// income section, its forms, the paychecks, the loan schedules and the cash
+// flow section are all on the page, and Add income opens from the top.
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 
 const src = fs.readFileSync("client/src/pages/finance.tsx", "utf8");
-const more = src.indexOf("{showMore && (<>");
 
-describe("income on the Finance tab is never behind More", () => {
-  it("the section and every income dialog come before the More block", () => {
-    expect(more).toBeGreaterThan(0);
+describe("nothing on the Finance tab is behind a collapsed block", () => {
+  it("there is no More toggle and no showMore gate", () => {
+    expect(src.includes("finance-toggle-more")).toBe(false);
+    expect(/\{showMore && /.test(src)).toBe(false);
+  });
+
+  it("income, its dialogs and the paychecks are mounted on the page", () => {
     for (const marker of [
       "{/* ── Income Section ── */}",
       'data-testid="button-add-income"',
-      "onAddIncome={() => setAddIncomeOpen(true)}",
       "{/* Add Income Dialog */}",
       "{/* Edit Income Dialog */}",
       "<AlertDialog open={incomeToDelete !== null}",
+      'data-testid="finance-paychecks"',
+      "onAddIncome={() => setAddIncomeOpen(true)}",
     ]) {
-      const at = src.indexOf(marker);
-      expect(at, marker).toBeGreaterThan(0);
-      expect(at < more, `${marker} is inside the More block`).toBe(true);
+      expect(src.indexOf(marker), marker).toBeGreaterThan(0);
     }
   });
 });

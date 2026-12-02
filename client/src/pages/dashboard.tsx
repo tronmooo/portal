@@ -1,6 +1,6 @@
 import { changedFieldsOnly } from "@shared/field-patch";
 import { monthCashFlow } from "@shared/month-cash-flow";
-import { incomeExpectedNow } from "@shared/income-ledger";
+import { incomeArrivedNow } from "@shared/income-ledger";
 import { numOrUnknown } from "@shared/num-or-unknown";
 import { localTodayISO } from "@/lib/dates";
 import { useState, useEffect, useRef, useMemo, useCallback, type ReactNode } from "react";
@@ -673,8 +673,8 @@ function HeroKPISection({ enhanced, stats, filterMode, filterIds, allProfiles, r
   // received moved nothing on any tile.
   // The month's expected income against its whole outflow (shared/month-cash-flow).
   const monthlyIncome = enhanced?.financeSnapshot?.monthlyIncome != null
-    ? monthCashFlow(enhanced.financeSnapshot).expectedIn
-    : incomeExpectedNow(incomes, null, BROWSER_TIMEZONE);
+    ? monthCashFlow(enhanced.financeSnapshot).incomeIn
+    : incomeArrivedNow(incomes, null, BROWSER_TIMEZONE);
   // BUG (user report: tile "Out $0" while the Cash Flow popup said "Out $1,020"):
   // the tile only counted logged expenses; the popup counts recurring bills too.
   // Out = month expenses + the bill money STILL OWED this month. It used to add
@@ -3720,7 +3720,7 @@ function FinanceWidget({ data, stats, filterIds = [], filterMode = "everyone", a
   const monthlySpendKnown = numOrUnknown(data?.totalMonthlySpend ?? stats?.monthlySpend, error);
   const monthlySpend = monthlySpendKnown ?? 0;
   const monthlyIncome = useMemo(
-    () => (data?.monthlyIncome != null ? monthCashFlow(data).expectedIn : incomeExpectedNow(incomes || [], null, BROWSER_TIMEZONE)),
+    () => (data?.monthlyIncome != null ? monthCashFlow(data).incomeIn : incomeArrivedNow(incomes || [], null, BROWSER_TIMEZONE)),
     [incomes, data],
   );
   // Same definition as the hero tile + Cash Flow popup: Out includes the bills

@@ -7,6 +7,7 @@
 import React from "react";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   CashFlowWaterfallPopup, SpendPopup, IncomePopup, BillsDuePopup,
   SavingsRatePopup, CashFlowOverviewPopup,
@@ -26,22 +27,29 @@ afterEach(cleanup);
 const noop = () => {};
 
 describe("MoneyPopups", () => {
-  it("CashFlowWaterfallPopup counts the month's expected income against the bills still due (owner, 2026-12-01)", () => {
-    // Dec 1: $9,750/mo of income set up, nothing received yet, $50 spent,
-    // $1,296 of bills still due. It read "−$1,346" and "Money in $0".
+  // Owner, 2026-12-02 (replacing 2026-12-01's "expected against bills still
+  // due"): money in and money out each count ON THEIR DAY — received plus pay
+  // days that came (assumed), against spending plus bill dates that came
+  // (assumed paid). Nothing still ahead is counted.
+  it("CashFlowWaterfallPopup counts what came in and went out, each on its day", () => {
+    const ledger = [
+      { key: "a", sourceId: "i1", sourceName: "Acme", day: "2026-12-01", receivedDay: "2026-12-01", expected: 3000, actual: 3000, status: "received", paycheckId: "p1", variable: false, kind: "scheduled", profileIds: [] },
+      { key: "b", sourceId: null, sourceName: "Monthly Income", day: "2026-12-02", receivedDay: null, expected: 2000, actual: null, status: "assumed", paycheckId: "p2", variable: false, kind: "unscheduled", profileIds: [] },
+      { key: "c", sourceId: "i1", sourceName: "Acme", day: "2026-12-29", receivedDay: null, expected: 3000, actual: null, status: "expected", paycheckId: null, variable: false, kind: "scheduled", profileIds: [] },
+    ] as any;
     render(<CashFlowWaterfallPopup open onOpenChange={noop} monthLabel="DEC"
-      cashIn={0} expectedIn={9750} spendMtd={50} recurringOut={1296}
-      incomes={[{ id: "i1", name: "Northwind Logistics", amount: 105000, frequency: "yearly" }]}
-      spendByCategory={{ shopping: 50 }} />);
+      cashIn={5000} expectedIn={5000} spendMtd={2050} recurringOut={80} ledger={ledger}
+      incomes={[]} spendByCategory={{ vehicle: 2000, food: 50 }} />);
     const el = screen.getByTestId("popup-cashflow-waterfall");
-    expect(el.textContent).toContain("+$8,404");
-    expect(el.textContent).not.toContain("−$1,346");
-    expect(el.textContent).toContain("$0 received · $9,750 still expected");
-    expect(el.textContent).toContain("$50 spent · $1,296 bills still due");
-    expect(screen.getByTestId("cashflow-so-far").textContent).toContain("+$0 in · −$50 out");
+    expect(el.textContent).toContain("+$2,870");
+    expect(el.textContent).toContain("$3,000 received · $2,000 assumed on its pay day");
+    expect(el.textContent).toContain("$2,050 spent · $80 bills assumed paid on their day");
+    // The Dec 29 pay day is ahead: not in the list of what came in.
+    expect(screen.getByTestId("cashflow-income-payments").textContent).not.toContain("29");
+    expect(screen.getByTestId("cashflow-so-far").textContent).toContain("nothing still ahead is counted");
   });
 
-  it("CashFlowWaterfallPopup renders the waterfall with in/recurring/one-time/net", () => {
+  it("CashFlowWaterfallPopup renders the waterfall with in / bills / spent / net", () => {
     render(<CashFlowWaterfallPopup open onOpenChange={noop} monthLabel="JUL"
       cashIn={35500} spendMtd={789} recurringOut={6822}
       incomes={[{ id: "i1", name: "Salary", amount: 30000, frequency: "monthly" }]}
@@ -50,8 +58,8 @@ describe("MoneyPopups", () => {
     expect(el.textContent).toContain("Cash Flow · JUL");
     // net = 35500 - (789 + 6822) = 27889
     expect(el.textContent).toContain("+$27,889");
-    expect(el.textContent).toContain("RECURRING");
-    expect(el.textContent).toContain("ONE-TIME");
+    expect(el.textContent).toContain("BILLS");
+    expect(el.textContent).toContain("SPENT");
     expect(el.textContent).toContain("Salary");
     expect(el.textContent).toContain("Money in");
     expect(el.textContent).toContain("Money out");
@@ -75,51 +83,51 @@ describe("MoneyPopups", () => {
     expect(el.textContent).toContain("Groceries run");
   });
 
-  it("IncomePopup renders sources with monthly amounts and shares", () => {
-    render(<IncomePopup open onOpenChange={noop} monthlyIncome={35500}
-      incomes={[
-        { id: "i1", name: "Salary", amount: 30000, frequency: "monthly" },
-        { id: "i2", source: "Freelance", amount: 2800, frequency: "monthly" },
-      ]} />);
-    const el = screen.getByTestId("popup-income");
-    expect(el.textContent).toContain("$35,500");
-    expect(el.textContent).toContain("/ year");
-    expect(el.textContent).toContain("Salary");
-    expect(el.textContent).toContain("Freelance");
-    expect(screen.getByTestId("income-source-i1").textContent).toContain("$30,000");
-    expect(el.textContent).toContain("% of income");
-  });
-
-  it("IncomePopup lists everything the month's income is made of, with actions", () => {
-    // Round-2 QA: "$2,000 in Income · MTD and nothing anywhere to delete." The
-    // number counted a received paycheck; the popup listed streams only.
+  // Owner, 2026-12-02: "I deleted all the income sources however it still
+  // says $2000 … I have no idea where that came from." The figure, the
+  // counts and every row are the same payments (shared/cash-flow-period); a
+  // payment entered on its own says so and is deleted where it is shown.
+  it("IncomePopup: the figure, its counts and its rows are the same payments", () => {
+    const ledger = [
+      { key: "paycheck:p2", sourceId: null, sourceName: "Monthly Income", day: "2026-12-09", receivedDay: null, expected: 2000, actual: null, status: "assumed", paycheckId: "p2", variable: false, kind: "unscheduled", profileIds: [], countsOn: "2026-12-09" },
+      { key: "i1:2026-12-29", sourceId: "i1", sourceName: "Salary", day: "2026-12-29", receivedDay: null, expected: 3000, actual: null, status: "expected", paycheckId: null, variable: false, kind: "scheduled", profileIds: [] },
+    ] as any;
     const onDeleteIncome = vi.fn();
     const onDeletePaycheck = vi.fn();
-    render(<IncomePopup open onOpenChange={noop} monthlyIncome={3950} ym="2026-09"
-      incomes={[
-        { id: "i1", description: "Salary", amount: 1200, frequency: "monthly", date: "2026-01-01" },
-        { id: "i2", description: "Bonus", amount: 750, frequency: "once", date: "2026-09-05" },
-        { id: "i3", description: "Old gig", amount: 999, frequency: "once", date: "2026-08-22" }, // not this month
-        { id: "i4", description: "Starts next month", amount: 5000, frequency: "monthly", date: "2026-10-01" },
-      ]}
-      paychecks={[
-        { id: "p1", source: "Employer", amount: 2000, expected_date: "2026-09-09", confirmed: true, received_date: "2026-09-16" },
-        { id: "p2", source: "Monthly Income", amount: 2000, expected_date: "2026-09-09", confirmed: false },
-      ]}
-      onDeleteIncome={onDeleteIncome} onDeletePaycheck={onDeletePaycheck} />);
+    const onEditIncome = vi.fn();
+    render(<QueryClientProvider client={new QueryClient()}>
+      <IncomePopup open onOpenChange={noop} monthlyIncome={2000} receivedIncome={0} assumedIncome={2000} comingIncome={3000}
+        ledger={ledger}
+        incomes={[{ id: "i1", description: "Salary", amount: 3000, frequency: "monthly", date: "2026-11-29" }]}
+        paychecks={[{ id: "p2", source: "Monthly Income", amount: 2000, expected_date: "2026-12-09", confirmed: false }]}
+        onDeleteIncome={onDeleteIncome} onDeletePaycheck={onDeletePaycheck} onEditIncome={onEditIncome} />
+    </QueryClientProvider>);
     const el = screen.getByTestId("popup-income");
-    expect(el.textContent).toContain("Recurring (1)");
-    expect(el.textContent).toContain("One-time (1)");
-    expect(el.textContent).toContain("Paychecks received (1)");
-    expect(el.textContent).toContain("Employer");
-    expect(el.textContent).not.toContain("Old gig");
-    expect(el.textContent).not.toContain("Starts next month");
-    expect(el.textContent).not.toContain("Monthly Income");   // not received → not income
-    expect(el.textContent).toContain("/ year recurring");
-    fireEvent.click(screen.getByTestId("income-popup-delete-p1"));
-    expect(onDeletePaycheck).toHaveBeenCalledWith(expect.objectContaining({ id: "p1" }));
-    fireEvent.click(screen.getByTestId("income-popup-delete-i2"));
-    expect(onDeleteIncome).toHaveBeenCalledWith(expect.objectContaining({ id: "i2" }));
+    expect(el.textContent).toContain("$2,000");
+    expect(screen.getByTestId("income-assumed").textContent).toContain("$2,000");
+    expect(screen.getByTestId("income-coming").textContent).toContain("$3,000");
+    expect(screen.getByTestId("income-tile-payments").textContent).toContain("1");
+    expect(screen.getByTestId("income-tile-from").textContent).toContain("1 source");
+    expect(screen.getByTestId("income-ledger").textContent).toContain("Monthly Income");
+    expect(screen.getByTestId("income-ledger").textContent).toContain("Entered on its own");
+    expect(screen.getByTestId("income-coming-list").textContent).toContain("Salary");
+    // Deleting the stray paycheck takes two taps.
+    fireEvent.click(screen.getByTestId("income-payment-delete-paycheck:p2"));
+    expect(onDeletePaycheck).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("income-payment-delete-paycheck:p2"));
+    expect(onDeletePaycheck).toHaveBeenCalledWith(expect.objectContaining({ id: "p2" }));
+    fireEvent.click(screen.getByTestId("income-popup-edit-i1"));
+    expect(onEditIncome).toHaveBeenCalledWith(expect.objectContaining({ id: "i1" }));
+    fireEvent.click(screen.getByTestId("income-popup-delete-i1"));
+    expect(onDeleteIncome).toHaveBeenCalledWith(expect.objectContaining({ id: "i1" }));
+  });
+
+  it("IncomePopup with nothing that came in says so, and never contradicts its figure", () => {
+    render(<QueryClientProvider client={new QueryClient()}>
+      <IncomePopup open onOpenChange={noop} monthlyIncome={0} ledger={[]} incomes={[]} />
+    </QueryClientProvider>);
+    expect(screen.getByTestId("income-none").textContent).toContain("Nothing came in");
+    expect(screen.getByTestId("income-tile-payments").textContent).toContain("0");
   });
 
   it("BillsDuePopup shows Upcoming and Past payments with no Pay button", () => {

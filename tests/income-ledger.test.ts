@@ -24,12 +24,13 @@ const pc = (expected: string, received: string, amount: number, extra: Record<st
 });
 
 describe("statuses", () => {
-  it("received, partial, overdue, expected and skipped, each on its own pay day", () => {
+  // (owner, 2026-12-02: a pay day that has come counts as income on its day, ASSUMED received until confirmed — this replaces 2026-12-01's "overdue")
+  it("received, partial, assumed, expected and skipped, each on its own pay day", () => {
     // Pay days in December: the 4th and the 18th. November: 6th and 20th.
     const nov = incomeLedgerForMonth([acme()], [pc("2026-11-06", "2026-11-06", 2000), pc("2026-11-20", "2026-11-20", 1500)], "2026-11", TODAY);
     expect(nov.map((r) => [r.day, r.status, r.actual])).toEqual([["2026-11-06", "received", 2000], ["2026-11-20", "partial", 1500]]);
     const dec = incomeLedgerForMonth([acme()], [], "2026-12", TODAY);
-    expect(dec.map((r) => [r.day, r.status])).toEqual([["2026-12-04", "overdue"], ["2026-12-18", "expected"]]);
+    expect(dec.map((r) => [r.day, r.status])).toEqual([["2026-12-04", "assumed"], ["2026-12-18", "expected"]]);
     const skipped = incomeLedgerForMonth([acme(withSkippedDay([], "2026-12-04", true))], [], "2026-12", TODAY);
     expect(skipped.map((r) => [r.day, r.status])).toEqual([["2026-12-04", "skipped"], ["2026-12-18", "expected"]]);
   });
@@ -44,7 +45,7 @@ describe("one payment is counted once", () => {
   it("a confirmed paycheck REPLACES its pay day in the month's expected income", () => {
     const t = monthIncome([acme()], [pc("2026-12-04", "2026-12-04", 2100)], "2026-12", TODAY).totals;
     // Dec 4 received $2,100 + Dec 18 expected $2,000 — never $2,000 + $2,000 + $2,100.
-    expect(t).toMatchObject({ expected: 4100, received: 2100, upcoming: 2000, overdue: 0 });
+    expect(t).toMatchObject({ expected: 4100, received: 2100, upcoming: 2000, assumed: 0, arrived: 2100 });
   });
 
   it("a skipped pay day is nothing; a one-time income is received on its date", () => {

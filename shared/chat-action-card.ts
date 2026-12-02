@@ -31,6 +31,7 @@ const LABEL_OVERRIDES: Record<string, string> = {
   log_expected_paycheck: "Expected paycheck",
   confirm_paycheck_received: "Paycheck received",
   set_income_payment: "Income payment",
+  record_asset_purchase: "Purchase payment",
   convert_expense_to_asset: "Convert expense to asset",
   toggle_artifact_item: "Check off item",
   repair_relations: "Repair links",

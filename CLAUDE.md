@@ -552,29 +552,54 @@ recurring source stated again under the same name and owner is updated, never
 duplicated; a payment already recorded for that day and amount is answered,
 not booked twice. *Guards:* `tests/income-sources.test.ts`,
 `tests/chat-income-sources.test.ts`.
-**IS5. The month is expected against expected** (owner, 2026-12-01: "cash
-flow and income should not be zeros because there's an income source").
-Every cash-flow, monthly-income and savings-rate figure — the Finance cards
-and popups, the header chip, the Executive Money card, the dashboard — is
-`monthCashFlow(financeSnapshot)` (`shared/month-cash-flow.ts`): IN is the
-month's expected income (`projectedIncome`, received included), OUT is spent
-plus bills still due, the savings rate is net ÷ IN. What has arrived so far is
-its own labelled figure ("$0 received · $9,750 still expected"), never the
-headline. Never subtract a projected OUT from a received-only IN on a screen.
-*Guard:* `tests/month-cash-flow.dom.test.tsx`.
+**IS5. Money counts on its day, over the period picked** (owner, 2026-12-02,
+replacing 2026-12-01's "expected against expected": "expected paychecks should
+only … be accounted for when the month comes and they get the paycheck or if
+it's due on the 29th I want to show up on the 29th the assumed income"; "a 30 /
+90 / 1 year cash flow … that filter for the finance tab in general and all
+time"). Every in / out / net / savings-rate / spending figure — the Finance
+tiles and popups, the header chip, the Executive Money card, the dashboard,
+the six-month trend — is `cashFlowForPeriod` / `cashFlowBetween`
+(`shared/cash-flow-period.ts`): IN = income received in the period + pay days
+that came with nothing confirmed (ASSUMED received on that day); OUT = expenses
+dated in the period + bill dates that came with nothing recorded (assumed
+paid, A7). A pay day or bill still ahead is NOT counted; this month's coming
+pay days are listed as "still to come". The server's snapshot carries the
+month as `financeSnapshot.cashFlow` (`cashFlowSummary`), read through
+`monthCashFlow` (`shared/month-cash-flow.ts`); the Finance tab's period chips
+(This month / 30 days / 90 days / 1 year / All time — a view, never stored)
+run the same function over the same lists. Never subtract a projection from
+what came in on a screen.
+**IS5a. One list behind every income figure.** The Income popup's figure, its
+counts and its rows are the period's payments; a payment entered on its own
+(an expected paycheck with no source) says so and is deleted where it is shown
+(two taps). Nothing on the Finance tab sits behind a collapsed block
+(2026-12-02: a $2,000 expected paycheck was in the figure and listed only
+under the hidden "More").
+**IS5b. Buying something records the cash that left** (owner, 2026-12-02: "I
+put $2000 down on the motorcycle … there's no expense"; "yes, spending this
+month"). `recordAssetPurchase` (`server/asset-purchase.ts`;
+`POST /api/assets/:id/purchase-payment`; chat `record_asset_purchase`) writes
+ONE expense tagged `asset-purchase:<asset>:down_payment|cash_purchase`, linked
+to the asset, on its day; the same asset and kind again is that expense. The
+asset's Financials tab (`AssetPurchasePayment`) suggests price − what its
+linked loans financed.
+*Guards:* `tests/month-cash-flow.dom.test.tsx`, `tests/money-popups.test.tsx`,
+`tests/asset-purchase-payment.test.ts`, `tests/finance-income-not-hidden.test.ts`.
 **IS6. One payments ledger** (owner, 2026-12-01: "automatically generate
 expected payments … Confirmed payments must be included in actual cash flow
 based on when they were received … the same centralized financial logic").
 `incomeLedgerForMonth` / `monthIncome` (`shared/income-ledger.ts`) is every
 pay day of every source with ONE status — expected (ahead), received, partial
-(confirmed under what was due; never for a variable source), overdue (passed,
-not confirmed), skipped (`income-skip:<day>`). A one-time income is received on
+(confirmed under what was due; never for a variable source), assumed (its day
+has come, not confirmed: counted as income on that day, IS5), skipped
+(`income-skip:<day>`). A one-time income is received on
 its date; an unmatched confirmed paycheck is its own row; a payment that
 arrived in another month is expected in its pay day's month and received
 (`lateFor`) in the month it arrived. EXPECTED = confirmed amounts + what is
 due − skipped; RECEIVED = confirmed money in the month it arrived. The finance
 snapshot (`monthlyIncome` = received, `projectedIncome` = expected,
-`incomeLedger`, `incomeTotals`), the Cash Flow Trend, chat's summary, the
+`incomeLedger`, `incomeTotals` with `arrived` = received + assumed, `cashFlow`), the Cash Flow Trend, chat's summary, the
 Calendar (`seriesFromIncomes` marks confirmed and skipped days, stops at an
 end) and every income figure read it. *Guard:* `tests/income-one-source.test.ts`
 fails on the old month-income helpers anywhere else.

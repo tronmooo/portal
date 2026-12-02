@@ -21,6 +21,7 @@ import { assertEventSpan, carryEventSpan } from "@shared/event-span";
 import { canonicalExpenseCategory, canonicalObligationCategory } from "@shared/category-canon";
 import { canonicalIncomeFrequency } from "@shared/obligation-windows";
 import { buildBillsTimeline, rollBillsForward, upcomingBillDate } from "@shared/bills-timeline";
+import { cashFlowForPeriod, cashFlowSummary } from "@shared/cash-flow-period";
 import { debtPaymentRows, isCalendarDebtProfile, mergeBillsTimelines } from "../shared/debt-payments-timeline";
 import { stripTrackerOwnerSuffix, stripOwnerPossessivePrefix } from "@shared/entity-naming";
 import { parseRecurringMeta } from "@shared/recurring-dates";
@@ -2854,6 +2855,11 @@ export class MemStorage implements IStorage {
         recurringIncome: Math.round(recurringIncome),
         receivedPaycheckIncome: Math.round(receivedPaycheckIncome),
         projectedIncome: Math.round(projectedIncome + receivedPaycheckIncome),
+        // THE month's cash flow, as SupabaseStorage (shared/cash-flow-period).
+        cashFlow: cashFlowSummary(cashFlowForPeriod("month", {
+          incomes: incomesForMonth as any[], paychecks: await this.getPaychecks(),
+          expenses: expenses as any[], obligations: obligations as any[], today,
+        })),
       },
       overdueTasks,
       tasksDueToday,

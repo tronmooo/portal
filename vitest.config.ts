@@ -49,6 +49,7 @@ export default defineConfig({
       'tests/asset-financials.test.ts',
       'tests/chat-asset-financials.test.ts',
       'tests/asset-financials.dom.test.tsx',
+      'tests/asset-purchase-payment.test.ts',
       'tests/income-payments.dom.test.tsx',
       'tests/income-one-source.test.ts',
       'tests/finance-income-not-hidden.test.ts',

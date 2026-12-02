@@ -1,4 +1,5 @@
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
+import { AssetPurchasePayment } from "@/components/asset/AssetPurchasePayment";
 import { AssetIncomeSection } from "@/components/asset/AssetIncomeSection";
 import { linkableTrackers } from "@/lib/linkable-trackers";
 import { leaveDeletedRecord } from "@/lib/leave-deleted";
@@ -13876,7 +13877,10 @@ export default function ProfileDetailPage() {
                   {/* Income the asset brings in, and its net after its costs
                       (owner, 2026-12-01; shared/income-ledger). */}
                   {["asset","vehicle","property","investment","business"].includes(profile.type) && (
-                    <AssetIncomeSection assetId={profile.id} assetName={profile.name} />
+                    <>
+                      <AssetPurchasePayment assetId={profile.id} assetName={profile.name} />
+                      <AssetIncomeSection assetId={profile.id} assetName={profile.name} />
+                    </>
                   )}
                   {/* Liabilities also surface on Financials — they're a core
                       component of the rollup. Same component as Contained so the

@@ -18,7 +18,7 @@ import { INCOME_STATUS_LABELS, type IncomePayment } from "@shared/income-ledger"
 const TONE: Record<IncomePayment["status"], string> = {
   received: "text-emerald-600 dark:text-emerald-400",
   partial: "text-amber-600",
-  overdue: "text-red-500",
+  assumed: "text-amber-600 dark:text-amber-400",
   expected: "text-muted-foreground",
   skipped: "text-muted-foreground line-through",
 };
@@ -26,18 +26,21 @@ const TONE: Record<IncomePayment["status"], string> = {
 function StatusIcon({ status }: { status: IncomePayment["status"] }) {
   if (status === "received") return <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />;
   if (status === "partial") return <CircleDot className="h-3.5 w-3.5 text-amber-500 shrink-0" />;
-  if (status === "overdue") return <AlertCircle className="h-3.5 w-3.5 text-red-500 shrink-0" />;
+  if (status === "assumed") return <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0" />;
   if (status === "skipped") return <SkipForward className="h-3.5 w-3.5 text-muted-foreground shrink-0" />;
   return <CircleDashed className="h-3.5 w-3.5 text-muted-foreground shrink-0" />;
 }
 
-export function IncomePaymentRow({ row, showSource = false, actions = true, onOpenSource }: {
+export function IncomePaymentRow({ row, showSource = false, actions = true, onOpenSource, onDeletePaycheck }: {
   row: IncomePayment;
   /** Name the source (a list of several sources' payments). */
   showSource?: boolean;
   /** Offer the payment's own actions (only for a scheduled pay day of a source). */
   actions?: boolean;
   onOpenSource?: (sourceId: string) => void;
+  /** A payment that belongs to no source (an expected or received paycheck
+   *  entered on its own) can be deleted from its row (two taps, Rule 8). */
+  onDeletePaycheck?: (paycheckId: string) => void;
 }) {
   const { toast } = useToast();
   const arm = useConfirmArm();
@@ -85,7 +88,7 @@ export function IncomePaymentRow({ row, showSource = false, actions = true, onOp
       </div>
       {canAct && (
         <div className="mt-1 flex flex-wrap items-center gap-1 pl-5">
-          {(row.status === "expected" || row.status === "overdue") && (
+          {(row.status === "expected" || row.status === "assumed") && (
             <>
               <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" disabled={act.isPending}
                 onClick={() => act.mutate({ action: "received" })} data-testid={`income-payment-confirm-${key}`}>Received</Button>
@@ -105,6 +108,14 @@ export function IncomePaymentRow({ row, showSource = false, actions = true, onOp
               onClick={() => arm.confirm("reopen", () => act.mutate({ action: "reopen" }))} data-testid={`income-payment-reopen-${key}`}>
               {arm.isArmed("reopen") ? "Tap again to reopen" : "Reopen"}</Button>
           )}
+        </div>
+      )}
+      {!canAct && !row.sourceId && row.paycheckId && onDeletePaycheck && (
+        <div className="mt-1 flex items-center gap-1 pl-5">
+          <span className="text-[11px] text-muted-foreground">Entered on its own, not from an income source.</span>
+          <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px] text-destructive"
+            onClick={() => arm.confirm("delete", () => onDeletePaycheck(row.paycheckId!))} data-testid={`income-payment-delete-${key}`}>
+            {arm.isArmed("delete") ? "Tap again to delete" : "Delete"}</Button>
         </div>
       )}
       {canAct && editing && (
