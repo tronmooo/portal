@@ -1289,7 +1289,11 @@ scenario({
       await sleep(1500);
       let ls = await links();
       ctx.check("action", ls.length >= 1, L("the asset was linked"));
-      ctx.check("db", ls.length === 1 && ls[0].asset_profile_id === car.id && ls[0].role === "collateral", L("one link row: the car, as collateral (a double press)"), JSON.stringify(ls.map((l: any) => [l.asset_profile_id, l.role])));
+      // The link stores its relationship (owner, 2026-12-02; CLAUDE.md AR-1):
+      // a loan linked to a car is "financing". This check read "collateral",
+      // the only role the picker offered before; brought in line with the
+      // later rule (I13), the double press is still one row.
+      ctx.check("db", ls.length === 1 && ls[0].asset_profile_id === car.id && ls[0].role === "financing", L("one link row: the car, as financing (a double press)"), JSON.stringify(ls.map((l: any) => [l.asset_profile_id, l.role])));
       const t2 = await debtTotals(ctx);
       ctx.near("derived", O.cents(t2.debt - t1.debt), 0, L("linking collateral does not change Debt (the loan counts once)"));
       ctx.near("derived", O.cents(t2.assets - t1.assets), 0, L("nor Assets"));
