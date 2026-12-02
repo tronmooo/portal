@@ -101,10 +101,10 @@ const numberIn = async (s: any, sel: string): Promise<number> => {
   const m = /-?\d+/.exec(txt.replace(/,/g, ""));
   return m ? Number(m[0]) : NaN;
 };
-/** The Today ring's total ("done / total"): what is due today, late included. */
+/** The Today ring's total ("done of total"): what is due today, late included. */
 const ringTotal = async (s: any): Promise<number> => {
   const txt = await s.page.locator('[data-testid="tasks-ring-value"]').first().innerText().catch(() => "");
-  const m = /\/\s*(\d+)/.exec(txt);
+  const m = /(?:\/|\bof)\s*(\d+)/.exec(txt);
   return m ? Number(m[1]) : NaN;
 };
 const wordsOf = async (s: any, sel: string): Promise<string> => (await s.page.locator(sel).first().innerText().catch(() => "")).replace(/\s+/g, " ").trim();

@@ -507,6 +507,8 @@ function TaskEditorActions({ task, onDone }: { task: Task; onDone: () => void })
 export default function TasksPage() {
   useEffect(() => { document.title = "Tasks — Portol"; }, []);
   const [createOpen, setCreateOpen] = useState(false);
+  // What is typed in "Add or find a task…": the board shows only matching rows.
+  const [find, setFind] = useState("");
   // A new task whose save failed after its form closed comes back here and
   // reopens the form holding it; closing the form (Save or Cancel) drops it.
   const [failedDraft, setFailedDraft] = useState<TaskDraft | null>(null);
@@ -583,19 +585,15 @@ export default function TasksPage() {
     <PageContainer testId="page-tasks">
       <PageHeader
         title={<span className="text-2xl">Tasks</span>}
-        subtitle={<span className="text-xs">Task Command Center</span>}
+        subtitle={<span className="text-xs">Manage what's due, recurring, and asset-related</span>}
         icon={CheckCircle2}
         accent={TASKS_ACCENT}
         backHref="/dashboard"
-        actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)} data-testid="button-new-task">
-            <Plus className="h-3.5 w-3.5 mr-1" /> New Task
-          </Button>
-        }
       />
 
-      {/* "I want to…": the quick add. */}
-      <QuickAddTask />
+      {/* "Add or find a task…": it filters the board as you type; Enter or +
+          adds; + on an empty box opens the New Task form. */}
+      <QuickAddTask onQueryChange={setFind} onNew={() => setCreateOpen(true)} />
 
       <div className="min-w-0">
         <MultiProfileFilter onChange={() => {}} compact />
@@ -636,6 +634,7 @@ export default function TasksPage() {
           today={todayStr}
           onEdit={setEditTask}
           initialTab={highlighting ? "all" : "today"}
+          query={find}
           scopeHidden={hiddenByScope > 0 ? { count: hiddenByScope, label: scopeLabels[0] ?? "profile", onClear: () => setFilterEveryone() } : null}
         />
       )}

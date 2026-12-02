@@ -1701,20 +1701,26 @@ date** (owner, 2026-12-01, a picture: "This is what I want the tasks module to
 look like … everything is connected"; earlier the same day: "I literally
 pressed it and it's still there" — one tap completed Dec 1, next week's row
 took its place unticked, and two more taps completed Dec 8 and Dec 15). The
-page is ONE board (`TaskBoard`, `client/src/components/tasks/TaskBoard.tsx`):
-tabs Today / Due Soon / Recurring / Assets / Liabilities / All with their open
-counts, the "done / total Today" ring, the side list All Tasks / One-Time /
-Recurring / Asset Tasks / Liability Tasks, and the rows as a SHEET (owner,
-2026-12-02: "make it Excel list view … allow me to delete stuff and make it
-mobile"): a header row (Task / Type / Due), one gridlined line per task —
-check, title, "Kind • detail", status badge, repeat mark, chevron, and a
-delete button (two taps, Rule 8; Type and Due fold under the title on a
-phone). Delete goes through ONE helper (`deleteTaskEverywhere`,
-`client/src/lib/delete-task.ts`, also the editor's): a repeating task is
-deleted WHOLE — every row of the routine, done and next
-(`DELETE /api/tasks/:id?series=1`, `routineSeriesIds`) — with Undo restoring
-the ids the server names. Habits are NOT on the Tasks page (same day: "tasks
-are not habits"); they live on Habits. What each row says
+page is ONE board (`TaskBoard`, `client/src/components/tasks/TaskBoard.tsx`),
+drawn to the owner's 2026-12-02 phone design: the "Add or find a task…" box
+(`QuickAddTask`: typing FILTERS the board as you go, `findInBoard`; Enter or
++ adds; + on an empty box opens New Task), four count tiles — Today / Due
+Soon / Recurring / Asset Tasks (`BOARD_TILES`; tapping the open tile again
+shows every open task) — the "N of M done today" card with its ring, one row
+of filters All / One-Time / Recurring / Asset / Completed (`BOARD_FILTERS`;
+Completed is every done task, newest first), the category row (a Category
+menu, a chip per category present, a sort menu: due / name / priority,
+`sortBoardItems`), and one card per task — check, icon, title, "Kind •
+detail", the dated pill ("Due in 2 days • 7 PM"), delete, chevron. A
+category is DERIVED, never stored (`taskCategory`): the task's own
+`category:<name>` tag, else what it is tied to (vehicle → Vehicle, a home →
+Household, a bill → Bills), else a household chore by its words, else
+Personal. Delete is on every card (two taps, Rule 8) and goes through ONE
+helper (`deleteTaskEverywhere`, `client/src/lib/delete-task.ts`, also the
+editor's): a repeating task is deleted WHOLE — every row of the routine, done
+and next (`DELETE /api/tasks/:id?series=1`, `routineSeriesIds`) — with Undo
+restoring the ids the server names. Habits are NOT on the Tasks page (owner,
+same day: "tasks are not habits"); they live on Habits. What each row says
 and where it belongs is `shared/task-board.ts` (`buildBoard`, `filterByKind`):
 Today is the agenda (late, today, the next `DUE_SOON_DAYS`, undated, done
 today); the ring is only what is due today.

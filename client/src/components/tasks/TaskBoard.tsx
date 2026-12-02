@@ -1,32 +1,32 @@
-// The Tasks board — the owner's design (2026-12-01): tabs across the top
-// (Today / Due Soon / Recurring / Assets / Liabilities / All, each with its
-// open count), the "done / total Today" ring and the side list (All Tasks /
-// One-Time / Recurring / Asset Tasks / Liability Tasks) at the left, and one
-// row per item: a check, an icon, the title, "Kind • detail", a status badge,
-// a repeat mark and a chevron that opens it. The rows are a SHEET (owner,
-// 2026-12-02: "make it Excel list view … allow me to delete stuff and make it
-// mobile"): a header row, one thin line per task with gridlines, and a delete
-// button on every line (two taps, Rule 8; a repeating task is deleted whole —
-// lib/delete-task). Habits are not tasks and are not on this page (same day:
-// "tasks are not habits").
+// The Tasks board — the owner's design (2026-12-02, a phone screenshot):
+// four count tiles (Today / Due Soon / Recurring / Asset Tasks — tapping the
+// open one again shows everything), the "14 of 15 done today" card with its
+// ring, one row of filters (All / One-Time / Recurring / Asset / Completed),
+// the category row (a Category menu, the chips of the categories present, a
+// sort menu), and one card per task: check, icon, title, "Kind • detail", the
+// dated pill ("Due in 2 days • 7 PM") and a chevron that opens it — plus a
+// delete button on every card (owner, same day: "allow me to delete stuff"),
+// two taps (Rule 8), a repeating task deleted whole (lib/delete-task).
 //
 // What a row says and where it belongs is shared/task-board (no figure is
-// computed here — Rule 1). Writes are the app's own: a task's check is the
-// task PATCH (a repeating task's tick counts for ONE date, and the server
-// refuses a second tick landing on next week — shared/routine-completion). A ticked row stays where it was, struck
-// through and "Completed", for the rest of the visit: a tick never makes a
-// row disappear under the finger.
+// computed here — Rule 1). A task's check is the task PATCH (a repeating
+// task's tick counts for ONE date, and the server refuses a second tick
+// landing on next week — shared/routine-completion). A ticked row stays where
+// it was, struck through and "Completed", for the rest of the visit: a tick
+// never makes a row disappear under the finger. Habits are not tasks and are
+// not on this page ("tasks are not habits"). The box above the board both
+// finds (it filters these rows as you type) and adds (Enter or +).
 
 import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
-  Car, Check, ChevronRight, CreditCard, Home, Landmark, ListChecks, ListTodo, Package,
-  Repeat, CalendarDays, Trash2, type LucideIcon,
+  ArrowUpDown, Car, Check, ChevronDown, ChevronRight, Clock, CreditCard, Filter, Home, Landmark,
+  Package, Repeat, CalendarDays, Trash2, type LucideIcon,
 } from "lucide-react";
 import type { Task, Profile } from "@shared/schema";
 import {
-  BOARD_KINDS, BOARD_TABS, buildBoard, filterByKind,
-  type BoardItem, type BoardKind, type BoardTab, type BadgeTone,
+  BOARD_FILTERS, BOARD_SORTS, BOARD_TILES, boardCategories, buildBoard, filterByKind, findInBoard, sortBoardItems,
+  type BoardItem, type BoardKind, type BoardSort, type BoardTab, type BadgeTone,
 } from "@shared/task-board";
 import { humanSummary, parseRecurrence, scheduledDateOf } from "@shared/recurrence";
 import { routineCompletionMessage, routineCompletionSummary } from "@shared/routine-completion";
@@ -58,7 +58,7 @@ const BADGE_STYLE: Record<BadgeTone, string> = {
   none: "220 10%",
 };
 const ASSET_ICONS: Record<string, LucideIcon> = { vehicle: Car, property: Home, home: Home, account: Landmark, investment: Landmark };
-const KIND_ICONS: Record<BoardKind, LucideIcon> = { all: ListChecks, onetime: ListTodo, recurring: Repeat, asset: Car, liability: CreditCard };
+const TILE_ICONS: Partial<Record<BoardTab, LucideIcon>> = { today: CalendarDays, soon: Clock, recurring: Repeat, assets: Car };
 
 export function TaskBoard({
   tasks,
@@ -67,6 +67,7 @@ export function TaskBoard({
   onEdit,
   initialTab = "today",
   scopeHidden = null,
+  query = "",
 }: {
   /** The tasks in view (the profile scope already applied). */
   tasks: Task[];
@@ -76,12 +77,18 @@ export function TaskBoard({
   initialTab?: BoardTab;
   /** The profile scope hides this many tasks (Rule 4: an empty list says so). */
   scopeHidden?: { count: number; label: string; onClear: () => void } | null;
+  /** What is typed in the "Add or find a task…" box: the rows are filtered by it. */
+  query?: string;
 }) {
   const { toast } = useToast();
   const [tab, setTab] = useState<BoardTab>(initialTab);
   const [kind, setKind] = useState<BoardKind>("all");
   const [keep, setKeep] = useState<Set<string>>(() => new Set());
   const [showAllDone, setShowAllDone] = useState(initialTab === "all");
+  const [category, setCategory] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<BoardSort>("due");
+  const [catMenu, setCatMenu] = useState(false);
+  const [sortMenu, setSortMenu] = useState(false);
 
   // Each row is ticked on its own: a save on its way for one row never makes
   // another row's tap do nothing (owner, 2026-12-01: "responsive to the touch
@@ -105,7 +112,15 @@ export function TaskBoard({
     () => buildBoard({ tasks: shownTasks, profilesById, today, timezone: BROWSER_TIMEZONE, keep, showAllDone }),
     [shownTasks, profilesById, today, keep, showAllDone],
   );
-  const rows = useMemo(() => filterByKind(board.items[tab], kind), [board, tab, kind]);
+  // Completed lists every done task, whatever tile is open; the rest filter
+  // the open tile's rows. Then the category chip, the find box, the sort.
+  const base = useMemo(() => kind === "completed" ? board.completed : filterByKind(board.items[tab], kind), [board, tab, kind]);
+  const categories = useMemo(() => boardCategories(base), [base]);
+  const rows = useMemo(() => {
+    const inCat = category ? base.filter((i) => i.taskCategory === category) : base;
+    return sortBoardItems(findInBoard(inCat, query), sortBy);
+  }, [base, category, query, sortBy]);
+  const searching = query.trim().length > 0;
   const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const arm = useConfirmArm();
   const [deleting, setDeleting] = useState<Set<string>>(() => new Set());
@@ -188,121 +203,176 @@ export function TaskBoard({
   };
 
   const ringPct = board.ring.total ? board.ring.done / board.ring.total : 0;
-  const R = 44;
+  const R = 42;
   const C = 2 * Math.PI * R;
+  const left = board.ring.total - board.ring.done;
+  const chips = categories; // the row scrolls sideways (T1)
+  const pickTile = (key: BoardTab) => setTab((cur) => (cur === key ? "all" : key));
 
   return (
     <div className="space-y-3 min-w-0" data-testid="tasks-board">
-      {/* Tabs — what is due, by when or by what it is about. */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1" data-swipe-ignore role="tablist" aria-label="Task views" data-testid="tasks-tabs">
-        {BOARD_TABS.map(({ key, label }) => {
+      {/* The four count tiles: what is due by when, and by what it is about.
+          Tapping the open tile again shows everything. */}
+      <div className="grid grid-cols-4 gap-2" role="tablist" aria-label="Task views" data-testid="tasks-tabs">
+        {BOARD_TILES.map(({ key, label }) => {
           const on = tab === key;
+          const Icon = TILE_ICONS[key] ?? CalendarDays;
           return (
             <button
               key={key}
               type="button"
               role="tab"
               aria-selected={on}
-              onClick={() => setTab(key)}
-              className={`shrink-0 inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors ${on ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground hover:bg-foreground/5"}`}
+              onClick={() => pickTile(key)}
+              className={`min-w-0 flex flex-col items-center justify-center gap-1 rounded-2xl border px-1 py-2.5 transition-colors touch-manipulation ${on ? "border-primary/70 bg-primary/15 shadow-[0_0_18px_hsl(var(--primary)/0.35)]" : "border-border/70 bg-card/60 hover:bg-foreground/5"}`}
               data-testid={`tasks-tab-${key}`}
             >
+              <Icon className="h-5 w-5" aria-hidden="true" />
+              <span className="text-xs leading-tight text-center">{label}</span>
+              <span className="text-xl font-bold tabular-nums leading-none" data-testid={`tasks-tab-count-${key}`}>{board.counts[key]}</span>
+            </button>
+          );
+        })}
+      </div>
+      {tab === "all" && (
+        <p className="text-xs text-muted-foreground px-1" data-testid="tasks-showing-all">
+          Showing every open task — tap a tile to narrow it.
+        </p>
+      )}
+
+      {/* Today's progress. */}
+      <div className="bubble flex items-center gap-4 px-4 py-3" style={{ borderRadius: "1.1rem" }} data-testid="tasks-progress">
+        <div className="relative shrink-0 h-20 w-20" data-testid="tasks-ring" aria-label={`${board.ring.done} of ${board.ring.total} done today`}>
+          <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden="true">
+            <circle cx="50" cy="50" r={R} fill="none" stroke="hsl(var(--foreground) / 0.12)" strokeWidth="9" />
+            <circle cx="50" cy="50" r={R} fill="none" stroke="hsl(155 70% 50%)" strokeWidth="9" strokeLinecap="round"
+              strokeDasharray={`${C * ringPct} ${C}`} />
+          </svg>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span className="text-sm font-bold tabular-nums" data-testid="tasks-ring-value">{board.ring.done} of {board.ring.total}</span>
+          </div>
+        </div>
+        <div className="min-w-0 border-l border-border/70 pl-4">
+          <p className="text-lg font-bold leading-tight" data-testid="tasks-progress-title">
+            {board.ring.total === 0 ? "Nothing due today" : <><i>{board.ring.done} of {board.ring.total}</i> done today</>}
+          </p>
+          <p className="text-sm text-muted-foreground mt-0.5" data-testid="tasks-progress-line">
+            {board.ring.total === 0 ? "Enjoy the free day." : left === 0 ? "All done for today." : `Keep it up! ${left} ${left === 1 ? "task" : "tasks"} remaining.`}
+          </p>
+        </div>
+      </div>
+
+      {/* What the task is. */}
+      <div className="bubble flex gap-1 p-1 overflow-x-auto" style={{ borderRadius: "1rem" }} data-swipe-ignore role="radiogroup" aria-label="Task types">
+        {BOARD_FILTERS.map(({ key, label }) => {
+          const on = kind === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => { setKind(key); setCategory(null); }}
+              className={`flex-1 shrink-0 whitespace-nowrap rounded-xl px-2 sm:px-3 py-2 text-[13px] sm:text-sm transition-colors touch-manipulation ${on ? "bg-primary text-primary-foreground font-semibold shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
+              data-testid={`tasks-kind-${key}`}
+            >
               {label}
-              {key !== "all" && (
-                <span className={`min-w-[1.4rem] rounded-full px-1.5 py-0.5 text-xs tabular-nums ${on ? "bg-white/25" : "bg-foreground/10"}`} data-testid={`tasks-tab-count-${key}`}>
-                  {board.counts[key]}
-                </span>
-              )}
             </button>
           );
         })}
       </div>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
-        {/* Left: the Today ring and what kind of task to show. */}
-        <aside className="bubble p-3 min-w-0 flex md:flex-col items-center md:items-stretch gap-3" style={{ borderRadius: "1rem" }}>
-          <div className="relative shrink-0 mx-auto h-20 w-20 md:h-36 md:w-36" data-testid="tasks-ring" aria-label={`${board.ring.done} of ${board.ring.total} done today`}>
-            <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden="true">
-              <circle cx="50" cy="50" r={R} fill="none" stroke="hsl(var(--foreground) / 0.12)" strokeWidth="8" />
-              <circle cx="50" cy="50" r={R} fill="none" stroke="hsl(155 65% 50%)" strokeWidth="8" strokeLinecap="round"
-                strokeDasharray={`${C * ringPct} ${C}`} />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-base md:text-2xl font-bold tabular-nums" data-testid="tasks-ring-value">{board.ring.done} / {board.ring.total}</span>
-              <span className="text-[11px] md:text-xs text-muted-foreground">Today</span>
-            </div>
-          </div>
-          <nav className="flex-1 min-w-0 flex md:flex-col gap-1 overflow-x-auto" data-swipe-ignore aria-label="Task types">
-            {BOARD_KINDS.map(({ key, label }) => {
-              const Icon = KIND_ICONS[key];
-              const on = kind === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setKind(key)}
-                  className={`shrink-0 flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-left ${on ? "bg-primary/20 text-foreground font-medium" : "text-muted-foreground hover:text-foreground hover:bg-foreground/5"}`}
-                  data-testid={`tasks-kind-${key}`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="whitespace-nowrap">{label}</span>
+      {/* Category: a menu of every category present, chips for the main ones, and the sort. */}
+      <div className="flex items-center gap-2 min-w-0">
+        <div className="relative shrink-0">
+          <button type="button" onClick={() => { setCatMenu((v) => !v); setSortMenu(false); }}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm ${category ? "border-primary/70 text-foreground" : "border-border/70 text-muted-foreground"}`}
+            aria-haspopup="menu" aria-expanded={catMenu} data-testid="tasks-category-menu">
+            <Filter className="h-3.5 w-3.5" aria-hidden="true" /> {category ?? "Category"} <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+          {catMenu && (
+            <div role="menu" className="absolute left-0 top-full mt-1 z-30 min-w-[10rem] rounded-xl border border-border bg-popover p-1 shadow-lg" data-testid="tasks-category-options">
+              {[null, ...categories].map((c) => (
+                <button key={c ?? "all"} type="button" role="menuitemradio" aria-checked={category === c}
+                  onClick={() => { setCategory(c); setCatMenu(false); }}
+                  className={`block w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-foreground/5 ${category === c ? "font-semibold" : ""}`}
+                  data-testid={`tasks-category-option-${c ?? "all"}`}>
+                  {c ?? "All categories"}
                 </button>
-              );
-            })}
-          </nav>
-        </aside>
-
-        {/* Right: the rows. */}
-        <div className="space-y-2 min-w-0" data-testid="tasks-board-rows">
-          {rows.length === 0 ? (
-            <div className="bubble px-4 py-8 text-center text-sm text-muted-foreground" style={{ borderRadius: "1rem" }} data-testid="tasks-board-empty">
-              {EMPTY_LINES[tab]}
-              {kind !== "all" && <> · showing {BOARD_KINDS.find((k) => k.key === kind)?.label} only — <button type="button" className="underline" onClick={() => setKind("all")}>show all</button></>}
-              {scopeHidden && scopeHidden.count > 0 && (
-                <span className="block mt-1" data-testid="tasks-board-scope">
-                  {scopeHidden.count} {scopeHidden.count === 1 ? "task is" : "tasks are"} hidden by the {scopeHidden.label} filter, not deleted —{" "}
-                  <button type="button" className="underline" onClick={scopeHidden.onClear}>Show everyone</button>
-                </span>
-              )}
+              ))}
             </div>
-          ) : (
-            // The sheet: a header row, then one line per task with gridlines.
-            <div className="bubble overflow-hidden min-w-0" style={{ borderRadius: "0.9rem" }} role="table" aria-label="Tasks" data-testid="tasks-sheet">
-              <div role="row" className={`${SHEET_COLS} items-center bg-foreground/[0.06] micro-label`}>
-                <span role="columnheader" className="sr-only">Done</span>
-                <span role="columnheader" className="px-2 py-2">Task</span>
-                <span role="columnheader" className="hidden sm:block px-2 py-2 border-l border-border/60">Type</span>
-                <span role="columnheader" className="hidden sm:block px-2 py-2 border-l border-border/60">Due</span>
-                <span role="columnheader" className="sr-only">Delete</span>
-              </div>
-              {rows.map((it, i) => {
-                const t = taskById.get(it.id);
-                return (
-                  <BoardRow
-                    key={it.key}
-                    item={it}
-                    task={t}
-                    striped={i % 2 === 1}
-                    profilesById={profilesById}
-                    busy={pending.has(it.id)}
-                    deleting={deleting.has(it.id)}
-                    armed={arm.isArmed(`del:${it.id}`)}
-                    onCheck={() => pressCheck(it)}
-                    onOpen={() => open(it)}
-                    onDelete={() => { if (t) arm.confirm(`del:${it.id}`, () => removeTask(t)); }}
-                  />
-                );
-              })}
-            </div>
-          )}
-          {tab === "all" && board.doneTotal > 0 && (
-            <button type="button" className="px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-              onClick={() => setShowAllDone((v) => !v)} data-testid="tasks-show-done">
-              {showAllDone ? "Hide completed" : `Show ${board.doneTotal} completed`}
-            </button>
           )}
         </div>
+        <div className="flex-1 min-w-0 flex gap-2 overflow-x-auto" data-swipe-ignore aria-label="Categories">
+          {([null, ...chips, ...(category && !chips.includes(category) ? [category] : [])] as (string | null)[]).map((c) => {
+            const on = category === c;
+            return (
+              <button key={c ?? "all"} type="button" aria-pressed={on} onClick={() => setCategory(c)}
+                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm whitespace-nowrap touch-manipulation ${on ? "border-primary/70 bg-primary/20 text-foreground" : "border-border/70 text-muted-foreground hover:text-foreground"}`}
+                data-testid={`tasks-category-${c ?? "all"}`}>
+                {c ?? "All"}
+              </button>
+            );
+          })}
+        </div>
+        <div className="relative shrink-0">
+          <button type="button" onClick={() => { setSortMenu((v) => !v); setCatMenu(false); }}
+            className="h-9 w-9 inline-flex items-center justify-center rounded-full border border-border/70 text-muted-foreground hover:text-foreground"
+            aria-haspopup="menu" aria-expanded={sortMenu} aria-label={`Sort: ${BOARD_SORTS.find((x) => x.key === sortBy)?.label}`} data-testid="tasks-sort">
+            <ArrowUpDown className="h-4 w-4" aria-hidden="true" />
+          </button>
+          {sortMenu && (
+            <div role="menu" className="absolute right-0 top-full mt-1 z-30 min-w-[9rem] rounded-xl border border-border bg-popover p-1 shadow-lg">
+              {BOARD_SORTS.map(({ key, label }) => (
+                <button key={key} type="button" role="menuitemradio" aria-checked={sortBy === key}
+                  onClick={() => { setSortBy(key); setSortMenu(false); }}
+                  className={`block w-full text-left rounded-lg px-3 py-2 text-sm hover:bg-foreground/5 ${sortBy === key ? "font-semibold" : ""}`}
+                  data-testid={`tasks-sort-${key}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-2 min-w-0" data-testid="tasks-board-rows">
+        {rows.length === 0 ? (
+          <div className="bubble px-4 py-8 text-center text-sm text-muted-foreground" style={{ borderRadius: "1rem" }} data-testid="tasks-board-empty">
+            {searching ? <>No task matches “{query.trim()}” here — press Enter or + to add it.</>
+              : kind === "completed" ? "Nothing completed yet." : EMPTY_LINES[tab]}
+            {(kind !== "all" && kind !== "completed") && <> · showing {BOARD_FILTERS.find((k) => k.key === kind)?.label} only — <button type="button" className="underline" onClick={() => setKind("all")}>show all</button></>}
+            {category && <> · in {category} only — <button type="button" className="underline" onClick={() => setCategory(null)}>every category</button></>}
+            {scopeHidden && scopeHidden.count > 0 && (
+              <span className="block mt-1" data-testid="tasks-board-scope">
+                {scopeHidden.count} {scopeHidden.count === 1 ? "task is" : "tasks are"} hidden by the {scopeHidden.label} filter, not deleted —{" "}
+                <button type="button" className="underline" onClick={scopeHidden.onClear}>Show everyone</button>
+              </span>
+            )}
+          </div>
+        ) : rows.map((it) => {
+          const t = taskById.get(it.id);
+          return (
+            <BoardRow
+              key={it.key}
+              item={it}
+              task={t}
+              profilesById={profilesById}
+              busy={pending.has(it.id)}
+              deleting={deleting.has(it.id)}
+              armed={arm.isArmed(`del:${it.id}`)}
+              onCheck={() => pressCheck(it)}
+              onOpen={() => open(it)}
+              onDelete={() => { if (t) arm.confirm(`del:${it.id}`, () => removeTask(t)); }}
+            />
+          );
+        })}
+        {tab === "all" && kind !== "completed" && board.doneTotal > 0 && (
+          <button type="button" className="px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+            onClick={() => setShowAllDone((v) => !v)} data-testid="tasks-show-done">
+            {showAllDone ? "Hide completed" : `Show ${board.doneTotal} completed`}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -317,13 +387,9 @@ const EMPTY_LINES: Record<BoardTab, string> = {
   all: "No open tasks.",
 };
 
-/** ✓ | Task | Type | Due | Delete — Type and Due fold under the title on a phone. */
-const SHEET_COLS = "grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] sm:grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,11rem)_8.5rem_2.75rem]";
-
-function BoardRow({ item, task, striped, profilesById, busy, deleting, armed, onCheck, onOpen, onDelete }: {
+function BoardRow({ item, task, profilesById, busy, deleting, armed, onCheck, onOpen, onDelete }: {
   item: BoardItem;
   task?: Task;
-  striped: boolean;
   profilesById: ReadonlyMap<string, Profile>;
   busy: boolean;
   deleting: boolean;
@@ -344,103 +410,92 @@ function BoardRow({ item, task, striped, profilesById, busy, deleting, armed, on
     : item.repeating ? item.detail : "";
   const optimistic = !!(task as any)?._optimistic;
   const online = useOnline();
-  const badge = (testId: string) => (
+  const time = !item.done && item.dueDate ? formatClockTime(task?.dueTime) : "";
+  // The dated pill: "Due in 2 days • 7 PM", "Dec 22 • 9 AM", "Completed".
+  const pill = (testId: string) => (
     <span
-      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap"
-      style={{ color: `hsl(${badgeHs} 62%)`, background: `hsl(${badgeHs} 55% / 0.14)` }}
+      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold whitespace-nowrap"
+      style={{ color: `hsl(${badgeHs} 65%)`, background: `hsl(${badgeHs} 55% / 0.16)`, boxShadow: `inset 0 0 0 1px hsl(${badgeHs} 60% / 0.25)` }}
       data-testid={testId}
     >
-      {item.done && <Check className="h-3 w-3" strokeWidth={3} />}
+      {item.done ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />}
       {item.badge.label}
       {/* A timed task keeps its hour ("Friday at 10am" stored 10:00). */}
-      {!item.done && item.dueDate && formatClockTime(task?.dueTime) && (
-        <span data-testid={testId.includes("-badge-m-") ? undefined : `text-task-due-time-${item.id}`}>· {formatClockTime(task?.dueTime)}</span>
-      )}
+      {time && <span className="-ml-0.5" data-testid={testId.includes("-badge-m-") ? undefined : `text-task-due-time-${item.id}`}>• {time}</span>}
     </span>
   );
   const kindText = `${item.kindLabel}${item.detail ? ` • ${item.detail}` : ""}`;
   return (
     <div
-      role="row"
-      className={`${SHEET_COLS} items-stretch border-t border-border/60 text-sm ${striped ? "bg-foreground/[0.025]" : ""} ${deleting ? "opacity-50" : ""}`}
+      className={`bubble-row flex items-center gap-2.5 pl-1.5 pr-1 py-2 ${deleting ? "opacity-50" : ""}`}
+      style={{ borderRadius: "1rem", boxShadow: "inset 0 0 0 1px hsl(var(--border) / 0.6)" }}
       data-testid={`card-task-${item.id}`}
       data-record-id={item.id}
       data-tone={item.badge.tone}
       data-done={item.done ? "true" : undefined}
     >
-      <span role="cell" className="flex items-center justify-center">
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={item.done}
-          aria-label={item.done ? `Mark "${item.title}" not done` : `Mark "${item.title}" done`}
-          onClick={onCheck}
-          aria-busy={busy || undefined}
-          className="h-11 w-11 flex items-center justify-center touch-manipulation select-none [-webkit-tap-highlight-color:transparent]"
-          data-testid={`checkbox-task-${item.id}`}
-        >
-          <span className={`h-5 w-5 rounded border-2 flex items-center justify-center transition-colors ${item.done ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/50 hover:border-primary"} ${busy ? "opacity-70" : ""}`}>
-            {item.done && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
-          </span>
-        </button>
-      </span>
-      <span role="cell" className="min-w-0 flex items-center gap-1 border-l border-border/60 pl-2 pr-1 py-1.5">
-        <span
-          className="flex-1 min-w-0 cursor-pointer"
-          role="button"
-          tabIndex={0}
-          onClick={onOpen}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
-          aria-label={`Open ${item.title}`}
-          data-testid={`task-edit-trigger-${item.id}`}
-        >
-          <span className={`block font-medium leading-snug truncate ${item.done ? "line-through text-muted-foreground" : ""}`}
-            title={item.title} data-testid={`text-task-title-${item.id}`}>{item.title}</span>
-          {/* On a phone the Type and Due columns fold under the title. */}
-          <span className="sm:hidden flex items-center gap-1.5 mt-0.5 min-w-0">
-            {badge(`task-badge-m-${item.id}`)}
-            <span className="text-[11px] text-muted-foreground truncate">{kindText}</span>
-          </span>
-          {optimistic && (
-            // A new row before the server has it says so (I21): offline, the
-            // save waits for the connection.
-            <span className="block text-[11px] text-amber-600 dark:text-amber-400" data-testid={`task-unsaved-${item.id}`}>
-              {online ? "Saving…" : "Not saved yet — waiting for the connection"}
-            </span>
-          )}
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={item.done}
+        aria-label={item.done ? `Mark "${item.title}" not done` : `Mark "${item.title}" done`}
+        onClick={onCheck}
+        aria-busy={busy || undefined}
+        className="shrink-0 h-11 w-11 flex items-center justify-center touch-manipulation select-none [-webkit-tap-highlight-color:transparent]"
+        data-testid={`checkbox-task-${item.id}`}
+      >
+        <span className={`h-6 w-6 rounded-lg border-2 flex items-center justify-center transition-colors ${item.done ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/50 hover:border-primary"} ${busy ? "opacity-70" : ""}`}>
+          {item.done && <Check className="h-4 w-4" strokeWidth={3} />}
         </span>
-        {item.repeating && (
-          <span className="shrink-0 inline-flex text-muted-foreground" title={repeatTitle} aria-label={repeatTitle}
-            data-testid={`badge-task-recurrence-${item.id}`}>
-            <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
+      </button>
+      <span className="shrink-0 h-11 w-11 rounded-xl flex items-center justify-center"
+        style={{ background: `hsl(${hs} 55% / 0.18)`, color: `hsl(${hs} 70%)` }} aria-hidden="true">
+        <Icon className="h-5 w-5" />
+      </span>
+      <div
+        className="flex-1 min-w-0 cursor-pointer"
+        role="button"
+        tabIndex={0}
+        onClick={onOpen}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
+        aria-label={`Open ${item.title}`}
+        data-testid={`task-edit-trigger-${item.id}`}
+      >
+        <p className={`text-[15px] font-semibold leading-tight truncate ${item.done ? "line-through text-muted-foreground" : ""}`}
+          title={item.title} data-testid={`text-task-title-${item.id}`}>{item.title}</p>
+        <p className="text-xs text-muted-foreground mt-0.5 truncate flex items-center gap-1" data-testid={`text-task-kind-${item.id}`}>
+          <span className="truncate">{kindText}</span>
+        </p>
+        {/* On a narrow phone the pill sits under the title, where it has room. */}
+        <div className="sm:hidden mt-1">{pill(`task-badge-m-${item.id}`)}</div>
+        {optimistic && (
+          // A new row before the server has it says so (I21): offline, the
+          // save waits for the connection.
+          <p className="text-[11px] text-amber-600 dark:text-amber-400" data-testid={`task-unsaved-${item.id}`}>
+            {online ? "Saving…" : "Not saved yet — waiting for the connection"}
+          </p>
         )}
-        <button type="button" onClick={onOpen} className="shrink-0 h-8 w-6 flex items-center justify-center text-muted-foreground hover:text-foreground"
-          aria-label={`Open ${item.title}`} data-testid={`task-open-${item.id}`}>
-          <ChevronRight className="h-4 w-4" />
-        </button>
-      </span>
-      <span role="cell" className="hidden sm:flex items-center gap-1.5 min-w-0 border-l border-border/60 px-2">
-        <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: `hsl(${hs} 65%)` }} aria-hidden="true" />
-        <span className="text-xs text-muted-foreground truncate" title={kindText} data-testid={`text-task-kind-${item.id}`}>{kindText}</span>
-      </span>
-      <span role="cell" className="hidden sm:flex items-center border-l border-border/60 px-2">
-        {badge(`task-badge-${item.id}`)}
-      </span>
-      <span role="cell" className="flex items-center justify-center border-l border-border/60">
-        <button
-          type="button"
-          onClick={onDelete}
-          disabled={deleting}
-          aria-label={armed ? `Tap again to delete "${item.title}"` : `Delete "${item.title}"`}
-          title={armed ? "Tap again to delete" : item.repeating ? "Delete (every date)" : "Delete"}
-          className={`h-11 w-11 flex items-center justify-center touch-manipulation transition-colors ${armed ? "bg-destructive text-destructive-foreground" : "text-muted-foreground hover:text-destructive"}`}
-          data-testid={`task-delete-${item.id}`}
-          data-armed={armed ? "true" : undefined}
-        >
-          {armed ? <span className="text-[11px] font-bold leading-none">Sure?</span> : <Trash2 className="h-4 w-4" />}
-        </button>
-      </span>
+      </div>
+      <span className="hidden sm:inline-flex shrink-0">{pill(`task-badge-${item.id}`)}</span>
+      {item.repeating && (
+        <span className="sr-only" title={repeatTitle} data-testid={`badge-task-recurrence-${item.id}`}>{repeatTitle}</span>
+      )}
+      <button
+        type="button"
+        onClick={onDelete}
+        disabled={deleting}
+        aria-label={armed ? `Tap again to delete "${item.title}"` : `Delete "${item.title}"`}
+        title={armed ? "Tap again to delete" : item.repeating ? "Delete (every date)" : "Delete"}
+        className={`shrink-0 h-11 w-11 rounded-xl flex items-center justify-center touch-manipulation transition-colors ${armed ? "bg-destructive text-destructive-foreground" : "text-muted-foreground/70 hover:text-destructive"}`}
+        data-testid={`task-delete-${item.id}`}
+        data-armed={armed ? "true" : undefined}
+      >
+        {armed ? <span className="text-[11px] font-bold leading-none">Sure?</span> : <Trash2 className="h-4 w-4" />}
+      </button>
+      <button type="button" onClick={onOpen} className="shrink-0 h-11 w-6 flex items-center justify-center text-muted-foreground hover:text-foreground"
+        aria-label={`Open ${item.title}`} data-testid={`task-open-${item.id}`}>
+        <ChevronRight className="h-5 w-5" />
+      </button>
     </div>
   );
 }

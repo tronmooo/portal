@@ -78,11 +78,11 @@ async function run(browser: any, surface: Surface, undo: Array<() => Promise<unk
       }
     });
     check(savedDone, L(`the server agrees it is done (${tickSavedMs}ms after the screen changed)`));
-    // Done is not gone for good: All lists it, ticked, once completed tasks are shown.
-    await press(t("tasks-tab-all"));
-    await press(t("tasks-show-done"));
+    // Done is not gone for good: the Completed filter lists it, ticked.
+    await press(t("tasks-kind-completed"));
     await page.locator(`${t(`checkbox-task-${id}`)}[aria-checked="true"]`).first().waitFor({ timeout: 15000 });
-    check(true, L("\"Show completed\" on All lists it, ticked"));
+    check(true, L("the Completed filter lists it, ticked"));
+    await press(t("tasks-kind-all"));
 
     await press(t(`task-open-${id}`));
     await press(t(`button-delete-task-${id}`));
