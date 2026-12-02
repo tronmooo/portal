@@ -74,6 +74,7 @@ import {
   computeAssetRollup,
   type AssetRollupRow,
 } from "../../../../shared/asset-rollup";
+import { relationshipKindForLink } from "../../../../shared/asset-relationships";
 
 // ---------------------------------------------------------------------------
 // Shared types — kept loose because profile-detail's local types are coupled
@@ -648,7 +649,10 @@ export function FinancialsBreakdown({
   const linkedLiabRows = (assetLiabLinks || []).map((link: any) => {
     const lp = (allProfilesForLiab || []).find((p: any) => p.id === link.liabilityProfileId);
     if (!lp) return null;
-    const f = lp.fields || {}; const fin = f.finance || {};
+    // Only FINANCING debt is subtracted from the asset; insurance or a plan
+    // linked to it is an operating cost (shared/asset-relationships).
+    if (relationshipKindForLink(link, lp) !== "financing") return null;
+    const f = lp.fields || {};
     const bal = readBalance(f);
     const pct = Number(link.ownershipPercentage ?? 100);
     return { id: lp.id, name: lp.name || "Liability", secured: (bal * pct) / 100 };

@@ -628,6 +628,51 @@ and net worth never sees future income.
 matched; an "irregular" schedule (a variable source is an
 estimate on a fixed schedule).
 
+## Asset relationship rules (a link says what the liability is to the asset)
+
+Owner, 2026-12-02 (the motorcycle's insurance was not linked, and the reply
+said the four-part request was done): "linking a liability to an asset does
+not automatically mean it reduces the asset's net equity … Centralize these
+calculation and relationship rules". Read these before touching
+`shared/asset-relationships.ts`, `server/asset-links.ts`,
+`shared/multi-action-coverage.ts`, `AssetPositionSection`, the asset /
+liability link UIs or the link tools in `server/ai-engine.ts`.
+*Guards:* `tests/asset-relationships.test.ts`, `tests/chat-asset-relationships.test.ts`,
+`tests/multi-action-coverage.test.ts`.
+**AR-1. Three relationships, one module.** Financing (a loan, mortgage, HELOC
+on or financing the asset: its principal REDUCES equity, its interest is a cost
+of ownership, its principal repayments only pay the debt down — A4); operating
+(insurance, subscriptions, maintenance plans, registration, storage: cash flow
+and cost of ownership, NEVER equity); income (an income's `income-link:` tag,
+IS10). The link's `role` column stores "financing" / "operating";
+`relationshipKindForLink` reads it, and a legacy or empty role ("collateral")
+is read from what the liability IS (a recurring bill is operating). Never
+subtract a linked liability's balance from an asset without asking it.
+**AR-2. One computation.** `computeAssetPosition` (market value, financing
+debt, net equity, operating costs a month, income, monthly cash flow = income −
+operating − loan payments, cost of ownership = operating + interest) is carried
+by `computeAssetFinancials` (`position` / `totalPosition`) to the asset's
+Financials tab (`AssetPositionSection`), chat's `get_asset_financials`, the
+Overview's equity (`server/overview-engine.ts` marks an operating link as
+insurance / warranty / obligation, never financing) and the Financial
+Breakdown. A linked liability's recorded payments are the asset's costs once
+(`expensesWithLinkedLiabilities`, by the liability or its payment tag).
+**AR-3. Chat links, and says so.** `server/asset-links.ts` is the one door:
+`link_liability_asset` (an existing pair is UPDATED to the asked relationship,
+never linked twice), `create_liability` with `linkAssetName` / `relationship`,
+`create_obligation` with `forAsset` (or a `forProfile` that names an asset). An
+asset created by another call in the same round is waited for, briefly, before
+a stub is made. A bill whose link could not be made says so (`linkNotMade`).
+The person changes the relationship on the liability page (Linked assets) or
+the asset page (Linked Liabilities).
+**AR-4. Every part of a request is checked.** `requestedAssetParts` reads the
+parts a message asks for around an asset (the asset, financing, insurance,
+another operating cost, a recurring task, income); `missingAssetParts` checks
+each against the calls that COMPLETED (an error is not a completion; a bill not
+linked is a gap). One more round names exactly what is missing; whatever is
+still missing is stated in the reply ("Not done yet: …"). A task can repeat
+every N months (`recur:every-<n>-months`, `quarterly` in `create_task`).
+
 ## Document intelligence rules (what a document is FOR decides what it creates)
 
 Owner, 2026-12-01, a cafe receipt under review offering five "Start tracking"

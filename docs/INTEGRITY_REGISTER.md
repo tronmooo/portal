@@ -332,6 +332,47 @@ report, a service invoice, a duplicate already in Finance; the doors),
 
 ---
 
+### R16. A link read as debt, and a multi-part request reported done when one part was
+
+**Seen.** 2026-12-02 (owner, production, a screenshot of the motorcycle
+insurance's page reading "Linked asset + Add"): one chat message asked for a
+motorcycle, its financing, its insurance and a recurring maintenance task;
+only the motorcycle was created, the insurance was not linked to it, and the
+reply said it was all done. Separately, every liability linked to an asset
+was treated as debt against it: the asset page's "Secures $…", the Overview's
+"Estimated equity", and the Financial Breakdown's Net subtracted an insurance
+policy linked as "collateral" (the only default the link had).
+
+**Root cause.** The link (`liability_asset_links.role`) said nothing about
+WHAT the liability was to the asset, so every reader assumed "financing".
+Chat had no way to file a bill under an asset (`create_obligation` took a
+person, not an asset), `link_liability_asset` failed on a pair already linked,
+and nothing checked that each part of a multi-part request had run.
+
+**Safeguard.** ONE module, `shared/asset-relationships.ts`: three
+relationships — financing (its principal reduces equity; its interest is a
+cost), operating (insurance, plans, subscriptions: cash flow and cost of
+ownership, never equity), income (an income's `income-link:` tag, IS10).
+`relationshipKindForLink` reads an explicit role, else the liability itself
+(a legacy "collateral" insurance link is operating without a rewrite);
+`computeAssetPosition` is the one computation of market value, financing
+debt, net equity, operating costs, income, cash flow and cost of ownership,
+carried by `computeAssetFinancials` to the asset page
+(`AssetPositionSection`), chat's `get_asset_financials`, the Overview
+(`server/overview-engine.ts`), the Financial Breakdown and the Linked
+Liabilities list. Chat links through `server/asset-links.ts`
+(`link_liability_asset` updates an existing link; `create_obligation` takes
+`forAsset`; `create_liability` takes `relationship`), and the person can change
+the relationship on either page. `shared/multi-action-coverage.ts` reads the
+parts a message asks for around an asset and checks each against the calls
+that COMPLETED; one more round names what is missing, and anything still
+missing is said in the reply.
+
+**Guard.** `tests/asset-relationships.test.ts`, `tests/chat-asset-relationships.test.ts`
+(the real dispatcher), `tests/multi-action-coverage.test.ts`.
+
+---
+
 ## Open structural weaknesses (next increments)
 
 Recorded so they are not rediscovered as bugs. Each closes by moving to the

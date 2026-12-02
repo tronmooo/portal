@@ -1,5 +1,6 @@
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
 import { AssetIncomeSection } from "@/components/asset/AssetIncomeSection";
+import { AssetPositionSection } from "@/components/asset/AssetPositionSection";
 import { linkableTrackers } from "@/lib/linkable-trackers";
 import { leaveDeletedRecord } from "@/lib/leave-deleted";
 import { DetailValueCells } from "@/components/details/DetailValueCells";
@@ -317,6 +318,7 @@ import { pendingProfilePatch, applySavedPatch, type EditFormState } from "@/lib/
 import { guessExpenseCategory } from "@shared/expense-category-guess";
 import { deriveLiabilityMetrics, deriveLiabilityAmortization, simulateExtraPayment, payoffProgressPct } from "@shared/liability-derived";
 import { readBalance, readInterestRatePct, readMonthlyPayment, readInterestRateRaw, storedRateFields } from "@shared/liability-fields";
+import { inferLiabilityLinkKind, linkedLiabilityFigures, relationshipKindForLink, roleForLinkKind, RELATIONSHIP_LABELS, LIABILITY_LINK_KINDS } from "@shared/asset-relationships";
 import { calculateStreak } from "@shared/streak";
 import { getUserToday, toLocalDateStr, addDays as tzAddDays } from "@shared/timezone";
 import { toMonthlyAmount, monthlyObligationsTotal } from "@shared/obligation-windows";
@@ -10351,19 +10353,19 @@ function AssetLinkedLiabilitiesTab({ profile, profileId, onChanged }: { profile:
   // much of the liability balance this asset "secures". Sum that share so the
   // header totals make sense even when one liability is split across two
   // pieces of collateral (e.g. 60% car / 40% boat).
+  // Only FINANCING debt is secured by (and subtracted from) the asset;
+  // insurance, plans and subscriptions are operating costs
+  // (shared/asset-relationships). The monthly figure is every payment.
   const totalSecuredBalance = liabilities.reduce((s, x) => {
-    const f = x.profile.fields || {};
-    const fin = f.finance || {};
-    const bal = readBalance(f);
+    const kind = relationshipKindForLink(x.link, x.profile);
+    if (kind !== "financing") return s;
     const pct = Number(x.link.ownershipPercentage ?? 100);
-    return s + (bal * pct) / 100;
+    return s + (linkedLiabilityFigures(x.profile, kind).balance * pct) / 100;
   }, 0);
   const totalSecuredMonthly = liabilities.reduce((s, x) => {
-    const f = x.profile.fields || {};
-    const fin = f.finance || {};
-    const m = Number(f.monthlyPayment ?? fin.monthlyPayment ?? 0);
+    const kind = relationshipKindForLink(x.link, x.profile);
     const pct = Number(x.link.ownershipPercentage ?? 100);
-    return s + (m * pct) / 100;
+    return s + (linkedLiabilityFigures(x.profile, kind).monthlyPayment * pct) / 100;
   }, 0);
 
   // ── unlink (remove the asset from a liability) ─────────────────────
@@ -10397,11 +10399,13 @@ function AssetLinkedLiabilitiesTab({ profile, profileId, onChanged }: { profile:
     mutationFn: async () => {
       if (!pendingLiabilityId) throw new Error("No liability selected");
       const pct = Math.max(0, Math.min(100, Number(linkPct) || 100));
+      const picked = (allProfiles || []).find((p: any) => p.id === pendingLiabilityId);
       await apiRequest("POST", "/api/liability-asset-links", {
         liabilityProfileId: pendingLiabilityId,
         assetProfileId: profileId,
         ownershipPercentage: pct,
-        role: "collateral",
+        // What the liability IS decides the default; the row can change it.
+        role: roleForLinkKind(inferLiabilityLinkKind(picked)),
       });
     },
     onSuccess: () => {
@@ -10484,6 +10488,17 @@ function AssetLinkedLiabilitiesTab({ profile, profileId, onChanged }: { profile:
                 refetchAll={() => { refetchAssetLinks(); refetchAllProfiles(); onChanged(); }}
                 onUnlink={() => unlinkMutation.mutate(link.id)}
                 onOpenLiability={() => navigate(`/profiles/${lp.id}`)}
+                onKindChange={async (role: string) => {
+                  try {
+                    await apiRequest("PATCH", `/api/liability-asset-links/${link.id}`, { role });
+                    refetchAssetLinks();
+                    queryClient.invalidateQueries({ queryKey: ["/api/assets/financials"] });
+                    invalidateDomains("profiles");
+                    onChanged();
+                  } catch (err: any) {
+                    toast({ title: "Couldn't change the relationship", description: formatApiError(err), variant: "destructive" });
+                  }
+                }}
               />
             ))}
           </div>
@@ -10510,19 +10525,22 @@ function AssetLinkedLiabilitiesTab({ profile, profileId, onChanged }: { profile:
 // Same shape as LiabilityRow, but the bottom action says "Unlink from this
 // asset" so the user understands they're only severing the collateral
 // relationship — not deleting the liability or its other links.
-function AssetLiabilityRow({ link, liability, allProfiles: _allProfiles, refetchAll: _refetchAll, onUnlink, onOpenLiability }: {
+function AssetLiabilityRow({ link, liability, allProfiles: _allProfiles, refetchAll: _refetchAll, onUnlink, onOpenLiability, onKindChange }: {
   link: any; liability: any; allProfiles: any[]; refetchAll: () => void; onUnlink: () => void; onOpenLiability: () => void;
+  onKindChange?: (role: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
 
   const f = liability.fields || {};
   const fin = f.finance || {};
+  const kind = relationshipKindForLink(link, liability);
+  const figures = linkedLiabilityFigures(liability, kind);
   const bal = readBalance(f);
   const pct = Number(link.ownershipPercentage ?? 100);
-  const monthly = Number(f.monthlyPayment ?? fin.monthlyPayment ?? 0);
+  const monthly = figures.monthlyPayment;
   const securedShare = (bal * pct) / 100;
-  const role = String(link.role || "collateral");
+  const role = RELATIONSHIP_LABELS[kind].label;
 
   return (
     <div className="py-2" data-testid={`row-asset-liability-${liability.id}`}>
@@ -10538,7 +10556,8 @@ function AssetLiabilityRow({ link, liability, allProfiles: _allProfiles, refetch
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium truncate">{liability.name}</p>
             <p className="text-xs text-muted-foreground">
-              <span className="capitalize">{role.replace(/_/g, ' ')}</span> · {pct}% · {formatCurrency(securedShare)} of {formatCurrency(bal)}
+              <span data-testid={`asset-liability-kind-${liability.id}`}>{role}</span>
+              {kind === "financing" ? <> · {pct}% · {formatCurrency(securedShare)} of {formatCurrency(bal)}</> : pct < 100 ? <> · {pct}%</> : null}
               {monthly > 0 && ` · ${formatCurrency((monthly * pct) / 100)}/mo`}
             </p>
           </div>
@@ -10576,9 +10595,19 @@ function AssetLiabilityRow({ link, liability, allProfiles: _allProfiles, refetch
               <p className="text-muted-foreground">Monthly</p>
               <p className="font-medium">{monthly > 0 ? formatCurrency(monthly) : '—'}</p>
             </div>
-            <div>
-              <p className="text-muted-foreground">Role on this asset</p>
-              <p className="font-medium capitalize">{role.replace(/_/g, ' ')}</p>
+            <div className="col-span-2">
+              <p className="text-muted-foreground">Relationship to this asset</p>
+              {onKindChange ? (
+                <select
+                  className="h-8 mt-0.5 w-full rounded-md border bg-background px-2 text-xs"
+                  value={roleForLinkKind(kind)}
+                  onChange={(e) => onKindChange(e.target.value)}
+                  data-testid={`select-asset-liability-kind-${liability.id}`}
+                >
+                  {LIABILITY_LINK_KINDS.map((k) => <option key={k} value={roleForLinkKind(k)}>{RELATIONSHIP_LABELS[k].label}</option>)}
+                </select>
+              ) : <p className="font-medium">{role}</p>}
+              <p className="text-[11px] text-muted-foreground mt-0.5">{RELATIONSHIP_LABELS[kind].effect}</p>
             </div>
           </div>
           <div className="flex justify-end">
@@ -13875,6 +13904,12 @@ export default function ProfileDetailPage() {
                   <RebuildFinancials profile={profile as any} treeData={pageTreeData as any} />
                   {/* Income the asset brings in, and its net after its costs
                       (owner, 2026-12-01; shared/income-ledger). */}
+                  {/* Value, financing debt, net equity, operating costs,
+                      income, cash flow, cost of ownership and tasks — one
+                      computation (shared/asset-relationships, 2026-12-02). */}
+                  {["asset","vehicle","property","investment","business"].includes(profile.type) && (
+                    <AssetPositionSection assetId={profile.id} assetName={profile.name} tasks={(profile as any).relatedTasks} />
+                  )}
                   {["asset","vehicle","property","investment","business"].includes(profile.type) && (
                     <AssetIncomeSection assetId={profile.id} assetName={profile.name} />
                   )}

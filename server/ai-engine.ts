@@ -1,3 +1,5 @@
+import { isLinkableAsset as isLinkableAssetProfile } from "./asset-links";
+import { missingAssetParts, missingAssetPartsInstruction, missingAssetPartsReply, requestedAssetParts, type CoverageCall } from "@shared/multi-action-coverage";
 import { logger } from "./logger";
 import { EXPENSE_CATEGORIES } from "@shared/category-canon";
 import { memoryKeyFor } from "@shared/memory-key";
@@ -4243,7 +4245,7 @@ export const TOOL_DEFINITIONS: Anthropic.Messages.Tool[] = [
         dueDate: { type: "string", description: "Due date (YYYY-MM-DD). For a repeating task this is the FIRST occurrence — resolve 'every Tuesday' to the next actual Tuesday." },
         dueTime: { type: "string", description: "Clock time on the due date, as HH:MM 24-hour ('09:00', '17:30'). SET THIS whenever the user names a time ('at 9 AM', 'at 5:30', 'first thing at 8'). It puts the task on the calendar at that hour and is when the notification fires. Omit ONLY for a to-do with no time of day ('buy milk')." },
         tags: { type: "array", items: { type: "string" }, description: "Tags" },
-        recurrence: { type: "string", enum: ["daily", "weekdays", "weekly", "biweekly", "monthly", "yearly"], description: "Set ONLY when THIS task itself repeats on a schedule (e.g. 'water plants weekly', 'mow the lawn every Tuesday'→weekly, 'take vitamins every morning'→daily, 'change batteries every year'→yearly). For odd intervals like 'every 3 days' put it in the title and the parser will encode it. LEAVE UNSET for one-time tasks — the default. A task that is done once and finished ('call the dentist', 'renew passport', 'obtain quotes from contractors', every step of a project plan) is one-time even when the same message asks for some OTHER thing to repeat, and even when it has a due date. Never copy a cadence from a sibling task in the same request." },
+        recurrence: { type: "string", enum: ["daily", "weekdays", "weekly", "biweekly", "monthly", "quarterly", "every-6-months", "yearly"], description: "Set ONLY when THIS task itself repeats on a schedule (e.g. 'water plants weekly', 'mow the lawn every Tuesday'→weekly, 'take vitamins every morning'→daily, 'oil change every 3 months'→quarterly, 'service it twice a year'→every-6-months, 'change batteries every year'→yearly). For other odd intervals like 'every 3 days' or 'every 4 months' put it in the title and the parser will encode it. LEAVE UNSET for one-time tasks — the default. A task that is done once and finished ('call the dentist', 'renew passport', 'obtain quotes from contractors', every step of a project plan) is one-time even when the same message asks for some OTHER thing to repeat, and even when it has a due date. Never copy a cadence from a sibling task in the same request." },
         recurrenceEnd: { type: "string", description: "OPTIONAL, only with recurrence: the date the series stops (YYYY-MM-DD). Resolve a spoken duration to it — 'for the next year' from Aug 11 2026 → '2027-08-11', 'until Christmas' → that date. Omit for an open-ended schedule; a recurring task repeats indefinitely unless this or occurrences says otherwise." },
         occurrences: { type: "number", description: "OPTIONAL, only with recurrence: stop after this many times ('take it 10 times', 'four sessions'). Use recurrenceEnd instead when the user gives a duration or an end date." },
         forProfile: { type: "string", description: "Name of an EXISTING profile whose task this is — the person (or pet/thing) that has to DO it, e.g. 'Max', 'Mom', 'Tesla'. Only set this if the person/entity already exists as a profile. A task the USER says THEY will do stays theirs even when it names someone else: 'I need to call Dana about Thanksgiving' → title 'Call Dana about Thanksgiving', NO forProfile (Dana is the subject, not the owner). Set forProfile only when the sentence says that person must do it ('Dana needs to book the dentist', 'remind Dana to…', 'a task for Max to get groomed'). If the user just mentions someone by name in the task (e.g. 'return book to Sarah'), put the name in the title instead — do NOT create a profile for them." },
@@ -4639,7 +4641,8 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
         forgivenessDate: { type: "string", description: "Student loan only: YYYY-MM-DD of expected forgiveness date." },
         // Cross-cutting
         forProfile: { type: "string", description: "Owner profile name. Defaults to the self profile. Set to a person's name (e.g. 'Mom', 'Sarah') to nest the liability under that person, OR set to an asset name (e.g. 'My House', 'Honda Civic') to nest under that collateral asset. To assign multiple owners with shared %, use link_liability_owner after creation." },
-        linkAssetName: { type: "string", description: "OPTIONAL: pass ONLY when the user explicitly says the debt is FOR an existing asset (e.g. 'auto loan for the Honda', 'mortgage on 123 Maple', 'HELOC against the house'). Pass the user's phrase or the matching asset's name from the Assets & Vehicles list in context — the server fuzzy-matches make/model/year. If the user does NOT mention an asset (credit card balance, personal loan, medical bill, student loan with no collateral) — OMIT this field; liabilities stand alone fine. If the server finds ambiguous candidate matches it will return `suggestedAssetLink` in the result — ASK the user which to link (or leave standalone) rather than guessing." },
+        relationship: { type: "string", enum: ["financing", "operating"], description: "With linkAssetName: how this liability relates to the asset. 'financing' (default for loans/mortgages/HELOCs) — its balance reduces the asset's equity. 'operating' — a recurring cost of owning it (insurance, a maintenance plan) that never reduces equity. Omit to let the server decide." },
+        linkAssetName: { type: "string", description: "OPTIONAL: pass when the user says the debt is FOR an asset — an existing one, OR one created in this same message (e.g. 'auto loan for the Honda', 'mortgage on 123 Maple', 'HELOC against the house', 'I bought a motorcycle and financed it'). Every debt the user ties to an asset MUST carry this, or it is not linked. Pass the user's phrase or the matching asset's name from the Assets & Vehicles list in context — the server fuzzy-matches make/model/year. If the user does NOT mention an asset (credit card balance, personal loan, medical bill, student loan with no collateral) — OMIT this field; liabilities stand alone fine. If the server finds ambiguous candidate matches it will return `suggestedAssetLink` in the result — ASK the user which to link (or leave standalone) rather than guessing." },
         notes: { type: "string", description: "Free-form notes." },
       },
       required: ["name", "subtype"],
@@ -4731,13 +4734,14 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
   },
   {
     name: "link_liability_asset",
-    description: "Link a liability to a collateral asset. Use for: 'this mortgage is on my house', 'the auto loan is for my Civic', 'HELOC against the property'. Creates a liability_asset_link row so the asset's profile shows the liability and vice versa. Multiple assets can be linked to one liability (e.g. cross-collateralized).",
+    description: "Link a liability (a loan, a bill, insurance, a subscription, a plan) to the asset it belongs to, or CHANGE how an already-linked one relates to it. Use for: 'this mortgage is on my house', 'the auto loan is for my Civic', 'the insurance is for the motorcycle', 'the maintenance plan covers the boat', 'treat the insurance as an operating cost'. relationship: 'financing' = a loan/mortgage/HELOC/debt secured against or financing the asset — its balance REDUCES the asset's equity; 'operating' = insurance, a subscription, a maintenance plan, registration, storage — a recurring cost of owning it that affects cash flow and cost of ownership but NEVER reduces equity. Omit it and the server reads it from what the liability is. Calling it again for a pair already linked updates the relationship (never a second link). Income from an asset (rent, revenue) is NOT this tool: use log_income / update_income with linkTo.",
     input_schema: {
       type: "object" as const,
       properties: {
         liabilityName: { type: "string", description: "Liability name (partial match)." },
-        assetName: { type: "string", description: "Asset profile name (partial match). Must be a vehicle, property, account, or asset profile." },
-        role: { type: "string", enum: ["collateral", "financed", "secured_by"], description: "Relationship role. Defaults to 'collateral'." },
+        assetName: { type: "string", description: "Asset profile name (partial match): a vehicle, property, equipment or other owned thing." },
+        relationship: { type: "string", enum: ["financing", "operating"], description: "How the liability relates to the asset (see the description). Omit to let the server decide from the liability type and the user's words." },
+        role: { type: "string", enum: ["collateral", "financed", "secured_by"], description: "Deprecated: use relationship. Any of these means financing." },
       },
       required: ["liabilityName", "assetName"],
     },
@@ -4998,6 +5002,8 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
         amountHigh: { type: "number", description: "The HIGH end of that range (→ 150)." },
         billingModel: { type: "string", enum: ["fixed", "variable", "usage_based", "one_time", "installment"], description: "HOW the amount behaves each cycle — get this right, it decides whether history is preserved.\n\n'fixed' (default): the same amount every cycle. '$86.50 phone bill every month', 'Netflix $15.49/mo'.\n\n'variable': recurs on schedule but the amount CHANGES each cycle. Utilities are almost always this: electricity, gas, water, and any bill the user describes as 'it varies', 'depends on the month', or where they quote different amounts for different months. `amount` becomes the typical/expected figure and each month records its own actual.\n\n'usage_based': a base price PLUS charges accrued during the period. AI/API services, cloud hosting, prepaid credits, metered plans. 'ChatGPT $20/month plus credits', 'AWS', 'OpenAI API'. Pass the BASE price as `amount` — additional credits and usage are added later per month with add_liability_charge and must never be baked into `amount`.\n\n'one_time': a single bill owed once, no recurrence (also set frequency:'once').\n\n'installment': a loan-style balance paid down on a schedule — prefer create_liability for real debt." },
         forProfile: { type: "string", description: "Name of the person/pet this obligation belongs to (e.g. 'Max', 'Mom', 'Luna'). The auto-created subscription profile will be nested under this person/pet. ALWAYS set this when the user mentions a specific person or pet." },
+        forAsset: { type: "string", description: "Name of the ASSET this bill is a cost of — a vehicle, property, boat or equipment, existing or created in this same message ('insurance on my motorcycle' → 'Motorcycle', 'the house's HOA', 'storage for the boat'). The bill is linked to the asset as an OPERATING cost: it counts in the asset's cash flow and cost of ownership and never reduces its equity. ALWAYS set this when the user ties the bill to an asset; without it the bill is not linked." },
+        relationship: { type: "string", enum: ["operating", "financing"], description: "With forAsset: 'operating' (default — insurance, subscriptions, plans, registration) or 'financing' (the payment of a debt that finances the asset)." },
       },
       required: ["name", "amount", "frequency"],
     },
@@ -6955,7 +6961,8 @@ WHEN TO USE WHICH TOOL:
 - create_obligation → ONLY for recurring bills/subscriptions where the user does not owe a principal balance (rent, Netflix, Spotify, electricity, phone bill, internet, gym membership, insurance premium). Use this when the spend is purely recurring usage, not paying down debt. This ALSO covers "save my phone bill as its own liability profile" — a recurring bill is already stored as a liability, so use create_obligation ALONE (never create_obligation AND create_liability for the same bill).
 - add_liability_payment → user paid down a debt ("paid $500 on my credit card", "made my mortgage payment", "sent $1000 extra to principal on the student loan", "paid off the auto loan"). Do NOT use create_expense or pay_obligation for liability payments.
 - update_liability → editing a liability (rate change, balance correction, term change, lender change, refinance — set refinance:true to reset originalBalance + log refinancedAt).
-- link_liability_asset → connect a debt to the asset it secures ("my mortgage is on 123 Maple", "the auto loan is on the Tesla", "HELOC against the house"). role: collateral | financed | secured_by.
+- link_liability_asset → connect a liability to the asset it belongs to, with its RELATIONSHIP: "financing" (a loan/mortgage/HELOC on or financing it — its balance reduces the asset's equity) or "operating" (insurance, a subscription, a maintenance plan, registration — a cost of owning it that NEVER reduces equity). "the auto loan is on the Tesla" → financing; "the insurance is for the motorcycle" → operating; "treat the warranty as an operating cost" → call it again with relationship:"operating" (it updates the existing link). Income an asset earns is log_income/update_income with linkTo, not this tool.
+- ONE MESSAGE, SEVERAL PARTS: "I bought a motorcycle for $12,000, financed $9,000 at 7%, insurance is $90/month, and remind me to change the oil every 3 months" is FOUR actions — create_profile (the motorcycle), create_liability (linkAssetName:"Motorcycle", relationship:"financing"), create_obligation (forAsset:"Motorcycle"), create_task (recurrence:"quarterly", forProfile:"Motorcycle"). Do every one; the reply names what was done for EACH part and never says "all set" for parts that were not done.
 - link_liability_owner → assign ownership / responsibility / co-signers ("my wife and I share the mortgage 50/50", "my dad co-signed the student loan", "add my brother as authorized user on the Visa"). "Me"/"Self"/"I"/"myself"/"my" → resolves to the self profile.
 - get_liability_summary → user asks "what do I owe?", "how much debt do I have?", "show me my liabilities", "how long until I pay off X?", "what's my mortgage balance?".
 
@@ -10919,6 +10926,18 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         valueChange: r.totalValueChange,
         roiPercent: r.roiPct,
         totalCostOfOwnership: r.totalCostOfOwnership,
+        // shared/asset-relationships: financing principal is the only thing
+        // subtracted from value; operating costs and interest are costs.
+        marketValue: r.totalPosition.marketValue,
+        financingDebt: r.totalPosition.financingDebt,
+        netEquity: r.totalPosition.netEquity,
+        operatingCostsMonthly: r.totalPosition.operatingMonthly,
+        financingPaymentMonthly: r.totalPosition.financingMonthlyPayment,
+        interestMonthly: r.totalPosition.financingMonthlyInterest,
+        principalMonthly: r.totalPosition.financingMonthlyPrincipal,
+        monthlyCashFlow: r.totalPosition.monthlyCashFlow,
+        monthlyCostOfOwnership: r.totalPosition.monthlyCostOfOwnership,
+        linkedLiabilities: r.totalPosition.liabilities.map((l) => ({ name: l.name, relationship: l.kind, balance: l.kind === "financing" ? l.balance : undefined, monthly: l.monthlyPayment })),
         incomeSources: r.incomes.map((i) => ({ name: i.name, sharePercent: Math.round(i.share * 1000) / 10, receivedThisYear: i.receivedYear, expectedMonthly: i.expectedMonthly })),
         nestedAssets: r.childIds.map((id) => rows.find((x) => x.id === id)?.name).filter(Boolean),
         months: want ? r.total.months : undefined,
@@ -10929,7 +10948,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       return {
         assets: list.map(brief),
         costingMoreThanTheyMake: costing,
-        note: "Income counts money received (by each asset's share of a linked income source). Costs are expenses linked to the asset. A parent's figures include what is nested under it; ROI = (net cash flow + value change) ÷ purchase price.",
+        note: "Income counts money received (by each asset's share of a linked income source). Costs are expenses linked to the asset, plus what its linked bills and the INTEREST of its linked loans recorded (principal is never a cost). Net equity = market value − financing debt only; insurance, subscriptions and maintenance plans (operating) never reduce equity. Monthly cash flow = expected income − operating costs − financing payments. A parent's figures include what is nested under it; ROI = (net cash flow + value change) ÷ purchase price.",
       };
     }
 
@@ -11369,6 +11388,13 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         // Stub creation: ONLY if the user explicitly passed linkAssetName AND
         // nothing matched at all. Silent derivation must never spawn a stub —
         // that was the source of the empty-duplicate-asset bug.
+        // The asset may be created by another call in this same round (the
+        // asset's own create_profile runs beside this one): wait for it,
+        // briefly, before making a stub that would be its duplicate.
+        if (!asset && userExplicitLink && candidateMatches.length === 0) {
+          const { awaitAssetByName } = await import("./asset-links");
+          asset = await awaitAssetByName(storage, linkName).catch(() => undefined);
+        }
         if (!asset && userExplicitLink && candidateMatches.length === 0) {
           try {
             const blob = linkLC;
@@ -11399,13 +11425,18 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           }
         }
         if (asset && asset.id !== liability.id) {
+          // The link says what the debt is to the asset (shared/asset-relationships):
+          // a loan financing it reduces its equity; insurance filed through
+          // this tool is an operating cost and does not.
           try {
-            await storage.createLiabilityAssetLink({
-              liabilityProfileId: liability.id,
-              assetProfileId: asset.id,
-              ownershipPercentage: 100,
-              role: "collateral",
-            } as any);
+            const { linkLiabilityToAsset } = await import("./asset-links");
+            const linked = await linkLiabilityToAsset(storage, {
+              liability, assetId: asset.id,
+              relationship: input.relationship || null,
+              words: String((input as any).__userMessage || ""),
+            });
+            if (linked.ok) (liability as any).linkedAsset = { name: linked.asset?.name, relationship: linked.kind };
+            else logger.warn("ai", `auto link asset failed: ${linked.error}`);
           } catch (e: any) { logger.warn("ai", `auto link asset failed: ${e?.message}`); }
           // Liability inherits ownership from linked asset when forProfile is unspecified — keeps NW math consistent (W4-1).
           if (!forProfileProvided) {
@@ -11618,39 +11649,31 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     }
 
     case "link_liability_asset": {
+      // shared/asset-relationships via server/asset-links: the link carries
+      // HOW the liability relates to the asset — financing debt reduces its
+      // equity, an operating cost (insurance, a plan) never does. Asked for,
+      // stated in the person's words, or read from what the liability is.
       const profiles = await storage.getProfiles();
-      const lNameLC = String(input.liabilityName || "").toLowerCase().trim();
-      const aNameRaw = String(input.assetName || "").trim();
-      const aNameLC = aNameRaw.toLowerCase();
-      const liabsForLink = profiles.filter((p: any) => p.type === "liability" || p.type === "loan");
+      const liabsForLink = profiles.filter((p: any) => p.type === "liability" || p.type === "loan" || p.type === "subscription");
       const pickedLink = resolveLiabilityByName(liabsForLink as any[], input.liabilityName);
       if ("ambiguous" in pickedLink) return ambiguousDebtError(input.liabilityName, pickedLink.ambiguous, "Linking against");
       const liability: any = "match" in pickedLink ? pickedLink.match : undefined;
       if (!liability) return { error: `Liability not found: ${input.liabilityName}` };
-      let asset = profiles.find((p: any) => p.name.toLowerCase() === aNameLC && p.type !== "liability" && p.type !== "loan" && p.type !== "person" && p.type !== "self")
-        || profiles.find((p: any) => nameLooselyMatches(p.name, aNameLC) && p.type !== "liability" && p.type !== "loan" && p.type !== "person" && p.type !== "self");
-      // Auto-create the asset if missing — this is the most common UX gap.
-      // Heuristic: addresses (digits + street word) → property; vehicle keywords → vehicle; otherwise generic asset.
-      if (!asset && aNameRaw) {
-        const looksLikeAddress = /\d/.test(aNameRaw) && /(street|st|avenue|ave|road|rd|drive|dr|lane|ln|blvd|boulevard|way|ct|court|place|pl|circle|cir|highway|hwy|parkway|pkwy)\b/i.test(aNameRaw);
-        const looksLikeVehicle = /(tesla|honda|toyota|ford|chevy|chevrolet|jeep|nissan|mazda|bmw|mercedes|audi|hyundai|kia|volvo|subaru|lexus|acura|porsche|civic|corolla|camry|accord|f150|f-150|silverado|model [sxy3])/i.test(aNameRaw);
-        const newType = looksLikeAddress ? "property" : looksLikeVehicle ? "vehicle" : "asset";
-        const newFields: any = looksLikeAddress ? { address: aNameRaw } : {};
-        try {
-          asset = await storage.createProfile({ name: aNameRaw, type: newType, fields: newFields, tags: [], notes: null } as any);
-        } catch (e: any) {
-          return { error: `Asset "${aNameRaw}" not found and could not be auto-created: ${e?.message || "unknown"}` };
-        }
-      }
-      if (!asset) return { error: `Asset not found: ${input.assetName}` };
+      const { linkLiabilityToAsset } = await import("./asset-links");
       try {
-        const link = await storage.createLiabilityAssetLink({
-          liabilityProfileId: liability.id,
-          assetProfileId: asset.id,
-          ownershipPercentage: 100,
-          role: input.role || "collateral",
-        } as any);
-        return { result: link, actions: [{ type: "link", category: "liability_asset", data: link }] };
+        const out = await linkLiabilityToAsset(storage, {
+          liability,
+          assetName: input.assetName,
+          relationship: input.relationship || input.role || null,
+          words: String(input.__userMessage || ""),
+          createMissing: true,
+        });
+        if (!out.ok) return { error: out.error };
+        return {
+          result: { ...out.link, relationship: out.kind, assetName: out.asset?.name, liabilityName: liability.name, change: out.change },
+          message: out.message,
+          actions: [{ type: out.change === "created" ? "link" : "update", category: "liability_asset", data: out.link }],
+        };
       } catch (e: any) {
         return { error: `Link failed: ${e?.message || "unknown"}` };
       }
@@ -13237,6 +13260,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // to end up with linked_profiles=[Self, Bob, SubProfile] instead of
       // [Bob, SubProfile].
       let oblForProfile = input.forProfile;
+      const oblProfilesForAsset: any[] = await storage.getProfiles();
       if (!oblForProfile) {
         const allProfiles = await storage.getProfiles();
         // A whole-word mention only: "Allstate insurance" is not Al's.
@@ -13410,6 +13434,33 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
 
       if (dueDateInferenceNote) {
         (newObligation as any)._dueDateNote = dueDateInferenceNote;
+      }
+      // "Insurance on my motorcycle": the bill is linked to the asset, as an
+      // operating cost unless said otherwise (shared/asset-relationships).
+      // forProfile naming an ASSET (not a person or pet) means the same.
+      {
+        const assetRef = String(input.forAsset || "").trim()
+          || (oblForProfile ? (() => {
+            const p = matchProfileByName(oblProfilesForAsset ?? [], oblForProfile);
+            return p && isLinkableAssetProfile(p) ? String(p.name) : "";
+          })() : "");
+        if (assetRef) {
+          const { linkLiabilityToAsset } = await import("./asset-links");
+          const liabilityRow = await storage.getProfile(newObligation.id).catch(() => undefined);
+          const linked = liabilityRow
+            ? await linkLiabilityToAsset(storage, {
+                liability: liabilityRow, assetName: assetRef,
+                relationship: input.relationship || null,
+                words: String((input as any).__userMessage || ""),
+              }).catch((e: any) => ({ ok: false, error: e?.message || "unknown" } as const))
+            : { ok: false as const, error: "the bill's record could not be read back" };
+          if (linked.ok) {
+            (newObligation as any).linkedAsset = { name: (linked as any).asset?.name, relationship: (linked as any).kind };
+          } else {
+            // Say it: the bill exists, the link does not (never a silent success).
+            (newObligation as any).linkNotMade = `The bill was saved, but it could NOT be linked to "${assetRef}": ${(linked as any).error}. Call link_liability_asset once the asset exists.`;
+          }
+        }
       }
       attachObligationEnrichmentCandidate(newObligation, input);
       return newObligation;
@@ -19536,6 +19587,8 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     const trackerWritesThisTurn: FanoutWrite[] = [];
     // Every owned write that landed, with whose it is (shared/profile-attribution.ts).
     const attributedWrites: AttributedWrite[] = [];
+    const completedCalls: CoverageCall[] = [];
+    let coverageRetried = false;
     // One more round when a person the message names got nothing.
     let attributionRetried = false;
     const richCharts: ChartSpec[] = [];
@@ -19786,6 +19839,27 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           messages.push({ role: "user", content: deleteConfirmRetryInstruction(userMessage) });
           textReply = "";
           continue;
+        }
+        // "I bought a motorcycle, financed it, insured it and want an oil
+        // change every 3 months": every part is checked against the calls that
+        // COMPLETED. One more round names exactly what is missing; anything
+        // still missing after it is said in the reply, never covered by a
+        // success line (shared/multi-action-coverage).
+        if (toolUses.length === 0 && turnScope.allowedMutations !== "none") {
+          const parts = requestedAssetParts(userMessage);
+          const gaps = parts.length ? missingAssetParts(parts, completedCalls) : [];
+          if (gaps.length > 0 && !coverageRetried) {
+            coverageRetried = true;
+            logger.warn("ai", `[turn ${turnId.slice(0, 8)}] ${gaps.length} requested part(s) not done (${gaps.map((g) => `${g.part.kind}:${g.reason}`).join(", ")}) — one more round`);
+            messages.push({ role: "assistant", content: response.content as any });
+            messages.push({ role: "user", content: missingAssetPartsInstruction(gaps) });
+            textReply = "";
+            continue;
+          }
+          if (gaps.length > 0) {
+            logger.warn("ai", `[turn ${turnId.slice(0, 8)}] still not done after the retry: ${gaps.map((g) => `${g.part.kind}:${g.reason}`).join(", ")}`);
+            textReply = `${String(textReply || "").trim()}\n\n${missingAssetPartsReply(gaps)}`.trim();
+          }
         }
         // "Jane and I ate pizza, she played golf": a person the message names
         // got NO record while the turn recorded other things. One more round,
@@ -20226,6 +20300,9 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
           //     undoing it would destroy the record the user already had.
           // The operation is reported with status "deduped" instead.
           const wasDeduped = !!(result && !result.error && ((result as any).deduped === true || replayedFromLedger));
+          // Every call that answered without an error, for the multi-action
+          // check after the loop (shared/multi-action-coverage).
+          if (result && !(result as any).error) completedCalls.push({ tool: toolUse.name, input: (toolUse.input || {}) as Record<string, any>, result });
 
           // Persist the action to the durable ledger (undo/audit). Never
           // blocks or fails the tool; excluded for the ledger's own tools and

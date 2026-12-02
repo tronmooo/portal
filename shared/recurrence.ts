@@ -8,7 +8,7 @@
 //
 // Tags used:
 //   recur:<freq>          freq ∈ daily | weekdays | weekly | monthly | yearly
-//                         | every-<n>-days | every-<n>-weeks
+//                         | every-<n>-days | every-<n>-weeks | every-<n>-months
 //   runtil:<YYYY-MM-DD>   series ends once the next occurrence passes this date
 //   rcount:<n>            series ends after n completed occurrences
 //   rdone:<n>             occurrences completed so far (drives rcount)
@@ -84,6 +84,10 @@ export function freqToUnit(freq: string): { unit: RecurrenceRule["unit"]; interv
   if (md) return { unit: "day", interval: Math.max(1, +md[1]) };
   const mw = freq.match(/^every-(\d+)-weeks?$/);
   if (mw) return { unit: "week", interval: Math.max(1, +mw[1]) };
+  // "Oil change every 3 months", "quarterly", "twice a year".
+  const mm = freq.match(/^every-(\d+)-months?$/);
+  if (mm) return { unit: "month", interval: Math.max(1, +mm[1]) };
+  if (freq === "quarterly") return { unit: "month", interval: 3 };
   return { unit: "", interval: 1 };
 }
 
@@ -209,14 +213,24 @@ export function isRecurring(tags: string[] = []): boolean {
 export function detectRecurrenceFreq(text: string): string | undefined {
   const s = String(text || "").toLowerCase();
   if (!s.trim()) return undefined;
+  // A token already in the grammar ("every-6-months", from the tool's enum).
+  const token = s.match(/\bevery-(\d+)-(days|weeks|months)\b/);
+  if (token && +token[1] > 1) return token[2] === "weeks" && +token[1] === 2 ? "biweekly" : `every-${token[1]}-${token[2]}`;
   const everyNDays = s.match(/every (\d+) days?/);
   const everyNWeeks = s.match(/every (\d+) weeks?/);
+  const WORD_N: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, nine: 9, twelve: 12, eighteen: 18 };
+  const everyNMonthsRaw = s.match(/every (\d+|two|three|four|five|six|nine|twelve|eighteen) months?/);
+  const everyNMonths = everyNMonthsRaw ? (WORD_N[everyNMonthsRaw[1]] ?? +everyNMonthsRaw[1]) : 0;
   // An explicit interval is the most specific statement in the text and wins
   // over a generic cadence word. The engine feeds this `${recurrence} ${title}`,
   // and the model's enum has no "every 3 days" — it sends recurrence:"daily"
   // with the interval in the title, which used to encode as recur:daily and
   // respawn the chore the next morning.
   if (everyNDays && +everyNDays[1] > 1) return `every-${everyNDays[1]}-days`;
+  if (everyNMonths === 12) return "yearly";
+  if (everyNMonths > 1) return `every-${everyNMonths}-months`;
+  if (/\bquarterly\b|every quarter/.test(s)) return "every-3-months";
+  if (/\b(semi-?annual(ly)?|twice a year|every half year)\b/.test(s)) return "every-6-months";
   // "every 2 weeks" keeps the legacy biweekly token the rest of the app reads.
   if (everyNWeeks && +everyNWeeks[1] === 2) return "biweekly";
   if (everyNWeeks && +everyNWeeks[1] > 2) return `every-${everyNWeeks[1]}-weeks`;
@@ -311,7 +325,7 @@ export function humanSummary(rule: RecurrenceRule, dueDate?: string, now: Date =
     // Prefer the stored anchor: on a short month the due date reads "28" while
     // the series is really pinned to the 31st, and the label must not lie.
     const dom = rule.anchorDay ?? (dueDate ? new Date(dueDate + "T00:00:00").getDate() : null);
-    s += "monthly";
+    s += rule.interval === 1 ? "monthly" : `every ${rule.interval} months`;
     if (dom) s += ` on day ${dom}`;
   } else if (rule.unit === "year") s += "yearly";
   else s += "on a schedule";
