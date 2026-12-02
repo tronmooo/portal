@@ -22,7 +22,7 @@
 // A liability ↔ asset link stores its relationship in the link's `role` column
 // (`liability_asset_links.role`, free text): "financing" or "operating". Rows
 // written before this module carry "collateral", "financed", "secured_by",
-// "improvement", "shared" or nothing; those are read by what the LIABILITY is
+// "improvement", "shared" or nothing — even on insurance — and are read by what the LIABILITY is
 // (a recurring bill is operating, a debt with a balance is financing), so an
 // insurance policy linked years ago as "collateral" stops reducing equity
 // without anything being rewritten.
@@ -67,7 +67,11 @@ const OPERATING_ROLES = new Set([
   "operating", "operating_cost", "insurance", "subscription", "maintenance", "service",
   "service_plan", "registration", "warranty", "membership", "coverage", "expense",
 ]);
-const FINANCING_ROLES = new Set(["financing", "financed", "secured_by", "lien", "loan"]);
+// Only the word this module writes is an explicit financing choice. The older
+// roles ("collateral", "financed", "secured_by") were what the pickers and chat
+// offered when no operating option existed — production holds insurance linked
+// "secured_by" (2026-12-02) — so they are read from the liability itself.
+const FINANCING_ROLES = new Set(["financing"]);
 
 /** Words that name a recurring cost of owning something, not a debt. */
 const OPERATING_WORDS =

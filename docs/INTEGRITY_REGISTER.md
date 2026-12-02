@@ -368,8 +368,18 @@ parts a message asks for around an asset and checks each against the calls
 that COMPLETED; one more round names what is missing, and anything still
 missing is said in the reply.
 
+Second report the same day (production screenshots): the insurance was
+linked with the old "secured_by" role, so an explicit-looking role still made
+it debt; the Financial Breakdown labelled every linked row "(loan)" and printed
+the loan's balance in both Liab. and Net; a Value Rollup card repeated the
+total; an empty "Loan" heading stood alone; and the asset's Bills & expenses
+read $0 because linked bills' payments were filed under the bills. Only the
+words this module writes are explicit now; the tab reads `computeAssetFinancials`
+once (`costEntries`, the linked schedule) and draws each figure once.
+
 **Guard.** `tests/asset-relationships.test.ts`, `tests/chat-asset-relationships.test.ts`
-(the real dispatcher), `tests/multi-action-coverage.test.ts`.
+(the real dispatcher), `tests/multi-action-coverage.test.ts`,
+`tests/asset-position.dom.test.tsx` (the cash-flow card and the breakdown).
 
 ---
 

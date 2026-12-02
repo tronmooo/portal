@@ -35,6 +35,19 @@ export interface FinancialsAssetInput {
   purchaseDate?: string | null;
 }
 
+export interface AssetCostEntry {
+  id: string;
+  date: string | null;
+  amount: number;
+  description: string;
+  category: string;
+  /** Set when the expense reached the asset through a linked liability. */
+  viaLiabilityId: string | null;
+  viaLiabilityName: string | null;
+}
+
+export const MAX_COST_ENTRIES = 200;
+
 export interface MonthFigure { month: string; revenue: number; costs: number; net: number }
 
 export interface AssetFinancialFigures {
@@ -85,6 +98,12 @@ export interface AssetFinancials {
   position: AssetPosition;
   /** The same for the asset and everything nested under it. */
   totalPosition: AssetPosition;
+  /** The recorded costs counted as this asset's own (newest first, at most
+   *  `MAX_COST_ENTRIES`): its expenses, plus what a linked liability's payments
+   *  recorded (`viaLiabilityId` — an operating bill's payment, a loan's
+   *  interest and fees; never principal, A4). The asset's Bills & expenses
+   *  list shows these, so it agrees with `own.costs*`. */
+  costEntries: AssetCostEntry[];
   /** "earning": made more than it cost this year; "costing": the reverse;
    *  "no-activity": nothing either way. */
   verdict: "earning" | "costing" | "no-activity";
@@ -201,9 +220,34 @@ export function computeAssetFinancials(input: {
   // ── Costs: each expense to its deepest linked asset (LC3) ──
   const expensesForAssets = expensesWithLinkedLiabilities(input.expenses as any[], liabilityToAssets, input.paymentToLiability);
   const attributed = attributeAssetExpenses(expensesForAssets as any[], assets.map((a) => ({ id: a.id, parentProfileId: a.parentProfileId ?? null })));
+  // Which liability brought an expense to an asset it does not itself name.
+  const original = new Map<string, any>((input.expenses || []).filter((e) => e?.id).map((e) => [String(e.id), e]));
+  const viaLiability = (expenseId: string, assetId: string): string | null => {
+    const e = original.get(expenseId);
+    if (!e || (e.linkedProfiles || []).includes(assetId)) return null;
+    for (const lid of e.linkedProfiles || []) if ((liabilityToAssets.get(lid) || []).includes(assetId)) return lid;
+    for (const t of e.tags || []) {
+      const m = /^payment(?:-cost)?:(.+)$/.exec(String(t));
+      const lid = m ? input.paymentToLiability?.get(m[1].trim()) : undefined;
+      if (lid && (liabilityToAssets.get(lid) || []).includes(assetId)) return lid;
+    }
+    return null;
+  };
+  const costEntries = new Map<string, AssetCostEntry[]>();
   for (const [id, list] of attributed) {
     const f = own.get(id);
     if (!f) continue;
+    const rows: AssetCostEntry[] = [];
+    for (const e of list) {
+      const lid = viaLiability(String(e.id), id);
+      rows.push({
+        id: String(e.id), date: e.date ? String(e.date).slice(0, 10) : null, amount: round2(e.share),
+        description: e.description, category: e.category,
+        viaLiabilityId: lid, viaLiabilityName: lid ? String(liabilitiesById.get(lid)?.name || "Liability") : null,
+      });
+    }
+    rows.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+    costEntries.set(id, rows.slice(0, MAX_COST_ENTRIES));
     for (const e of list) {
       const d = (e.date || "").slice(0, 10);
       f.costsAllTime += e.share;
@@ -282,6 +326,7 @@ export function computeAssetFinancials(input: {
       totalCostOfOwnership: tco,
       incomes: incomeLinks.get(a.id) || [],
       position: positionOf.get(a.id)!,
+      costEntries: costEntries.get(a.id) || [],
       totalPosition: desc.length ? addAssetPositions([positionOf.get(a.id)!, ...desc.map((d) => positionOf.get(d)!)]) : positionOf.get(a.id)!,
       verdict,
     });

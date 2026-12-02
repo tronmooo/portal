@@ -652,6 +652,8 @@ export function FinancialsBreakdown({
     // Only FINANCING debt is subtracted from the asset; insurance or a plan
     // linked to it is an operating cost (shared/asset-relationships).
     if (relationshipKindForLink(link, lp) !== "financing") return null;
+    // A loan nested under the asset is already a row of the tree rollup.
+    if (rollup.breakdown.some((row: AssetRollupRow) => row.id === lp.id)) return null;
     const f = lp.fields || {};
     const bal = readBalance(f);
     const pct = Number(link.ownershipPercentage ?? 100);
@@ -721,9 +723,13 @@ export function FinancialsBreakdown({
                   </td>
                 </tr>
               ))}
-              {/* Linked liabilities (loans this asset secures) — not in the
-                  asset tree, so surfaced as their own rows and folded into the
-                  totals below. */}
+              {/* Financing debt linked to this asset (shared/asset-relationships)
+                  — not in the asset tree, so surfaced as its own rows and folded
+                  into the totals below. Its figure is printed ONCE, under
+                  Liab.: the Net column belongs to what is owned, and the Total
+                  row nets it. Operating costs (insurance, plans) never appear
+                  here — they are not debt against the asset; they are in
+                  Ownership & cash flow. */}
               {linkedLiabRows.map((r) => (
                 <tr key={r.id} className="border-b last:border-0 hover:bg-muted/30" data-testid={`breakdown-liab-${r.id}`}>
                   <td className="py-2">
@@ -733,16 +739,14 @@ export function FinancialsBreakdown({
                     >
                       <span className="opacity-40">⛓</span>
                       <span className="truncate">{r.name}</span>
-                      <span className="text-[11px] text-muted-foreground">(loan)</span>
+                      <span className="text-[11px] text-muted-foreground">(financing)</span>
                     </button>
                   </td>
                   <td className="py-2 text-right tabular-nums">—</td>
                   <td className="py-2 text-right tabular-nums text-red-500">
                     {r.secured > 0 ? `-${formatCurrency(r.secured)}` : "—"}
                   </td>
-                  <td className="py-2 text-right tabular-nums font-medium text-red-500">
-                    {r.secured > 0 ? `-${formatCurrency(r.secured)}` : "—"}
-                  </td>
+                  <td className="py-2 text-right tabular-nums text-muted-foreground">—</td>
                 </tr>
               ))}
               <tr className="font-bold border-t-2">

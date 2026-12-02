@@ -1,6 +1,7 @@
 import { NewNoteForm } from "@/components/notes/NewNoteForm";
 import { AssetIncomeSection } from "@/components/asset/AssetIncomeSection";
 import { AssetPositionSection } from "@/components/asset/AssetPositionSection";
+import type { AssetFinancials } from "@shared/asset-financials";
 import { linkableTrackers } from "@/lib/linkable-trackers";
 import { leaveDeletedRecord } from "@/lib/leave-deleted";
 import { DetailValueCells } from "@/components/details/DetailValueCells";
@@ -5025,8 +5026,27 @@ function DocumentsTab({
 // FINANCES TAB — Universal with type-specific enrichments
 // ============================================================
 
-function FinancesTab({ profile, profileId, onChanged, hideLoanSections = false }: {
+/** An asset's Bills & expenses: FinancesTab fed with the asset's server
+ *  figures (the same query Ownership & cash flow reads, one request). While
+ *  they load, or if they fail, the section shows the asset's own expenses as
+ *  before — the position card above carries the error and its retry (Rule 7). */
+function AssetFinancesTab({ profile, onChanged, hideLoanSections }: { profile: ProfileDetail; onChanged: () => void; hideLoanSections?: boolean }) {
+  const isAsset = ["asset","vehicle","property","investment","business"].includes(profile.type);
+  const finQ = useQuery<AssetFinancials>({
+    queryKey: ["/api/assets/financials", profile.id],
+    queryFn: () => apiRequest("GET", `/api/assets/financials?id=${encodeURIComponent(profile.id)}`).then((r) => r.json()),
+    enabled: isAsset,
+  });
+  return <FinancesTab profile={profile} profileId={profile.id} onChanged={onChanged} hideLoanSections={hideLoanSections} assetFin={isAsset ? finQ.data ?? null : null} />;
+}
+
+function FinancesTab({ profile, profileId, onChanged, hideLoanSections = false, assetFin }: {
   profile: ProfileDetail; profileId: string; onChanged: () => void;
+  /** An asset's server figures (GET /api/assets/financials, shared/asset-relationships):
+   *  the payments its linked liabilities recorded are its costs, and their
+   *  schedule is its monthly burn — so this section agrees with Ownership &
+   *  cash flow (Rule 1). Absent on a person's page. */
+  assetFin?: AssetFinancials | null;
   /** The Money tab mounts LoanTab directly above, which already draws the
    *  payoff outlook and calculator for the same loan — don't draw them twice. */
   hideLoanSections?: boolean;
@@ -5140,9 +5160,22 @@ function FinancesTab({ profile, profileId, onChanged, hideLoanSections = false }
       : (profile.relatedExpenses || []);
     // shared/expense-on-profile: strict ownership on a person's page, every
     // linked expense on a thing's page.
-    return source.filter((e: any) => expenseShownOnProfile(e, profileId, profile.type));
-  }, [profile.relatedExpenses, fullProfileExpenses, expensesEmbedCapped, profileId, profile.type]);
+    const own = source.filter((e: any) => expenseShownOnProfile(e, profileId, profile.type));
+    // What a linked liability's payments recorded (an insurance premium, a
+    // loan's interest — never principal, A4) is this asset's cost too, once.
+    const seen = new Set(own.map((e: any) => String(e.id)));
+    const viaLinks = (assetFin?.costEntries || [])
+      .filter((c) => c.viaLiabilityId && !seen.has(c.id))
+      .map((c) => ({ id: c.id, date: c.date || "", amount: c.amount, description: c.description, category: c.category, _viaLiability: c.viaLiabilityName }));
+    return [...own, ...viaLinks] as any[];
+  }, [profile.relatedExpenses, fullProfileExpenses, expensesEmbedCapped, profileId, profile.type, assetFin]);
   const obligations = profile.relatedObligations;
+  // The liabilities linked to the asset are scheduled through the asset's
+  // position; a bill both nested here and linked is counted once.
+  const linkedLiabilityIds = new Set((assetFin?.position.liabilities || []).map((l) => l.liabilityId));
+  const scheduledFromLinks = assetFin
+    ? assetFin.position.operatingMonthly + assetFin.position.financingMonthlyPayment
+    : 0;
 
   // ── type flags ─────────────────────────────────────────────────
   // Phase 8: loans live as fields inside an asset profile (not as their own type).
@@ -5204,11 +5237,18 @@ function FinancesTab({ profile, profileId, onChanged, hideLoanSections = false }
   }
   const sortedMonths = Object.keys(expensesByMonth).sort();
   const avgPerMonth = sortedMonths.length > 0 ? totalSpent / sortedMonths.length : 0;
+  // A scheduled payment is not also "average spend": the burn adds the
+  // schedule to the average of everything ELSE (no liability payment twice).
+  const otherSpend = expenses.filter((e: any) => !e._viaLiability && !(Array.isArray(e.tags) && e.tags.some((t: string) => /^payment(-cost)?:/.test(t))));
+  const otherMonths = new Set(otherSpend.map((e: any) => monthKeyOf(e.date)).filter(Boolean)).size;
+  const avgOtherPerMonth = assetFin && otherMonths > 0 ? otherSpend.reduce((s: number, e: any) => s + (e.amount || 0), 0) / otherMonths : 0;
 
   // Exact 52/12 and 26/12 multipliers (shared/obligation-windows.ts), matching
   // the dashboard and finance page rather than the truncated 4.33/2.17.
-  const monthlyObligations = monthlyObligationsTotal(obligations);
-  const monthlyBurn = monthlyObligations + avgPerMonth;
+  const monthlyObligations = assetFin
+    ? monthlyObligationsTotal(obligations.filter((o: any) => !linkedLiabilityIds.has(o.id))) + scheduledFromLinks
+    : monthlyObligationsTotal(obligations);
+  const monthlyBurn = monthlyObligations + (assetFin ? avgOtherPerMonth : avgPerMonth);
 
   // Sync rule 1: the balance comes from the one resolver every other screen
   // uses (currentBalance, nested finance/loan spellings …); the hand-picked
@@ -5436,12 +5476,14 @@ function FinancesTab({ profile, profileId, onChanged, hideLoanSections = false }
         eyebrow="Spent this month"
         value={Math.round(thisMonth * 100) / 100}
         unit="$"
-        caption={monthKeyLabel(currentMonthKey, { month: "long", year: "numeric" })}
+        caption={assetFin && monthlyObligations > 0
+          ? `${monthKeyLabel(currentMonthKey, { month: "long", year: "numeric" })} · ${formatCurrency(monthlyObligations)} scheduled a month`
+          : monthKeyLabel(currentMonthKey, { month: "long", year: "numeric" })}
         spark={monthlyBarData.length >= 2 ? monthlyBarData.map((m) => m.amount) : undefined}
       />
       <div className="grid grid-cols-2 gap-2.5">
         <StatTile label="Total Spent" value={formatCurrency(totalSpent)} icon={DollarSign} hs={FINANCE_HS.accent} basis="All logged expenses" />
-        <StatTile label="Monthly Burn" value={formatCurrency(monthlyBurn)} icon={TrendingUp} hs="38 90%" basis="Bills + average spend" i={1} />
+        <StatTile label="Monthly Burn" value={formatCurrency(monthlyBurn)} icon={TrendingUp} hs="38 90%" basis={assetFin ? "Linked bills & loan payments + other average spend" : "Bills + average spend"} i={1} />
         <StatTile label="Outstanding" value={formatCurrency(outstanding)} icon={CreditCard} hs={FINANCE_HS.expense} i={2} />
         <StatTile label="Avg / Month" value={formatCurrency(avgPerMonth)} icon={BarChart2} hs={FINANCE_HS.net}
           basis={sortedMonths.length > 0 ? `over ${sortedMonths.length} month${sortedMonths.length === 1 ? "" : "s"}` : undefined} i={3} />
@@ -5615,6 +5657,9 @@ function FinancesTab({ profile, profileId, onChanged, hideLoanSections = false }
                               </span>
                               {expense.category && (
                                 <Badge variant="secondary" className="text-xs px-1.5 py-0">{expense.category}</Badge>
+                              )}
+                              {(expense as any)._viaLiability && (
+                                <span className="text-[11px] text-muted-foreground" data-testid={`expense-via-${expense.id}`}>via {(expense as any)._viaLiability}</span>
                               )}
                             </div>
                           </div>
@@ -13895,43 +13940,31 @@ export default function ProfileDetailPage() {
               )}
               {tabValues.has("financials") && (
                 <TabsContent value="financials" className="mt-4 px-1 sm:px-0 space-y-3">
-                  <NestedAssetSections
-                    profile={profile}
-                    allProfiles={allProfilesPage as any}
-                    onSaved={handleSaved}
-                    mode="financials"
-                  />
-                  <RebuildFinancials profile={profile as any} treeData={pageTreeData as any} />
-                  {/* Income the asset brings in, and its net after its costs
-                      (owner, 2026-12-01; shared/income-ledger). */}
-                  {/* Value, financing debt, net equity, operating costs,
-                      income, cash flow, cost of ownership and tasks — one
-                      computation (shared/asset-relationships, 2026-12-02). */}
+                  {/* ONE reading of the asset's money, top to bottom, nothing
+                      twice (owner, 2026-12-02; shared/asset-relationships):
+                      1. Ownership & cash flow — value, financing debt, equity,
+                         operating costs, income, cash flow, cost of ownership.
+                      2. Financial Breakdown — what is owned and the FINANCING
+                         against it (the old Value Rollup card repeated its total).
+                      3. Linked Liabilities — manage each link and its type.
+                      4. Income — the streams it earns.
+                      5. Loan — only when the asset carries a loan of its own.
+                      6. Bills & expenses — recorded costs, including what its
+                         linked liabilities' payments recorded. */}
                   {["asset","vehicle","property","investment","business"].includes(profile.type) && (
                     <AssetPositionSection assetId={profile.id} assetName={profile.name} tasks={(profile as any).relatedTasks} />
                   )}
-                  {["asset","vehicle","property","investment","business"].includes(profile.type) && (
-                    <AssetIncomeSection assetId={profile.id} assetName={profile.name} />
-                  )}
-                  {/* Liabilities also surface on Financials — they're a core
-                      component of the rollup. Same component as Contained so the
-                      user can link/unlink from either tab. */}
+                  <RebuildFinancials profile={profile as any} treeData={pageTreeData as any} />
                   {["asset","vehicle","property","investment","account"].includes(profile.type) && (
                     <section>
                       <p className="micro-label text-muted-foreground mb-2 px-0.5">Linked Liabilities</p>
                       <AssetLinkedLiabilitiesTab profile={profile} profileId={profile.id} onChanged={handleSaved} />
                     </section>
                   )}
-                  {/* Expenses for THIS asset — the running cost of ownership
-                      (gas, repairs, registration, …). Lives at the bottom of
-                      Financials so a "$50 gas for my truck" logged via chat is
-                      visible right where the user looks. Same expenses UI as a
-                      person's Finance tab, scoped to this asset's own expenses. */}
-                  {/* The Money tab is merged in here (owner, 2026-11-23: "all
-                      finances, all liabilities in the Financials tab"): the
-                      loan this asset carries sits between its linked
-                      liabilities and its bills and expenses. */}
-                  {!tabValues.has("money") && (
+                  {["asset","vehicle","property","investment","business"].includes(profile.type) && (
+                    <AssetIncomeSection assetId={profile.id} assetName={profile.name} />
+                  )}
+                  {!tabValues.has("money") && (readBalance(profile.fields) > 0 || readInterestRatePct(profile.fields) > 0 || readMonthlyPayment(profile.fields) > 0) && (
                     <section data-testid="asset-loan">
                       <p className="micro-label text-muted-foreground mb-2 px-0.5">Loan</p>
                       <LoanTab
@@ -13943,7 +13976,7 @@ export default function ProfileDetailPage() {
                   )}
                   <section data-testid="asset-expenses">
                     <p className="micro-label text-muted-foreground mb-2 px-0.5">Bills &amp; expenses</p>
-                    <FinancesTab profile={profile} profileId={profile.id} onChanged={handleSaved} hideLoanSections={!tabValues.has("money")} />
+                    <AssetFinancesTab profile={profile} onChanged={handleSaved} hideLoanSections={!tabValues.has("money")} />
                   </section>
                 </TabsContent>
               )}

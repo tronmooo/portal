@@ -638,16 +638,18 @@ calculation and relationship rules". Read these before touching
 `shared/multi-action-coverage.ts`, `AssetPositionSection`, the asset /
 liability link UIs or the link tools in `server/ai-engine.ts`.
 *Guards:* `tests/asset-relationships.test.ts`, `tests/chat-asset-relationships.test.ts`,
-`tests/multi-action-coverage.test.ts`.
+`tests/multi-action-coverage.test.ts`, `tests/asset-position.dom.test.tsx`.
 **AR-1. Three relationships, one module.** Financing (a loan, mortgage, HELOC
 on or financing the asset: its principal REDUCES equity, its interest is a cost
 of ownership, its principal repayments only pay the debt down — A4); operating
 (insurance, subscriptions, maintenance plans, registration, storage: cash flow
 and cost of ownership, NEVER equity); income (an income's `income-link:` tag,
 IS10). The link's `role` column stores "financing" / "operating";
-`relationshipKindForLink` reads it, and a legacy or empty role ("collateral")
-is read from what the liability IS (a recurring bill is operating). Never
-subtract a linked liability's balance from an asset without asking it.
+`relationshipKindForLink` reads it. Every OLDER role — "collateral",
+"financed", "secured_by", empty — is read from what the liability IS (a
+recurring bill is operating): those were the only choices before, and
+production holds insurance linked "secured_by" (2026-12-02). Never subtract a
+linked liability's balance from an asset without asking it.
 **AR-2. One computation.** `computeAssetPosition` (market value, financing
 debt, net equity, operating costs a month, income, monthly cash flow = income −
 operating − loan payments, cost of ownership = operating + interest) is carried
@@ -665,6 +667,19 @@ asset created by another call in the same round is waited for, briefly, before
 a stub is made. A bill whose link could not be made says so (`linkNotMade`).
 The person changes the relationship on the liability page (Linked assets) or
 the asset page (Linked Liabilities).
+**AR-5. The asset's Financials tab reads it once, top to bottom** (owner,
+2026-12-02: the loan printed twice, insurance "(loan)", "Spent this month $0"
+beside $285.84/mo of linked bills). Ownership & cash flow
+(`AssetPositionSection`) → Financial Breakdown (`FinancialsBreakdown`: owned
+things and FINANCING only, a debt's figure once under Liab., labelled
+"financing"; a loan already nested in the tree is not added again; no Value
+Rollup card repeating its total) → Linked Liabilities (manage each link and
+its type) → Income → Loan (only when the asset carries a loan of its own; no
+empty heading) → Bills & expenses (`AssetFinancesTab`: the server's
+`costEntries` — what linked liabilities' payments recorded, "via <name>",
+counted once — and a Monthly Burn of the linked schedule plus the average of
+everything else, so a scheduled payment is never also "average spend").
+*Guard:* `tests/asset-position.dom.test.tsx`.
 **AR-4. Every part of a request is checked.** `requestedAssetParts` reads the
 parts a message asks for around an asset (the asset, financing, insurance,
 another operating cost, a recurring task, income); `missingAssetParts` checks

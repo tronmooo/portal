@@ -26,6 +26,13 @@ describe("which relationship a link has", () => {
     expect(inferLiabilityLinkKind({ name: "Something", type: "liability", fields: { balance: 500 } })).toBe("financing");
   });
 
+  it("the old roles on insurance (production: 'secured_by') are an operating cost; a loan stays financing", () => {
+    for (const role of ["collateral", "secured_by", "financed", "improvement", ""]) {
+      expect(relationshipKindForLink({ role }, INSURANCE)).toBe("operating");
+      expect(relationshipKindForLink({ role }, LOAN)).toBe("financing");
+    }
+  });
+
   it("a legacy 'collateral' link on insurance is an operating cost; an explicit role stands", () => {
     expect(relationshipKindForLink({ role: "collateral" }, INSURANCE)).toBe("operating");
     expect(relationshipKindForLink({ role: "collateral" }, LOAN)).toBe("financing");
@@ -139,6 +146,12 @@ describe("recorded payments of linked liabilities are the asset's costs, once", 
     expect(f.totalPosition.monthlyCashFlow).toBe(-270);
     // The insurance payment and the loan's INTEREST are costs (A4: no principal).
     expect(f.own.costsYear).toBe(142.5);
+    // …and the asset's Bills & expenses list is handed the same rows, each
+    // naming the liability it came through.
+    expect(f.costEntries.map((c) => [c.id, c.amount, c.viaLiabilityName])).toEqual([
+      ["e2", 52.5, "Motorcycle Loan"],
+      ["e1", 90, "Motorcycle Insurance"],
+    ]);
   });
 });
 
