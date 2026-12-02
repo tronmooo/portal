@@ -87,7 +87,10 @@ async function main() {
     }
     const pc = list((await api("GET", "/paychecks")).data).find((p: any) => p.source === `${P} Today`);
     const del = page.locator(t(`income-payment-delete-paycheck:${pc?.id}`));
+    // Two taps as a finger makes them: the button ignores a second tap that
+    // lands in the same instant (useConfirmArm).
     await del.tap();
+    await page.waitForTimeout(400);
     await del.tap();
     let gone = false;
     for (let i = 0; i < 15 && !gone; i++) {
