@@ -7,8 +7,8 @@ The diagnosis these findings come from is `docs/architecture/DIAGNOSIS.md`; the 
 
 | Status | Findings | Meaning |
 |---|---|---|
-| open | 90 | Not started |
-| in_progress | 2 | Work has begun; the old implementation still exists |
+| open | 89 | Not started |
+| in_progress | 3 | Work has begun; the old implementation still exists |
 | fixed | 3 | Code changed and covered by automated tests on this commit; not yet shown on a real database |
 | verified_isolated | 5 | Shown on the isolated real-Postgres stack on the candidate commit (the evidence is named) |
 | verified_production | 0 | Also confirmed by the production smoke check after deploy |
@@ -19,7 +19,7 @@ Validated in source: 22 of 100. Not a defect: 0.
 | Phase | What | Open | In progress | Fixed | Verified (isolated) | Verified (production) | Closed |
 |---|---|---|---|---|---|---|---|
 | 0 | Stop silent data loss | 0 | 1 | 3 | 5 | 0 | 0 |
-| 1 | One write path per entity (command services) | 25 | 0 | 0 | 0 | 0 | 0 |
+| 1 | One write path per entity (command services) | 24 | 1 | 0 | 0 | 0 | 0 |
 | 2 | Typed schema for money, recurrence and relationships | 23 | 0 | 0 | 0 | 0 | 0 |
 | 3 | One definition per calculated figure | 22 | 0 | 0 | 0 | 0 | 0 |
 | 4 | Client cache and synchronization | 11 | 0 | 0 | 0 | 0 | 0 |
@@ -116,7 +116,7 @@ Validated in source: 22 of 100. Not a defect: 0.
 | F68 | S2 | 1 | confirm-extraction is a 1,213-line fourth writer; the document executor saves journals with mood neutral | server/routes.ts /api/chat/confirm-extraction; server/action-executor.ts |  | reported | **open** |  |  |
 | F69 | S2 | 1 | The validate → execute → verify → ledger pipeline exists in four copies with different guards | server/ai-engine.ts tool loop, runBulkLogPath, runToolDirect, quickLogEntry |  | reported | **open** |  |  |
 | F70 | S2 | 1 | About twelve hand-maintained per-tool lists; the two read-only lists disagree on 25 names | server/ai-engine.ts READ_ONLY_TOOLS vs inline readOnlyToolNames; TOOL_ENTITY … | F69 | reported | **open** |  |  |
-| F71 | S1 | 1 | About 40 write tools answer success with no read-back; a failed read-back stays a success | server/ai-envelope.ts TOOL_ENTITY, finalizeToolResult | F69 | validated — Re-read 2026-12-02 (server/ai-envelope.ts): 'Tools absent from this map still get the envelope … but no verification'; a read-back that throws sets readFailed / rows = null and the result stays a success | **open** |  |  |
+| F71 | S1 | 1 | 46 chat write tools answer success with no read-back; a failed read-back stays a success | server/ai-envelope.ts TOOL_ENTITY, finalizeToolResult | F69 | validated — Re-read 2026-12-02 (server/ai-envelope.ts): 'Tools absent from this map still get the envelope … but no verification'; a read-back that throws sets readFailed / rows = null and the result stays a success | **in_progress** | (1) A read-back that could not run is reported: verification.read_back 'failed', unconfirmed: true and a note the reply must pass on (it used to answer like a confirmed save). (2) create_note, update_note and delete_note are read back as artifacts. (3) The 45 write tools still without a read-back are enumerated with their reasons in WRITE_TOOLS_WITHOUT_READ_BACK (server/ai-envelope.ts) and their results carry verification.read_back 'none'; a guard fails on a write tool that is in neither list and on that list growing. REMAINING: give those 45 a read-back, by entity, as each moves to a command service (Phase 1) | tests/ai-envelope-read-back.test.ts (fails on the previous envelope); tests/ai-envelope.test.ts. NOT yet shown on the isolated stack: the chat shard in CI runs the note tools against real Postgres with a model |
 | F72 | S1 | 1 | Retry safety hashes the model's own wording; the chat idempotency cache is an in-memory map | shared/ai-operation-ids.ts; server/routes.ts idempotencyCache |  | reported | **open** |  |  |
 | F73 | S3 | 1 | Up to five corrective re-prompts per message, each triggered by an English-only regex over the model's prose | server/ai-engine.ts tool loop retries | F69 | reported | **open** |  |  |
 | F74 | S2 | 1 | Six or more ways to resolve a name to a profile in one file | server/ai-engine.ts matchProfileByName, safeMatchEntity, nameLooselyMatches, pickProfileByName, resolveForProfile |  | reported | **open** |  |  |

@@ -27,7 +27,10 @@ rendered by `npx tsx scripts/gen-remediation-register.ts`). In short:
   without its `error`, never `.catch(() => [])` on a read that feeds a figure
   or a write-back). A lock is taken through `withUserLock`
   (`server/user-lock.ts`), which fails closed; never write a lock loop. A chat
-  turn that fails writes nothing (`failedTurnReply`).
+  turn that fails writes nothing (`failedTurnReply`). A new chat write tool
+  is read back by the envelope (`TOOL_ENTITY`, `server/ai-envelope.ts`); the
+  list of tools without a read-back (`WRITE_TOOLS_WITHOUT_READ_BACK`) only
+  shrinks (`tests/ai-envelope-read-back.test.ts`).
 - **A test double may not invent an answer.** `tests/helpers/route-harness.ts`
   throws on a storage method it does not model; add the method, do not add a
   catch-all.

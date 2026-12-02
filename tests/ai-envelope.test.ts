@@ -264,11 +264,13 @@ describe("finalizeToolResult", () => {
     expect(env.profile).toEqual({ id: "p1" });
   });
 
-  it("unmapped tools get the envelope without verification", async () => {
+  // Remediation F71: a tool with no read-back used to carry NO verification at
+  // all, which read the same as a confirmed save. It now says it was not read.
+  it("a tool the envelope cannot read back says so", async () => {
     const ctx = buildTurnVerifyContext(stubStorage());
     const env = await finalizeToolResult("set_budget", "set_budget", { category: "food", amount: 100 }, { success: true, budget: { id: "b1" } }, ctx);
     expect(env.action).toBe("set_budget");
-    expect(env.verification).toBeUndefined();
+    expect(env.verification).toEqual({ read_back: "none" });
   });
 
   it("never throws — a broken storage returns the raw result", async () => {

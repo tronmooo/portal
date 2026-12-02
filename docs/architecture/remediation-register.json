@@ -1074,16 +1074,16 @@
    "area": "ai",
    "severity": "S1",
    "phase": "1",
-   "title": "About 40 write tools answer success with no read-back; a failed read-back stays a success",
+   "title": "46 chat write tools answer success with no read-back; a failed read-back stays a success",
    "evidence": "server/ai-envelope.ts TOOL_ENTITY, finalizeToolResult",
    "depends_on": [
     "F69"
    ],
    "validation": "validated",
    "validated_note": "Re-read 2026-12-02 (server/ai-envelope.ts): 'Tools absent from this map still get the envelope … but no verification'; a read-back that throws sets readFailed / rows = null and the result stays a success",
-   "status": "open",
-   "change": "",
-   "verification": ""
+   "status": "in_progress",
+   "change": "(1) A read-back that could not run is reported: verification.read_back 'failed', unconfirmed: true and a note the reply must pass on (it used to answer like a confirmed save). (2) create_note, update_note and delete_note are read back as artifacts. (3) The 45 write tools still without a read-back are enumerated with their reasons in WRITE_TOOLS_WITHOUT_READ_BACK (server/ai-envelope.ts) and their results carry verification.read_back 'none'; a guard fails on a write tool that is in neither list and on that list growing. REMAINING: give those 45 a read-back, by entity, as each moves to a command service (Phase 1)",
+   "verification": "tests/ai-envelope-read-back.test.ts (fails on the previous envelope); tests/ai-envelope.test.ts. NOT yet shown on the isolated stack: the chat shard in CI runs the note tools against real Postgres with a model"
   },
   {
    "id": "F72",

@@ -56,6 +56,13 @@ export interface ToolVerification {
   requested_name_matches?: boolean;
   /** Keys of an update's `changes` that the record does not show after the write. */
   changes_not_stored?: string[];
+  /**
+   * Whether the envelope read the record back. Absent = it did. "failed" = it
+   * tried and the read itself failed, so the write is NOT confirmed (it used
+   * to pass as an ordinary success). "none" = this tool has no read-back
+   * (WRITE_TOOLS_WITHOUT_READ_BACK).
+   */
+  read_back?: "failed" | "none";
 }
 
 export interface TurnVerifyContext {
@@ -171,6 +178,42 @@ const TOOL_ENTITY: Record<string, string> = {
   // mapping of their own.
   create_document: "document",
   log_expected_paycheck: "paycheck", confirm_paycheck_received: "paycheck", delete_paycheck: "paycheck",
+  // A note is an artifact row: the same read-back as create/update/delete_artifact
+  // (remediation register F71; these three answered success with no read-back).
+  create_note: "artifact", update_note: "artifact", delete_note: "artifact",
+};
+
+/**
+ * Write tools the envelope does NOT read back, each with why (remediation
+ * register F71). The envelope stamps their result `verification.read_back:
+ * "none"`, so "the tool said so" is never mistaken for "the record was read".
+ *
+ * This list may only SHRINK. A new write tool belongs in TOOL_ENTITY (the
+ * envelope reads its row back) — tests/ai-envelope-read-back.test.ts fails on
+ * a write tool that is in neither, on a name here that is not a tool, and on
+ * this list growing. Moving a tool out of here means giving it a read-back and
+ * a test of it.
+ */
+const OWN = "answers from its own read of the stored rows; not yet re-checked by the envelope";
+const LINK = "writes a link-table row; the envelope has no reader for link tables yet";
+const PREF = "writes a preference row, not a record";
+const MANY = "writes several records in one call; no single row to read back yet";
+export const WRITE_TOOLS_WITHOUT_READ_BACK: Readonly<Record<string, string>> = {
+  add_liability_payment: OWN, mark_loan_payment: OWN, update_liability_payment: OWN, delete_liability_payment: OWN,
+  set_income_payment: OWN, record_asset_purchase: OWN, set_record_detail: OWN, append_journal_entry: OWN,
+  log_medication_dose: OWN, skip_medication_dose: OWN, schedule_medication_refills: MANY,
+  set_budget: PREF, create_budget: PREF, update_budget: PREF, delete_budget: PREF, copy_budgets_previous_month: PREF,
+  configure_dashboard_sections: PREF, set_notification_preferences: PREF, dismiss_notifications: PREF,
+  mark_notifications_read: "marks notification rows read; no reader mapped", create_notification: "writes a notification row; no reader mapped",
+  link_asset_owner: LINK, link_asset_to_liability: LINK, link_liability_asset: LINK, link_liability_owner: LINK,
+  unlink_asset_from_liability: LINK, link_entities: LINK, link_document: LINK, split_ownership: LINK,
+  move_liability_to_asset: "re-parents a profile; no read-back of the parent yet",
+  convert_expense_to_asset: MANY, merge_profiles: MANY, execute_bulk_action: MANY, undo_last_action: MANY,
+  repair_profile_types: MANY, repair_relations: MANY, sync_calendar: MANY,
+  create_domain: "writes a domain row; no reader mapped", update_domain: "writes a domain row; no reader mapped", delete_domain: "writes a domain row; no reader mapped",
+  manage_document: "one tool, several operations on a document; not yet split by operation", upload_document: "writes a document from an upload; the id is not in the envelope's result shape yet",
+  refresh_financial_data: "starts a bank sync, which writes connected-bank rows the envelope has no reader for",
+  preview_bulk_action: "a preview: it writes a plan row, never the person's records", recall_memory: "a read that is not on the read-only list",
 };
 
 /** Which entity a tool operates on — exported so the change manifest and its
@@ -646,7 +689,13 @@ export async function finalizeToolResult(
       }
       if (!byIdAnswered) {
       let rows: any[] | null = null;
-      try { rows = await meta.list(ctx.storage); } catch { rows = null; }
+      try { rows = await meta.list(ctx.storage); } catch (e: any) {
+        rows = null;
+        // The read-back itself failed: the write is neither confirmed nor
+        // refuted. Say so (F71) instead of answering like a confirmed save.
+        verification.read_back = "failed";
+        try { console.error(`[ai-envelope] read-back failed for ${toolName} (${entityType}/${entityId}): ${e?.message || e}`); } catch { /* noop */ }
+      }
       if (rows) {
         const row = rows.find((r: any) => r.id === entityId);
         if (op === "delete") {
@@ -748,7 +797,7 @@ export async function finalizeToolResult(
       // reads back as "Bob Robertson", which is the rename working. Compare
       // against the name that was asked FOR, or every rename reports itself as
       // having landed on the wrong record.
-      const requested = input?.changes?.name
+      const requested = input?.changes?.name || input?.newTitle
         || input?.title || input?.name || input?.description || input?.trackerName || input?.key;
       const requestedNorm = normalizeName(String(requested ?? ""));
       const writtenNorm = normalizeName(String(entityName ?? ""));
@@ -815,6 +864,14 @@ export async function finalizeToolResult(
       ? result.message.slice(0, 200)
       : `${VERBS[op]} ${entityType || "record"}${entityName ? ` "${String(entityName).slice(0, 60)}"` : ""}.`;
 
+    if (toolName in WRITE_TOOLS_WITHOUT_READ_BACK) verification.read_back = "none";
+    // A read-back that failed is reported in words the model must pass on. It
+    // stays `success: true` on purpose: the write most likely landed, and a
+    // failure here would invite a retry that writes it twice.
+    const unconfirmed = verification.read_back === "failed"
+      ? { unconfirmed: true, note: `The ${entityType || "record"} could not be read back after the write, so it is NOT confirmed. Say that it was sent but could not be confirmed, and suggest checking it; do not state it as saved.` }
+      : {};
+
     return {
       success: true,
       action: toolName,
@@ -823,6 +880,7 @@ export async function finalizeToolResult(
       ...(entityType && entityId ? { entity: { type: entityType, id: entityId, ...(entityName ? { name: String(entityName).slice(0, 80) } : {}) } } : {}),
       ...(Object.keys(verification).length > 0 ? { verification } : {}),
       ...stripInternal(result),
+      ...unconfirmed,
     };
   } catch (e: any) {
     // The envelope must never break a tool.
@@ -841,7 +899,7 @@ export async function finalizeToolResult(
 // Envelope bookkeeping and tool-internal hints that must not be written into a
 // cached list row. Everything else on the raw result IS the row.
 const NON_ROW_KEYS = new Set([
-  "success", "action", "action_type", "message", "entity", "verification",
+  "success", "action", "action_type", "message", "entity", "verification", "unconfirmed",
   "error", "deduped", "_verify", "_displayData", "_validationWarnings",
   "_previousState", "_renamed", "trackerId",
   // Save-verify receipt (shared/field-receipt) — chat display, not row data.
