@@ -1623,7 +1623,10 @@ export default function FinancePage() {
               onAddIncome={() => { setFinancePopup(null); setAddIncomeOpen(true); }}
               onEditIncome={(inc) => { setFinancePopup(null); setEditingIncome(inc); }}
               onDeleteIncome={(inc) => { setFinancePopup(null); setIncomeToDelete(inc); }}
-              onDeletePaycheck={(pc) => { setFinancePopup(null); setPaycheckToDelete(pc); }} />
+              // The row's two taps ARE the confirmation (Rule 8); deleting
+              // in place keeps the popup open so the figure is seen to drop.
+              // Undo is offered by the toast.
+              onDeletePaycheck={(pc) => deletePaycheckMut.mutate(pc)} />
             <BillsDuePopup open={financePopup === "bills"} onOpenChange={closer}
               timeline={readBillsTimeline(snap)} />
             <SavingsRatePopup open={financePopup === "savings"} onOpenChange={closer}
