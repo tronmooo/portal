@@ -1704,12 +1704,20 @@ took its place unticked, and two more taps completed Dec 8 and Dec 15). The
 page is ONE board (`TaskBoard`, `client/src/components/tasks/TaskBoard.tsx`):
 tabs Today / Due Soon / Recurring / Assets / Liabilities / All with their open
 counts, the "done / total Today" ring, the side list All Tasks / One-Time /
-Recurring / Asset Tasks / Liability Tasks, and one row per item — check, icon,
-title, "Kind • detail", status badge, repeat mark, chevron. What each row says
+Recurring / Asset Tasks / Liability Tasks, and the rows as a SHEET (owner,
+2026-12-02: "make it Excel list view … allow me to delete stuff and make it
+mobile"): a header row (Task / Type / Due), one gridlined line per task —
+check, title, "Kind • detail", status badge, repeat mark, chevron, and a
+delete button (two taps, Rule 8; Type and Due fold under the title on a
+phone). Delete goes through ONE helper (`deleteTaskEverywhere`,
+`client/src/lib/delete-task.ts`, also the editor's): a repeating task is
+deleted WHOLE — every row of the routine, done and next
+(`DELETE /api/tasks/:id?series=1`, `routineSeriesIds`) — with Undo restoring
+the ids the server names. Habits are NOT on the Tasks page (same day: "tasks
+are not habits"); they live on Habits. What each row says
 and where it belongs is `shared/task-board.ts` (`buildBoard`, `filterByKind`):
 Today is the agenda (late, today, the next `DUE_SOON_DAYS`, undated, done
-today, today's habits); the ring is only what is due today. Today's habits are
-rows too, ticked through the habit check-in queue (`lib/habit-checkin-queue`).
+today); the ring is only what is due today.
 A ticked row STAYS, struck through and "Completed", for the visit (`keep`): a
 tick never makes a row vanish under the finger. A repeating task is ONE row:
 once its date is done today (or ticked this visit) that row reads Completed and
@@ -1735,7 +1743,7 @@ card row, "View all tasks" and the calendar's task link open the page through
 "I want to…" quick add (`QuickAddTask`). Never add a second task list or
 editor beside it.
 *Guards:* `tests/task-board.test.ts`, `tests/tasks-board.dom.test.tsx`,
-`tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
+`tests/delete-repeating-task-whole.test.ts`, `tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
 `tests/one-tasks-screen.test.ts`.
 **O6. Edit happens where the schedule lives** (`editsInPlace`): an event and
 a task are edited in the sheet; a bill, a profile's birthday and a document

@@ -3,14 +3,17 @@
 // open count), the "done / total Today" ring and the side list (All Tasks /
 // One-Time / Recurring / Asset Tasks / Liability Tasks) at the left, and one
 // row per item: a check, an icon, the title, "Kind • detail", a status badge,
-// a repeat mark and a chevron that opens it.
+// a repeat mark and a chevron that opens it. The rows are a SHEET (owner,
+// 2026-12-02: "make it Excel list view … allow me to delete stuff and make it
+// mobile"): a header row, one thin line per task with gridlines, and a delete
+// button on every line (two taps, Rule 8; a repeating task is deleted whole —
+// lib/delete-task). Habits are not tasks and are not on this page (same day:
+// "tasks are not habits").
 //
 // What a row says and where it belongs is shared/task-board (no figure is
 // computed here — Rule 1). Writes are the app's own: a task's check is the
 // task PATCH (a repeating task's tick counts for ONE date, and the server
-// refuses a second tick landing on next week — shared/routine-completion); a
-// habit's check is the habit check-in queue (lib/habit-checkin-queue), the
-// same path every habit screen uses. A ticked row stays where it was, struck
+// refuses a second tick landing on next week — shared/routine-completion). A ticked row stays where it was, struck
 // through and "Completed", for the rest of the visit: a tick never makes a
 // row disappear under the finger.
 
@@ -18,25 +21,24 @@ import { useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import {
   Car, Check, ChevronRight, CreditCard, Home, Landmark, ListChecks, ListTodo, Package,
-  Repeat, CalendarDays, Droplets, type LucideIcon,
+  Repeat, CalendarDays, Trash2, type LucideIcon,
 } from "lucide-react";
 import type { Task, Profile } from "@shared/schema";
 import {
   BOARD_KINDS, BOARD_TABS, buildBoard, filterByKind,
-  type BoardHabit, type BoardItem, type BoardKind, type BoardTab, type BadgeTone,
+  type BoardItem, type BoardKind, type BoardTab, type BadgeTone,
 } from "@shared/task-board";
 import { humanSummary, parseRecurrence, scheduledDateOf } from "@shared/recurrence";
 import { routineCompletionMessage, routineCompletionSummary } from "@shared/routine-completion";
-import { habitDayProgress } from "@shared/habit-progress";
 import { formatClockTime } from "@shared/timezone";
 import { taskGroupOf } from "@shared/task-groups";
 import { ToastAction } from "@/components/ui/toast";
 import { apiRequest, queryClient, BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { invalidateDomain } from "@/lib/cache-bus";
-import { checkInHabit, uncheckHabit } from "@/lib/habit-checkin-queue";
+import { deleteTaskEverywhere } from "@/lib/delete-task";
+import { useConfirmArm } from "@/hooks/useConfirmArm";
 import { hashNavigate } from "@/lib/hashNavigate";
 import { formatApiError } from "@/lib/formatError";
-import { iconByName } from "@/lib/icon-map";
 import { useToast } from "@/hooks/use-toast";
 import { useOnline } from "@/components/PendingWritesGuard";
 
@@ -60,8 +62,6 @@ const KIND_ICONS: Record<BoardKind, LucideIcon> = { all: ListChecks, onetime: Li
 
 export function TaskBoard({
   tasks,
-  habits,
-  habitsFailed,
   profilesById,
   today,
   onEdit,
@@ -70,9 +70,6 @@ export function TaskBoard({
 }: {
   /** The tasks in view (the profile scope already applied). */
   tasks: Task[];
-  /** Habits in view; undefined while loading. */
-  habits: BoardHabit[] | undefined;
-  habitsFailed?: boolean;
   profilesById: ReadonlyMap<string, Profile>;
   today: string;
   onEdit: (task: Task) => void;
@@ -105,12 +102,20 @@ export function TaskBoard({
     }), [tasks, pending]);
 
   const board = useMemo(
-    () => buildBoard({ tasks: shownTasks, habits: habits ?? [], profilesById, today, timezone: BROWSER_TIMEZONE, keep, showAllDone }),
-    [shownTasks, habits, profilesById, today, keep, showAllDone],
+    () => buildBoard({ tasks: shownTasks, profilesById, today, timezone: BROWSER_TIMEZONE, keep, showAllDone }),
+    [shownTasks, profilesById, today, keep, showAllDone],
   );
   const rows = useMemo(() => filterByKind(board.items[tab], kind), [board, tab, kind]);
   const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
-  const habitById = useMemo(() => new Map((habits ?? []).map((h) => [h.id, h])), [habits]);
+  const arm = useConfirmArm();
+  const [deleting, setDeleting] = useState<Set<string>>(() => new Set());
+  const removeTask = (t: Task) => {
+    setDeleting((d) => new Set(d).add(t.id));
+    void deleteTaskEverywhere(t, {
+      onError: (err) => toast({ title: `Couldn't delete "${t.title}"`, description: formatApiError(err), variant: "destructive" }),
+      onRestoreError: (err) => toast({ title: `Couldn't restore "${t.title}"`, description: formatApiError(err), variant: "destructive" }),
+    }).finally(() => setDeleting((d) => { const n = new Set(d); n.delete(t.id); return n; }));
+  };
 
   const toggleTask = useMutation<unknown, Error, Task, { prev: [readonly unknown[], unknown][]; completing: boolean }>({
     mutationFn: async (task) => {
@@ -169,18 +174,7 @@ export function TaskBoard({
     onSettled: (_d, _e, task) => setRowPending(task.id, null),
   });
 
-  const toggleHabit = (habitId: string) => {
-    const h = habitById.get(habitId);
-    if (!h) return;
-    const p = habitDayProgress(h, today);
-    const run = p.isComplete
-      ? uncheckHabit(queryClient, h.id, today, p.occurrences[p.occurrences.length - 1]?.checkin?.id ?? null)
-      : checkInHabit(queryClient, h.id, today);
-    run.catch(() => toast({ title: `Couldn't update "${h.name}"`, variant: "destructive" }));
-  };
-
   const pressCheck = (it: BoardItem) => {
-    if (it.source === "habit") { toggleHabit(it.id); return; }
     const t = taskById.get(it.id);
     if (!t || pending.has(t.id)) return;
     // The tick shows on the tap itself, before the save is even sent.
@@ -189,7 +183,6 @@ export function TaskBoard({
     toggleTask.mutate(t);
   };
   const open = (it: BoardItem) => {
-    if (it.source === "habit") { hashNavigate("/dashboard/habits"); return; }
     const t = taskById.get(it.id);
     if (t) onEdit(t);
   };
@@ -262,12 +255,6 @@ export function TaskBoard({
 
         {/* Right: the rows. */}
         <div className="space-y-2 min-w-0" data-testid="tasks-board-rows">
-          {tab === "today" && kind === "all" && habitsFailed && (
-            <p className="text-xs text-muted-foreground px-1" data-testid="tasks-habits-failed">
-              Couldn't load today's habits — they're missing from this list, not done.{" "}
-              <button type="button" className="underline" onClick={() => invalidateDomain("habits")}>Retry</button>
-            </p>
-          )}
           {rows.length === 0 ? (
             <div className="bubble px-4 py-8 text-center text-sm text-muted-foreground" style={{ borderRadius: "1rem" }} data-testid="tasks-board-empty">
               {EMPTY_LINES[tab]}
@@ -279,18 +266,36 @@ export function TaskBoard({
                 </span>
               )}
             </div>
-          ) : rows.map((it) => (
-            <BoardRow
-              key={it.key}
-              item={it}
-              task={it.source === "task" ? taskById.get(it.id) : undefined}
-              habitIcon={it.source === "habit" ? (habitById.get(it.id) as any)?.icon ?? null : null}
-              profilesById={profilesById}
-              busy={it.source === "task" && pending.has(it.id)}
-              onCheck={() => pressCheck(it)}
-              onOpen={() => open(it)}
-            />
-          ))}
+          ) : (
+            // The sheet: a header row, then one line per task with gridlines.
+            <div className="bubble overflow-hidden min-w-0" style={{ borderRadius: "0.9rem" }} role="table" aria-label="Tasks" data-testid="tasks-sheet">
+              <div role="row" className={`${SHEET_COLS} items-center bg-foreground/[0.06] micro-label`}>
+                <span role="columnheader" className="sr-only">Done</span>
+                <span role="columnheader" className="px-2 py-2">Task</span>
+                <span role="columnheader" className="hidden sm:block px-2 py-2 border-l border-border/60">Type</span>
+                <span role="columnheader" className="hidden sm:block px-2 py-2 border-l border-border/60">Due</span>
+                <span role="columnheader" className="sr-only">Delete</span>
+              </div>
+              {rows.map((it, i) => {
+                const t = taskById.get(it.id);
+                return (
+                  <BoardRow
+                    key={it.key}
+                    item={it}
+                    task={t}
+                    striped={i % 2 === 1}
+                    profilesById={profilesById}
+                    busy={pending.has(it.id)}
+                    deleting={deleting.has(it.id)}
+                    armed={arm.isArmed(`del:${it.id}`)}
+                    onCheck={() => pressCheck(it)}
+                    onOpen={() => open(it)}
+                    onDelete={() => { if (t) arm.confirm(`del:${it.id}`, () => removeTask(t)); }}
+                  />
+                );
+              })}
+            </div>
+          )}
           {tab === "all" && board.doneTotal > 0 && (
             <button type="button" className="px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
               onClick={() => setShowAllDone((v) => !v)} data-testid="tasks-show-done">
@@ -312,106 +317,130 @@ const EMPTY_LINES: Record<BoardTab, string> = {
   all: "No open tasks.",
 };
 
-function BoardRow({ item, task, habitIcon, profilesById, busy, onCheck, onOpen }: {
+/** ✓ | Task | Type | Due | Delete — Type and Due fold under the title on a phone. */
+const SHEET_COLS = "grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] sm:grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,11rem)_8.5rem_2.75rem]";
+
+function BoardRow({ item, task, striped, profilesById, busy, deleting, armed, onCheck, onOpen, onDelete }: {
   item: BoardItem;
   task?: Task;
-  habitIcon?: string | null;
+  striped: boolean;
   profilesById: ReadonlyMap<string, Profile>;
   busy: boolean;
+  deleting: boolean;
+  armed: boolean;
   onCheck: () => void;
   onOpen: () => void;
+  onDelete: () => void;
 }) {
   const hs = CATEGORY_HS[item.category];
   const linked = item.linkedProfileId ? profilesById.get(item.linkedProfileId) : undefined;
   const Icon: LucideIcon = item.category === "asset" ? (ASSET_ICONS[String(linked?.type ?? "")] ?? Package)
     : item.category === "liability" ? CreditCard
       : item.category === "recurring" ? Repeat
-        : item.category === "habit" ? iconByName(habitIcon ?? null, Droplets)
-          : CalendarDays;
+        : CalendarDays;
   const badgeHs = BADGE_STYLE[item.badge.tone];
-  const prefix = item.source === "habit" ? "habit" : "task";
   const repeatTitle = task && item.repeating
     ? (() => { const rule = parseRecurrence(task.tags || []); return humanSummary(rule, scheduledDateOf(task.dueDate, rule) || undefined); })()
     : item.repeating ? item.detail : "";
   const optimistic = !!(task as any)?._optimistic;
-  // The status pill: at the right on a wide screen, under the title on a
-  // phone (where the title needs the width).
+  const online = useOnline();
   const badge = (testId: string) => (
     <span
-      className="shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap"
-        style={{ color: `hsl(${badgeHs} 62%)`, background: `hsl(${badgeHs} 55% / 0.14)` }}
-        data-testid={testId}
-      >
-        {item.done && <Check className="h-3 w-3" strokeWidth={3} />}
-        {item.badge.label}
-        {/* A timed task keeps its hour ("Friday at 10am" stored 10:00). */}
-        {!item.done && item.dueDate && formatClockTime(task?.dueTime) && (
-          <span data-testid={testId.includes("-badge-m-") ? undefined : `text-task-due-time-${item.id}`}>· {formatClockTime(task?.dueTime)}</span>
-        )}
-      </span>
+      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap"
+      style={{ color: `hsl(${badgeHs} 62%)`, background: `hsl(${badgeHs} 55% / 0.14)` }}
+      data-testid={testId}
+    >
+      {item.done && <Check className="h-3 w-3" strokeWidth={3} />}
+      {item.badge.label}
+      {/* A timed task keeps its hour ("Friday at 10am" stored 10:00). */}
+      {!item.done && item.dueDate && formatClockTime(task?.dueTime) && (
+        <span data-testid={testId.includes("-badge-m-") ? undefined : `text-task-due-time-${item.id}`}>· {formatClockTime(task?.dueTime)}</span>
+      )}
+    </span>
   );
-  const online = useOnline();
+  const kindText = `${item.kindLabel}${item.detail ? ` • ${item.detail}` : ""}`;
   return (
     <div
-      className="bubble-row flex items-center gap-3 px-3 py-2.5"
-      style={{ borderRadius: "0.9rem", boxShadow: "inset 0 0 0 1px hsl(var(--border) / 0.55)" }}
-      data-testid={`card-${prefix}-${item.id}`}
+      role="row"
+      className={`${SHEET_COLS} items-stretch border-t border-border/60 text-sm ${striped ? "bg-foreground/[0.025]" : ""} ${deleting ? "opacity-50" : ""}`}
+      data-testid={`card-task-${item.id}`}
       data-record-id={item.id}
       data-tone={item.badge.tone}
       data-done={item.done ? "true" : undefined}
     >
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={item.done}
-        aria-label={item.done ? `Mark "${item.title}" not done` : `Mark "${item.title}" done`}
-        onClick={onCheck}
-        aria-busy={busy || undefined}
-        className="shrink-0 -m-2.5 h-11 w-11 flex items-center justify-center touch-manipulation select-none [-webkit-tap-highlight-color:transparent]"
-        data-testid={`checkbox-${prefix}-${item.id}`}
-      >
-        <span className={`h-6 w-6 rounded-md border-2 flex items-center justify-center transition-colors ${item.done ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/50 hover:border-primary"} ${busy ? "opacity-70" : ""}`}>
-          {item.done && <Check className="h-4 w-4" strokeWidth={3} />}
-        </span>
-      </button>
-      <span className="shrink-0 h-10 w-10 rounded-xl flex items-center justify-center"
-        style={{ background: `hsl(${hs} 55% / 0.16)`, color: `hsl(${hs} 65%)` }} aria-hidden="true">
-        <Icon className="h-5 w-5" />
+      <span role="cell" className="flex items-center justify-center">
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={item.done}
+          aria-label={item.done ? `Mark "${item.title}" not done` : `Mark "${item.title}" done`}
+          onClick={onCheck}
+          aria-busy={busy || undefined}
+          className="h-11 w-11 flex items-center justify-center touch-manipulation select-none [-webkit-tap-highlight-color:transparent]"
+          data-testid={`checkbox-task-${item.id}`}
+        >
+          <span className={`h-5 w-5 rounded border-2 flex items-center justify-center transition-colors ${item.done ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/50 hover:border-primary"} ${busy ? "opacity-70" : ""}`}>
+            {item.done && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+          </span>
+        </button>
       </span>
-      <div
-        className="flex-1 min-w-0 cursor-pointer"
-        role="button"
-        tabIndex={0}
-        onClick={onOpen}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
-        aria-label={`Open ${item.title}`}
-        data-testid={`${prefix}-edit-trigger-${item.id}`}
-      >
-        <p className={`text-[15px] font-semibold leading-tight truncate ${item.done ? "line-through text-muted-foreground" : ""}`}
-          title={item.title} data-testid={`text-${prefix}-title-${item.id}`}>{item.title}</p>
-        <p className="text-xs text-muted-foreground mt-0.5 truncate" data-testid={`text-${prefix}-kind-${item.id}`}>
-          {item.kindLabel}{item.detail ? ` • ${item.detail}` : ""}
-        </p>
-        <div className="sm:hidden mt-1">{badge(`${prefix}-badge-m-${item.id}`)}</div>
-        {optimistic && (
-          // A new row before the server has it says so (I21): offline, the
-          // save waits for the connection.
-          <p className="text-[11px] text-amber-600 dark:text-amber-400" data-testid={`task-unsaved-${item.id}`}>
-            {online ? "Saving…" : "Not saved yet — waiting for the connection"}
-          </p>
-        )}
-      </div>
-      <span className="hidden sm:inline-flex shrink-0">{badge(`${prefix}-badge-${item.id}`)}</span>
-      {item.repeating && (
-        <span className="shrink-0 inline-flex text-muted-foreground" title={repeatTitle} aria-label={repeatTitle}
-          data-testid={`badge-${prefix}-recurrence-${item.id}`}>
-          <Repeat className="h-4 w-4" aria-hidden="true" />
+      <span role="cell" className="min-w-0 flex items-center gap-1 border-l border-border/60 pl-2 pr-1 py-1.5">
+        <span
+          className="flex-1 min-w-0 cursor-pointer"
+          role="button"
+          tabIndex={0}
+          onClick={onOpen}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
+          aria-label={`Open ${item.title}`}
+          data-testid={`task-edit-trigger-${item.id}`}
+        >
+          <span className={`block font-medium leading-snug truncate ${item.done ? "line-through text-muted-foreground" : ""}`}
+            title={item.title} data-testid={`text-task-title-${item.id}`}>{item.title}</span>
+          {/* On a phone the Type and Due columns fold under the title. */}
+          <span className="sm:hidden flex items-center gap-1.5 mt-0.5 min-w-0">
+            {badge(`task-badge-m-${item.id}`)}
+            <span className="text-[11px] text-muted-foreground truncate">{kindText}</span>
+          </span>
+          {optimistic && (
+            // A new row before the server has it says so (I21): offline, the
+            // save waits for the connection.
+            <span className="block text-[11px] text-amber-600 dark:text-amber-400" data-testid={`task-unsaved-${item.id}`}>
+              {online ? "Saving…" : "Not saved yet — waiting for the connection"}
+            </span>
+          )}
         </span>
-      )}
-      <button type="button" onClick={onOpen} className="shrink-0 -mr-1 h-8 w-6 flex items-center justify-center text-muted-foreground hover:text-foreground"
-        aria-label={`Open ${item.title}`} data-testid={`${prefix}-open-${item.id}`}>
-        <ChevronRight className="h-4 w-4" />
-      </button>
+        {item.repeating && (
+          <span className="shrink-0 inline-flex text-muted-foreground" title={repeatTitle} aria-label={repeatTitle}
+            data-testid={`badge-task-recurrence-${item.id}`}>
+            <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        )}
+        <button type="button" onClick={onOpen} className="shrink-0 h-8 w-6 flex items-center justify-center text-muted-foreground hover:text-foreground"
+          aria-label={`Open ${item.title}`} data-testid={`task-open-${item.id}`}>
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </span>
+      <span role="cell" className="hidden sm:flex items-center gap-1.5 min-w-0 border-l border-border/60 px-2">
+        <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: `hsl(${hs} 65%)` }} aria-hidden="true" />
+        <span className="text-xs text-muted-foreground truncate" title={kindText} data-testid={`text-task-kind-${item.id}`}>{kindText}</span>
+      </span>
+      <span role="cell" className="hidden sm:flex items-center border-l border-border/60 px-2">
+        {badge(`task-badge-${item.id}`)}
+      </span>
+      <span role="cell" className="flex items-center justify-center border-l border-border/60">
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={deleting}
+          aria-label={armed ? `Tap again to delete "${item.title}"` : `Delete "${item.title}"`}
+          title={armed ? "Tap again to delete" : item.repeating ? "Delete (every date)" : "Delete"}
+          className={`h-11 w-11 flex items-center justify-center touch-manipulation transition-colors ${armed ? "bg-destructive text-destructive-foreground" : "text-muted-foreground hover:text-destructive"}`}
+          data-testid={`task-delete-${item.id}`}
+          data-armed={armed ? "true" : undefined}
+        >
+          {armed ? <span className="text-[11px] font-bold leading-none">Sure?</span> : <Trash2 className="h-4 w-4" />}
+        </button>
+      </span>
     </div>
   );
 }
