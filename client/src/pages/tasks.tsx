@@ -16,6 +16,7 @@ import { hashNavigate } from "@/lib/hashNavigate";
 import { isRecurring, humanSummary, parseRecurrence, scheduledDateOf, userTags, withAnchorDay, RECUR_PRESETS } from "@shared/recurrence";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
 import { deleteTaskEverywhere } from "@/lib/delete-task";
+import { useCurrentDay } from "@/hooks/useCurrentDay";
 import { QuickAddTask } from "@/components/tasks/QuickAddTask";
 import { isRetiredMigratedReminderTask } from "@shared/legacy-reminder-tasks";
 import { invalidateDomain } from "@/lib/cache-bus";
@@ -546,7 +547,10 @@ export default function TasksPage() {
   });
   const scopeCtx = useProfileFilterCtx(filterIds, allProfiles);
 
-  const todayStr = getUserToday(BROWSER_TIMEZONE);
+  // Today moves at midnight even with the page left open: yesterday's ticked
+  // routine stops reading "done today" and its next date opens, and the list
+  // is read again so the server's repeating-task repair runs for the new day.
+  const todayStr = useCurrentDay(BROWSER_TIMEZONE, () => invalidateDomain("tasks"));
   // A migrated reminder whose series has already ended is a closed chapter
   // (shared/legacy-reminder-tasks, F-29).
   const liveTasks = useMemo<Task[] | undefined>(

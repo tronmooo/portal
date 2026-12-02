@@ -2866,6 +2866,11 @@ export async function registerRoutes(
                 (scoped as any)._timezone = userTz;
                 const rolled = await scoped.repairRecurringTasks(getUserToday(userTz));
                 const retired = await scoped.removeLegacyReminderTasks();
+                // A repeating task finished with nothing open reopens on its
+                // next date (shared/routine-completion routinesToReopen).
+                const reopened = typeof (scoped as any).reopenFinishedRoutines === "function"
+                  ? Number(await scoped.reopenFinishedRoutines(getUserToday(userTz))) || 0 : 0;
+                if (reopened) rolled.advanced += reopened;
                 advanced += rolled.advanced;
                 ended += rolled.ended;
                 remindersRetired += retired;
@@ -7352,7 +7357,13 @@ Rules:
     const uid = req.userId;
     if (!uid) return false;
     try {
-      const { advanced, ended } = await storage.repairRecurringTasks(getUserToday(getTimezone(req)));
+      const today = getUserToday(getTimezone(req));
+      const { advanced: rolled, ended } = await storage.repairRecurringTasks(today);
+      // A repeating task that is finished with nothing open — its completion
+      // never made the next date — reopens on that date (owner, 2026-12-02:
+      // "make sure the reoccurring tasks get reset and open up").
+      const reopened = Number(await storage.reopenFinishedRoutines(today)) || 0;
+      const advanced = rolled + reopened;
       // The "Bill due: <name>" tasks the due scan used to generate are retired
       // here too (A7), so every task surface stops showing them on the first
       // read after deploy rather than after the next nightly scan.

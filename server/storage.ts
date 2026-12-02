@@ -31,7 +31,7 @@ import { deleteProfileFields } from "@shared/profile-field-identity";
 import { seriesFromEvents, seriesFromIncomes } from "@shared/calendar-adapters";
 import { generateSeriesOccurrences } from "@shared/calendar-occurrences";
 import { taskOccurrenceDates, taskOccurrenceLabel, taskRepeats } from "@shared/task-occurrences";
-import { rollForwardRecurringTask } from "@shared/recurrence";
+import { rollForwardRecurringTask, nextRecurringTaskSpawn } from "@shared/recurrence";
 import { isLegacyReminderTask } from "@shared/legacy-reminder-tasks";
 import { passesProfileFilter } from "@shared/profile-filter";
 import { profileAndOwnerIds } from "@shared/scope";
@@ -82,7 +82,7 @@ import {
   MOOD_SCORES,
 } from "@shared/schema";
 import { randomUUID } from "crypto";
-import { checkRoutineCompletion, RoutineJustCompletedError } from "../shared/routine-completion";
+import { checkRoutineCompletion, RoutineJustCompletedError, routinesToReopen } from "../shared/routine-completion";
 
 // NOTE: the `Reminder` entity was retired on 2026-08-09. Portol models
 // scheduled life with EVENTS (things that happen) and TASKS (things you do),
@@ -138,6 +138,12 @@ export interface IStorage {
    * were retired.
    */
   repairRecurringTasks(todayISO: string): Promise<{ advanced: number; ended: number }>;
+  /**
+   * Reopen every repeating task that is finished with nothing open: its next
+   * occurrence is made as a completion would make it
+   * (shared/routine-completion `routinesToReopen`). Returns how many.
+   */
+  reopenFinishedRoutines(todayISO: string): Promise<number>;
   /**
    * Trash the undated `Reminder: …` tasks the retired reminder cron left
    * behind (source "reminder", tag "reminder", no due date). Returns how many
@@ -1649,6 +1655,18 @@ export class MemStorage implements IStorage {
       advanced++;
     }
     return { advanced, ended };
+  }
+  async reopenFinishedRoutines(todayISO: string) {
+    let n = 0;
+    const live = Array.from(this.tasks.values());
+    for (const last of routinesToReopen(live as any[], [], todayISO)) {
+      const next = nextRecurringTaskSpawn({ dueDate: last.dueDate, tags: last.tags }, todayISO);
+      if (!next) continue;
+      const id = randomUUID();
+      this.tasks.set(id, { ...last, id, status: "todo", dueDate: next.dueDate, tags: next.tags, completedAt: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } as any);
+      n++;
+    }
+    return n;
   }
   async removeLegacyReminderTasks() {
     let n = 0;

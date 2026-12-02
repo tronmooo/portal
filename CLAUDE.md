@@ -1794,7 +1794,16 @@ tick never makes a row vanish under the finger. A repeating task is ONE row:
 once its date is done today (or ticked this visit) that row reads Completed and
 names the next date, and the next date's row is not on Today or Due Soon until
 its day (2026-12-01: "Pet my dog" — tomorrow's row stood unticked beside
-today's and 22 taps on it were refused). A repeating task's tick counts
+today's and 22 taps on it were refused). **A repeating task always comes back**
+(owner, 2026-12-02: "make sure the reoccurring tasks get reset and open up when
+it needs to open up"): a routine with every row done and nothing open — its
+completion never made the next date — reopens on its next date
+(`routinesToReopen`, `reopenFinishedRoutines`, both storages, beside
+`repairRecurringTasks` on the tasks read and in the daily rollover), unless it
+is paused, its series has ended, or the person deleted its open row. The Tasks
+page's today turns over at midnight with the page open (`useCurrentDay`,
+`client/src/hooks/useCurrentDay.ts`): the list is read again and yesterday's
+ticks stop holding today's rows back. A repeating task's tick counts
 for its scheduled date and says the next (`routineCompletionMessage`,
 `shared/routine-completion.ts`); the storage layer refuses to complete an
 occurrence a completion created moments ago before its date has come
@@ -1814,7 +1823,8 @@ card row, "View all tasks" and the calendar's task link open the page through
 "I want to…" quick add (`QuickAddTask`). Never add a second task list or
 editor beside it.
 *Guards:* `tests/task-board.test.ts`, `tests/tasks-board.dom.test.tsx`,
-`tests/delete-repeating-task-whole.test.ts`, `tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
+`tests/delete-repeating-task-whole.test.ts`, `tests/recurring-task-reopen.test.ts`,
+`tests/use-current-day.dom.test.tsx`, `tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
 `tests/one-tasks-screen.test.ts`.
 **O6. Edit happens where the schedule lives** (`editsInPlace`): an event and
 a task are edited in the sheet; a bill, a profile's birthday and a document

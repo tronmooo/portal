@@ -84,6 +84,10 @@ export function TaskBoard({
   const [tab, setTab] = useState<BoardTab>(initialTab);
   const [kind, setKind] = useState<BoardKind>("all");
   const [keep, setKeep] = useState<Set<string>>(() => new Set());
+  // A new day is a new visit: what was ticked yesterday is history, and the
+  // routines it settled open on their next date (owner, 2026-12-02).
+  const [keepDay, setKeepDay] = useState(today);
+  if (keepDay !== today) { setKeepDay(today); setKeep(new Set()); }
   const [showAllDone, setShowAllDone] = useState(initialTab === "all");
   const [category, setCategory] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<BoardSort>("due");
