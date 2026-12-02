@@ -16,6 +16,7 @@ describe("income on the Finance tab is never behind More", () => {
     for (const marker of [
       "{/* ── Income Section ── */}",
       'data-testid="button-add-income"',
+      "onAddIncome={() => setAddIncomeOpen(true)}",
       "{/* Add Income Dialog */}",
       "{/* Edit Income Dialog */}",
       "<AlertDialog open={incomeToDelete !== null}",

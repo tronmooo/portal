@@ -16,7 +16,7 @@ import {
 import {
   ShoppingCart, Utensils, Car, HeartPulse, Home, Zap, Film, CreditCard, Package,
   Wallet, ArrowLeftRight, TrendingUp, Receipt, PiggyBank, Scale, PieChart,
-  BarChart3, Target, Landmark, TrendingDown, Sparkles, type LucideIcon,
+  BarChart3, Target, Landmark, TrendingDown, Sparkles, Plus, type LucideIcon,
 } from "lucide-react";
 import { categoryLabel } from "@shared/category-canon";
 import { UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation-windows";
@@ -186,6 +186,8 @@ export function MoneyOverview(props: {
   // existing mounts keep working.
   onOpenSpend?: () => void;
   onOpenIncome?: () => void;
+  /** Opens the Add Income form (owner, 2026-12-02: "let me add an income source manually" — the form was at the bottom of the page). */
+  onAddIncome?: () => void;
   onOpenBills?: () => void;
   onOpenSavings?: () => void;
   onOpenOverview?: () => void;
@@ -197,7 +199,7 @@ export function MoneyOverview(props: {
     assetBreakdown, liabilityBreakdown, monthLabel,
     cashTrend = [], spendSeries, incomeSeries, billsSeries,
     onOpenNetWorth, onOpenCashFlow, onOpenBudget, onCategoryClick,
-    onOpenSpend, onOpenIncome, onOpenBills, onOpenSavings, onOpenOverview,
+    onOpenSpend, onOpenIncome, onOpenBills, onOpenSavings, onOpenOverview, onAddIncome,
   } = props;
   const cashFlow = cashIn - cashOut;
   // finance.tsx rebuilds the trend array on every render; the same months
@@ -275,6 +277,12 @@ export function MoneyOverview(props: {
           tone={savingsRate != null && savingsRate >= 15 ? "pos" : savingsRate != null && savingsRate < 0 ? "neg" : "neutral"}
           sub={savingsRateGiven !== undefined ? "kept of this month's income" : "income − spend"} onClick={() => (onOpenSavings ?? onOpenCashFlow)?.()} testId="money-savings" />
       </div>
+      {onAddIncome && (
+        <button type="button" onClick={onAddIncome} data-testid="money-add-income"
+          className="w-full flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5 text-sm font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15">
+          <Plus className="h-4 w-4" /> Add income source
+        </button>
+      )}
 
       {/* Cash Flow Overview + Spending by Category */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">

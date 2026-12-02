@@ -32,7 +32,7 @@ import {
 import {
   ArrowDownToLine, ArrowUpFromLine, CalendarDays, Flame, Gauge, Layers,
   Receipt, RefreshCw, Sparkles, Waves, Zap, ShoppingCart, Utensils, Car,
-  HeartPulse, Home, Film, CreditCard, Package, PiggyBank, Pencil, Trash2,
+  HeartPulse, Home, Film, CreditCard, Package, PiggyBank, Pencil, Trash2, Plus,
 } from "lucide-react";
 import { toMonthlyAmount, canonicalIncomeFrequency, isReceivedPaycheck, paycheckReceivedDay, paycheckAmount } from "@shared/obligation-windows";
 import { formatLocalDate } from "@/lib/dates";
@@ -404,8 +404,10 @@ const STREAM_COLORS = ["155 65% 45%", "173 60% 44%", "199 89% 60%", "262 80% 66%
 
 export function IncomePopup({
   open, onOpenChange, incomes, paychecks = [], monthlyIncome, receivedIncome, ym, onDeleteIncome, onDeletePaycheck, onEditIncome,
-  ledger, onOpenSource,
+  ledger, onOpenSource, onAddIncome,
 }: {
+  /** Opens the Add Income form. */
+  onAddIncome?: () => void;
   /** The month's payments (financeSnapshot.incomeLedger) — the rows the figure is the sum of. */
   ledger?: IncomePayment[] | null;
   onOpenSource?: (sourceId: string) => void;
@@ -534,6 +536,11 @@ export function IncomePopup({
         )}
 
       <div className="space-y-3">
+        {onAddIncome && (
+          <Button className="w-full" onClick={onAddIncome} data-testid="income-popup-add">
+            <Plus className="h-4 w-4 mr-1.5" /> Add income source
+          </Button>
+        )}
         <div className="grid grid-cols-3 gap-2">
           {[
             ["Sources", String(all.length)],

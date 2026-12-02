@@ -1508,6 +1508,7 @@ export default function FinancePage() {
             onOpenBudget={() => setFinancePopup("budget")}
             onOpenSpend={() => setFinancePopup("spend")}
             onOpenIncome={() => setFinancePopup("income")}
+            onAddIncome={() => setAddIncomeOpen(true)}
             onOpenBills={() => setFinancePopup("bills")}
             onOpenSavings={() => setFinancePopup("savings")}
             onOpenOverview={() => setFinancePopup("overview")}
@@ -1560,6 +1561,7 @@ export default function FinancePage() {
               incomes={incomes || []} paychecks={paychecks || []} monthlyIncome={cfP.expectedIn} receivedIncome={cfP.receivedIn} ym={ymNow}
               ledger={Array.isArray((snap as any).incomeLedger) ? (snap as any).incomeLedger : null}
               onOpenSource={(sid) => { setFinancePopup(null); navigate(`/finance/income/${sid}`); }}
+              onAddIncome={() => { setFinancePopup(null); setAddIncomeOpen(true); }}
               onEditIncome={(inc) => { setFinancePopup(null); setEditingIncome(inc); }}
               onDeleteIncome={(inc) => { setFinancePopup(null); setIncomeToDelete(inc); }}
               onDeletePaycheck={(pc) => { setFinancePopup(null); setPaycheckToDelete(pc); }} />
