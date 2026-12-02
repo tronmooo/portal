@@ -8,13 +8,13 @@
 // and the day buckets are shared/task-counts' (the dashboard's).
 
 import { parseRecurrence, isRecurring, type RecurrenceRule } from "./recurrence";
-import { taskGroupOf, type TaskGroupKind, type TaskGroupProfile } from "./task-groups";
+import { taskGroupOf, taskGroupItemKind, type TaskGroupKind, type TaskGroupProfile } from "./task-groups";
 import { isDoneToday } from "./task-counts";
 import { habitDayProgress, type HabitProgressShape } from "./habit-progress";
 import { occurrenceDateOf, routineSeriesKey, routineDayLabel } from "./routine-completion";
 
 export type BoardTab = "today" | "soon" | "recurring" | "assets" | "liabilities" | "all";
-export type BoardKind = "all" | "onetime" | "recurring" | "asset" | "liability";
+export type BoardKind = "all" | "onetime" | "recurring" | "asset" | "liability" | "completed";
 export type BoardCategory = "onetime" | "recurring" | "asset" | "liability" | "habit";
 export type BadgeTone = "done" | "overdue" | "today" | "soon" | "date" | "none";
 
@@ -32,6 +32,22 @@ export const BOARD_KINDS: { key: BoardKind; label: string }[] = [
   { key: "recurring", label: "Recurring" },
   { key: "asset", label: "Asset Tasks" },
   { key: "liability", label: "Liability Tasks" },
+];
+/** The views the page offers (owner's design, 2026-12-02): four count tiles
+ *  over the rows (tapping the open one again shows everything), and one row
+ *  of filters by what the task is. */
+export const BOARD_TILES: { key: BoardTab; label: string }[] = [
+  { key: "today", label: "Today" },
+  { key: "soon", label: "Due Soon" },
+  { key: "recurring", label: "Recurring" },
+  { key: "assets", label: "Asset Tasks" },
+];
+export const BOARD_FILTERS: { key: BoardKind; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "onetime", label: "One-Time" },
+  { key: "recurring", label: "Recurring" },
+  { key: "asset", label: "Asset" },
+  { key: "completed", label: "Completed" },
 ];
 /** "Due Soon" is the next week after today. */
 export const DUE_SOON_DAYS = 7;
@@ -76,6 +92,10 @@ export interface BoardItem {
   badge: { tone: BadgeTone; label: string };
   /** The asset / liability / person the task is tied to. */
   linkedProfileId: string | null;
+  /** Its category chip: Vehicle, Household, Bills, Personal… (`taskCategory`). */
+  taskCategory: string;
+  /** For sorting by priority: high 0, medium 1, low 2. */
+  priorityRank: number;
   /** A habit's progress today. */
   habit?: { completed: number; required: number };
 }
@@ -129,6 +149,30 @@ export function taskBadge(t: BoardTask, dueDate: string | null, todayISO: string
   return { tone: "date", label: shortDate(dueDate, todayISO) };
 }
 
+const HOUSEHOLD_ASSET_TYPES = new Set(["property", "home", "house", "real_estate", "appliance", "furniture"]);
+// Chores about the home ("Put out the trash", "Mow the lawn", "Replace home air
+// filter"). A category is a LABEL the board derives for its chips — nothing is
+// stored — and a task's own `category:<name>` tag always wins over it.
+const HOUSEHOLD_WORDS = /\b(trash|garbage|recycling|lawn|mow|yard|garden|weeds?|leaves|gutters?|laundry|dishes|dishwasher|vacuum|clean(?:ing)?|dust(?:ing)?|mop|groceries|air filter|furnace|hvac|smoke detector|plumb(?:er|ing)|fridge|kitchen|bathroom|bedroom|house|home|chores?)\b/i;
+
+/** The category a task's chip names: its own `category:` tag; else what it is
+ *  tied to (a vehicle → Vehicle, a home → Household, a bill → Bills); else a
+ *  household chore by its words; else Personal. */
+export function taskCategory<P extends TaskGroupProfile>(t: BoardTask, profilesById: ReadonlyMap<string, P>): string {
+  const tag = (Array.isArray(t.tags) ? t.tags : []).map(String).find((x) => /^category:./i.test(x));
+  if (tag) { const v = tag.slice(9).trim(); return v.charAt(0).toUpperCase() + v.slice(1); }
+  const g = taskGroupOf(t, profilesById);
+  const linked = g.profileId ? profilesById.get(g.profileId) : undefined;
+  if (g.kind === "liability") return "Bills";
+  if (g.kind === "asset" && linked) {
+    const type = String(linked.type || "").toLowerCase();
+    if (type === "vehicle") return "Vehicle";
+    if (HOUSEHOLD_ASSET_TYPES.has(type)) return "Household";
+    return taskGroupItemKind(linked) || "Asset";
+  }
+  return HOUSEHOLD_WORDS.test(String(t.title || "")) ? "Household" : "Personal";
+}
+
 /** One task as a row. `profilesById` names what it is tied to. */
 export function taskItem<P extends TaskGroupProfile & { name?: string | null }>(
   t: BoardTask, profilesById: ReadonlyMap<string, P>, todayISO: string,
@@ -146,7 +190,9 @@ export function taskItem<P extends TaskGroupProfile & { name?: string | null }>(
   let kindLabel: string;
   let detail: string;
   if (g.kind === "asset") {
-    category = "asset"; kindLabel = "Asset"; detail = String(linked?.name ?? "");
+    // "Asset • Vehicle" (owner's design, 2026-12-02): the kind of thing; its
+    // name is usually in the title ("Oil change for Honda CR-V").
+    category = "asset"; kindLabel = "Asset"; detail = taskGroupItemKind(linked) || String(linked?.name ?? "");
   } else if (g.kind === "liability") {
     category = "liability"; kindLabel = "Liability"; detail = rule ? cadenceLabel(rule) : String(linked?.name ?? "");
   } else if (rule) {
@@ -168,6 +214,8 @@ export function taskItem<P extends TaskGroupProfile & { name?: string | null }>(
     dueDate: shownDue,
     badge: taskBadge(t, shownDue, todayISO),
     linkedProfileId: g.profileId,
+    taskCategory: taskCategory(t, profilesById),
+    priorityRank: (t as any).priority === "high" ? 0 : (t as any).priority === "low" ? 2 : 1,
   };
 }
 
@@ -193,6 +241,8 @@ export function habitItem(h: BoardHabit, todayISO: string): BoardItem | null {
       : p.required > 1 ? { tone: "today", label: `${p.completed} of ${p.required} today` }
         : { tone: "today", label: "Today" },
     linkedProfileId: null,
+    taskCategory: "Habit",
+    priorityRank: 1,
     habit: { completed: p.completed, required: p.required },
   };
 }
@@ -219,6 +269,8 @@ export interface Board {
   ring: { done: number; total: number };
   /** How many completed tasks All can show. */
   doneTotal: number;
+  /** Every completed task, newest first — the Completed filter. */
+  completed: BoardItem[];
 }
 
 function inTab(tab: BoardTab, it: BoardItem, t: BoardTask, today: string, timezone: string | undefined, kept: boolean, showAllDone: boolean): boolean {
@@ -306,7 +358,11 @@ export function buildBoard<P extends TaskGroupProfile & { name?: string | null }
   // and today's habits — not the week the Today list also shows.
   const dueNow = items.today.filter((i) => i.done || (!!i.dueDate && i.dueDate <= today));
   const ring = { done: dueNow.filter((i) => i.done).length, total: dueNow.length };
-  return { items, counts, ring, doneTotal };
+  const doneAt = (t: BoardTask) => String(t.completedAt || t.updatedAt || "");
+  const completed = tasks.filter((t) => t.status === "done")
+    .slice().sort((a, b) => doneAt(b).localeCompare(doneAt(a)))
+    .map((t) => taskItem(t, profilesById, today));
+  return { items, counts, ring, doneTotal, completed };
 }
 
 /** The side list's filter over one tab's rows. Habits are on All Tasks only. */
@@ -317,5 +373,39 @@ export function filterByKind(items: readonly BoardItem[], kind: BoardKind): Boar
     case "recurring": return items.filter((i) => i.source === "task" && i.repeating);
     case "asset": return items.filter((i) => i.group === "asset");
     case "liability": return items.filter((i) => i.group === "liability");
+    case "completed": return items.filter((i) => i.done);
   }
+}
+
+export type BoardSort = "due" | "name" | "priority";
+export const BOARD_SORTS: { key: BoardSort; label: string }[] = [
+  { key: "due", label: "Due date" },
+  { key: "name", label: "Name" },
+  { key: "priority", label: "Priority" },
+];
+
+/** Rows in the order asked for. "due" is the board's own order (open first, late first). */
+export function sortBoardItems(items: readonly BoardItem[], by: BoardSort): BoardItem[] {
+  if (by === "due") return items.slice();
+  const open = (a: BoardItem, b: BoardItem) => (a.done === b.done ? 0 : a.done ? 1 : -1);
+  if (by === "name") return items.slice().sort((a, b) => open(a, b) || a.title.localeCompare(b.title));
+  return items.slice().sort((a, b) => open(a, b) || a.priorityRank - b.priorityRank
+    || String(a.dueDate ?? "9999").localeCompare(String(b.dueDate ?? "9999")));
+}
+
+/** The categories present in these rows, most used first (the chips). */
+export function boardCategories(items: readonly BoardItem[]): string[] {
+  const n = new Map<string, number>();
+  for (const i of items) n.set(i.taskCategory, (n.get(i.taskCategory) ?? 0) + 1);
+  return Array.from(n.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k]) => k);
+}
+
+/** Rows whose title, kind or category hold every word typed ("find a task"). */
+export function findInBoard(items: readonly BoardItem[], query: string): BoardItem[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return items.slice();
+  return items.filter((i) => {
+    const hay = `${i.title} ${i.kindLabel} ${i.detail} ${i.taskCategory}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
 }

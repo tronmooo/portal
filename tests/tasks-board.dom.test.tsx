@@ -6,7 +6,7 @@
 // Recurring / Asset Tasks / Liability Tasks), and one row per item — check,
 // icon, title, "Kind • detail", status badge, repeat mark, chevron. Driven
 // through the real page against a stubbed API: every tab, every filter, every
-// tick (a task, a routine, a habit), the editor's Delete and Skip, and the
+// tick (a task, a routine), the editor's Delete and Skip, and the
 // quick add, with the writes each one sends.
 import React from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
@@ -42,6 +42,7 @@ const t = (id: string, title: string, o: Record<string, unknown> = {}) => ({
 
 let tasks: any[];
 let habits: any[];
+let trash: any[] = [];
 let writes: { method: string; url: string; body: any }[];
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
 
@@ -50,6 +51,7 @@ beforeEach(() => {
   setFilterEveryone();
   __resetHabitQueueForTests();
   writes = [];
+  trash = [];
   toasts.length = 0;
   window.location.hash = "#/tasks";
   tasks = [
@@ -67,7 +69,8 @@ beforeEach(() => {
     const p = url.split("?")[0];
     const method = String(init?.method || "GET").toUpperCase();
     const body = init?.body ? JSON.parse(init.body) : null;
-    if (method !== "GET") writes.push({ method, url: p, body });
+    // A delete keeps its query: "?series=1" is what deletes a routine whole.
+    if (method !== "GET") writes.push({ method, url: method === "DELETE" ? url : p, body });
     if (method === "PATCH" && /^\/api\/tasks\/[^/]+$/.test(p)) {
       const row = tasks.find(x => x.id === p.split("/")[3])!;
       Object.assign(row, body, body?.status === "done" ? { completedAt: nowIso() } : {});
@@ -83,7 +86,24 @@ beforeEach(() => {
       return json(h);
     }
     if (method === "POST" && /\/api\/tasks\/[^/]+\/occurrence$/.test(p)) return json({ ok: true });
-    if (method === "DELETE") { tasks = tasks.filter(x => x.id !== p.split("/")[3]); return json({ success: true }); }
+    if (method === "DELETE") {
+      // What the server does (routineSeriesIds): ?series=1 removes every row
+      // of the routine — same title and owners, repeating.
+      const row = tasks.find(x => x.id === p.split("/")[3]);
+      const key = (t: any) => `${String(t.title).toLowerCase()}|${(t.linkedProfiles || []).slice().sort().join(",")}`;
+      const ids = url.includes("series=1") && row
+        ? [row.id, ...tasks.filter(t => t.id !== row.id && (t.tags || []).some((g: string) => g.startsWith("recur:")) && key(t) === key(row)).map(t => t.id)]
+        : [p.split("/")[3]];
+      trash.push(...tasks.filter(t => ids.includes(t.id)));
+      tasks = tasks.filter(x => !ids.includes(x.id));
+      return json({ success: true, deletedIds: ids });
+    }
+    if (method === "PATCH" && /\/api\/tasks\/[^/]+\/restore$/.test(p)) {
+      const id = p.split("/")[3];
+      const row = trash.find(t => t.id === id);
+      if (row) { tasks.push(row); trash = trash.filter(t => t.id !== id); }
+      return json(row ?? {});
+    }
     if (method === "POST" && p === "/api/tasks") { const row = { id: "new-1", ...body, linkedProfiles: body.linkedProfiles ?? [], createdAt: nowIso(), updatedAt: nowIso() }; tasks.push(row); return json(row); }
     if (p === "/api/profiles" || p === "/api/profiles/lite") return json(PROFILES);
     if (p === "/api/tasks") return json(tasks);
@@ -101,9 +121,8 @@ async function renderTasks() {
   );
   const page = await screen.findByTestId("page-tasks");
   await within(page).findByTestId("tasks-board");
-  // Profiles and habits arrive on their own requests.
-  await waitFor(() => expect(within(page).getByTestId("text-task-kind-oil").textContent).toBe("Asset • 2021 Honda CR-V"));
-  await within(page).findByTestId("card-habit-water");
+  // Profiles arrive on their own request.
+  await waitFor(() => expect(within(page).getByTestId("text-task-kind-oil").textContent).toBe("Asset • Vehicle"));
   return page;
 }
 const rows = (page: HTMLElement) =>
@@ -111,14 +130,22 @@ const rows = (page: HTMLElement) =>
 const tab = (page: HTMLElement, key: string) => within(page).getByTestId(`tasks-tab-${key}`);
 
 describe("the board", () => {
-  it("opens on Today: the agenda, with today's habit, the ring and the counts", async () => {
+  it("opens on Today: the agenda (tasks only — a habit is not a task), the ring and the counts", async () => {
     const page = await renderTasks();
     expect(tab(page, "today").getAttribute("aria-selected")).toBe("true");
-    // Late and today first (today's habit among them), then the week, then done.
-    expect(rows(page)).toEqual(["lawn", "phone", "water", "oil", "report", "gym"]);
-    // The ring is today only: gym (done), lawn and the phone bill (today), water (1 of 2).
-    expect(within(page).getByTestId("tasks-ring-value").textContent).toBe("1 / 4");
-    for (const [k, n] of [["today", 5], ["soon", 2], ["recurring", 3], ["assets", 1], ["liabilities", 1]] as const) {
+    // Late and today first, then the week, then done. The account HAS a habit
+    // due today ("Drink Water"): it is not on the Tasks page (owner,
+    // 2026-12-02: "tasks are not habits").
+    expect(rows(page)).toEqual(["lawn", "phone", "oil", "report", "gym"]);
+    expect(within(page).queryByTestId("card-habit-water")).toBeNull();
+    expect(page.textContent).not.toContain("Drink Water");
+    // The ring is today only: gym (done), lawn and the phone bill (today).
+    expect(within(page).getByTestId("tasks-ring-value").textContent).toBe("1 of 3");
+    expect(within(page).getByTestId("tasks-progress-title").textContent).toBe("1 of 3 done today");
+    expect(within(page).getByTestId("tasks-progress-line").textContent).toBe("Keep it up! 2 tasks remaining.");
+    // The four count tiles of the owner's design.
+    expect(within(page).getAllByRole("tab").map(t => t.getAttribute("data-testid"))).toEqual(["tasks-tab-today", "tasks-tab-soon", "tasks-tab-recurring", "tasks-tab-assets"]);
+    for (const [k, n] of [["today", 4], ["soon", 2], ["recurring", 3], ["assets", 1]] as const) {
       expect(within(page).getByTestId(`tasks-tab-count-${k}`).textContent).toBe(String(n));
     }
   });
@@ -127,19 +154,17 @@ describe("the board", () => {
     const page = await renderTasks();
     const kind = (id: string) => within(page).getByTestId(`text-task-kind-${id}`).textContent;
     expect(kind("phone")).toBe("Liability • Monthly");
-    expect(kind("oil")).toBe("Asset • 2021 Honda CR-V");
+    expect(kind("oil")).toBe("Asset • Vehicle");
     expect(kind("lawn")).toBe("Recurring • Every 2 weeks");
     expect(kind("report")).toBe("One-Time");
-    expect(within(page).getByTestId("text-habit-kind-water").textContent).toBe("Habit • Daily · 2× a day");
     expect(within(page).getByTestId("task-badge-phone").textContent).toBe("Today");
     expect(within(page).getByTestId("task-badge-oil").textContent).toBe("Due in 3 days");
     expect(within(page).getByTestId("task-badge-gym").textContent).toContain("Completed");
-    expect(within(page).getByTestId("habit-badge-water").textContent).toBe("1 of 2 today");
     expect(within(page).getByTestId("badge-task-recurrence-lawn")).toBeTruthy();
     expect(within(page).queryByTestId("badge-task-recurrence-report")).toBeNull();
   });
 
-  it("the tabs and the side list cut the rows; browsing writes nothing (Rule 3)", async () => {
+  it("the tiles, the filters, the categories, the find box and the sort cut the rows; browsing writes nothing (Rule 3)", async () => {
     const page = await renderTasks();
     fireEvent.click(tab(page, "soon"));
     expect(rows(page)).toEqual(["oil", "report"]);
@@ -147,9 +172,9 @@ describe("the board", () => {
     expect(rows(page)).toEqual(["lawn", "phone", "oil"]);
     fireEvent.click(tab(page, "assets"));
     expect(rows(page)).toEqual(["oil"]);
-    fireEvent.click(tab(page, "liabilities"));
-    expect(rows(page)).toEqual(["phone"]);
-    fireEvent.click(tab(page, "all"));
+    // Tapping the open tile again shows every open task.
+    fireEvent.click(tab(page, "assets"));
+    expect(within(page).getByTestId("tasks-showing-all")).toBeTruthy();
     expect(rows(page)).toEqual(["lawn", "phone", "oil", "report", "later"]);
     fireEvent.click(within(page).getByTestId("tasks-show-done"));
     expect(rows(page)).toContain("old");
@@ -160,8 +185,27 @@ describe("the board", () => {
     expect(rows(page)).toEqual(["lawn", "phone", "oil"]);
     fireEvent.click(within(page).getByTestId("tasks-kind-asset"));
     expect(rows(page)).toEqual(["oil"]);
-    fireEvent.click(within(page).getByTestId("tasks-kind-liability"));
+    // Completed: every done task, newest first, whatever tile is open.
+    fireEvent.click(within(page).getByTestId("tasks-kind-completed"));
+    expect(rows(page)).toEqual(["gym", "old"]);
+    fireEvent.click(within(page).getByTestId("tasks-kind-all"));
+    // Categories come from what a task is tied to: the car is Vehicle, the
+    // phone bill is Bills, a chore about the house is Household, the rest Personal.
+    fireEvent.click(within(page).getByTestId("tasks-category-Vehicle"));
+    expect(rows(page)).toEqual(["oil"]);
+    fireEvent.click(within(page).getByTestId("tasks-category-all"));
+    fireEvent.click(within(page).getByTestId("tasks-category-menu"));
+    fireEvent.click(within(page).getByTestId("tasks-category-option-Bills"));
     expect(rows(page)).toEqual(["phone"]);
+    fireEvent.click(within(page).getByTestId("tasks-category-all"));
+    // Find: typing in the box filters as you go.
+    fireEvent.change(within(page).getByTestId("input-quick-task"), { target: { value: "lawn" } });
+    expect(rows(page)).toEqual(["lawn"]);
+    fireEvent.change(within(page).getByTestId("input-quick-task"), { target: { value: "" } });
+    // Sort by name.
+    fireEvent.click(within(page).getByTestId("tasks-sort"));
+    fireEvent.click(within(page).getByTestId("tasks-sort-name"));
+    expect(rows(page)).toEqual(["oil", "lawn", "phone", "report", "gym"]);
     expect(writes).toEqual([]);
   });
 });
@@ -248,11 +292,55 @@ describe("ticking", () => {
     expect(box.hasAttribute("disabled")).toBe(false);
   });
 
-  it("a habit: one check-in through the habit queue, and the row reads Completed", async () => {
+});
+
+describe("delete from the row (owner, 2026-12-02)", () => {
+  it("every card has a delete button; delete takes two taps, and Undo brings it back", async () => {
     const page = await renderTasks();
-    fireEvent.click(within(page).getByTestId("checkbox-habit-water"));
-    await waitFor(() => expect(writes).toEqual([{ method: "POST", url: "/api/habits/water/checkin", body: { date: today } }]));
-    await waitFor(() => expect(within(page).getByTestId("habit-badge-water").textContent).toContain("Completed"));
+    for (const id of rows(page)) expect(within(page).getByTestId(`task-delete-${id}`)).toBeTruthy();
+    const del = within(page).getByTestId("task-delete-report");
+    expect(del.className).toMatch(/\bh-11\b/);
+    fireEvent.click(del);
+    // The first tap only asks (Rule 8).
+    expect(writes).toEqual([]);
+    expect(within(page).getByTestId("task-delete-report").getAttribute("data-armed")).toBe("true");
+    fireEvent.click(within(page).getByTestId("task-delete-report"));
+    await waitFor(() => expect(writes).toEqual([{ method: "DELETE", url: "/api/tasks/report", body: null }]));
+    await waitFor(() => expect(rows(page)).not.toContain("report"));
+    // Undo puts it back.
+    const undo = toasts.find(t => /deleted/.test(String(t.title)));
+    undo.action.props.onClick();
+    await waitFor(() => expect(writes.at(-1)).toEqual({ method: "PATCH", url: "/api/tasks/report/restore", body: null }));
+    await waitFor(() => expect(rows(page)).toContain("report"));
+  });
+
+  it("a repeating task is deleted whole: its done dates and its next date all go", async () => {
+    const lawn = tasks.find(t => t.id === "lawn");
+    tasks.push({ ...lawn, id: "lawn-old", status: "done", dueDate: addDays(today, -14), completedAt: "2026-01-01T10:00:00Z" });
+    tasks.push({ ...lawn, id: "lawn-next", status: "todo", dueDate: addDays(today, 14) });
+    const page = await renderTasks();
+    fireEvent.click(within(page).getByTestId("task-delete-lawn"));
+    fireEvent.click(within(page).getByTestId("task-delete-lawn"));
+    await waitFor(() => expect(writes).toEqual([{ method: "DELETE", url: "/api/tasks/lawn?series=1", body: null }]));
+    await waitFor(() => expect(tasks.map(t => t.id).filter(id => id.startsWith("lawn"))).toEqual([]));
+    fireEvent.click(tab(page, "today")); // the open tile again: every open task
+    await waitFor(() => expect(rows(page).filter(id => id!.startsWith("lawn"))).toEqual([]));
+    expect(toasts.some(t => /all 3 of its dates/.test(String(t.description)))).toBe(true);
+    // A one-time task with the same name is not part of it.
+    expect(tasks.map(t => t.id)).toContain("report");
+  });
+
+  it("a failed delete puts the row back and says so", async () => {
+    const real = globalThis.fetch as any;
+    vi.stubGlobal("fetch", vi.fn(async (input: any, init?: any) => {
+      if (String(init?.method || "").toUpperCase() === "DELETE") return json({ error: "boom" }, 500);
+      return real(input, init);
+    }));
+    const page = await renderTasks();
+    fireEvent.click(within(page).getByTestId("task-delete-oil"));
+    fireEvent.click(within(page).getByTestId("task-delete-oil"));
+    await waitFor(() => expect(toasts.some(t => /Couldn't delete "Change Oil"/.test(String(t.title)))).toBe(true));
+    await waitFor(() => expect(rows(page)).toContain("oil"));
   });
 });
 
@@ -272,6 +360,18 @@ describe("opening a task", () => {
     expect(writes.filter(w => w.method === "DELETE")).toEqual([]);
     fireEvent.click(screen.getByTestId("button-confirm-delete-task"));
     await waitFor(() => expect(writes.at(-1)).toEqual({ method: "DELETE", url: "/api/tasks/report", body: null }));
+  });
+
+  it("the editor's Delete of a repeating task deletes it whole (every date)", async () => {
+    tasks.push({ ...tasks.find(t => t.id === "lawn"), id: "lawn-old", status: "done", dueDate: addDays(today, -14), completedAt: "2026-01-01T10:00:00Z" });
+    const page = await renderTasks();
+    fireEvent.click(within(page).getByTestId("task-open-lawn"));
+    const dlg = await screen.findByTestId("dialog-edit-task");
+    fireEvent.click(within(dlg).getByTestId("button-delete-task-lawn"));
+    expect((await screen.findByTestId("alert-delete-task-lawn")).textContent).toMatch(/every date/);
+    fireEvent.click(screen.getByTestId("button-confirm-delete-task"));
+    await waitFor(() => expect(writes.at(-1)).toEqual({ method: "DELETE", url: "/api/tasks/lawn?series=1", body: null }));
+    await waitFor(() => expect(tasks.map(t => t.id)).not.toContain("lawn-old"));
   });
 
   it("a new task can be made a routine in the editor", async () => {
