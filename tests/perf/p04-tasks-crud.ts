@@ -45,7 +45,7 @@ await goto(ctx, "/dashboard", "dashboard after complete"); console.log("KPI afte
 // DELETE
 await goto(ctx, "/tasks", "tasks for delete");
 // The task was completed above: completed tasks are on All, once asked for.
-await page.click("[data-testid=tasks-tab-all]", { timeout: 1500 }).catch(() => {});
+await page.click("[data-testid=tasks-kind-completed]", { timeout: 1500 }).catch(() => {});
 await page.click("[data-testid=tasks-show-done]", { timeout: 1500 }).catch(() => {});
 await page.waitForTimeout(200);
 ctx.mark(); await page.click(`[data-testid=task-open-${id}]`); await page.click(`[data-testid=button-delete-task-${id}]`); await untilVisible(`[data-testid=alert-delete-task-${id}]`);

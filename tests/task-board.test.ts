@@ -2,7 +2,7 @@
 // which tab a row is in, what it says, and the Today ring.
 
 import { describe, it, expect } from "vitest";
-import { buildBoard, filterByKind, taskItem, habitItem, cadenceLabel, taskBadge, DUE_SOON_DAYS } from "../shared/task-board";
+import { buildBoard, filterByKind, taskItem, habitItem, cadenceLabel, taskBadge, DUE_SOON_DAYS, taskCategory, findInBoard, sortBoardItems, boardCategories } from "../shared/task-board";
 import { parseRecurrence } from "../shared/recurrence";
 
 const TODAY = "2026-12-01";
@@ -32,7 +32,7 @@ describe("what a row says", () => {
   it("kind and detail, as in the design", () => {
     const row = (t: any) => taskItem(t, P, TODAY);
     expect([row(T.phone).kindLabel, row(T.phone).detail]).toEqual(["Liability", "Monthly"]);
-    expect([row(T.oil).kindLabel, row(T.oil).detail]).toEqual(["Asset", "2021 Honda CR-V"]);
+    expect([row(T.oil).kindLabel, row(T.oil).detail]).toEqual(["Asset", "Vehicle"]);
     expect([row(T.lawn).kindLabel, row(T.lawn).detail]).toEqual(["Recurring", "Every 2 weeks"]);
     expect([row(T.report).kindLabel, row(T.report).detail]).toEqual(["One-Time", ""]);
     const h = habitItem(water as any, TODAY)!;
@@ -138,5 +138,33 @@ describe("the side list", () => {
     expect(keys(filterByKind(today, "asset"))).toEqual(["oil"]);
     expect(keys(filterByKind(today, "liability"))).toEqual(["phone-bill"]);
     expect(keys(filterByKind(today, "all"))).toContain("water");
+  });
+});
+
+describe("the owner's 2026-12-02 design: categories, find, sort, Completed", () => {
+  it("a category comes from what the task is tied to, its words, or its own tag", () => {
+    const P2 = new Map<string, any>([...P, ["home", { id: "home", name: "Main St", type: "property" }]]);
+    expect(taskCategory(T.oil as any, P2)).toBe("Vehicle");
+    expect(taskCategory(T.phone as any, P2)).toBe("Bills");
+    expect(taskCategory({ id: "h", title: "Fix fence", linkedProfiles: ["home"] } as any, P2)).toBe("Household");
+    expect(taskCategory({ id: "t", title: "Put out the trash" } as any, P2)).toBe("Household");
+    expect(taskCategory({ id: "f", title: "Replace home air filter" } as any, P2)).toBe("Household");
+    expect(taskCategory(T.report as any, P2)).toBe("Personal");
+    expect(taskCategory({ id: "c", title: "Mow the lawn", tags: ["category:garden"] } as any, P2)).toBe("Garden");
+  });
+  it("find matches every typed word; sort by name or priority keeps open rows first", () => {
+    const board = buildBoard({ tasks: ALL, profilesById: P, today: TODAY, timezone: "UTC" });
+    expect(findInBoard(board.items.all, "honda").map((i) => i.id)).toEqual([]);
+    expect(findInBoard(board.items.all, "change oil").map((i) => i.id)).toEqual(["oil"]);
+    expect(findInBoard(board.items.all, "vehicle").map((i) => i.id)).toEqual(["oil"]);
+    const byName = sortBoardItems(board.items.today, "name").map((i) => i.title);
+    expect(byName.at(-1)).toBe("Gym Workout"); // done goes last
+    expect(byName.slice(0, 3)).toEqual(["Change Oil", "Clean garage", "Lawn Mowing"]);
+    expect(boardCategories(board.items.all)[0]).toBe("Personal");
+  });
+  it("Completed is every done task, newest first", () => {
+    const board = buildBoard({ tasks: ALL, profilesById: P, today: TODAY, timezone: "UTC" });
+    expect(board.completed.map((i) => i.id)).toEqual(["gym", "old"]);
+    expect(filterByKind(board.items.today, "completed").map((i) => i.id)).toEqual(["gym"]);
   });
 });

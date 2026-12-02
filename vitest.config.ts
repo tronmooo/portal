@@ -240,6 +240,7 @@ export default defineConfig({
       'tests/chat-routine-completion.test.ts',
       'tests/one-tasks-screen.test.ts',
       'tests/task-board.test.ts',
+      'tests/delete-repeating-task-whole.test.ts',
       'tests/recurring-task-rollover.test.ts',
       'tests/date-math.test.ts',
       'tests/calendar-window.test.ts',

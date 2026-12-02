@@ -15,6 +15,7 @@ import { isAssetTabProfile, isLiabilityTabProfile } from "@shared/asset-value";
 import { hashNavigate } from "@/lib/hashNavigate";
 import { isRecurring, humanSummary, parseRecurrence, scheduledDateOf, userTags, withAnchorDay, RECUR_PRESETS } from "@shared/recurrence";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
+import { deleteTaskEverywhere } from "@/lib/delete-task";
 import { QuickAddTask } from "@/components/tasks/QuickAddTask";
 import { isRetiredMigratedReminderTask } from "@shared/legacy-reminder-tasks";
 import { invalidateDomain } from "@/lib/cache-bus";
@@ -441,29 +442,13 @@ function TaskEditorActions({ task, onDone }: { task: Task; onDone: () => void })
   const scheduled = repeating ? scheduledDateOf(task.dueDate, parseRecurrence(task.tags || [])) : "";
   const isTemp = /^te?mp-/.test(String(task.id));
 
-  const restore = useMutation<unknown, Error, void>({
-    mutationFn: () => apiRequest("PATCH", `/api/tasks/${task.id}/restore`),
-    onSuccess: () => toast({ title: `"${task.title}" restored` }),
-    onError: (err) => toast({ title: `Failed to restore "${task.title}"`, description: formatApiError(err), variant: "destructive" }),
-    onSettled: () => invalidateTaskQueries(),
-  });
-  const remove = useMutation<unknown, Error, void, { prev: [readonly unknown[], unknown][] }>({
-    mutationFn: async () => {
-      if (isTemp) throw new Error("STILL_SAVING");
-      return apiRequest("DELETE", `/api/tasks/${task.id}`);
-    },
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: ["/api/tasks"] });
-      const prev = queryClient.getQueriesData({ queryKey: ["/api/tasks"] });
-      queryClient.setQueriesData<Task[]>({ queryKey: ["/api/tasks"] }, (old) => (old || []).filter(t => t.id !== task.id));
-      showUndoToast({ title: `"${task.title}" deleted`, onUndo: () => restore.mutate() });
-      return { prev };
-    },
-    onError: (err, _v, ctx) => {
-      for (const [key, data] of ctx?.prev ?? []) queryClient.setQueryData(key, data);
-      toast({ title: `Failed to delete "${task.title}"`, description: formatApiError(err), variant: "destructive" });
-    },
-    onSettled: () => invalidateTaskQueries(),
+  // Delete goes through the one helper every screen uses: a repeating task
+  // is deleted whole (every date of the routine), with Undo.
+  const remove = useMutation<unknown, Error, void>({
+    mutationFn: () => deleteTaskEverywhere(task, {
+      onError: (err) => toast({ title: `Failed to delete "${task.title}"`, description: formatApiError(err), variant: "destructive" }),
+      onRestoreError: (err) => toast({ title: `Failed to restore "${task.title}"`, description: formatApiError(err), variant: "destructive" }),
+    }),
   });
   // Skip ONE date of a routine (O1: a mark on that date; the series keeps its
   // schedule) — the occurrence route applies it to the stored row (O3).
@@ -498,7 +483,7 @@ function TaskEditorActions({ task, onDone }: { task: Task; onDone: () => void })
           <AlertDialogHeader>
             <AlertDialogTitle>Delete "{task.title}"?</AlertDialogTitle>
             <AlertDialogDescription>
-              {repeating ? "This deletes the routine — every future date. To miss just one date, use Skip." : "This task will be deleted."} You can undo this briefly after deletion.
+              {repeating ? "This deletes the repeating task completely — every date, done and coming. To miss just one date, use Skip." : "This task will be deleted."} You can undo this briefly after deletion.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -522,6 +507,8 @@ function TaskEditorActions({ task, onDone }: { task: Task; onDone: () => void })
 export default function TasksPage() {
   useEffect(() => { document.title = "Tasks — Portol"; }, []);
   const [createOpen, setCreateOpen] = useState(false);
+  // What is typed in "Add or find a task…": the board shows only matching rows.
+  const [find, setFind] = useState("");
   // A new task whose save failed after its form closed comes back here and
   // reopens the form holding it; closing the form (Save or Cancel) drops it.
   const [failedDraft, setFailedDraft] = useState<TaskDraft | null>(null);
@@ -557,12 +544,6 @@ export default function TasksPage() {
     queryKey: ["/api/profiles"],
     queryFn: () => apiRequest("GET", "/api/profiles").then(r => r.json()),
   });
-  // Today's habits share the Today list (owner's design). Their own list, the
-  // one the Habits screens read; a failure is said on the board (Rule 7).
-  const habitsQuery = useQuery<any[]>({
-    queryKey: ["/api/habits", "everyone"],
-    queryFn: () => apiRequest("GET", "/api/habits").then(r => r.json()),
-  });
   const scopeCtx = useProfileFilterCtx(filterIds, allProfiles);
 
   const todayStr = getUserToday(BROWSER_TIMEZONE);
@@ -578,11 +559,6 @@ export default function TasksPage() {
     if (!scopeActive) return liveTasks;
     return liveTasks.filter(t => passesProfileFilter(t.linkedProfiles, scopeCtx));
   }, [liveTasks, scopeActive, scopeCtx]);
-  const visibleHabits = useMemo(() => {
-    const list = Array.isArray(habitsQuery.data) ? habitsQuery.data : undefined;
-    if (!list) return undefined;
-    return scopeActive ? list.filter((h: any) => passesProfileFilter(h.linkedProfiles, scopeCtx)) : list;
-  }, [habitsQuery.data, scopeActive, scopeCtx]);
   const totalTasks = liveTasks?.length ?? 0;
   const hiddenByScope = scopeActive ? totalTasks - visibleTasks.length : 0;
   const scopeLabels = scopeActive ? [scopeLabel(filterNames, filterMode, filterIds.length)] : [];
@@ -609,19 +585,15 @@ export default function TasksPage() {
     <PageContainer testId="page-tasks">
       <PageHeader
         title={<span className="text-2xl">Tasks</span>}
-        subtitle={<span className="text-xs">Task Command Center</span>}
+        subtitle={<span className="text-xs">Manage what's due, recurring, and asset-related</span>}
         icon={CheckCircle2}
         accent={TASKS_ACCENT}
         backHref="/dashboard"
-        actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)} data-testid="button-new-task">
-            <Plus className="h-3.5 w-3.5 mr-1" /> New Task
-          </Button>
-        }
       />
 
-      {/* "I want to…": the quick add. */}
-      <QuickAddTask />
+      {/* "Add or find a task…": it filters the board as you type; Enter or +
+          adds; + on an empty box opens the New Task form. */}
+      <QuickAddTask onQueryChange={setFind} onNew={() => setCreateOpen(true)} />
 
       <div className="min-w-0">
         <MultiProfileFilter onChange={() => {}} compact />
@@ -646,7 +618,7 @@ export default function TasksPage() {
           onClear={() => setFilterEveryone()}
           testId="tasks-scope-empty"
         />
-      ) : visibleTasks.length === 0 && !(visibleHabits && visibleHabits.length) ? (
+      ) : visibleTasks.length === 0 ? (
         <EmptyState scope="none"
           icon={ListTodo}
           accent={TASKS_ACCENT}
@@ -658,12 +630,11 @@ export default function TasksPage() {
       ) : (
         <TaskBoard
           tasks={visibleTasks}
-          habits={visibleHabits}
-          habitsFailed={habitsQuery.isError}
           profilesById={profilesById}
           today={todayStr}
           onEdit={setEditTask}
           initialTab={highlighting ? "all" : "today"}
+          query={find}
           scopeHidden={hiddenByScope > 0 ? { count: hiddenByScope, label: scopeLabels[0] ?? "profile", onClear: () => setFilterEveryone() } : null}
         />
       )}

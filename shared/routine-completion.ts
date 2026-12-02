@@ -173,3 +173,16 @@ export class RoutineJustCompletedError extends Error {
     this.name = "RoutineJustCompletedError";
   }
 }
+
+/**
+ * Every row of the routine `task` belongs to — its done dates and its next one
+ * — so "delete" removes the routine, not one date of it (owner, 2026-12-02:
+ * "delete reoccurring task … so it's totally removed"). A one-time task is
+ * only itself.
+ */
+export function routineSeriesIds<T extends RoutineRow & { id: string }>(task: T, all: readonly T[]): string[] {
+  if (!isRoutine(task)) return [task.id];
+  const key = routineSeriesKey(task);
+  const ids = all.filter((t) => t.id !== task.id && isRoutine(t) && routineSeriesKey(t) === key).map((t) => t.id);
+  return [task.id, ...ids];
+}

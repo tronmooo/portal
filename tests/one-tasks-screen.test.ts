@@ -47,6 +47,6 @@ describe("there is one Tasks screen", () => {
   });
 
   it("the Tasks page has the quick add the popup had", () => {
-    expect(read("pages/tasks.tsx")).toMatch(/<QuickAddTask \/>/);
+    expect(read("pages/tasks.tsx")).toMatch(/<QuickAddTask\b/);
   });
 });

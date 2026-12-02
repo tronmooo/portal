@@ -111,6 +111,7 @@ import { cascadeProfileRename } from "./profile-rename-cascade";
 import { cascadeHabitRename } from "./habit-rename-cascade";
 import { normalizeEntityDateFields, impossibleCalendarDays, isRealCalendarDay, classifyDateField, normalizeFieldKey, bareDateOf, rulesFromAll, rulesFromDocuments, markSupersededDocumentRules, rulesFromSeries, dedupeRules, daysBetweenISO, isDocumentAttentionRule, ruleTypeLabel, CALENDAR_OPT_OUT_KEY, documentExpirationDate, DOC_UPCOMING_WINDOW_DAYS, type DateRule } from "@shared/date-rules";
 import { applyTaskOccurrenceAction, applyTaskSchedule, freqToUnit } from "@shared/recurrence";
+import { routineSeriesIds } from "@shared/routine-completion";
 import { markOccurrence as markRecurringOccurrence, pruneOccurrenceTags as pruneRecurringOccurrenceTags, setSeriesFlag as setRecurringSeriesFlag, applySeriesSettings, RECURRING_KINDS, type SeriesSettingsPatch } from "@shared/recurring-dates";
 import type { CalendarDateDecision } from "@shared/extraction-calendar";
 import { itemsClaimedByActions, documentDateOptOuts, planOwnsTransaction, type ProposedAction } from "@shared/extraction-actions";
@@ -7611,12 +7612,26 @@ Rules:
     res.json(updated);
   }));
   app.delete("/api/tasks/:id", asyncHandler(async (req, res) => {
+    // `?series=1` deletes a repeating task WHOLE: every row of the routine —
+    // its done dates and its next one (routineSeriesIds) — so nothing of it
+    // is left on the board or the calendar (owner, 2026-12-02). The ids come
+    // back so Undo can restore them all. Without it, one row as before.
+    const wholeSeries = req.query.series === "1" || req.query.series === "true";
+    let ids = [req.params.id];
+    if (wholeSeries) {
+      const all = await storage.getTasks();
+      const task = all.find((t) => t.id === req.params.id);
+      if (!task) return res.status(404).json({ error: "Task not found" });
+      ids = routineSeriesIds(task as any, all as any);
+    }
     // The storage reports whether a live row of this user's was retired; a
     // task that is not yours, or is already gone, is a 404 — not a success.
-    if (!(await storage.deleteTask(req.params.id))) return res.status(404).json({ error: "Task not found" });
+    if (!(await storage.deleteTask(ids[0]))) return res.status(404).json({ error: "Task not found" });
+    const deletedIds = [ids[0]];
+    for (const id of ids.slice(1)) if (await storage.deleteTask(id)) deletedIds.push(id);
     const uid_t3 = cacheUserKey(req as AuthenticatedRequest);
     bustCache(`tasks:${uid_t3}`); bustCache(`stats:${uid_t3}`); bustCache(`calendar:${uid_t3}`); bustCache(`notifications:${uid_t3}`);
-    res.json({ success: true });
+    res.json({ success: true, deletedIds });
   }));
   app.patch("/api/tasks/:id/restore", asyncHandler(async (req, res) => {
     const ok = await storage.restoreTask(req.params.id);
