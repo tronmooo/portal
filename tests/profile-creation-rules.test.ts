@@ -54,7 +54,7 @@ vi.mock("../server/storage", () => {
     wouldCreateCycle: async () => false,
     createAiActionLog: async (row: any) => ({ id: "log1", ...row }),
   };
-  const storage = new Proxy(impl, { get(target, prop: string) { return prop in target ? target[prop] : async () => []; } });
+  const storage = strictDouble(impl, { name: "profile-creation-rules" });
   return { storage };
 });
 

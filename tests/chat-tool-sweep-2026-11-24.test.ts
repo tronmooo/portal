@@ -26,7 +26,7 @@ vi.mock("../server/storage", () => {
       return e;
     },
   };
-  const storage = new Proxy(impl, { get: (target, prop: string) => (prop in target ? target[prop] : async () => []) });
+  const storage = strictDouble(impl, { name: "chat-tool-sweep-2026-11-24", empty: ["getAssetPartyLinks", "getBudgets", "getDomains", "getEvents", "getGoals", "getHabits", "getIncomes", "getJournalEntries", "getLiabilityProfileLinks", "getMemories", "getObligations", "getPaychecks", "getTasks", "getTrackers", "listUserNotifications"], noop: ["enableRequestMemo"] });
   return { storage };
 });
 

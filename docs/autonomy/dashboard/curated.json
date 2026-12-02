@@ -1,6 +1,6 @@
 {
  "_about": "Hand-kept tables of the Project Status dashboard snapshot. Runs edit these rows (docs/autonomy/DASHBOARD.md); scripts/autonomy/dashboard-snapshot.ts adds the tables it can derive and writes the file the dashboard reads. github_ci and prs here are only the fallback when GitHub cannot be read.",
- "_updated_at": "2026-12-02T21:45:00Z",
+ "_updated_at": "2026-12-02T22:50:00Z",
  "features": {
   "rows": [
    {
@@ -449,8 +449,8 @@
     "kind": "Reliability",
     "title": "Architectural remediation: the 2026-12-02 mandate (100 findings)",
     "why": "Owner mandate 2026-12-02: stabilization before features. Four structural flaws (untyped data model, no single write path, copied client cache, tests on stand-ins) produce the recurring defects.",
-    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (5 verified on real Postgres, 3 fixed, 2 in progress, 90 open; 22 of 100 validated in source)",
-    "next_step": "Owner decision on F67 (a bill with no due date: ask, or keep the disclosed assumption). Then F71 (read-back for every chat write tool) and F92 (one strict test double for 56 catch-all proxies); then payment and expense sections of the storage conformance; then Phase 1 command services, expense first."
+    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (5 verified on real Postgres, 4 fixed, 2 in progress, 89 open; 22 of 100 validated in source)",
+    "next_step": "Owner decision on F67 (a bill with no due date: ask, or keep the disclosed assumption). Phase 0 is otherwise done. Next: expense and task sections of the storage conformance (Phase 0b), then Phase 1 command services, expense first; the 45 chat write tools without a read-back gain one as their entity moves."
    },
    {
     "priority": "P0",
@@ -570,6 +570,27 @@
  },
  "memory_log": {
   "rows": [
+   {
+    "date": "2026-12-02",
+    "kind": "Test run",
+    "title": "All six isolated-database shards green on the remediation branch",
+    "detail": "First fully green real-database run: storage conformance, money, records, UI and chat scenarios on the branch head f715792.",
+    "ref": "integrity-isolated.yml"
+   },
+   {
+    "date": "2026-12-02",
+    "kind": "Regression test",
+    "title": "No test double invents an answer",
+    "detail": "58 per-test storage doubles moved to one strict helper; an unmodelled method throws. Tests that could not fail were found: writes into nothing, a lock answered undefined, a row read answered [].",
+    "ref": "F92 tests/helpers/strict-double.ts"
+   },
+   {
+    "date": "2026-12-02",
+    "kind": "Fix",
+    "title": "A chat write that could not be read back says so",
+    "detail": "Note tools are read back; a failed read-back is reported as unconfirmed; 45 write tools without a read-back are enumerated and the list can only shrink.",
+    "ref": "F71 server/ai-envelope.ts"
+   },
    {
     "date": "2026-12-02",
     "kind": "Regression test",
@@ -828,27 +849,6 @@
     "title": "Chat on production: 137 of 140 phrasings",
     "detail": "The 3 misses were one real date bug (fixed) and two readings of 'next Tuesday' (ruled)",
     "ref": "tests/live-chat-variations-check.ts"
-   },
-   {
-    "date": "2026-11-30",
-    "kind": "Open question",
-    "title": "ADMIN_EMAILS not set in production",
-    "detail": "The hardcoded admin default stays until the owner sets it; session cannot change Vercel variables",
-    "ref": "OPEN_ISSUES 12"
-   },
-   {
-    "date": "2026-11-30",
-    "kind": "Fix",
-    "title": "Smoke fixture's house and car are no longer auto-valued",
-    "detail": "Estimates landing mid-run moved account totals (house 500,000 -> 886,500 between two reads); ui-profiles.asset-delete saw net worth fall 81,500 for a 2,525 delete. Seed sets valuationMode manual; guard in tests/live-gate-rate-limit.test.ts",
-    "ref": "docs/autonomy/LEDGER.md"
-   },
-   {
-    "date": "2026-11-30",
-    "kind": "Deployment",
-    "title": "PRs 98 and 99 merged by the owner; production serves 7ab9c45",
-    "detail": "Monitor now runs after every 'Production serves main' check (3 runs, newest 14:28 UTC success); chat freshness audit scenarios on main",
-    "ref": "https://github.com/tronmooo/portal/pull/98"
    }
   ],
   "meta": [

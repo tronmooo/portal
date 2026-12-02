@@ -42,7 +42,7 @@ vi.mock("../server/storage", () => {
     acquireUserLock: async () => true,
     releaseUserLock: async () => undefined,
   };
-  return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => { db.writes.push(p); return []; }) }) };
+  return { storage: strictDouble(impl, { name: "ai-modes-intel", onUnmodelled: (p: string) => { db.writes.push(p); } }) };
 });
 
 let versionsNow: Record<string, number> = {};

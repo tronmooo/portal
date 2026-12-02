@@ -41,7 +41,7 @@ vi.mock("../server/storage", () => {
     getPreference: async () => null,
     createAiActionLog: async (row: any) => ({ id: "log1", ...row }),
   };
-  const storage = new Proxy(impl, { get(target, prop: string) { return prop in target ? target[prop] : async () => []; } });
+  const storage = strictDouble(impl, { name: "bp-heart-rate-split", empty: ["getAssetPartyLinks", "getGoals", "getHabits", "getLiabilityProfileLinks"] });
   return { storage };
 });
 

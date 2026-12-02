@@ -41,7 +41,7 @@ vi.mock("../server/storage", () => {
     logEntry: async (d: Row) => { db.entries.push(d); return { id: `e${db.entries.length}`, ...d }; },
     getPreference: async () => null,
   };
-  return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => []) }) };
+  return { storage: strictDouble(impl, { name: "chat-journal-read", empty: ["getAssetPartyLinks", "getBudgets", "getDomains", "getEvents", "getExpenses", "getGoals", "getHabits", "getIncomes", "getLiabilityProfileLinks", "getMemories", "getObligations", "getPaychecks", "getTasks", "listUserNotifications"], noop: ["clearRequestMemo", "enableRequestMemo", "createAiActionLog"] /* ignored writes, not what this file asserts: createAiActionLog is the undo-ledger row */ }) };
 });
 
 let script: Array<{ content: any[]; stop_reason?: string }> = [];

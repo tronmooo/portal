@@ -45,9 +45,7 @@ vi.mock("../server/storage", () => {
     },
     getObligation: async (id: string) => db.profiles.find((p) => p.id === id),
   };
-  const storage = new Proxy(explicit, {
-    get: (t, k: string) => (k in t ? t[k] : k === "then" ? undefined : async () => []),
-  });
+  const storage = strictDouble(explicit, { name: "chat-debt-and-payment-one-card" });
   return { storage };
 });
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));

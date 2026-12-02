@@ -27,12 +27,7 @@ const { stubState, stubStorage } = vi.hoisted(() => {
     async getProfiles() { return state.profiles; },
     async getProfile(id: string) { return state.profiles.find((p: any) => p.id === id); },
   };
-  const storage = new Proxy(impl, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      return async () => undefined;
-    },
-  });
+  const storage = strictDouble(impl, { name: "upload-dedupe", empty: ["getAssetPartyLinks", "getExpenses", "getLiabilityAssetLinks", "getObligations", "getTrackers"] });
   return { stubState: state, stubStorage: storage };
 });
 

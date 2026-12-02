@@ -17,9 +17,7 @@ import { describe, it, expect, vi } from "vitest";
 import { planAttribution, attributionDirective } from "@shared/profile-attribution";
 
 vi.mock("../server/storage", () => ({
-  storage: new Proxy({ _timezone: "America/Los_Angeles" } as Record<string, any>, {
-    get: (t: any, p: string) => (p in t ? t[p] : async () => []),
-  }),
+  storage: strictDouble({ _timezone: "America/Los_Angeles" } as Record<string, any>, { name: "shared-activity-routing" }),
 }));
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));
 

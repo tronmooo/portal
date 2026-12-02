@@ -43,7 +43,7 @@ vi.mock("../server/storage", () => {
     getPreference: async (key: string) => db.prefs[key] ?? null,
   };
   // Any other storage method is recorded by name: a write to the entry would show.
-  return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => { db.writes.push(p); return []; }) }) };
+  return { storage: strictDouble(impl, { name: "journal-reflection", onUnmodelled: (p: string) => { db.writes.push(p); } }) };
 });
 
 let modelQueue: Array<string | Error> = [];

@@ -52,12 +52,7 @@ const { stubState, stubStorage } = vi.hoisted(() => {
     async propagateDocumentToAncestors() { return []; },
   };
 
-  const storage = new Proxy(impl, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      return async () => undefined;
-    },
-  });
+  const storage = strictDouble(impl, { name: "action-executor-financial-gate" });
   return { stubState: state, stubStorage: storage };
 });
 

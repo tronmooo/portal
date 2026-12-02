@@ -56,12 +56,7 @@ vi.mock("../server/storage", () => {
     },
     getPreference: async () => null,
   };
-  const storage = new Proxy(impl, {
-    get(target, prop: string) {
-      if (prop in target) return target[prop];
-      return async () => [];
-    },
-  });
+  const storage = strictDouble(impl, { name: "log-new-tracker-for-profile", empty: ["getAssetPartyLinks", "getHabits", "getLiabilityProfileLinks", "getMemories"] });
   return { storage };
 });
 

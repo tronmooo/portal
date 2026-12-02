@@ -81,12 +81,7 @@ vi.mock("../server/storage", () => {
     getIncomes: async () => [],
   };
   // Anything else the engine touches on the way is a no-op list read.
-  const storage = new Proxy(impl, {
-    get(target, prop: string) {
-      if (prop in target) return target[prop];
-      return async () => [];
-    },
-  });
+  const storage = strictDouble(impl, { name: "quick-log-owner-scope", empty: ["getAssetPartyLinks", "getLiabilityProfileLinks"], noop: ["clearRequestMemo", "enableRequestMemo"] });
   return { storage };
 });
 

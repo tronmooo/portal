@@ -20,7 +20,7 @@ vi.mock("../server/storage", () => {
     updateProfile: async (id: string, patch: any) => { db.profileWrites.push({ id, patch }); const p = db.profiles.find((x) => x.id === id); if (patch.fields) p.fields = { ...p.fields, ...patch.fields }; return p; },
     createEvent: async (d: any) => { const r = { id: `ev${db.events.length + 1}`.padEnd(8, "0") + "-0000-4000-8000-000000000000", createdAt: new Date().toISOString(), ...d }; db.events.push(r); return r; },
   };
-  const storage = new Proxy(impl, { get(t, prop: string) { if (prop in t) return t[prop]; if (/^(create|update|delete|log|set|save)/.test(prop)) return async () => undefined; return async () => []; } });
+  const storage = strictDouble(impl, { name: "chat-yearless-birthday-is-yearly-event", empty: ["getDetailDefinitions"], noop: ["linkProfileTo"] /* ignored writes, not what this file asserts: linkProfileTo is the owner junction row */ });
   return { storage };
 });
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));

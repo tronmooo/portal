@@ -24,13 +24,7 @@ vi.mock("../server/storage", () => {
     getArtifact: async (id: string) => db.artifacts.find((a: any) => a.id === id),
     getArtifacts: async () => db.artifacts,
   };
-  const storage = new Proxy(impl, {
-    get(target, prop: string) {
-      if (prop in target) return target[prop];
-      if (/^(create|update|delete|log|checkin|complete|set|save)/.test(prop)) return async () => undefined;
-      return async () => [];
-    },
-  });
+  const storage = strictDouble(impl, { name: "chat-artifact-card-id", empty: ["getAssetPartyLinks", "getBudgets", "getDocuments", "getDomains", "getEvents", "getExpenses", "getGoals", "getHabits", "getIncomes", "getJournalEntries", "getLiabilityProfileLinks", "getMemories", "getObligations", "getPaychecks", "getTasks", "getTrackers", "listUserNotifications"], noop: ["clearRequestMemo", "enableRequestMemo"] });
   return { storage };
 });
 

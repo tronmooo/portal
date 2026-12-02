@@ -92,7 +92,7 @@ vi.mock("../server/storage", () => {
     getPreference: async () => null,
     createAiActionLog: async (row: any) => ({ id: "log1", ...row }),
   };
-  const storage = new Proxy(impl, { get(target, prop: string) { return prop in target ? target[prop] : async () => []; } });
+  const storage = strictDouble(impl, { name: "birthday-owner-label.dom" });
   return { storage };
 });
 

@@ -38,13 +38,7 @@ vi.mock("../server/storage", () => {
     getPreference: async () => null,
     createAiActionLog: async (row: any) => ({ id: "log1", ...row }),
   };
-  const storage = new Proxy(impl, {
-    get(target, prop: string) {
-      if (prop in target) return target[prop];
-      if (/^(create|update|delete|log|checkin|complete|set|save)/.test(prop)) return async () => undefined;
-      return async () => [];
-    },
-  });
+  const storage = strictDouble(impl, { name: "chat-one-food-one-entry", empty: ["getAssetPartyLinks", "getBudgets", "getDocuments", "getDomains", "getEvents", "getExpenses", "getGoals", "getHabits", "getIncomes", "getJournalEntries", "getLiabilityProfileLinks", "getMemories", "getObligations", "getPaychecks", "getTasks", "listUserNotifications"], noop: ["clearRequestMemo", "enableRequestMemo", "updateTracker"] /* ignored write, not what this file asserts: updateTracker is the tracker's field list after nutrition enrichment */ });
   return { storage };
 });
 

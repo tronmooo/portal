@@ -46,13 +46,7 @@ vi.mock("../server/storage", () => {
       return r;
     },
   };
-  const storage = new Proxy(impl, {
-    get(target, prop: string) {
-      if (prop in target) return target[prop];
-      if (/^(create|update|delete|log|checkin|complete|set|save)/.test(prop)) return async () => undefined;
-      return async () => [];
-    },
-  });
+  const storage = strictDouble(impl, { name: "chat-unbacked-write-retry", empty: ["getAssetPartyLinks", "getBudgets", "getDocuments", "getDomains", "getEvents", "getGoals", "getHabits", "getJournalEntries", "getLiabilityProfileLinks", "getMemories", "getObligations", "getPaychecks", "getTasks", "getTrackers", "listUserNotifications"], noop: ["clearRequestMemo", "enableRequestMemo", "createAiActionLog", "linkProfileTo"] /* ignored writes, not what this file asserts: createAiActionLog is the undo-ledger row; linkProfileTo is the owner junction row */ });
   return { storage };
 });
 

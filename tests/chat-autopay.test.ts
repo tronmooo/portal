@@ -78,7 +78,7 @@ vi.mock("../server/storage", () => {
     deleteExpense: async (id: string) => { const n = db.expenses.length; db.expenses = db.expenses.filter((e) => e.id !== id); return db.expenses.length < n; },
     getTasks: async () => [],
   };
-  const storage = new Proxy(explicit, { get: (t, k: string) => (k in t ? t[k] : k === "then" ? undefined : async () => []) });
+  const storage = strictDouble(explicit, { name: "chat-autopay", empty: ["getLiabilityProfileLinks"] });
   return { storage };
 });
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));

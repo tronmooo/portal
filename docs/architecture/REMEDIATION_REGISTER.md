@@ -8,8 +8,8 @@ The diagnosis these findings come from is `docs/architecture/DIAGNOSIS.md`; the 
 | Status | Findings | Meaning |
 |---|---|---|
 | open | 89 | Not started |
-| in_progress | 3 | Work has begun; the old implementation still exists |
-| fixed | 3 | Code changed and covered by automated tests on this commit; not yet shown on a real database |
+| in_progress | 2 | Work has begun; the old implementation still exists |
+| fixed | 4 | Code changed and covered by automated tests on this commit; not yet shown on a real database |
 | verified_isolated | 5 | Shown on the isolated real-Postgres stack on the candidate commit (the evidence is named) |
 | verified_production | 0 | Also confirmed by the production smoke check after deploy |
 | closed | 0 | verified_production AND the implementation it replaced is deleted |
@@ -18,7 +18,7 @@ Validated in source: 22 of 100. Not a defect: 0.
 
 | Phase | What | Open | In progress | Fixed | Verified (isolated) | Verified (production) | Closed |
 |---|---|---|---|---|---|---|---|
-| 0 | Stop silent data loss | 0 | 1 | 3 | 5 | 0 | 0 |
+| 0 | Stop silent data loss | 0 | 0 | 4 | 5 | 0 | 0 |
 | 1 | One write path per entity (command services) | 24 | 1 | 0 | 0 | 0 | 0 |
 | 2 | Typed schema for money, recurrence and relationships | 23 | 0 | 0 | 0 | 0 | 0 |
 | 3 | One definition per calculated figure | 22 | 0 | 0 | 0 | 0 | 0 |
@@ -147,7 +147,7 @@ Validated in source: 22 of 100. Not a defect: 0.
 |---|---|---|---|---|---|---|---|---|---|
 | F90 | S1 | 0b | The real SupabaseStorage was essentially untested before merge | tests/ (one test constructed it) |  | validated — Re-read 2026-12-02: one test constructed the real class (tests/request-memo-reuse.test.ts) | **in_progress** | tests/isolated/storage-conformance.ts drives the real SupabaseStorage against the isolated Postgres (preferences, locks, concurrent payments on one loan: concurrency, failed reads and writes, isolation between accounts) and runs in CI on every push and pull request (.github/workflows/integrity-isolated.yml, a step of the money-accounts shard). REMAINING: a section per entity as each moves to a command service | tests/isolated/storage-conformance.ts |
 | F91 | S2 | 0b | Four storage implementations; MemStorage diverges in behaviour (no tracker de-duplication, no recurring spawn, hard deletes) | server/storage.ts MemStorage | F90 | reported | **open** |  |  |
-| F92 | S1 | 0 | Test doubles answer any unknown storage method with an empty list (the route harness and 56 per-test proxies) | tests/helpers/route-harness.ts; `new Proxy(... : async () => [])` in 56 test files (counted 2026-12-02) |  | validated — Re-read in source 2026-12-02 | **in_progress** | tests/helpers/route-harness.ts throws on a storage method it does not model; lists it has no rows for are declared one by one; single-row reads answer from its own rows (a read-back that 'found' [] used to pass write verification). 18 tests in 9 files had depended on invented empty answers. REMAINING: 56 test files build their own catch-all proxy (`unknown method -> []` or `-> undefined`); they move to one strict helper that throws on an unmodelled method, file by file | tests/phase0-no-silent-data-loss.test.ts; the 64 harness test files (1,073 tests) pass on the strict harness |
+| F92 | S1 | 0 | Test doubles answered any unknown storage method with an invented value (the route harness and 58 per-test proxies) | tests/helpers/route-harness.ts; `new Proxy(... : async () => [])` in 56 test files (counted 2026-12-02) |  | validated — Re-read in source 2026-12-02 | **fixed** | tests/helpers/route-harness.ts throws on a storage method it does not model. Every per-test double (58 files) is built with tests/helpers/strict-double.ts: a method that is neither modelled nor declared (empty / noop / absent, by name) throws. No catch-all remains; tests/strict-double.test.ts scans tests/ and fails on a new one (its allowlist is empty). Converting them showed tests that could not fail: writes that 'succeeded' into nothing (createObligation, createTracker, createExpense, updateEvent, deleteDocument), a lock answered undefined in four valuation tests, a single-row read answered []. Those are modelled now | tests/strict-double.test.ts; tests/phase0-no-silent-data-loss.test.ts; the local suite (694 files, 10,074 tests) passes on strict doubles with no test or assertion removed. A test-infrastructure finding: its real-database counterpart is F90 (tests/isolated/storage-conformance.ts) |
 | F93 | S2 | T | Test code is not type-checked; DOM fixtures are untyped | tsconfig.json; vitest.config.ts |  | reported | **open** |  |  |
 | F94 | S2 | T | No client–server response contract: 57% of useQuery generics are any | client/src; server/routes.ts res.json |  | reported | **open** |  |  |
 | F95 | S3 | T | 180 test files read source as text; guards pin spellings, miss variants and break on refactors | tests/architecture-guards.test.ts and others | F99 | reported | **open** |  |  |

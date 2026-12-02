@@ -10,7 +10,11 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // The one strict storage double (tests/helpers/strict-double.ts), installed
+    // before a test file's hoisted mocks run.
+    setupFiles: ['tests/helpers/strict-double.setup.ts'],
     include: [
+      'tests/strict-double.test.ts',
       'tests/ai-envelope-read-back.test.ts',
       'tests/phase0-no-silent-data-loss.test.ts',
       'tests/remediation-register.test.ts',

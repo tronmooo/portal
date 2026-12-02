@@ -27,13 +27,7 @@ vi.mock("../server/storage", () => {
       return r;
     },
   };
-  const storage = new Proxy(impl, {
-    get(target, prop: string) {
-      if (prop in target) return target[prop];
-      if (/^(create|update|delete|log|checkin|complete|set|save)/.test(prop)) return async () => undefined;
-      return async () => [];
-    },
-  });
+  const storage = strictDouble(impl, { name: "chat-exists-claim-other-name", empty: ["getAssetPartyLinks", "getBudgets", "getDocuments", "getDomains", "getEvents", "getExpenses", "getGoals", "getHabits", "getIncomes", "getJournalEntries", "getLiabilityProfileLinks", "getMemories", "getObligations", "getPaychecks", "getTasks", "getTrackers", "listUserNotifications"], noop: ["clearRequestMemo", "enableRequestMemo", "createAiActionLog"] /* ignored writes, not what this file asserts: createAiActionLog is the undo-ledger row */ });
   return { storage };
 });
 

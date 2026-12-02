@@ -32,7 +32,7 @@ vi.mock("../server/storage", () => {
     },
     linkProfileTo: async () => undefined,
   };
-  const storage = new Proxy(explicit, { get: (t, k: string) => (k in t ? t[k] : k === "then" ? undefined : async () => []) });
+  const storage = strictDouble(explicit, { name: "chat-asset-financials", empty: ["getLiabilityAssetLinks"] });
   return { storage };
 });
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));

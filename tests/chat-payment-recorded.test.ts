@@ -18,7 +18,7 @@ import { readBalance } from "../shared/liability-fields";
 import { paymentReceiptLine, paymentNotRecordedLine, composePaymentReply } from "../shared/payment-receipt";
 
 const SELF = { id: "p-self", name: "Tester", type: "self", fields: {} };
-const db = { profiles: [] as any[], payments: [] as any[], seq: 0 };
+const db = { profiles: [] as any[], payments: [] as any[], expenses: [] as any[], seq: 0 };
 const find = (id: string) => db.profiles.find((p) => p.id === id);
 const mergeFields = (id: string, patch: Record<string, any>) => {
   const p = find(id);
@@ -52,18 +52,18 @@ vi.mock("../server/storage", () => {
     getLiabilityPayments: async (id: string) => db.payments.filter((p) => p.liabilityProfileId === id),
     getLiabilityPayment: async (id: string) => db.payments.find((p) => p.id === id),
     getObligations: async () => [],
-    getExpenses: async () => [],
+    getExpenses: async () => db.expenses,
+    // The interest a card payment carries is logged as an expense (A4).
+    createExpense: async (data: any) => { const row = { id: `x${db.expenses.length + 1}`, ...data }; db.expenses.push(row); return row; },
   };
-  const storage = new Proxy(explicit, {
-    get: (t, k: string) => (k in t ? t[k] : k === "then" ? undefined : async () => []),
-  });
+  const storage = strictDouble(explicit, { name: "chat-payment-recorded", empty: ["getLiabilityProfileLinks", "getTasks"] });
   return { storage };
 });
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));
 
 let executeTool: (name: string, input: any, userId?: string) => Promise<any>;
 beforeEach(async () => {
-  db.payments = []; db.seq = 0;
+  db.payments = []; db.expenses = []; db.seq = 0;
   db.profiles = [
     SELF,
     { id: "l-chase", name: "Chase Sapphire", type: "liability", type_key: "credit_card", tags: [], notes: "", fields: { balance: 3200, interestRate: 24.99, minimumPayment: 95, dueDay: 12 } },

@@ -60,6 +60,7 @@ vi.mock("../server/storage", () => {
     getEvents: async () => db.events,
     getEvent: async (id: string) => db.events.find((e) => e.id === id),
     createEvent: async (data: Row) => { const e = { id: `ev${db.events.length + 1}`, ...data }; db.events.push(e); return e; },
+    updateEvent: async (id: string, patch: Row) => { const e = db.events.find((x) => x.id === id); if (!e) return undefined; Object.assign(e, patch); return e; },
     getExpenses: async () => db.expenses,
     createExpense: async (data: Row) => { const e = { id: `exp${db.expenses.length + 1}`, ...data }; db.expenses.push(e); return e; },
     getPreference: async () => null,
@@ -71,7 +72,7 @@ vi.mock("../server/storage", () => {
     getJournalEntries: async () => [],
     getIncomes: async () => [],
   };
-  return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => []) }) };
+  return { storage: strictDouble(impl, { name: "no-intent-veto", empty: ["getAssetPartyLinks", "getBudgets", "getDomains", "getLiabilityProfileLinks", "getPaychecks", "listUserNotifications"], noop: ["clearRequestMemo", "enableRequestMemo", "createAiActionLog", "linkProfileTo"] /* ignored writes, not what this file asserts: createAiActionLog is the undo-ledger row; linkProfileTo is the owner junction row */ }) };
 });
 
 /** Scripted model: each entry is one assistant response. */

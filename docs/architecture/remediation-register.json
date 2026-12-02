@@ -1380,14 +1380,14 @@
    "area": "tests",
    "severity": "S1",
    "phase": "0",
-   "title": "Test doubles answer any unknown storage method with an empty list (the route harness and 56 per-test proxies)",
+   "title": "Test doubles answered any unknown storage method with an invented value (the route harness and 58 per-test proxies)",
    "evidence": "tests/helpers/route-harness.ts; `new Proxy(... : async () => [])` in 56 test files (counted 2026-12-02)",
    "depends_on": [],
    "validation": "validated",
    "validated_note": "Re-read in source 2026-12-02",
-   "status": "in_progress",
-   "change": "tests/helpers/route-harness.ts throws on a storage method it does not model; lists it has no rows for are declared one by one; single-row reads answer from its own rows (a read-back that 'found' [] used to pass write verification). 18 tests in 9 files had depended on invented empty answers. REMAINING: 56 test files build their own catch-all proxy (`unknown method -> []` or `-> undefined`); they move to one strict helper that throws on an unmodelled method, file by file",
-   "verification": "tests/phase0-no-silent-data-loss.test.ts; the 64 harness test files (1,073 tests) pass on the strict harness"
+   "status": "fixed",
+   "change": "tests/helpers/route-harness.ts throws on a storage method it does not model. Every per-test double (58 files) is built with tests/helpers/strict-double.ts: a method that is neither modelled nor declared (empty / noop / absent, by name) throws. No catch-all remains; tests/strict-double.test.ts scans tests/ and fails on a new one (its allowlist is empty). Converting them showed tests that could not fail: writes that 'succeeded' into nothing (createObligation, createTracker, createExpense, updateEvent, deleteDocument), a lock answered undefined in four valuation tests, a single-row read answered []. Those are modelled now",
+   "verification": "tests/strict-double.test.ts; tests/phase0-no-silent-data-loss.test.ts; the local suite (694 files, 10,074 tests) passes on strict doubles with no test or assertion removed. A test-infrastructure finding: its real-database counterpart is F90 (tests/isolated/storage-conformance.ts)"
   },
   {
    "id": "F93",

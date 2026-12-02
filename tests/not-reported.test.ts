@@ -72,14 +72,10 @@ vi.mock("../server/storage", () => {
     getSelfProfile: async () => ({ id: "p-self", name: "Robert", type: "self", fields: {} }),
     getPreference: async () => null,
   };
-  const storage = new Proxy(impl, {
-    get(target, prop: string) {
-      if (prop in target) return target[prop];
-      if (/^(create|update|delete|log|checkin|complete|set|save|add|upsert)/.test(prop)) {
-        return async (...args: any[]) => { db.writes.push(`${prop}:${JSON.stringify(args).slice(0, 80)}`); return undefined; };
-      }
-      return async () => [];
-    },
+  // A write this double does not model is recorded (the tests assert none), and it throws.
+  const storage = strictDouble(impl, {
+    name: "not-reported", empty: ["getAssetPartyLinks", "getBudgets", "getDocuments", "getDomains", "getEvents", "getExpenses", "getGoals", "getHabits", "getIncomes", "getJournalEntries", "getLiabilityProfileLinks", "getMemories", "getObligations", "getPaychecks", "getTasks", "getTrackers", "listUserNotifications"], noop: ["enableRequestMemo"],
+    onUnmodelled: (prop: string, args: unknown[]) => { if (/^(create|update|delete|log|checkin|complete|set|save|add|upsert)/.test(prop)) db.writes.push(`${prop}:${JSON.stringify(args).slice(0, 80)}`); },
   });
   return { storage };
 });

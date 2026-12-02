@@ -66,6 +66,9 @@ const { stubState, stubStorage, aiTasks } = vi.hoisted(() => {
       return updated;
     },
     async getDocument(id: string) { return state.documents.get(id); },
+    // Deleting a document removes its row; the AI-summary cache it clears is a preference write.
+    async deleteDocument(id: string) { return state.documents.delete(id); },
+    async setPreference(key: string, value: string) { ((state as any).prefs ??= new Map<string, string>()).set(key, value); },
     async updateDocument(id: string, patch: any) {
       const cur = state.documents.get(id);
       if (!cur) return undefined;
@@ -103,12 +106,7 @@ const { stubState, stubStorage, aiTasks } = vi.hoisted(() => {
       return entry;
     },
   };
-  const storage = new Proxy(impl, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      return async () => undefined;
-    },
-  });
+  const storage = strictDouble(impl, { name: "confirm-extraction-save", empty: ["getEvents", "getLiabilityProfileLinks"], noop: ["getDocumentMeta"] });
   return { stubState: state, stubStorage: storage, aiTasks: tasks };
 });
 

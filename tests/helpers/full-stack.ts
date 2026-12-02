@@ -27,6 +27,7 @@
 // that through `await import("./storage")`, three at once in the daily job,
 // and vitest 4.1 hands a mocked module only to the first of several
 // simultaneous dynamic imports (see guardSupabaseFetch below).
+import { strictDouble } from "./strict-double";
 import type { Server } from "http";
 import type { AddressInfo } from "net";
 
@@ -141,14 +142,10 @@ export function scopedStorageFor(userId: string) {
 }
 
 /** The storage outside any account (no request context): holds nothing. */
-const nobodyStorage: any = new Proxy({}, {
-  get: (_t, prop: string) => {
-    if (prop === "then") return undefined;
-    // The one account-less job: expired response-cache rows removed by a sweep.
-    if (prop === "sweepResponseCache") return async () => { backend.sweeps++; return backend.expiredCacheRows; };
-    return async () => [];
-  },
-});
+const nobodyStorage: any = strictDouble({
+  // The one account-less job: expired response-cache rows removed by a sweep.
+  sweepResponseCache: async () => { backend.sweeps++; return backend.expiredCacheRows; },
+}, { name: "full-stack nobody" });
 
 /** Stands in for the `SupabaseStorage` class: `new` yields the account's storage. */
 export class FakeSupabaseStorage {

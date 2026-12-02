@@ -96,15 +96,11 @@ vi.mock("../server/storage", () => {
       return true;
     },
   };
-  const storage = new Proxy(impl, {
-    get(target, prop: string) {
-      if (prop in target) return target[prop];
-      // Any other write would be a write the message did not ask for.
-      if (/^(create|update|delete|log|checkin|complete|set|save)/.test(prop)) {
-        return async (...args: any[]) => { db.checkins.push({ habitId: `${prop}:${JSON.stringify(args).slice(0, 80)}` }); return undefined; };
-      }
-      return async () => [];
-    },
+  // Any other write would be a write the message did not ask for: it is
+  // recorded (the tests assert none), and it throws.
+  const storage = strictDouble(impl, {
+    name: "chat-tool-sweep-2026-11-09", empty: ["getAssetPartyLinks", "getExpenses", "getIncomes", "getLiabilityProfileLinks", "getMemories", "listUserNotifications"], noop: ["enableRequestMemo", "getArtifact"],
+    onUnmodelled: (prop: string, args: unknown[]) => { if (/^(create|update|delete|log|checkin|complete|set|save)/.test(prop)) db.checkins.push({ habitId: `${prop}:${JSON.stringify(args).slice(0, 80)}` }); },
   });
   return { storage };
 });

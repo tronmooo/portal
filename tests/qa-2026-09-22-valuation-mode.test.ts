@@ -46,9 +46,7 @@ const { stubState, stubStorage } = vi.hoisted(() => {
     async bumpDataVersions() { return { epoch: 1 }; },
     async getDataVersions() { return { epoch: 1 }; },
   };
-  const storage = new Proxy(impl, {
-    get(target, prop) { return prop in target ? target[prop] : async () => undefined; },
-  });
+  const storage = strictDouble(Object.assign(impl, { acquireUserLock: async () => true, releaseUserLock: async () => {} }), { name: "qa-2026-09-22-valuation-mode", noop: ["disableRequestMemo", "enableRequestMemo"] });
   return { stubState: state, stubStorage: storage };
 });
 

@@ -53,7 +53,7 @@ vi.mock("../server/storage", () => {
     getTrackers: async () => [],
     getEvents: async () => [],
   };
-  return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => []) }) };
+  return { storage: strictDouble(impl, { name: "read-only-turn-guard", empty: ["getAssetPartyLinks", "getBudgets", "getDomains", "getLiabilityProfileLinks", "getPaychecks", "listUserNotifications"], noop: ["clearRequestMemo", "enableRequestMemo"] }) };
 });
 
 let script: Array<{ content: any[]; stop_reason?: string }> = [];

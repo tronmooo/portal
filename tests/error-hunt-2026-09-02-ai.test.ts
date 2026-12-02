@@ -83,8 +83,14 @@ vi.mock("../server/storage", () => {
     getPreference: async () => null,
     createAiActionLog: async (row: any) => ({ id: "log1", ...row }),
     createLiabilityPayment: async (data: any) => { const row = { id: `pay${db.payments.length + 1}`, ...data }; db.payments.push(row); return row; },
+    // These three were answered `[]` by the old catch-all: D67 then read
+    // `res.linkedProfiles` off an empty array and could not fail.
+    createObligation: async (data: any) => { const row = { id: `ob${db.obligations.length + 1}`, ...data }; db.obligations.push(row); return row; },
+    createTracker: async (data: any) => { const row = { id: `t-new${db.trackers.length + 1}`, linkedProfiles: [], ...data }; db.trackers.push(row); return { ...row, entries: [] }; },
+    updateTracker: async (id: string, patch: any) => { const t = db.trackers.find((x: any) => x.id === id); if (!t) return undefined; Object.assign(t, patch); return { ...t, entries: db.entries.filter((e: any) => e.trackerId === id) }; },
+    updateHabit: async (id: string, patch: any) => { const h = db.habits.find((x: any) => x.id === id); if (!h) return undefined; Object.assign(h, patch); return h; },
   };
-  const storage = new Proxy(impl, { get(target, prop: string) { return prop in target ? target[prop] : async () => []; } });
+  const storage = strictDouble(impl, { name: "error-hunt-2026-09-02-ai", empty: ["getAssetPartyLinks", "getBudgets", "getDomains", "getLiabilityProfileLinks", "getPaychecks", "listUserNotifications"], noop: ["enableRequestMemo", "linkProfileTo"] /* ignored writes, not what this file asserts: linkProfileTo is the owner junction row */ });
   return { storage };
 });
 

@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from "vitest";
 import { receiptDisplayValue } from "../shared/field-receipt";
 
 vi.mock("../server/storage", () => ({
-  storage: new Proxy({}, { get: (_t, k: string) => (k === "then" ? undefined : async () => []) }),
+  storage: strictDouble({}, { name: "chat-asset-create-receipt" }),
 }));
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));
 

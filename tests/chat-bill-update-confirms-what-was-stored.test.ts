@@ -53,7 +53,7 @@ vi.mock("../server/storage", () => {
     },
     getTasks: async () => [],
   };
-  const storage = new Proxy(explicit, { get: (t, k: string) => (k in t ? t[k] : k === "then" ? undefined : async () => []) });
+  const storage = strictDouble(explicit, { name: "chat-bill-update-confirms-what-was-stored" });
   return { storage };
 });
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));

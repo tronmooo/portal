@@ -31,9 +31,11 @@ rendered by `npx tsx scripts/gen-remediation-register.ts`). In short:
   is read back by the envelope (`TOOL_ENTITY`, `server/ai-envelope.ts`); the
   list of tools without a read-back (`WRITE_TOOLS_WITHOUT_READ_BACK`) only
   shrinks (`tests/ai-envelope-read-back.test.ts`).
-- **A test double may not invent an answer.** `tests/helpers/route-harness.ts`
-  throws on a storage method it does not model; add the method, do not add a
-  catch-all.
+- **A test double may not invent an answer.** A storage double is built with
+  `strictDouble` (`tests/helpers/strict-double.ts`, a global in tests) or is
+  `tests/helpers/route-harness.ts`: a method that is not modelled or declared
+  by name throws. Model the method; never add a catch-all
+  (`tests/strict-double.test.ts` fails on one).
 - **Done is shown on a real database.** `tests/isolated/storage-conformance.ts`
   drives the real `SupabaseStorage` on the isolated Postgres; a storage change
   adds its checks there and runs them against the old code first. A unit test

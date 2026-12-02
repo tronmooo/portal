@@ -23,7 +23,7 @@ vi.mock("../server/storage", () => {
   };
   // Any storage method this test did not define is recorded: a write here
   // would show up by name.
-  return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => { db.writes.push(p); return []; }) }) };
+  return { storage: strictDouble(impl, { name: "workspace-ai", onUnmodelled: (p: string) => { db.writes.push(p); } }) };
 });
 
 let modelReply: string | Error = "";

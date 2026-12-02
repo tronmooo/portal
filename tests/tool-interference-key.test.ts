@@ -6,9 +6,7 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("../server/storage", () => ({
-  storage: new Proxy({ _timezone: "America/Los_Angeles" } as Record<string, any>, {
-    get(target, prop: string) { return prop in target ? target[prop] : async () => []; },
-  }),
+  storage: strictDouble({ _timezone: "America/Los_Angeles" } as Record<string, any>, { name: "tool-interference-key" }),
 }));
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));
 

@@ -40,7 +40,7 @@ vi.mock("../server/storage", () => {
     logEntry: async (d: Row) => { db.entries.push(d); return { id: "e1", ...d }; },
     getPreference: async () => null,
   };
-  return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => []) }) };
+  return { storage: strictDouble(impl, { name: "chat-capture-buttons", noop: ["enableRequestMemo"] }) };
 });
 
 // The only model call a button save makes is the TITLE.

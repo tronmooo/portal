@@ -155,12 +155,7 @@ const { stubState, stubStorage } = vi.hoisted(() => {
     async propagateDocumentToAncestors() { return []; },
   };
 
-  const storage = new Proxy(impl, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      return async () => undefined;
-    },
-  });
+  const storage = strictDouble(impl, { name: "confirm-extraction-actions", absent: ["claimBillOccurrence"] /* no compare-and-set claim in this double: the pay pipeline takes its stamp-after order */ });
   return { stubState: state, stubStorage: storage };
 });
 

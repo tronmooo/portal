@@ -20,7 +20,7 @@ const { state, storage } = vi.hoisted(() => {
     async getProfiles() { return []; },
     async getProfile() { return undefined; },
   };
-  const storage = new Proxy(impl, { get: (t, p) => (p in t ? t[p] : async () => undefined) });
+  const storage = strictDouble(impl, { name: "upload-keeps-name-and-never-overwrites", empty: ["getAssetPartyLinks", "getExpenses", "getLiabilityAssetLinks", "getObligations", "getTrackers"] });
   return { state, storage };
 });
 vi.mock("../server/storage", async (orig) => ({ ...(await orig<Record<string, unknown>>()), storage }));

@@ -26,13 +26,7 @@ vi.mock("../server/storage", () => {
     getPreference: async () => null,
     createAiActionLog: async (row: any) => ({ id: "log1", ...row }),
   };
-  const storage = new Proxy(impl, {
-    get(target, prop: string) {
-      if (prop in target) return target[prop];
-      if (/^(create|update|delete|log|checkin|complete|set|save|link)/.test(prop)) return async () => undefined;
-      return async () => [];
-    },
-  });
+  const storage = strictDouble(impl, { name: "chat-direct-delete-no-confirm", empty: ["getAssetPartyLinks", "getDocuments", "getDomains", "getEvents", "getExpenses", "getGoals", "getHabits", "getIncomes", "getJournalEntries", "getLiabilityProfileLinks", "getMemories", "getObligations", "getPaychecks", "getTasks", "getTrackers", "listUserNotifications"], noop: ["clearRequestMemo", "enableRequestMemo"] });
   return { storage };
 });
 

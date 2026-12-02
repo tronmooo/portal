@@ -67,12 +67,7 @@ const { stubState, stubStorage } = vi.hoisted(() => {
     async propagateDocumentToAncestors() { return []; },
   };
 
-  const storage = new Proxy(impl, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      return async () => undefined;
-    },
-  });
+  const storage = strictDouble(impl, { name: "action-executor-recurrence", noop: ["createEntityLink"] /* ignored write, not what this file asserts: the document-to-record link row */ });
   return { stubState: state, stubStorage: storage };
 });
 

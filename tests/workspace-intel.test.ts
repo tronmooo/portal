@@ -40,7 +40,7 @@ vi.mock("../server/storage", () => {
     releaseUserLock: async () => undefined,
   };
   // Any storage method this test did not define is recorded by name: a write would show.
-  return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => { db.writes.push(p); return []; }) }) };
+  return { storage: strictDouble(impl, { name: "workspace-intel", onUnmodelled: (p: string) => { db.writes.push(p); } }) };
 });
 
 let modelReply: string | Error = "";

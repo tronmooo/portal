@@ -52,12 +52,11 @@ async function visited(opts: Parameters<typeof addAccount>[0] = {}): Promise<Acc
   return a;
 }
 
-/** A storage for the pay pipeline (Auto Pay), answering anything else with []. */
+/** A storage for the pay pipeline (Auto Pay); what else the cron reads is declared empty by name. */
 function billStorage(profiles: any[], extra: Record<string, any> = {}) {
   const pay = payStorage(profiles);
   // A real lock: the pay pipeline fails closed without one (server/user-lock.ts).
-  const locked: Record<string, any> = { acquireUserLock: async () => true, releaseUserLock: async () => {} };
-  const base = new Proxy(pay, { get: (t, p: string) => (p in locked ? locked[p] : p in t ? t[p] : async () => []) });
+  const base = strictDouble(Object.assign(pay, { acquireUserLock: async () => true, releaseUserLock: async () => {} }), { name: "cron-routes bills", empty: ["getLiabilityProfileLinks"], noop: ["cleanupResponseCache", "reopenFinishedRoutines"] /* ignored writes, not what this file asserts: reopenFinishedRoutines is the read-time routine repair */ });
   const counters = { versionBumps: 0 };
   const storage = withMethods(base, {
     getPreference: async () => null,

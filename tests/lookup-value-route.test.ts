@@ -47,12 +47,7 @@ const { stubState, stubStorage } = vi.hoisted(() => {
     async getValuationUnderstanding() { return null; },
     async cacheValuationUnderstanding() {},
   };
-  const storage = new Proxy(impl, {
-    get(target, prop) {
-      if (prop in target) return target[prop];
-      return async () => undefined;
-    },
-  });
+  const storage = strictDouble(Object.assign(impl, { acquireUserLock: async () => true, releaseUserLock: async () => {} }), { name: "lookup-value-route" });
   return { stubState: state, stubStorage: storage };
 });
 

@@ -42,7 +42,7 @@ vi.mock("../server/storage", () => {
     getExpenses: async () => [], getEvents: async () => [], getObligations: async () => [],
     getDocuments: async () => [], getJournalEntries: async () => [], getIncomes: async () => [],
   };
-  return { storage: new Proxy(impl, { get: (t, p: string) => (p in t ? t[p] : async () => []) }), isSupabaseStorage: () => false };
+  return { storage: strictDouble(impl, { name: "chat-profile-attribution", empty: ["getAssetPartyLinks", "getBudgets", "getDomains", "getLiabilityProfileLinks", "getPaychecks", "listUserNotifications"], noop: ["clearRequestMemo", "enableRequestMemo", "createAiActionLog"] /* ignored writes, not what this file asserts: createAiActionLog is the undo-ledger row */ }), isSupabaseStorage: () => false };
 });
 
 let script: Array<{ content: any[]; stop_reason?: string }> = [];

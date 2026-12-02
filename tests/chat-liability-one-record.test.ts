@@ -61,9 +61,7 @@ vi.mock("../server/storage", () => {
   };
   // Anything else the tool touches on the way (links, history, memos) is
   // irrelevant to what these tests assert; it resolves to an empty list.
-  const storage = new Proxy(explicit, {
-    get: (t, k: string) => (k in t ? t[k] : k === "then" ? undefined : async () => []),
-  });
+  const storage = strictDouble(explicit, { name: "chat-liability-one-record" });
   return { storage };
 });
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create: async () => ({ content: [] }) }; } }));
