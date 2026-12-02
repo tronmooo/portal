@@ -125,6 +125,18 @@ export function TaskBoard({
     return sortBoardItems(findInBoard(inCat, query), sortBy);
   }, [base, category, query, sortBy]);
   const searching = query.trim().length > 0;
+  // Today is laid out by the one task day's buckets (shared/task-day):
+  // Overdue, Due today, No date, Done today — each under its own heading, so
+  // a late task is never read as today's and a done occurrence never as open.
+  const sections = useMemo(() => {
+    if (tab !== "today" || kind === "completed" || sortBy !== "due") return [{ key: "", label: "", rows }];
+    const of = (it: BoardItem): string => {
+      if (it.source !== "task") return it.done ? "doneToday" : "today";
+      const b = board.bucketOf.get(it.id) ?? "today";
+      return b === "doneEarlier" || b === "upcoming" ? (it.done ? "doneToday" : "today") : b;
+    };
+    return TODAY_SECTIONS.map(([key, label]) => ({ key, label, rows: rows.filter((it) => of(it) === key) })).filter((x) => x.rows.length > 0);
+  }, [tab, kind, sortBy, rows, board]);
   const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const arm = useConfirmArm();
   const [deleting, setDeleting] = useState<Set<string>>(() => new Set());
@@ -261,8 +273,14 @@ export function TaskBoard({
             {board.ring.total === 0 ? "Nothing due today" : <><i>{board.ring.done} of {board.ring.total}</i> done today</>}
           </p>
           <p className="text-sm text-muted-foreground mt-0.5" data-testid="tasks-progress-line">
-            {board.ring.total === 0 ? "Enjoy the free day." : left === 0 ? "All done for today." : `Keep it up! ${left} ${left === 1 ? "task" : "tasks"} remaining.`}
+            {board.ring.total === 0 ? "Enjoy the free day." : left === 0 ? "All done for today." : `Keep it up! ${left} ${left === 1 ? "task" : "tasks"} left today.`}
           </p>
+          {board.overdue > 0 && (
+            <button type="button" className="text-sm font-semibold text-red-500 mt-0.5 underline-offset-2 hover:underline"
+              onClick={() => { setTab("today"); setKind("all"); }} data-testid="tasks-progress-overdue">
+              {board.overdue} overdue
+            </button>
+          )}
         </div>
       </div>
 
@@ -354,7 +372,14 @@ export function TaskBoard({
               </span>
             )}
           </div>
-        ) : rows.map((it) => {
+        ) : sections.map((sec) => (
+          <div key={sec.key} className="space-y-2" data-testid={sec.key ? `tasks-section-${sec.key}` : undefined}>
+            {sec.label && (
+              <p className="micro-label text-muted-foreground px-1 pt-1" data-testid={`tasks-section-label-${sec.key}`}>
+                {sec.label} · {sec.rows.length}
+              </p>
+            )}
+            {sec.rows.map((it) => {
           const t = taskById.get(it.id);
           return (
             <BoardRow
@@ -370,7 +395,9 @@ export function TaskBoard({
               onDelete={() => { if (t) arm.confirm(`del:${it.id}`, () => removeTask(t)); }}
             />
           );
-        })}
+            })}
+          </div>
+        ))}
         {tab === "all" && kind !== "completed" && board.doneTotal > 0 && (
           <button type="button" className="px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
             onClick={() => setShowAllDone((v) => !v)} data-testid="tasks-show-done">
@@ -381,6 +408,10 @@ export function TaskBoard({
     </div>
   );
 }
+
+const TODAY_SECTIONS: [string, string][] = [
+  ["overdue", "Overdue"], ["today", "Due today"], ["undated", "No date"], ["doneToday", "Done today"],
+];
 
 const EMPTY_LINES: Record<BoardTab, string> = {
   today: "Nothing due today.",

@@ -86,6 +86,7 @@ export function getSharedSupabaseClient(url: string, serviceKey: string): Supaba
   return _sharedClient;
 }
 import { getUserToday, getUserCurrentMonth, parseLocalDate, toLocalDateStr, localDayOf, addDays as tzAddDays, DEFAULT_TIMEZONE } from "../shared/timezone";
+import { classifyTask } from "../shared/task-day";
 import { prepareProfileFields } from "../shared/registry-fields";
 import { readMonthlyPayment, stampRateUnit } from "../shared/liability-fields";
 import { sumExpenses } from "../shared/expense-ledger";
@@ -540,7 +541,7 @@ function generateInsights(
     }
   }
 
-  const overdueTasks = tasks.filter(t => { if (t.status === "done" || !t.dueDate) return false; const dueDay = localDayOf(t.dueDate, insightTz); return !!dueDay && dueDay < todayLocal; });
+  const overdueTasks = tasks.filter(t => classifyTask(t, todayLocal, insightTz) === "overdue");
   if (overdueTasks.length > 0) {
     insights.push({ id: randomUUID(), type: "reminder", title: `${overdueTasks.length} overdue task${overdueTasks.length > 1 ? "s" : ""}`, description: overdueTasks.map(t => t.title).join(", "), severity: "negative", data: { taskIds: overdueTasks.map(t => t.id) }, createdAt: now.toISOString() });
   }
@@ -8700,7 +8701,7 @@ export class SupabaseStorage implements IStorage {
 
     // Calendar days in the user's zone: `new Date("YYYY-MM-DD") < now` listed a
     // task due TODAY as overdue on the dashboard widget for the whole day.
-    const overdueTasks = allTasks.filter(t => { if (t.status === 'done' || !t.dueDate) return false; const dueDay = localDayOf(t.dueDate, this._timezone); return !!dueDay && dueDay < today; }).map(t => ({ id: t.id, title: t.title, dueDate: t.dueDate!, priority: t.priority }));
+    const overdueTasks = allTasks.filter(t => classifyTask(t, today, this._timezone) === "overdue").map(t => ({ id: t.id, title: t.title, dueDate: t.dueDate!, priority: t.priority }));
 
     // BUG-NW-2/3 fix (2026-06-03): build asset / liability breakdown arrays here
     // so the Net Worth popup never recomputes its own per-row math. The popup

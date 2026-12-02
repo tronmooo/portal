@@ -246,6 +246,7 @@ import { resolveActionable, ofKind, crossKindHint } from "./entity-resolver";
 import { taskNamedOverHabit } from "@shared/named-task-over-habit";
 import { taskPoolsForProfile, profileIsOwnerFilter } from "@shared/task-profile-narrowing";
 import { activeTasksContextLine } from "@shared/active-tasks-context";
+import { liveTasks, summarizeTaskDay, taskDayLine, type TaskDay } from "@shared/task-day";
 import { shouldRetryUnlookedDenial, UNLOOKED_DENIAL_RETRY_INSTRUCTION } from "@shared/unlooked-denial";
 
 /**
@@ -463,6 +464,26 @@ const REDACTED = "[REDACTED]";
  * three places and getting it wrong shifts every chat-set reminder by the
  * user's UTC offset (QA 2026-07-29 CRUD-T2-001).
  */
+/** THE task day the chat states — shared/task-day over the live list, in the
+ *  person's time zone: the numbers the dashboard and the Tasks page show. */
+function chatTaskDay<T extends { id?: string; title?: string | null; status?: string | null; dueDate?: string | null; completedAt?: string | null; updatedAt?: string | null; tags?: unknown[] | null }>(tasks: readonly T[]): TaskDay<T> {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: aiUserTimezone() });
+  return summarizeTaskDay(liveTasks(tasks as any[], today) as T[], today, aiUserTimezone());
+}
+const briefTask = (t: any) => ({ id: t.id, title: t.title, dueDate: t.dueDate ?? null });
+function taskDayBlock(day: TaskDay<any>) {
+  return {
+    date: day.today,
+    counts: day.counts,
+    progress: day.progress,
+    leftToday: day.leftToday.map(briefTask),
+    doneToday: day.doneToday.map(briefTask),
+    overdue: day.overdue.map(briefTask),
+    upcoming: day.upcoming.slice(0, 15).map(briefTask),
+    note: "These are the numbers the dashboard and the Tasks page show (left today, done today, overdue, upcoming). Quote them as they are.",
+  };
+}
+
 function aiUserTimezone(): string {
   // Only a real zone name counts: a storage double that answers every
   // property with a function must not become the "timezone".
@@ -6026,7 +6047,7 @@ RULES: Always include at least 2 fields. Use select type with options in parenth
   },
   {
     name: "query_tasks",
-    description: "Query tasks with optional filters. Use when user asks 'tasks due this week', 'completed tasks', 'show all my active tasks', 'overdue tasks'.",
+    description: "Query tasks with optional filters. Use when user asks 'tasks due this week', 'completed tasks', 'show all my active tasks', 'overdue tasks'. The answer's `today` block is the day as the dashboard and the Tasks page count it — left today, done today, overdue, upcoming: quote those numbers for \"how many tasks today\" questions.",
     input_schema: {
       type: "object" as const,
       properties: {
@@ -8359,7 +8380,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         const allTasks = await storage.getTasks();
         const tasks = allTasks.filter(t => inSummaryScope(t.linkedProfiles));
         const active = tasks.filter(t => t.status !== "done");
-        summary.tasks = { total: tasks.length, active: active.length, done: tasks.length - active.length, items: active.map(t => ({ id: t.id, title: t.title, priority: t.priority, dueDate: t.dueDate })) };
+        summary.tasks = { total: tasks.length, active: active.length, done: tasks.length - active.length, today: taskDayBlock(chatTaskDay(tasks)), items: active.map(t => ({ id: t.id, title: t.title, priority: t.priority, dueDate: t.dueDate })) };
       }
       if (entityType === "all" || entityType === "expenses" || entityType === "incomes" || entityType === "income" || entityType === "finances") {
         const allIncomes = await storage.getIncomes();
@@ -15145,14 +15166,15 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
 
     case "bulk_complete_tasks": {
       const tasks = await storage.getTasks();
-      const now = new Date().toLocaleDateString('en-CA', { timeZone: aiUserTimezone() });
+      // The buckets are the one task day's (shared/task-day).
+      const day = chatTaskDay(tasks);
       let toComplete: typeof tasks;
       if (input.filter === "all") {
-        toComplete = tasks.filter(t => t.status !== "done");
+        toComplete = [...day.overdue, ...day.leftToday, ...day.upcoming, ...day.undated];
       } else if (input.filter === "overdue") {
-        toComplete = tasks.filter(t => t.status !== "done" && t.dueDate && t.dueDate < now);
+        toComplete = day.overdue;
       } else {
-        toComplete = tasks.filter(t => t.status !== "done" && t.dueDate && t.dueDate === now);
+        toComplete = day.leftToday;
       }
       for (const task of toComplete) {
         await storage.updateTask(task.id, { status: "done" });
@@ -15725,7 +15747,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     }
 
     case "query_tasks": {
-      let tasks = await storage.getTasks();
+      const everyTask = await storage.getTasks();
+      let tasks = everyTask;
       const statusFilter = input.status || "active";
       if (statusFilter === "active") {
         tasks = tasks.filter(t => t.status !== "done");
@@ -15739,7 +15762,8 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       if (input.dueAfter) {
         tasks = tasks.filter(t => t.dueDate && t.dueDate >= input.dueAfter);
       }
-      return { tasks: tasks.map(t => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate, tags: t.tags })), count: tasks.length };
+      // `today` is the day as every screen counts it, over the whole list.
+      return { tasks: tasks.map(t => ({ id: t.id, title: t.title, status: t.status, priority: t.priority, dueDate: t.dueDate, tags: t.tags })), count: tasks.length, today: taskDayBlock(chatTaskDay(everyTask)) };
     }
 
     // --- Spending analytics ---
@@ -19068,6 +19092,8 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
     // dog'" with no lookup run). The list is cut to the UI scope; the task
     // tools search the whole account, so absence here is never proof.
     activeTasksContextLine(tasks, profileFilterIds.length > 0),
+    // The day's task figures, as the dashboard and the Tasks page show them.
+    taskDayLine(chatTaskDay(tasks), profileFilterIds.length > 0 ? "the profiles selected in the app" : undefined),
     // Recently completed tasks ride along so "actually I haven't done that
     // yet, reopen it" can find the record. With only active tasks listed the
     // model concluded the task did not exist and offered to create a new one.

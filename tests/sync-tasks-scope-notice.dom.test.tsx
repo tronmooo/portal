@@ -99,7 +99,10 @@ describe("Tasks page: a profile scope never looks like an empty list", () => {
     (globalThis.fetch as any).mockImplementation(async (input: any) => {
       const p = String(input).replace(/^https?:\/\/[^/]+/, "").split("?")[0];
       if (p === "/api/profiles" || p === "/api/profiles/lite") return json(PROFILES);
-      if (p === "/api/tasks") return json(tasks);
+      if (p === "/api/tasks") {
+        const ids = new URLSearchParams(String(input).split("?")[1] || "").get("profileIds");
+        return json(ids ? tasks.filter(t => t.linkedProfiles.some((id: string) => ids.split(",").includes(id))) : tasks);
+      }
       return json([]);
     });
     setFilterSelected([MAX], ["Max"]);
@@ -127,12 +130,14 @@ describe("Tasks page: a profile scope never looks like an empty list", () => {
     expect(screen.queryByTestId("text-task-due-time-t1")).toBeNull();
   });
 
-  it("reads the whole task list, so it can count what a scope hides", async () => {
+  it("shows THE scoped list every task screen reads, and reads the whole list only to count what the scope hides", async () => {
+    // One list (useTaskDay): the board, the dashboard card and the header chip
+    // read the same server-scoped slot ["/api/tasks", mode, ...ids].
     setFilterSelected([MAX], ["Max"]);
     renderTasks();
     await screen.findByTestId("tasks-scope-empty");
     const taskReads = requested.filter(u => u.split("?")[0] === "/api/tasks");
-    expect(taskReads.length).toBeGreaterThan(0);
-    expect(taskReads.every(u => !/profileIds=/.test(u))).toBe(true);
+    expect(taskReads.some(u => u.includes(`profileIds=${MAX}`))).toBe(true);
+    expect(taskReads.some(u => !/profileIds=/.test(u))).toBe(true);
   });
 });

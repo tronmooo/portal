@@ -15,6 +15,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 const execFileAsync = promisify(execFile);
 import { getUserToday, getUserCurrentMonth, toLocalDateStr, parseLocalDate, parseUserDateTime, zonedTimeToUTC, DEFAULT_TIMEZONE } from "@shared/timezone";
+import { classifyTask } from "@shared/task-day";
 import { netWorthHistoryFor } from "./net-worth-history";
 import { completeHabitOccurrence, uncompleteHabitOccurrence, mirrorHabitIds, HABIT_MIRROR_KEY, HABIT_MIRROR_IDS_KEY } from "./habit-completion";
 import { canonicalTimelineWindow } from "@shared/calendar-window";
@@ -11335,7 +11336,7 @@ If unsure, use "other". Use "subscription" for recurring services; "vehicle" for
           createdThisWeek: tasksThisWeek.length,
           completedThisWeek: tasksCompleted.length,
           totalPending: tasks.filter(t => t.status !== "done").length,
-          overdue: tasks.filter(t => t.status !== "done" && t.dueDate && t.dueDate < todayStr).length,
+          overdue: tasks.filter(t => classifyTask(t, todayStr) === "overdue").length,
         },
         expenses: {
           weekTotal: weekExpenseTotal,

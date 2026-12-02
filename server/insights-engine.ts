@@ -5,6 +5,7 @@ import type {
 } from "@shared/schema";
 import { MOOD_SCORES } from "@shared/schema";
 import { getUserToday, addDays as tzAddDays, localDayOf, DEFAULT_TIMEZONE } from "@shared/timezone";
+import { classifyTask } from "@shared/task-day";
 import { rulesFromAll, daysBetweenISO, isAlertDateRule, dateRuleAlertWords, bareDateOf } from "@shared/date-rules";
 import { caloriesForStoredEntry, calorieContextForOwner } from "@shared/fitness-metrics";
 import {
@@ -196,11 +197,7 @@ function analyzeStreaks(habits: Habit[], todayStr: string, insights: Insight[]) 
 
 function analyzeTasks(tasks: Task[], now: Date, insights: Insight[], todayStr: string, timezone: string) {
   // Compare calendar days in the user's zone: a task due TODAY is not overdue.
-  const overdue = tasks.filter(t => {
-    if (t.status === "done") return false;
-    const dueDay = localDayOf(t.dueDate, timezone);
-    return !!dueDay && dueDay < todayStr;
-  });
+  const overdue = tasks.filter(t => classifyTask(t, todayStr, timezone) === "overdue");
   if (overdue.length > 0) {
     insights.push({
       id: randomUUID(),
@@ -214,7 +211,7 @@ function analyzeTasks(tasks: Task[], now: Date, insights: Insight[], todayStr: s
   }
 
   // Tasks due today
-  const dueToday = tasks.filter(t => t.status !== "done" && localDayOf(t.dueDate, timezone) === todayStr);
+  const dueToday = tasks.filter(t => classifyTask(t, todayStr, timezone) === "today");
   if (dueToday.length > 0) {
     insights.push({
       id: randomUUID(),

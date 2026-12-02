@@ -5,11 +5,15 @@
 // repeat mark and a chevron). This module decides, from the records, what
 // each row says and which tab and filter it belongs to. It owns no data
 // (Rule 1): tasks, habits and profiles come from the lists every screen reads,
-// and the day buckets are shared/task-counts' (the dashboard's).
+// and the day buckets are shared/task-day's `classifyTask` — THE one task
+// calculation the dashboard, the header chip, the chat and this page share
+// (owner, 2026-12-02). Each occurrence of a repeating task is its own row with
+// its own state: today's done date is under Done today, the next date under
+// Due Soon with its own date — never one row standing for both.
 
 import { parseRecurrence, isRecurring, type RecurrenceRule } from "./recurrence";
 import { taskGroupOf, taskGroupItemKind, type TaskGroupKind, type TaskGroupProfile } from "./task-groups";
-import { isDoneToday } from "./task-counts";
+import { classifyTask, daysUntilDue, summarizeTaskDay, type TaskDay, type TaskDayBucket } from "./task-day";
 import { habitDayProgress, type HabitProgressShape } from "./habit-progress";
 import { occurrenceDateOf, routineSeriesKey, routineDayLabel } from "./routine-completion";
 
@@ -263,29 +267,34 @@ export interface BoardInput<P extends TaskGroupProfile & { name?: string | null 
 
 export interface Board {
   items: Record<BoardTab, BoardItem[]>;
-  /** Open items per tab — the number on each tab. */
+  /** The number on each tile: Today is LEFT today (open, due today); Due Soon
+   *  the open occurrences of the next week; the rest their open rows. */
   counts: Record<BoardTab, number>;
-  /** The Today ring: done / what is due today (late included). */
+  /** "N of M done today" — shared/task-day `progress`. */
   ring: { done: number; total: number };
+  /** Open and past due (shared/task-day). */
+  overdue: number;
+  /** The one task day the board was built from. */
+  day: TaskDay<BoardTask>;
+  /** Which bucket each task row is in (by task id). */
+  bucketOf: ReadonlyMap<string, TaskDayBucket>;
   /** How many completed tasks All can show. */
   doneTotal: number;
   /** Every completed task, newest first — the Completed filter. */
   completed: BoardItem[];
 }
 
-function inTab(tab: BoardTab, it: BoardItem, t: BoardTask, today: string, timezone: string | undefined, kept: boolean, showAllDone: boolean): boolean {
+function inTab(tab: BoardTab, it: BoardItem, bucket: TaskDayBucket, due: number | null, kept: boolean, showAllDone: boolean): boolean {
   if (tab === "all") return !it.done || kept || showAllDone;
-  const doneToday = it.done && isDoneToday(t as any, today, timezone);
-  // A completed task stays on Today for the day it was done, and anywhere it
-  // was ticked during this visit; otherwise it has left the open lists.
-  if (it.done && !kept) return tab === "today" && doneToday;
-  const due = it.dueDate;
+  // A completed occurrence stays on Today for the day it was done, and on any
+  // tab where it was ticked during this visit; otherwise it has left the
+  // open lists.
+  if (it.done) return kept || (tab === "today" && bucket === "doneToday");
   switch (tab) {
-    // Today is the agenda (owner's design: today's items beside "Due in 3
-    // days" and "Dec 4"): late, today, the coming week, and what has no date
-    // yet — so a task just added is on the screen it was added from.
-    case "today": return doneToday || !due || due <= today || daysBetween(today, due) <= DUE_SOON_DAYS;
-    case "soon": return !!due && due > today && daysBetween(today, due) <= DUE_SOON_DAYS;
+    // Today: late, due today, and what has no date yet (so a task just added
+    // is on the screen it was added from). Upcoming dates are Due Soon's.
+    case "today": return bucket === "overdue" || bucket === "today" || bucket === "undated";
+    case "soon": return bucket === "upcoming" && due != null && due <= DUE_SOON_DAYS;
     case "recurring": return it.repeating;
     case "assets": return it.group === "asset";
     case "liabilities": return it.group === "liability";
@@ -305,64 +314,50 @@ function sortItems(a: BoardItem, b: BoardItem): number {
 export function buildBoard<P extends TaskGroupProfile & { name?: string | null }>(input: BoardInput<P>): Board {
   const { tasks, habits, profilesById, today, timezone, keep, showAllDone } = input;
   const items = { today: [], soon: [], recurring: [], assets: [], liabilities: [], all: [] } as Record<BoardTab, BoardItem[]>;
-  let doneTotal = 0;
-  const seriesOf = new Map<string, string>();
+  const day = summarizeTaskDay(tasks, today, timezone);
+  const bucketOf = new Map<string, TaskDayBucket>();
+  // A completed date of a routine names the series' next open date in its
+  // detail ("next Thu, Dec 10"); that next date is its own row, in its own
+  // bucket, with its own tick.
+  const nextOf = new Map<string, string>();
   for (const t of tasks) {
-    const it = taskItem(t, profilesById, today);
-    if (it.repeating) seriesOf.set(it.id, routineSeriesKey(t));
+    if (t.status === "done") continue;
+    const tags = Array.isArray(t.tags) ? t.tags.map(String) : [];
+    const due = day.upcoming.includes(t) ? String(t.dueDate).slice(0, 10) : null;
+    if (!due || !isRecurring(tags)) continue;
+    const key = routineSeriesKey(t);
+    if (!nextOf.has(key) || due < nextOf.get(key)!) nextOf.set(key, due);
+  }
+  let doneTotal = 0;
+  for (const t of tasks) {
+    const bucket = classifyTask(t, today, timezone);
+    bucketOf.set(t.id, bucket);
+    let it = taskItem(t, profilesById, today);
     if (it.done) doneTotal++;
+    if (it.done && it.repeating) {
+      const next = nextOf.get(routineSeriesKey(t));
+      if (next) it = { ...it, detail: [it.detail, `next ${routineDayLabel(next, today)}`].filter(Boolean).join(" · ") };
+    }
     const kept = !!keep?.has(t.id);
+    const due = daysUntilDue(t, today);
     for (const tab of BOARD_TABS.map((x) => x.key)) {
-      if (inTab(tab, it, t, today, timezone, kept, !!showAllDone)) items[tab].push(it);
+      if (inTab(tab, it, bucket, due, kept, !!showAllDone)) items[tab].push(it);
     }
   }
   for (const h of habits || []) {
     const it = habitItem(h, today);
     if (it) items.today.push(it);
   }
-  // One row per repeating task on a tab. Completing a routine's date makes
-  // the next date's row at once; shown beside the one just ticked, it read
-  // as "my tick did nothing", and its own tick was refused (2026-12-01:
-  // "Pet my dog", tapped 22 times in five seconds, every tap refused). Where
-  // a tab shows a series' completed row, that row names the next date and
-  // the next row waits for its day.
-  // A series is settled when its date was done today or ticked this visit;
-  // its next open row (not yet due) is what the completed row names.
-  const settled = new Set<string>();
-  const nextOf = new Map<string, string>();
-  for (const t of tasks) {
-    const key = seriesOf.get(t.id);
-    if (!key) continue;
-    const it = taskItem(t, profilesById, today);
-    if (it.done && (keep?.has(t.id) || isDoneToday(t as any, today, timezone))) settled.add(key);
-    if (!it.done && it.dueDate && it.dueDate > today && (!nextOf.has(key) || it.dueDate < nextOf.get(key)!)) nextOf.set(key, it.dueDate);
-  }
-  const waits = (i: BoardItem) => {
-    const key = seriesOf.get(i.id);
-    return i.source === "task" && i.repeating && !i.done && !!key && settled.has(key) && !(i.dueDate && i.dueDate <= today);
-  };
-  for (const k of Object.keys(items) as BoardTab[]) {
-    const doneHere = new Set(items[k].filter((i) => i.source === "task" && i.repeating && i.done).map((i) => seriesOf.get(i.id)));
-    // The agenda (Today, Due Soon) never offers a settled routine's next date;
-    // a list tab hides it only where the completed row stands in its place.
-    items[k] = items[k]
-      .filter((i) => !waits(i) || (k !== "today" && k !== "soon" && !doneHere.has(seriesOf.get(i.id))))
-      .map((i) => {
-        const next = i.source === "task" && i.repeating && i.done && settled.has(seriesOf.get(i.id)!) ? nextOf.get(seriesOf.get(i.id)!) : undefined;
-        return next ? { ...i, detail: [i.detail, `next ${routineDayLabel(next, today)}`].filter(Boolean).join(" · ") } : i;
-      });
-  }
   for (const k of Object.keys(items) as BoardTab[]) items[k].sort(sortItems);
   const counts = Object.fromEntries((Object.keys(items) as BoardTab[]).map((k) => [k, items[k].filter((i) => !i.done).length])) as Record<BoardTab, number>;
-  // The ring is TODAY only: what is due today or late, what was done today,
-  // and today's habits — not the week the Today list also shows.
-  const dueNow = items.today.filter((i) => i.done || (!!i.dueDate && i.dueDate <= today));
-  const ring = { done: dueNow.filter((i) => i.done).length, total: dueNow.length };
+  // The Today tile is what is LEFT today — the dashboard's "Left" (late tasks
+  // are counted apart, as Overdue).
+  counts.today = day.counts.leftToday;
   const doneAt = (t: BoardTask) => String(t.completedAt || t.updatedAt || "");
   const completed = tasks.filter((t) => t.status === "done")
     .slice().sort((a, b) => doneAt(b).localeCompare(doneAt(a)))
     .map((t) => taskItem(t, profilesById, today));
-  return { items, counts, ring, doneTotal, completed };
+  return { items, counts, ring: day.progress, overdue: day.counts.overdue, day, bucketOf, doneTotal, completed };
 }
 
 /** The side list's filter over one tab's rows. Habits are on All Tasks only. */

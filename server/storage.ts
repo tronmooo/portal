@@ -4,6 +4,7 @@ import { DETAIL_DEFS_PREF, RECORD_DETAILS_PREFIX, parseDefinitions, parseRecordD
 import { dedupeActivityRows } from "@shared/activity-description";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getUserToday, addDays as tzAddDays, toLocalDateStr, parseLocalDate, localDayOf, DEFAULT_TIMEZONE } from "@shared/timezone";
+import { classifyTask } from "@shared/task-day";
 import { toMonthlyAmount, monthlyObligationsTotal, sumBillsDueThroughMonth } from "@shared/obligation-windows";
 import { monthIncome } from "@shared/income-ledger";
 import { searchCorpus } from "@shared/search-match";
@@ -877,11 +878,7 @@ function generateInsights(
   }
 
   // 5. Overdue tasks
-  const overdueTasks = tasks.filter(t => {
-    if (t.status === "done" || !t.dueDate) return false;
-    const dueDay = localDayOf(t.dueDate);
-    return !!dueDay && dueDay < getUserToday();
-  });
+  const overdueTasks = tasks.filter(t => classifyTask(t, getUserToday()) === "overdue");
   if (overdueTasks.length > 0) {
     insights.push({
       id: randomUUID(), type: "reminder",
@@ -2827,17 +2824,10 @@ export class MemStorage implements IStorage {
 
     // Overdue tasks
     const tasks = Array.from(this.tasks.values()).filter(t => matchesFilter((t as any).linkedProfiles));
-    const overdueTasks = tasks.filter(t => {
-      if (t.status === 'done' || !t.dueDate) return false;
-      const dueDay = localDayOf(t.dueDate);
-      return !!dueDay && dueDay < today;
-    }).map(t => ({ id: t.id, title: t.title, dueDate: t.dueDate!, priority: t.priority }));
+    const overdueTasks = tasks.filter(t => classifyTask(t, today) === "overdue").map(t => ({ id: t.id, title: t.title, dueDate: t.dueDate!, priority: t.priority }));
 
     // Tasks due today
-    const tasksDueToday = tasks.filter(t => {
-      if (t.status === 'done' || !t.dueDate) return false;
-      return t.dueDate.slice(0, 10) === today;
-    }).map(t => ({ id: t.id, title: t.title, dueDate: t.dueDate!, priority: t.priority }));
+    const tasksDueToday = tasks.filter(t => classifyTask(t, today) === "today").map(t => ({ id: t.id, title: t.title, dueDate: t.dueDate!, priority: t.priority }));
 
     // Today's events
     const events = Array.from(this.events.values()).filter(e => matchesFilter((e as any).linkedProfiles));

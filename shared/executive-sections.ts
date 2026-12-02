@@ -35,6 +35,7 @@ import { computeKeyFindings } from "./tracker-insights";
 import { isMedicationTracker, computeMissedDoses } from "./medication-doses";
 import { parseRecurringMeta, kindDef, type RecurringKind } from "./recurring-dates";
 import { routeForEntity, normalizeEntityType } from "./entity-routes";
+import { classifyTask, daysUntilDue } from "./task-day";
 
 
 /** How far ahead the Upcoming card and panel look, for events, tasks and goal deadlines. */
@@ -200,6 +201,8 @@ export function importantDateKind(e: any): string | null {
 // ── Inputs ───────────────────────────────────────────────────────────────────
 
 export interface ExecSectionInputs extends AttentionInputs {
+  /** The person's time zone — a completion stamp is read as THEIR day (shared/task-day). */
+  timezone?: string;
   /** stats.recentActivity rows: [{ type, description, timestamp }]. */
   recentActivity?: any[];
   /** /api/insights rows (shared/schema Insight). */
@@ -649,8 +652,8 @@ export function buildExecutiveSections(
     });
   }
   for (const t of input.tasks || []) {
-    if (!t?.id || t.status === "done") continue;
-    if (String(t.dueDate || "").slice(0, 10) !== today) continue;
+    // Left today, by the one task day (shared/task-day).
+    if (!t?.id || classifyTask(t, today, input.timezone) !== "today") continue;
     cand.today.push({
       key: `task:${t.id}`, sourceKey: `task:${t.id}`, kind: "task",
       title: t.title || "Task", reason: "Due today",
@@ -675,9 +678,10 @@ export function buildExecutiveSections(
     });
   }
   for (const t of input.tasks || []) {
-    if (!t?.id || t.status === "done") continue;
-    const du = daysBetween(today, t.dueDate);
-    if (du == null || du < 1 || du > UPCOMING_WINDOW_DAYS) continue;
+    // Upcoming occurrences, by the one task day (shared/task-day).
+    if (!t?.id || classifyTask(t, today, input.timezone) !== "upcoming") continue;
+    const du = daysUntilDue(t, today);
+    if (du == null || du > UPCOMING_WINDOW_DAYS) continue;
     cand.upcoming.push({
       key: `task:${t.id}`, sourceKey: `task:${t.id}`, kind: "task",
       title: t.title || "Task", reason: `Due ${dayLabel(du)}`,
@@ -702,9 +706,10 @@ export function buildExecutiveSections(
 
   // ── §9 Recent Activity ─────────────────────────────────────────────────────
   for (const t of input.tasks || []) {
-    if (!t?.id || t.status !== "done") continue;
+    // Done today in the person's own day (the UTC slice read last night's
+    // completions as today's west of Greenwich) — shared/task-day.
+    if (!t?.id || classifyTask(t, today, input.timezone) !== "doneToday") continue;
     const when = String(t.completedAt || t.updatedAt || "");
-    if (when.slice(0, 10) !== today) continue;
     cand.activity.push({
       key: `done:${t.id}`, sourceKey: `task:${t.id}`, kind: "task",
       title: t.title || "Task", reason: `Completed ${relTime(when) || "today"}`,

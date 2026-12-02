@@ -26,7 +26,8 @@ import { monthCashFlow } from "@shared/month-cash-flow";
 import { UPCOMING_BILLS_EMPTY_COPY } from "@shared/obligation-windows";
 import { incomeExpectedNow } from "@shared/income-ledger";
 import { setEventOccurrence } from "@/lib/event-occurrence";
-import { isDoneToday } from "@shared/task-counts";
+import { daysUntilDue } from "@shared/task-day";
+import { useTaskDay } from "@/hooks/useTaskDay";
 import { relativeTimeShort, elapsedDays } from "@shared/relative-time";
 import { isInsufficient, changeFailed, CHANGE_FAILED_LABEL } from "@/lib/net-worth-history";
 import { INSUFFICIENT_HISTORY_LABEL } from "@shared/net-worth-history";
@@ -900,12 +901,16 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   // swallow errors into a cached-as-success empty value (`.catch(() => [])`).
   // A transient failure — e.g. the pre-auth boot window racing token restore —
   // then renders as "0 in every category" for the whole staleTime window.
-  const { data: tasksRaw = [], isPending: tasksPending, isFetching: tasksFetching, isError: tasksError } = useQuery<any[]>({
-    queryKey: ["/api/tasks", mode, ...ids],
-    enabled: ready,
-    queryFn: () => apiRequest("GET", `/api/tasks${param}`).then(r => r.json()),
-    staleTime: 30_000,
-  });
+  // The task list and its day are THE shared ones (useTaskDay → shared/task-day):
+  // the card, the headline tile, the header chip and the Tasks page read the
+  // same slot and the same buckets. A row the user just ticked counts as done
+  // at once through that classification (`doneNow`), never a side sum.
+  const goneTaskIds = useMemo(() => new Set(Array.from(goneKeys).filter((k) => k.startsWith("task:")).map((k) => k.slice(5))), [goneKeys]);
+  const taskDayState = useTaskDay({ enabled: ready, doneNow: goneTaskIds });
+  const tasksRaw = taskDayState.tasks ?? [];
+  const tasksPending = taskDayState.isPending;
+  const tasksFetching = taskDayState.isFetching;
+  const tasksError = taskDayState.isError;
   const { data: habitsRaw = [], isPending: habitsPending, isError: habitsError } = useQuery<any[]>({
     queryKey: ["/api/habits", mode, ...ids],
     enabled: ready,
@@ -1055,6 +1060,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   const snoozedDocumentIds = useMemo(() => Object.keys(docSnoozeMap), [docSnoozeMap]);
   const sectionInput = useMemo(() => ({
     today: todayStr,
+    timezone: BROWSER_TIMEZONE,
     tasks, bills: allBills, documents: allExpiringDocs, habits,
     events: timeline, goals, notifications,
     dismissedNotificationIds: dismissedIds,
@@ -1237,23 +1243,16 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   const monthlyExpenses = monthlySpendBase != null ? monthlySpendBase + Number(snap?.unpaidBillsThisMonth ?? snap?.monthlyObligationTotal ?? 0) : null;
   const cashFlow = monthlyExpenses != null ? monthlyIncome - monthlyExpenses : null;
 
-  // Tasks
-  const goneTaskCount = (tasks || []).filter((t: any) => t.status !== "done" && goneKeys.has(`task:${t.id}`)).length;
-  const pending = (tasks || []).filter((t: any) => t.status !== "done" && !goneKeys.has(`task:${t.id}`));
-  const daysFromToday = (dateStr: any): number | null => {
-    const t = String(dateStr || "").slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return null;
-    return Math.round((new Date(`${t}T12:00:00`).getTime() - new Date(`${todayStr}T12:00:00`).getTime()) / 86400000);
-  };
-  const overdueTasks = pending.filter((t: any) => (daysFromToday(t.dueDate) ?? 1) < 0);
-  // The completion stamp is a UTC instant; "today" is the browser's calendar
-  // day. Slicing the instant compared UTC's date with the user's, so a chore
-  // finished this morning east of Greenwich (or last night in the US) read
-  // as "0 completed today".
-  // A task just ticked counts as done at once, with the row that left.
-  const doneToday = (tasks || []).filter((t: any) => isDoneToday(t, todayStr, BROWSER_TIMEZONE)).length + goneTaskCount;
-  const sortedPending = pending.slice().sort((a: any, b: any) =>
-    (daysFromToday(a.dueDate) ?? 9e9) - (daysFromToday(b.dueDate) ?? 9e9));
+  // Tasks — read from the one task day (shared/task-day). Left = due today and
+  // not done; Overdue = not done, due before today; Done = completed today;
+  // Upcoming is listed apart, under its own heading.
+  const taskDay = taskDayState.day;
+  const leftToday = taskDay?.counts.leftToday ?? 0;
+  const overdueCount = taskDay?.counts.overdue ?? 0;
+  const doneToday = taskDay?.counts.doneToday ?? 0;
+  const agendaTasks: any[] = taskDay ? [...taskDay.overdue, ...taskDay.leftToday] : [];
+  const laterTasks: any[] = taskDay ? [...taskDay.upcoming, ...taskDay.undated] : [];
+  const daysFromToday = (t: any): number | null => daysUntilDue(t, todayStr);
 
   // Next Important — the soonest dated thing across every domain. Falls back
   // to the most urgent attention row when nothing is coming up.
@@ -1623,7 +1622,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
   const [openedCards, setOpenedCards] = useState<Set<string>>(new Set());
   const QUIET_CARDS: Array<{ id: string; title: string; icon: LucideIcon; accent: string; empty: boolean; note: string }> = [
     { id: "tasks", title: "Tasks", icon: CheckSquare, accent: CARD_ACCENTS.tasks, note: "no open tasks",
-      empty: !tasksPending && !tasksError && sortedPending.length === 0 && doneToday === 0 },
+      empty: !tasksPending && !tasksError && (taskDay?.counts.open ?? 0) === 0 && doneToday === 0 },
     { id: "schedule", title: "Timeline", icon: CalendarDays, accent: CARD_ACCENTS.schedule, note: "nothing today or coming up",
       empty: !timelinePending && eventsToday.length === 0 && comingUp.length === 0 },
     { id: "habits", title: "Habits", icon: Flame, accent: CARD_ACCENTS.habits, note: "none scheduled today",
@@ -1782,10 +1781,10 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
         {!hubEmbedded && <OverviewCell
           icon={CheckSquare}
           accent={CARD_ACCENTS.tasks}
-          label="Tasks Remaining"
-          value={tasksError ? "—" : tasksPending ? loadingDots : String(pending.length)}
-          sub={tasksPending ? undefined : overdueTasks.length > 0 ? `${overdueTasks.length} overdue` : "none overdue"}
-          subClass={overdueTasks.length > 0 ? "text-red-500" : undefined}
+          label="Tasks Left Today"
+          value={tasksError ? "—" : tasksPending ? loadingDots : String(leftToday)}
+          sub={tasksPending ? undefined : overdueCount > 0 ? `${overdueCount} overdue` : "none overdue"}
+          subClass={overdueCount > 0 ? "text-red-500" : undefined}
           onClick={() => openTasksPage()}
           testId="exec-kpi-tasks"
           error={tasksError}
@@ -2013,8 +2012,8 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
             >
               <div className="grid grid-cols-3 divide-x divide-border/60 mb-2 text-center" data-testid="exec-tasks-stats">
                 {([
-                  { key: "remaining", n: pending.length, label: "Remaining", short: "Left", hsl: CARD_ACCENTS.tasks },
-                  { key: "overdue", n: overdueTasks.length, label: "Overdue", short: "Overdue", hsl: "0 72% 58%" },
+                  { key: "remaining", n: leftToday, label: "Left today", short: "Left", hsl: CARD_ACCENTS.tasks },
+                  { key: "overdue", n: overdueCount, label: "Overdue", short: "Overdue", hsl: "0 72% 58%" },
                   { key: "done", n: doneToday, label: "Completed today", short: "Done", hsl: "155 65% 45%" },
                 ] as const).map((c) => (
                   <button key={c.key} type="button" className="min-w-0 px-1 rounded-lg hover:bg-muted/50" onClick={() => setVisual("tasks")}
@@ -2026,12 +2025,9 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                   </button>
                 ))}
               </div>
-              {sortedPending.length === 0 ? (
-                <CardEmpty icon={CheckCircle2} accent={CARD_ACCENTS.tasks} tone={doneToday > 0 ? "good" : undefined}>{doneToday > 0 ? "Everything done — nice work." : "No open tasks."}</CardEmpty>
-              ) : (
-                <div className={LIST}>
-                  {sortedPending.slice(0, CARD_ROWS).map((t: any) => {
-                    const du = daysFromToday(t.dueDate);
+              {(() => {
+                const row = (t: any) => {
+                    const du = daysFromToday(t);
                     const busy = busyKeys.has(`task:${t.id}`);
                     const sub = du == null ? "No due date"
                       : du < 0 ? `Overdue · Due ${fmtShortDate(dateFromDays(du))}`
@@ -2041,6 +2037,7 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                       <div key={t.id}
                         className={`bubble-row flex items-center ${ROW} ${leavingKeys.has(`task:${t.id}`) ? "row-leaving" : ""}`}
                         style={{ ["--accent-hsl" as any]: CARD_ACCENTS.tasks }}
+                        data-testid={`exec-task-row-${t.id}`}
                       >
                         <button
                           onClick={() => leaveWhile(`task:${t.id}`, () => completeTask.mutateAsync(t.id))}
@@ -2059,14 +2056,33 @@ export function ExecutiveBriefing({ filterMode, filterIds, stats, enhanced, read
                         </div>
                       </div>
                     );
-                  })}
-                  {sortedPending.length > CARD_ROWS && (
-                    <FooterLink onClick={() => openTasksPage()} testId="exec-tasks-more">
-                      View {sortedPending.length - CARD_ROWS} more task{sortedPending.length - CARD_ROWS === 1 ? "" : "s"}
-                    </FooterLink>
-                  )}
-                </div>
-              )}
+                };
+                const agendaShown = agendaTasks.slice(0, CARD_ROWS);
+                const laterShown = laterTasks.slice(0, Math.max(0, CARD_ROWS - agendaShown.length));
+                const more = agendaTasks.length + laterTasks.length - agendaShown.length - laterShown.length;
+                return (
+                  <>
+                    {agendaTasks.length === 0 ? (
+                      <CardEmpty icon={CheckCircle2} accent={CARD_ACCENTS.tasks} tone={doneToday > 0 ? "good" : undefined}>
+                        {doneToday > 0 ? "Everything due today is done — nice work." : "Nothing due today."}
+                      </CardEmpty>
+                    ) : (
+                      <div className={LIST} data-testid="exec-tasks-today">{agendaShown.map(row)}</div>
+                    )}
+                    {laterShown.length > 0 && (
+                      <div className="mt-2" data-testid="exec-tasks-upcoming">
+                        <p className="micro-label text-muted-foreground px-1 mb-1">Upcoming</p>
+                        <div className={LIST}>{laterShown.map(row)}</div>
+                      </div>
+                    )}
+                    {more > 0 && (
+                      <FooterLink onClick={() => openTasksPage()} testId="exec-tasks-more">
+                        View {more} more task{more === 1 ? "" : "s"}
+                      </FooterLink>
+                    )}
+                  </>
+                );
+              })()}
             </ExecCard>}
 
             {/* ── Schedule ─────────────────────────────────────────────────── */}

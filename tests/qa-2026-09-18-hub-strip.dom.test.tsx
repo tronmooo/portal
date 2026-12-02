@@ -64,13 +64,10 @@ describe("BUG-10 — TASKS DUE reads the same rows as the Tasks card", () => {
   it("shows the /api/tasks count, not the stale stats snapshot", () => {
     render(<HubKpiStrip />);
     const chip = screen.getByTestId("hub-kpi-tasks");
-    const testHidden = 0; // Rule 27: a name never hides a task (test rows are flagged and never served)
-    // Open tasks (2 overdue + today + undated), minus the test row when the
-    // shared detector hides it — exactly the card's "Remaining".
-    const remaining = 4 + (1 - testHidden);
-    const late = 2 + (1 - testHidden);
-    expect(chip.textContent).toContain(String(remaining));
-    expect(chip.textContent).toContain(`${late} late`);
+    // The one task day (shared/task-day, owner 2026-12-02): "Due Today" is
+    // what is left today (the one due today); the overdue ones are "late".
+    expect(chip.textContent).toContain("Due Today1");
+    expect(chip.textContent).toContain("3 late");
     expect(chip.textContent).not.toContain("9");
     expect(chip.textContent).not.toContain("5 late");
   });

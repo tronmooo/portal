@@ -1787,14 +1787,30 @@ and next (`DELETE /api/tasks/:id?series=1`, `routineSeriesIds`) — with Undo
 restoring the ids the server names. Habits are NOT on the Tasks page (owner,
 same day: "tasks are not habits"); they live on Habits. What each row says
 and where it belongs is `shared/task-board.ts` (`buildBoard`, `filterByKind`):
-Today is the agenda (late, today, the next `DUE_SOON_DAYS`, undated, done
-today); the ring is only what is due today.
+**Every task figure is ONE calculation, the task day** (owner, 2026-12-02:
+"Stop patching individual screens … a single authoritative task calculation
+service"; the card read "4 Left · 0 Overdue · 2 Done" beside the page's "2 of
+2 done today"). `shared/task-day.ts` (`classifyTask`, `summarizeTaskDay`):
+**Left today** = open, due today; **Done today** = occurrences completed today
+(the stamp read in the person's zone); **Overdue** = open, due before today;
+**Upcoming** = open, due after today, listed apart; undated is its own bucket;
+progress = done today ÷ (done today + left today). Every screen reads ONE
+scoped list through `useTaskDay` (`client/src/hooks/useTaskDay.ts`) — the
+Executive card ("Left today / Overdue / Done", its rows: overdue and today,
+then an "Upcoming" heading) and headline tile, the header chip ("Due Today ·
+N late"), the Tasks page and the chat home — and the server reads the same
+module (insights, the dashboard snapshot, Needs Attention, the chat's context
+line `taskDayLine`, `query_tasks` / `get_summary` `today`, `bulk_complete_tasks`).
+A screen picks which list to draw; it never buckets a task (AG6). The board's
+Today is Overdue / Due today / No date / Done today under their own headings;
+its Today tile is Left today; Due Soon is the next `DUE_SOON_DAYS` of upcoming.
 A ticked row STAYS, struck through and "Completed", for the visit (`keep`): a
-tick never makes a row vanish under the finger. A repeating task is ONE row:
-once its date is done today (or ticked this visit) that row reads Completed and
-names the next date, and the next date's row is not on Today or Due Soon until
-its day (2026-12-01: "Pet my dog" — tomorrow's row stood unticked beside
-today's and 22 taps on it were refused). **A repeating task always comes back**
+tick never makes a row vanish under the finger. **Each occurrence of a repeating
+task is its own row with its own state**: today's done date reads Completed and
+names the next date ("next Thu, Dec 10"); the next date is its own open row in
+Upcoming / Due Soon with its own tick, never on Today before its day and never
+folded into the done row (2026-12-01: "Pet my dog" — tomorrow's row stood
+unticked on Today beside today's). **A repeating task always comes back**
 (owner, 2026-12-02: "make sure the reoccurring tasks get reset and open up when
 it needs to open up"): a routine with every row done and nothing open — its
 completion never made the next date — reopens on its next date
@@ -1822,7 +1838,10 @@ card row, "View all tasks" and the calendar's task link open the page through
 `?highlight=task:<id>` (the board opens on All for it). The page carries the
 "I want to…" quick add (`QuickAddTask`). Never add a second task list or
 editor beside it.
-*Guards:* `tests/task-board.test.ts`, `tests/tasks-board.dom.test.tsx`,
+*Guards:* `tests/task-day-agreement.dom.test.tsx` (the card, the chip, the page
+and the chat over one scope: the drawn numbers agree through complete / reopen /
+add / delete / reschedule), `tests/architecture-guards.test.ts` (AG6),
+`tests/task-board.test.ts`, `tests/tasks-board.dom.test.tsx`,
 `tests/delete-repeating-task-whole.test.ts`, `tests/recurring-task-reopen.test.ts`,
 `tests/use-current-day.dom.test.tsx`, `tests/routine-completion.test.ts`, `tests/chat-routine-completion.test.ts`,
 `tests/one-tasks-screen.test.ts`.

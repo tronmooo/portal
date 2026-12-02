@@ -62,8 +62,14 @@ describe("what a row says", () => {
 
 describe("which tab a row is in", () => {
   const board = buildBoard({ tasks: ALL, habits: [water as any], profilesById: P, today: TODAY, timezone: "UTC" });
-  it("Today is the agenda: late, today, the coming week, undated, done today, today's habits", () => {
-    expect(keys(board.items.today)).toEqual(["gym", "late", "lawn", "oil", "phone-bill", "report", "undated", "water"]);
+  it("Today is the one task day: late, due today, undated, done today (and a habit passed in) — never the coming week", () => {
+    // Owner, 2026-12-02: "Upcoming: future task occurrences, displayed separately."
+    expect(keys(board.items.today)).toEqual(["gym", "late", "phone-bill", "undated", "water"]);
+    expect(board.bucketOf.get("late")).toBe("overdue");
+    expect(board.bucketOf.get("phone-bill")).toBe("today");
+    expect(board.bucketOf.get("oil")).toBe("upcoming");
+    expect(board.bucketOf.get("gym")).toBe("doneToday");
+    expect(board.bucketOf.get("old")).toBe("doneEarlier");
   });
   it("Due Soon is the week after today; Recurring, Assets, Liabilities are what they say", () => {
     expect(keys(board.items.soon)).toEqual(["lawn", "oil", "report"]);
@@ -77,12 +83,15 @@ describe("which tab a row is in", () => {
     expect(keys(withDone.items.all)).toContain("old");
     expect(board.doneTotal).toBe(2);
   });
-  it("each tab's number is its OPEN rows", () => {
-    expect(board.counts).toEqual({ today: 7, soon: 3, recurring: 3, assets: 1, liabilities: 1, all: 7 });
+  it("Today's number is what is LEFT today; the others are their OPEN rows", () => {
+    expect(board.counts).toEqual({ today: 1, soon: 3, recurring: 3, assets: 1, liabilities: 1, all: 7 });
+    expect(board.overdue).toBe(1);
   });
-  it("the ring is what is due today or late: done / total", () => {
-    // gym (done), water (habit, 1 of 2), phone bill (today), passport (late).
-    expect(board.ring).toEqual({ done: 1, total: 4 });
+  it("the ring is done today of (done today + left today) — shared/task-day's progress", () => {
+    // gym (done today), phone bill (left today). The late passport is Overdue,
+    // counted apart; a habit is not a task.
+    expect(board.ring).toEqual({ done: 1, total: 2 });
+    expect(board.ring).toEqual(board.day.progress);
   });
   it("open rows lead, late first; done rows go last", () => {
     expect(board.items.today[0].id).toBe("late");
@@ -95,14 +104,17 @@ describe("a tick never makes a row vanish under the finger", () => {
     const lawnDone = { ...T.lawn, status: "done", completedAt: NOW, updatedAt: NOW };
     const next = { ...T.lawn, id: "lawn-2", dueDate: add(19) };
     const tasks = [lawnDone, next];
-    // One row per routine: today's, Completed, naming the next date; the
-    // next row waits for its day (it is not a second, tickable "Lawn Mowing").
+    // Each occurrence has its own state (owner, 2026-12-02): the ticked date
+    // stays, Completed, naming the next date; the next date is its own open
+    // row with its own date — on the lists that hold upcoming dates, never on
+    // Today (it is not due today).
     const kept = buildBoard({ tasks, profilesById: P, today: TODAY, timezone: "UTC", keep: new Set(["lawn"]) });
-    expect(kept.items.recurring.map((i) => [i.id, i.badge.label, i.detail])).toEqual([["lawn", "Completed", "Every 2 weeks · next Sun, Dec 20"]]);
+    expect(kept.items.recurring.map((i) => [i.id, i.badge.label, i.detail])).toEqual([
+      ["lawn-2", "Dec 20", "Every 2 weeks"],
+      ["lawn", "Completed", "Every 2 weeks · next Sun, Dec 20"],
+    ]);
     expect(kept.items.today.map((i) => i.id)).toEqual(["lawn"]);
-    expect(kept.counts.recurring).toBe(0);
-    // Reopened later the same day: Today still shows the done row alone; the
-    // Recurring list (no done row there) shows the open next date.
+    expect(kept.counts.recurring).toBe(1);
     const fresh = buildBoard({ tasks, profilesById: P, today: TODAY, timezone: "UTC" });
     expect(fresh.items.today.map((i) => i.id)).toEqual(["lawn"]);
     expect(fresh.items.recurring.map((i) => i.id)).toEqual(["lawn-2"]);
@@ -113,7 +125,9 @@ describe("a tick never makes a row vanish under the finger", () => {
     const dogNext = { id: "dog-2", title: "Pet my dog", status: "todo", dueDate: add(1), tags: ["recur:daily", "rdone:1"], linkedProfiles: [] };
     const board = buildBoard({ tasks: [dogDone, dogNext], profilesById: P, today: TODAY, timezone: "UTC", keep: new Set(["dog"]) });
     expect(board.items.today.map((i) => [i.id, i.done, i.detail])).toEqual([["dog", true, "Daily · next Wed, Dec 2"]]);
-    expect(board.items.soon.map((i) => i.id)).toEqual([]);
+    // Tomorrow's occurrence is upcoming, open, with its own tick.
+    // (The ticked date, kept for this visit, stays wherever it was ticked.)
+    expect(board.items.soon.map((i) => [i.id, i.done])).toEqual([["dog-2", false], ["dog", true]]);
     expect(board.counts.today).toBe(0);
     expect(board.ring).toEqual({ done: 1, total: 1 });
     // Tomorrow it is the day's row, open and tickable.
@@ -133,9 +147,9 @@ describe("the side list", () => {
   const board = buildBoard({ tasks: ALL, habits: [water as any], profilesById: P, today: TODAY, timezone: "UTC" });
   it("One-Time, Recurring, Asset and Liability Tasks filter a tab; habits are under All Tasks only", () => {
     const today = board.items.today;
-    expect(keys(filterByKind(today, "onetime"))).toEqual(["gym", "late", "report", "undated"]);
-    expect(keys(filterByKind(today, "recurring"))).toEqual(["lawn", "oil", "phone-bill"]);
-    expect(keys(filterByKind(today, "asset"))).toEqual(["oil"]);
+    expect(keys(filterByKind(today, "onetime"))).toEqual(["gym", "late", "undated"]);
+    expect(keys(filterByKind(today, "recurring"))).toEqual(["phone-bill"]);
+    expect(keys(filterByKind(board.items.soon, "asset"))).toEqual(["oil"]);
     expect(keys(filterByKind(today, "liability"))).toEqual(["phone-bill"]);
     expect(keys(filterByKind(today, "all"))).toContain("water");
   });
@@ -159,7 +173,7 @@ describe("the owner's 2026-12-02 design: categories, find, sort, Completed", () 
     expect(findInBoard(board.items.all, "vehicle").map((i) => i.id)).toEqual(["oil"]);
     const byName = sortBoardItems(board.items.today, "name").map((i) => i.title);
     expect(byName.at(-1)).toBe("Gym Workout"); // done goes last
-    expect(byName.slice(0, 3)).toEqual(["Change Oil", "Clean garage", "Lawn Mowing"]);
+    expect(byName.slice(0, 3)).toEqual(["Clean garage", "Pay Phone Bill", "Renew passport"]);
     expect(boardCategories(board.items.all)[0]).toBe("Personal");
   });
   it("Completed is every done task, newest first", () => {

@@ -33,7 +33,7 @@ import { groupDocumentDates, summarizeDocumentUrgency } from "@shared/document-d
 import type { DashboardStats, Tracker } from "@shared/schema";
 import { MetricCard } from "@/components/ui/metric-card";
 import { formatMoneyRound } from "@/lib/format";
-import { countTasksByDay } from "@shared/task-counts";
+import { useTaskDay } from "@/hooks/useTaskDay";
 import { HUB_TABS } from "./hub-routes";
 import { Wallet, ArrowLeftRight, HeartPulse, Flame, CheckCircle2, FileText, ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -145,18 +145,10 @@ export function HubKpiStrip() {
     staleTime: 60_000,
     placeholderData: undefined,
   });
-  // TASKS DUE — the SAME cache slot and the SAME counting rule as the
-  // Executive tab's Tasks card (QA 2026-09-18 BUG-10: the chip said "9 · 5
-  // late" while the card said "8 Remaining · 4 Overdue"; the chip read
-  // /api/stats + /api/dashboard-enhanced, two older snapshots, and stayed
-  // wrong through two reloads). Key shape ["/api/tasks", mode, ...ids] is
-  // what ExecutiveBriefing and the Tasks page use, so one invalidation refreshes all.
-  const { data: tasksRaw } = useQuery<any[]>({
-    queryKey: ["/api/tasks", mode, ...ids],
-    queryFn: () => apiRequest("GET", `/api/tasks${param}`).then(r => r.json()),
-    staleTime: 30_000,
-    placeholderData: undefined,
-  });
+  // TASKS — the one task day (useTaskDay → shared/task-day): the same slot and
+  // the same buckets as the Executive Tasks card and the Tasks page (owner,
+  // 2026-12-02: the card said "4 Left" where the page said "2 of 2 done").
+  const taskDayState = useTaskDay();
   const { data: trackers, isPending: trackersPending } = useQuery<Tracker[]>({
     queryKey: ["/api/trackers", mode, ...ids],
     queryFn: () => apiRequest("GET", `/api/trackers${param}`).then(r => r.json()),
@@ -237,17 +229,10 @@ export function HubKpiStrip() {
       ? Math.max(0, ...(stats.streaks || []).map(s => s.days || 0), stats.journalStreak || 0)
       : null;
 
-  const taskCounts = useMemo(() => {
-    if (!Array.isArray(tasksRaw)) return null;
-    const rows = tasksRaw;
-    const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE });
-    return countTasksByDay(rows, todayStr, BROWSER_TIMEZONE);
-  }, [tasksRaw]);
-  // Remaining = every open task (dated or not), exactly the card's "Remaining".
-  const tasksDue = taskCounts
-    ? taskCounts.overdue + taskCounts.dueToday + taskCounts.upcoming + taskCounts.undated
-    : stats?.activeTasks;
-  const tasksLate: number = taskCounts ? taskCounts.overdue : (enhanced?.overdueTasks || []).length;
+  // Left today = open and due today; late = open and past due.
+  const taskDay = taskDayState.day;
+  const tasksDue = taskDay ? taskDay.counts.leftToday : null;
+  const tasksLate: number = taskDay ? taskDay.counts.overdue : 0;
 
   // DOCS EXP — the rows the popup will list, counted the way it lists them.
   //
@@ -369,7 +354,7 @@ export function HubKpiStrip() {
       <StatChip
         icon={CheckCircle2}
         accent={tabAccent("executive")}
-        label="Tasks Due"
+        label="Due Today"
         value={tasksDue == null ? "—" : String(tasksDue)}
         sub={tasksLate > 0 ? `${tasksLate} late` : undefined}
         subTone="neg"

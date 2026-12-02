@@ -272,14 +272,14 @@ describe("ExecutiveBriefing", () => {
   it("at a glance: a long task list shows three rows and a link to the rest", async () => {
     stubRoutes({
       "/api/tasks": ["One", "Two", "Three", "Four", "Five"].map((n, i) => (
-        { id: `t-${i}`, title: `Task ${n}`, status: "todo", tags: [] })),
+        { id: `t-${i}`, title: `Task ${n}`, status: "todo", tags: [], dueDate: new Date().toLocaleDateString("en-CA", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }) })),
     });
     await mount({ financeSnapshot: { upcomingBills: [] }, expiringDocuments: [] });
     const card = screen.getByTestId("exec-card-tasks");
     await waitFor(() => expect(card.textContent).toContain("Task One"));
     expect(card.querySelectorAll("[data-testid^='exec-task-complete-']")).toHaveLength(3);
-    // The count above the list is still the whole list, not the three shown.
-    expect(card.textContent).toContain("5Remaining");
+    // The count above the list is every task left today, not the three shown.
+    expect(screen.getByTestId("exec-tasks-stat-remaining").textContent).toContain("5Left today");
     const more = screen.getByTestId("exec-tasks-more");
     expect(more.textContent).toContain("2 more tasks");
     // There is one Tasks screen (2026-12-01): the rest of the list is the Tasks page.

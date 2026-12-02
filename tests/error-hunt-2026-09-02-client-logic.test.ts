@@ -310,7 +310,9 @@ describe("D96: buildCashTrend", () => {
 // dashboard counted, and the two "completed" figures disagreed.
 describe("D117: every client scope filter keeps parentProfileId", () => {
   it("no caller maps profiles down to { id, type } only", () => {
-    const files = ["client/src/pages/finance.tsx", "client/src/pages/journal.tsx", "client/src/pages/tasks.tsx", "client/src/pages/artifacts.tsx"];
+    const files = ["client/src/pages/finance.tsx", "client/src/pages/journal.tsx", "client/src/pages/artifacts.tsx"];
+    // (The Tasks page reads the server-scoped list through useTaskDay since
+    // 2026-12-02; it filters nothing in the browser.)
     for (const f of files) {
       const src = read(f);
       expect(src, f).not.toMatch(/allProfiles:\s*[^\n]*\.map\([^)]*=>\s*\(\{\s*id:\s*p\.id,\s*type:\s*p\.type\s*\}\)\)/);

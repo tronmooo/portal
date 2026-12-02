@@ -94,6 +94,9 @@ async function openEditor(id: string) {
   );
   // A repeating task is a routine card (Routines section, 2026-12-01) with
   // its own edit button; a one-time task keeps the row's trigger.
+  // These are due in 3 days: Upcoming, not Today (shared/task-day). The Today
+  // tile tapped again shows every open task.
+  fireEvent.click(await screen.findByTestId("tasks-tab-today"));
   fireEvent.click(await screen.findByTestId(new RegExp(`^(task-edit-trigger|routine-edit)-${id}$`)));
   return screen.findByTestId("dialog-edit-task");
 }

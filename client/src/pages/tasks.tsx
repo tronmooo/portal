@@ -16,15 +16,13 @@ import { hashNavigate } from "@/lib/hashNavigate";
 import { isRecurring, humanSummary, parseRecurrence, scheduledDateOf, userTags, withAnchorDay, RECUR_PRESETS } from "@shared/recurrence";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
 import { deleteTaskEverywhere } from "@/lib/delete-task";
-import { useCurrentDay } from "@/hooks/useCurrentDay";
+import { useTaskDay } from "@/hooks/useTaskDay";
+import { liveTasks } from "@shared/task-day";
 import { QuickAddTask } from "@/components/tasks/QuickAddTask";
-import { isRetiredMigratedReminderTask } from "@shared/legacy-reminder-tasks";
 import { invalidateDomain } from "@/lib/cache-bus";
 import { withFullLimit } from "@/lib/list-limit";
 import { useProfileScope, useActiveCreateProfileId } from "@/hooks/useProfileScope";
 import { formatStoredDate, farFutureWarning } from "@/lib/dates";
-import { passesProfileFilter } from "@shared/profile-filter";
-import { useProfileFilterCtx } from "@/hooks/useProfileFilterCtx";
 import { useRecordHighlight } from "@/hooks/useRecordHighlight";
 import { MultiProfileFilter } from "@/components/MultiProfileFilter";
 import { ActiveFilterNotice, FilteredEmptyState } from "@/components/ActiveFilterNotice";
@@ -532,39 +530,30 @@ export default function TasksPage() {
   }, []);
   const [editTask, setEditTask] = useState<Task | null>(null);
   // The app-wide profile scope (useProfileScope), applied with the shared
-  // rule (passesProfileFilter); a scope that hides tasks says so (Rule 4).
+  // rule on the server; a scope that hides tasks says so (Rule 4).
   const { mode: filterMode, selectedIds: filterIds, selectedNames: filterNames } = useProfileScope();
 
-  // The WHOLE task list, scoped below — so the page can say how many rows the
-  // scope hides instead of reading as "nothing on your list".
-  const { data: tasks, isLoading, error, refetch } = useQuery<Task[]>({
+  // The board reads THE scoped task list every task screen reads (useTaskDay:
+  // the dashboard card, the header chip, the chat home) — one slot, one day.
+  const taskDay = useTaskDay();
+  const isLoading = taskDay.isPending;
+  const error = taskDay.isError;
+  const refetch = taskDay.refetch;
+  const todayStr = taskDay.today;
+  const scopeActive = filterMode === "selected" && filterIds.length > 0;
+  // The whole list only to say how many rows the scope hides (Rule 4).
+  const { data: everyoneTasks } = useQuery<Task[]>({
     queryKey: ["/api/tasks", "everyone"],
     queryFn: () => apiRequest("GET", withFullLimit("/api/tasks")).then(r => r.json()),
+    enabled: scopeActive,
   });
   const { data: allProfiles = [] } = useQuery<Profile[]>({
     queryKey: ["/api/profiles"],
     queryFn: () => apiRequest("GET", "/api/profiles").then(r => r.json()),
   });
-  const scopeCtx = useProfileFilterCtx(filterIds, allProfiles);
-
-  // Today moves at midnight even with the page left open: yesterday's ticked
-  // routine stops reading "done today" and its next date opens, and the list
-  // is read again so the server's repeating-task repair runs for the new day.
-  const todayStr = useCurrentDay(BROWSER_TIMEZONE, () => invalidateDomain("tasks"));
-  // A migrated reminder whose series has already ended is a closed chapter
-  // (shared/legacy-reminder-tasks, F-29).
-  const liveTasks = useMemo<Task[] | undefined>(
-    () => (tasks ? tasks.filter(t => !isRetiredMigratedReminderTask(t, todayStr)) : undefined),
-    [tasks, todayStr],
-  );
-  const scopeActive = filterMode === "selected" && filterIds.length > 0;
-  const visibleTasks = useMemo<Task[]>(() => {
-    if (!liveTasks) return [];
-    if (!scopeActive) return liveTasks;
-    return liveTasks.filter(t => passesProfileFilter(t.linkedProfiles, scopeCtx));
-  }, [liveTasks, scopeActive, scopeCtx]);
-  const totalTasks = liveTasks?.length ?? 0;
-  const hiddenByScope = scopeActive ? totalTasks - visibleTasks.length : 0;
+  const visibleTasks = useMemo<Task[]>(() => taskDay.tasks ?? [], [taskDay.tasks]);
+  const totalTasks = scopeActive && Array.isArray(everyoneTasks) ? liveTasks(everyoneTasks, todayStr).length : visibleTasks.length;
+  const hiddenByScope = scopeActive ? Math.max(0, totalTasks - visibleTasks.length) : 0;
   const scopeLabels = scopeActive ? [scopeLabel(filterNames, filterMode, filterIds.length)] : [];
   const profilesById = useMemo(() => new Map(allProfiles.map(p => [p.id, p])), [allProfiles]);
 
