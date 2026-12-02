@@ -29,6 +29,7 @@
 // makes this safe to retry.
 // =============================================================================
 
+import { inferLiabilityLinkKind, roleForLinkKind } from "@shared/asset-relationships";
 import { storage } from "./storage";
 import { logger } from "./logger";
 import type { ProposedAction } from "@shared/extraction-actions";
@@ -1050,7 +1051,12 @@ async function writeRelationship(action: ProposedAction): Promise<string> {
       await storage.createLiabilityAssetLink({
         liabilityProfileId: type === "financed_by" ? toId : fromId,
         assetProfileId: type === "financed_by" ? fromId : toId,
-        role: "collateral",
+        // "financed_by" says what it is; otherwise read it from the liability
+        // (insurance linked to a car is an operating cost, not its debt —
+        // shared/asset-relationships).
+        role: type === "financed_by"
+          ? "financing"
+          : roleForLinkKind(inferLiabilityLinkKind(await storage.getProfile(fromId).catch(() => undefined) as any)),
       } as any);
       return `Linked ${action.target.name}`;
     } catch {

@@ -16,7 +16,7 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 Screens: 33 pages (52 routes). 0 are opened by no live browser check, 0 by none in a touch (phone) context.
 Write routes no screen calls: 59 (chat-only, script-only or dead).
-Test files read: 877. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 881. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -138,7 +138,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/profile-bootstrap/:id` | yes | 5 | **0** |
 | `GET /api/profile-types` | yes | 1 | **0** |
 | `GET /api/profile-types/:typeKey` | **no** | 1 | **0** |
-| `GET /api/profiles` | yes | 57 | 25 |
+| `GET /api/profiles` | yes | 58 | 25 |
 | `POST /api/profiles` | yes | 6 | 54 |
 | `DELETE /api/profiles/:id` | yes | 4 | 57 |
 | `GET /api/profiles/:id` | yes | 6 | 9 |
@@ -164,7 +164,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
 | `get_profile_data` | read | **0** | 1 |
-| `create_profile` | write | 11 | 7 |
+| `create_profile` | write | 12 | 7 |
 | `update_profile` | write | 16 | 3 |
 | `delete_profile` | write | 2 | 3 |
 | `get_relationships` | read | 1 | 1 |
@@ -182,11 +182,11 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/asset-party-links` | yes | **0** | 2 |
 | `DELETE /api/asset-party-links/:id` | yes | **0** | 2 |
 | `PATCH /api/asset-party-links/:id` | yes | **0** | 1 |
-| `GET /api/assets/:id/liabilities` | yes | 1 | **0** |
+| `GET /api/assets/:id/liabilities` | yes | 2 | **0** |
 | `GET /api/assets/:id/parties` | yes | **0** | 1 |
 | `GET /api/assets/:id/purchase-payment` | yes | 1 | **0** |
 | `POST /api/assets/:id/purchase-payment` | yes | 1 | **0** |
-| `GET /api/assets/financials` | yes | 2 | 1 |
+| `GET /api/assets/financials` | yes | 3 | 1 |
 | `GET /api/assets/lifecycle` | yes | 2 | 3 |
 | `GET /api/assets/stale-valuations` | **no** | 1 | **0** |
 | `GET /api/ownership-history` | yes | 1 | **0** |
@@ -261,14 +261,14 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
 | `get_loan_schedule` | read | **0** | 1 |
-| `create_liability` | write | 6 | 3 |
+| `create_liability` | write | 7 | 3 |
 | `update_liability` | write | 5 | 1 |
 | `add_liability_payment` | write | 7 | 1 |
 | `update_liability_payment` | write | 1 | 3 |
 | `delete_liability_payment` | write | 1 | 3 |
 | `undo_last_payment` | write | 2 | 2 |
 | `mark_loan_payment` | write | 1 | 3 |
-| `link_liability_asset` | write | 1 | 2 |
+| `link_liability_asset` | write | 3 | 2 |
 | `link_liability_owner` | write | **0** | 2 |
 | `link_asset_to_liability` | write | **0** | 2 |
 | `unlink_asset_from_liability` | write | 1 | 1 |
@@ -302,7 +302,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `create_obligation` | write | 2 | 3 |
+| `create_obligation` | write | 4 | 3 |
 | `pay_obligation` | write | 6 | 1 |
 | `update_obligation` | write | 3 | 2 |
 | `delete_obligation` | write | **0** | 1 |
@@ -408,7 +408,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | Chat tool | Kind | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `create_task` | write | 25 | 9 |
+| `create_task` | write | 26 | 9 |
 | `restore_task` | write | 3 | 2 |
 | `complete_task` | write | 10 | 1 |
 | `delete_task` | write | 6 | 3 |
