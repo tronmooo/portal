@@ -449,7 +449,7 @@
     "kind": "Reliability",
     "title": "Architectural remediation: the 2026-12-02 mandate (100 findings)",
     "why": "Owner mandate 2026-12-02: stabilization before features. Four structural flaws (untyped data model, no single write path, copied client cache, tests on stand-ins) produce the recurring defects.",
-    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (5 verified on real Postgres, 4 fixed, 6 in progress, 85 open; 26 of 100 validated in source)",
+    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (5 verified on real Postgres, 4 fixed, 6 in progress, 85 open; 25 of 100 validated in source)",
     "next_step": "Owner decisions: F67 (a bill with no due date: ask, or keep the disclosed assumption) and F62 (how an expense's category is chosen when none is given). Phase 1: expenses and tasks are each created by one command from every door. Next: one duplicate rule for tasks, then events and income the same way."
    },
    {
