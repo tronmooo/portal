@@ -10,7 +10,7 @@
 // Postgres by tests/isolated/storage-conformance.ts, section "tasks".)
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ written: [] as any[], seq: 0 }));
+const h = vi.hoisted(() => ({ written: [] as any[], existing: [] as any[], seq: 0 }));
 
 vi.mock("../server/storage", () => {
   const SELF = { id: "p-self", type: "self", name: "Sam", fields: {}, tags: [] };
@@ -18,9 +18,8 @@ vi.mock("../server/storage", () => {
     _timezone: "America/Chicago",
     getProfiles: async () => [SELF],
     getSelfProfile: async () => SELF,
-    // Each case is compared on a clean slate: a door's duplicate rule is not
-    // what this test is about (F61's second half).
-    getTasks: async () => [],
+    // The tasks already on the list: empty unless a case is about duplicates.
+    getTasks: async () => h.existing,
     createTask: async (data: any) => { const row = { id: `t${++h.seq}`, status: "todo", ...data }; h.written.push(row); return row; },
     linkProfileTo: async () => undefined,
   };
@@ -37,7 +36,7 @@ let createTask: typeof import("../server/commands/task").createTask;
 let storage: any;
 
 beforeEach(async () => {
-  h.written.length = 0; h.seq = 0;
+  h.written.length = 0; h.existing.length = 0; h.seq = 0;
   ({ executeTool } = await import("../server/ai-engine"));
   ({ createTask } = await import("../server/commands/task"));
   ({ storage } = await import("../server/storage"));
@@ -95,21 +94,51 @@ describe("the same task through chat and through the form's command is the same 
   });
 
   it("a task with no title, or a date that is not a day, is refused and nothing is written", async () => {
-    for (const input of [{ title: "" }, { title: "   " }, { title: 7 }, { title: "<script>x</script>" }, { title: "Dentist", dueDate: "next week" }, { title: "Dentist", priority: "urgent" }]) {
+    for (const input of [{ title: "" }, { title: "   " }, { title: 7 }, { title: "<script>x</script>" }, { title: "Dentist", dueDate: "next week" }, { title: "Dentist", priority: "urgent" }, { title: "Dentist", tags: "home" }, { title: "Dentist", linkedProfiles: "p-self" }]) {
       const r = await createTask(ctx(), input as any);
       expect(r.ok, `accepted ${JSON.stringify(input)}`).toBe(false);
     }
     expect(h.written).toHaveLength(0);
   });
 
-  it("a door's duplicate rule runs on the validated task and stops the write", async () => {
-    const seen: any[] = [];
-    const r = await createTask(ctx(), { title: "  Dentist<script>x</script> ", dueDate: "2026-11-12" }, {
-      ifDuplicate: async (task) => { seen.push(task); return { ok: false, status: 409, error: "already there", existingId: "t-old", duplicate: true }; },
-    });
-    expect(seen[0].title).toBe("Dentist");
-    expect(r).toMatchObject({ ok: false, status: 409, existingId: "t-old", duplicate: true });
+  // The one duplicate rule (shared/task-duplicate.ts; its own cases are in
+  // tests/task-one-duplicate-rule.test.ts): chat and the form's command give
+  // the same answer about the same task, each in its own words.
+  const ON_LIST = { id: "t-old", title: "Call the dentist", status: "todo", dueDate: "2026-11-12", linkedProfiles: ["p-self"] };
+  it("a task already on the list is written by neither door, and both name it", async () => {
+    h.existing.push(ON_LIST);
+    const viaChat = await executeTool("create_task", { title: "call dentist", dueDate: "2026-11-12", forProfile: "me", __userMessage: "remind me to call the dentist on the 12th" }, "u1");
+    expect(viaChat).toMatchObject({ id: "t-old", deduped: true });
+    const viaForm = await createTask(ctx(), { title: "call dentist", dueDate: "2026-11-12" });
+    expect(viaForm).toMatchObject({ ok: false, status: 409, duplicate: true, tier: "same", existingId: "t-old" });
     expect(h.written).toHaveLength(0);
+  });
+
+  it("a task that only looks alike is written by both doors, and both say what it looks like", async () => {
+    h.existing.push(ON_LIST);
+    const viaChat = await executeTool("create_task", { title: "Call the dentist office", dueDate: "2026-11-12", forProfile: "me", __userMessage: "remind me to call the dentist office on the 12th" }, "u1");
+    expect(viaChat?.error).toBeUndefined();
+    expect(String(viaChat.note)).toMatch(/similar task is already on the list: "Call the dentist"/);
+    const viaForm = await createTask(ctx(), { title: "Call the dentist office", dueDate: "2026-11-12" });
+    expect(viaForm).toMatchObject({ ok: true, similarTo: { id: "t-old" } });
+    expect(h.written).toHaveLength(2);
+  });
+
+  it("the same title with a day on only one of them: the door's choice until the owner rules (chat declines, the form creates and warns)", async () => {
+    h.existing.push({ ...ON_LIST, dueDate: undefined });
+    const viaChat = await executeTool("create_task", { title: "Call the dentist", dueDate: "2026-11-12", forProfile: "me", __userMessage: "call the dentist on the 12th" }, "u1");
+    expect(viaChat).toMatchObject({ id: "t-old", deduped: true });
+    expect(h.written).toHaveLength(0);
+    const viaForm = await createTask(ctx(), { title: "Call the dentist", dueDate: "2026-11-12" });
+    expect(viaForm).toMatchObject({ ok: true, similarTo: { id: "t-old" } });
+    expect(h.written).toHaveLength(1);
+  });
+
+  it("a confirmed second task is written without the check", async () => {
+    h.existing.push(ON_LIST);
+    const r = await createTask(ctx(), { title: "Call the dentist", dueDate: "2026-11-12", allowDuplicate: true });
+    expect(r.ok).toBe(true);
+    expect(h.written).toHaveLength(1);
   });
 });
 

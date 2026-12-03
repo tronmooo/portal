@@ -16,6 +16,8 @@ export default defineConfig({
     include: [
       'tests/expense-command-doors.test.ts',
       'tests/task-command-doors.test.ts',
+      'tests/task-one-duplicate-rule.test.ts',
+      'tests/income-command-doors.test.ts',
       'tests/strict-double.test.ts',
       'tests/ai-envelope-read-back.test.ts',
       'tests/phase0-no-silent-data-loss.test.ts',

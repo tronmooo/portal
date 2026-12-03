@@ -39,6 +39,7 @@ vi.mock("../server/storage", () => ({
   storage: {
     _timezone: "America/Los_Angeles",
     getProfiles: async () => [SELF, JANE],
+    getSelfProfile: async () => SELF,
     getProfile: async (id: string) => [SELF, JANE].find(p => p.id === id),
     getHabits: async () => [], getGoals: async () => [], getEvents: async () => [],
     getTrackers: async () => [], getExpenses: async () => [], getObligations: async () => [],

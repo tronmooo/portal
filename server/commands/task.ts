@@ -20,13 +20,19 @@
 // insert schema is the last word. It reads nothing ambient
 // (server/commands/context.ts).
 //
-// What is still the DOOR's, until the duplicate rules are made one (F61's
-// second half): whether a task that resembles another is refused, answered
-// with the existing one, or asked about. Each door checks before it calls, or
-// passes `ifDuplicate`, which sees the validated task.
+// Whether it repeats a task already on the list is ONE rule too
+// (shared/task-duplicate.ts): the same title for the same owner on the same
+// day (or with no day on either) is that task, and nothing is written — the
+// answer carries the existing task, which each door words its own way (the
+// form a 409, chat "already on your list", a document "already exists"). A
+// task that only looks alike is created and the answer names what it looks
+// like (`similarTo`). The one case a door still chooses is `ifUnclear` — the
+// same title where only one of the two has a day — because the owner has not
+// ruled on it (register F61): the form and documents create, chat declines.
 import { insertTaskSchema, type Task } from "@shared/schema";
 import { normalizeClockTime } from "@shared/timezone";
 import { parseRecurrence, withAnchorDay, isRecurring } from "@shared/recurrence";
+import { findTaskDuplicate, type TaskDuplicateTier } from "@shared/task-duplicate";
 import { sanitize, wasSanitized } from "../text-sanitize";
 import type { CommandContext, CommandRefusal } from "./context";
 
@@ -42,8 +48,10 @@ export interface CreateTaskInput {
   tags?: unknown;
   /** Owner ids, already resolved by the door. Empty: the storage layer's owner rule applies. */
   linkedProfiles?: string[];
-  /** The person confirmed this is a second task, not a repeat of one just made. */
+  /** The person confirmed this is a second task, or the door is replaying a list (a restore): no duplicate check. */
   allowDuplicate?: boolean;
+  /** The same title where only one of the two tasks has a day. Default: create it and name the other. */
+  ifUnclear?: "create" | "decline";
   /** A restore only: when the task being restored was completed. */
   completedAt?: string;
 }
@@ -51,18 +59,15 @@ export interface CreateTaskInput {
 export type ValidatedTask = { title: string; description?: string; status?: string; priority: string; dueDate?: string; dueTime?: string; tags: string[]; linkedProfiles: string[] };
 
 export type CreateTaskResult =
-  | { ok: true; task: Task; /** Unsafe markup was removed from the text. */ sanitized: boolean }
-  | (CommandRefusal & { existingId?: string; duplicate?: boolean });
-
-export interface CreateTaskOptions {
-  /** The door's duplicate rule, run on the validated task before the write. A refusal stops it. */
-  ifDuplicate?: (task: ValidatedTask) => Promise<(CommandRefusal & { existingId?: string; duplicate?: boolean }) | null>;
-}
+  | { ok: true; task: Task; /** Unsafe markup was removed from the text. */ sanitized: boolean; /** An open task this one resembles; it was created all the same. */ similarTo?: Task }
+  | (CommandRefusal & { duplicate?: false })
+  /** Nothing was written: this task is already on the list. */
+  | { ok: false; status: 409; error: string; duplicate: true; tier: TaskDuplicateTier; existing: Task; existingId: string };
 
 const refuse = (error: string, issues?: unknown): CommandRefusal => ({ ok: false, status: 400, error, ...(issues ? { issues } : {}) });
 const blank = (v: unknown) => v === undefined || v === null || v === "";
 
-export async function createTask(ctx: CommandContext, input: CreateTaskInput, options: CreateTaskOptions = {}): Promise<CreateTaskResult> {
+export async function createTask(ctx: CommandContext, input: CreateTaskInput): Promise<CreateTaskResult> {
   if (!ctx.timezone) throw new Error("createTask: the context has no timezone");
 
   if (typeof input.title !== "string" || !input.title.trim()) return refuse("Task title required");
@@ -80,7 +85,8 @@ export async function createTask(ctx: CommandContext, input: CreateTaskInput, op
 
   // A monthly or yearly series is pinned to its start day here, the one moment
   // the start is known, so later dates clamp (Jan 31 → Feb 28 → Mar 31).
-  let tags: unknown = Array.isArray(input.tags) ? [...input.tags] : [];
+  // What was sent is validated, never dropped: a `tags` that is not a list is refused by the schema.
+  let tags: unknown = Array.isArray(input.tags) ? [...input.tags] : input.tags ?? [];
   const dueDay = typeof input.dueDate === "string" ? input.dueDate.slice(0, 10) : "";
   if (Array.isArray(tags) && tags.every((t) => typeof t === "string") && isRecurring(tags as string[]) && dueDay && !(tags as string[]).some((t) => t.startsWith("ranchor:"))) {
     const anchored = withAnchorDay(parseRecurrence(tags as string[]), dueDay);
@@ -95,20 +101,29 @@ export async function createTask(ctx: CommandContext, input: CreateTaskInput, op
     ...(blank(input.dueDate) ? {} : { dueDate: input.dueDate }),
     ...(dueTime ? { dueTime } : {}),
     tags,
-    linkedProfiles: Array.isArray(input.linkedProfiles) ? input.linkedProfiles : [],
+    linkedProfiles: input.linkedProfiles ?? [],
   };
   const parsed = insertTaskSchema.safeParse(candidate);
   if (!parsed.success) return refuse(parsed.error.issues[0]?.message || "Validation failed", parsed.error.issues);
   const data = parsed.data as ValidatedTask;
 
-  if (options.ifDuplicate) {
-    const refusal = await options.ifDuplicate(data);
-    if (refusal) return refusal;
+  // The one duplicate rule. Both reads throw when they fail: a list that could
+  // not be read is never "no duplicates".
+  let similarTo: Task | undefined;
+  if (input.allowDuplicate !== true) {
+    const [tasks, self] = await Promise.all([ctx.storage.getTasks(), ctx.storage.getSelfProfile()]);
+    const verdict = findTaskDuplicate(data, tasks, { selfId: self?.id ?? null });
+    const found = verdict.existing as Task | null;
+    if (found && (verdict.tier === "same" || (verdict.tier === "unclear" && input.ifUnclear === "decline"))) {
+      const when = verdict.tier === "same" && data.dueDate ? " for that day" : "";
+      return { ok: false, status: 409, error: `A task "${found.title}" already exists${when}`, duplicate: true, tier: verdict.tier, existing: found, existingId: found.id };
+    }
+    if (found) similarTo = found;
   }
 
   const write: Record<string, unknown> = { ...data };
   if (input.allowDuplicate === true) write.__allowDuplicate = true;
   if (ctx.source === "restore" && typeof input.completedAt === "string" && input.completedAt) write.completedAt = input.completedAt;
   const task = await ctx.storage.createTask(write as any);
-  return { ok: true, task, sanitized };
+  return { ok: true, task, sanitized, ...(similarTo ? { similarTo } : {}) };
 }

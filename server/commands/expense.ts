@@ -83,8 +83,9 @@ export async function createExpense(ctx: CommandContext, input: CreateExpenseInp
     amount, description, date,
     category: canonicalExpenseCategory(input.category === undefined || input.category === null || input.category === "" ? "general" : input.category),
     ...(vendor ? { vendor } : {}),
-    tags: Array.isArray(input.tags) ? input.tags : [],
-    ...(Array.isArray(input.linkedProfiles) ? { linkedProfiles: input.linkedProfiles } : {}),
+    // What was sent is validated, never dropped: a `tags` that is not a list is refused by the schema.
+    tags: input.tags ?? [],
+    ...(input.linkedProfiles !== undefined && input.linkedProfiles !== null ? { linkedProfiles: input.linkedProfiles } : {}),
     ...(input.isRecurring ? { isRecurring: true } : {}),
   };
   const parsed = insertExpenseSchema.safeParse(candidate);

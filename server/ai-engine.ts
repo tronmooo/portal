@@ -1,5 +1,6 @@
 import { createExpense as createExpenseCommand } from "./commands/expense";
 import { createTask as createTaskCommand } from "./commands/task";
+import { createIncome as createIncomeCommand } from "./commands/income";
 import { SANITIZE_NOTICE } from "./text-sanitize";
 import { isLinkableAsset as isLinkableAssetProfile } from "./asset-links";
 import { missingAssetParts, missingAssetPartsInstruction, missingAssetPartsReply, requestedAssetParts, type CoverageCall } from "@shared/multi-action-coverage";
@@ -9596,65 +9597,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
         }
       }
 
-      // Dedup: skip if a very similar active task exists FOR THE SAME PROFILE.
-      // Normalize: lowercase, strip punctuation, collapse whitespace, drop
-      // common filler words. Then check exact-normalized match OR token-set
-      // overlap >= 0.85. This catches things like:
-      //   "Get Max groomed" ≈ "Get Max groomed!" ≈ "get max groomed."
-      //   "Buy gift for Sarah" ≈ "Buy a gift for Sarah"
-      const normalizeTitle = (s: string): string => s
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}\s]/gu, " ")
-        .replace(/\b(a|an|the|to|for|please|pls)\b/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-      const tokenSet = (s: string): Set<string> => new Set(normalizeTitle(s).split(" ").filter(Boolean));
-      const jaccard = (a: Set<string>, b: Set<string>): number => {
-        if (a.size === 0 && b.size === 0) return 1;
-        let inter = 0;
-        a.forEach(t => { if (b.has(t)) inter++; });
-        const union = a.size + b.size - inter;
-        return union === 0 ? 0 : inter / union;
-      };
-      const incomingNorm = normalizeTitle(input.title || "");
-      const incomingTokens = tokenSet(input.title || "");
-      const existingTasks = await storage.getTasks();
-      // Round-5 dedup hardening: also catch same-title duplicate when due dates
-      // overlap (or one side is missing) and treat "no profile" as wildcard.
-      const dupTask = existingTasks.find(t => {
-        if (t.status === "done") return false;
-        // Profile match: if neither side specifies a profile, consider matched.
-        // If only the incoming task has no profile, treat as wildcard.
-        const profileOk =
-          taskLinkedProfiles.length === 0 ||
-          (t.linkedProfiles?.length || 0) === 0 ||
-          t.linkedProfiles.some(p => taskLinkedProfiles.includes(p));
-        if (!profileOk) return false;
-        const tNorm = normalizeTitle(t.title);
-        const sameTitle = tNorm === incomingNorm ||
-          (incomingTokens.size >= 2 && jaccard(tokenSet(t.title), incomingTokens) >= 0.8);
-        if (!sameTitle) return false;
-        // If the incoming task has a due date, only dedup against tasks with
-        // matching or missing due dates (so back-to-back duplicates collapse,
-        // but legitimately re-scheduled tasks stay separate).
-        if (input.dueDate && t.dueDate && input.dueDate !== t.dueDate) return false;
-        return true;
-      });
-      // Return the existing task instead of creating a duplicate — and SAY so,
-      // otherwise the model replies "created" for a task that already existed.
-      if (dupTask) return { ...dupTask, deduped: true, message: `A very similar task already exists ("${dupTask.title}") — I didn't create a duplicate.` };
-      // Rule 35 (shared/duplicate-guard): the same title for the same owner
-      // created moments ago on ANOTHER day is a question, not a silent twin.
-      if (input.confirmDuplicate !== true) {
-        const taskProfiles = await storage.getProfiles();
-        const taskOwner = taskLinkedProfiles[0] || aiDefaultOwner(taskProfiles)?.id;
-        const verdict = findPossibleDuplicates(
-          { entityType: "task", ownerIds: taskOwner ? [taskOwner] : [], date: input.dueDate || null, name: input.title || "", selfProfileId: taskProfiles.find(p => p.type === "self")?.id ?? null },
-          existingTasks.filter(t => t.status !== "done"),
-        );
-        const near = verdict.tier === "medium" ? existingTasks.find(t => t.id === verdict.matches[0]?.id) : undefined;
-        if (near) return { needsConfirmation: true, possibleDuplicate: { id: near.id, title: near.title, dueDate: near.dueDate }, error: duplicateQuestion(near) };
-      }
+      // Whether this repeats a task already on the list is the command's one
+      // rule (shared/task-duplicate.ts), the same as on a screen or from a
+      // document. This door only words the answer (below).
+      const incomingNorm = String(input.title || "").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 
       // In-memory dedup lock (includes profile for cross-profile dedup safety)
       // Use the normalized title so trivial punctuation/casing differences
@@ -9723,23 +9669,28 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           tags: taskTags,
           linkedProfiles: taskLinkedProfiles,
           allowDuplicate: input.confirmDuplicate === true,
+          // The same title where only one of the two has a day: chat does not
+          // make a second task (as before); the owner has not ruled on whether
+          // it should ask instead (register F61).
+          ifUnclear: "decline",
         },
       );
+      // Already on the list: hand back that task and SAY so, otherwise the
+      // model replies "created" for a task that already existed.
+      if (!madeTask.ok && madeTask.duplicate) {
+        return { ...madeTask.existing, deduped: true, message: `A very similar task already exists ("${madeTask.existing.title}") — I didn't create a duplicate.` };
+      }
       if (!madeTask.ok) return { error: madeTask.error };
       // What the command changed or this door left out is said, never silent.
       const taskNotes = [
         ...(taskTimeUnread ? [`The time "${String(input.dueTime).slice(0, 40)}" could not be read, so the task was saved without a time.`] : []),
         ...(madeTask.sanitized ? [SANITIZE_NOTICE] : []),
+        ...(madeTask.similarTo ? [`A similar task is already on the list: "${madeTask.similarTo.title}"${madeTask.similarTo.dueDate ? ` (due ${String(madeTask.similarTo.dueDate).slice(0, 10)})` : ""}. This one was created as well.`] : []),
       ];
       const newTask: any = taskNotes.length ? { ...madeTask.task, note: taskNotes.join(" ") } : madeTask.task;
       markCreation(dedupUser, taskDedupKey);
-      // Ensure junction table is set
-      for (const pid of taskLinkedProfiles) {
-        await storage.linkProfileTo(pid, "task", newTask.id).catch((e: any) => { console.warn("[AI] Profile linking failed:", e?.message); });
-      }
-      if (taskLinkedProfiles.length === 0) {
-        await autoLinkToProfiles("task", newTask.id, input.title || "", input.forProfile);
-      }
+      // The owners went in with the row (the command). The second ownership
+      // write that used to follow, with its error swallowed, is gone (F60).
       return newTask;
     }
 
@@ -15948,9 +15899,13 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       // this tool just hardcoded "once", so the assistant truthfully told the
       // user the app could not do it. It can.
       const ALLOWED_FREQ = ["once", "daily", "weekly", "biweekly", "semimonthly", "monthly", "quarterly", "yearly"];
-      const incomeFrequency = ALLOWED_FREQ.includes(String(input.frequency || "").toLowerCase())
-        ? String(input.frequency).toLowerCase()
-        : "once";
+      // No schedule said: a one-time income. A schedule the app does not know
+      // is refused by the command and the model is told — it used to become a
+      // one-time income without a word.
+      const statedFrequency = String(input.frequency ?? "").trim();
+      const incomeFrequency = !statedFrequency ? "once"
+        : ALLOWED_FREQ.includes(statedFrequency.toLowerCase()) ? statedFrequency.toLowerCase()
+        : canonicalIncomeFrequency(statedFrequency) ?? statedFrequency;
       // OWNERSHIP: income for a named person must land on THAT person, or it is
       // invisible on their Finance screen and inflates the account owner's.
       let incomeProfileId: string | undefined;
@@ -15998,23 +15953,27 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           };
         }
       }
-      // P0.3a: validate with the shared insert schema before writing.
-      const incomePayload = validateAiPayload(insertIncomeSchema, {
-        description: input.source,
-        amount: typeof input.amount === "number" ? input.amount : parseFloat(input.amount),
-        category: input.category || "salary",
-        frequency: incomeFrequency,
-        date: input.date || todayDate,
-        ...(incomeProfileId ? { linkedProfiles: [incomeProfileId] } : {}),
-        ...(incomeTermsTags.length ? { tags: incomeTermsTags } : {}),
-      }, "income");
-      if (!incomePayload.ok) return { error: incomePayload.error };
-      // Identical incomes are legitimate (owner, 2026-11-27) — the same rule
-      // as create_expense above: only the same request twice is a duplicate.
-      const created = await storage.createIncome(input.confirmDuplicate === true ? { ...incomePayload.data, __allowDuplicate: true } as any : incomePayload.data);
-      if (incomeProfileId) {
-        await storage.linkProfileTo(incomeProfileId, "income", created.id).catch(() => { /* non-fatal */ });
-      }
+      // The one income command (server/commands/income.ts): the amount is
+      // held to the ceiling and whole cents, the name is cleaned, and the
+      // insert schema is the last word — as for an income added on a screen.
+      // Identical incomes are legitimate (owner, 2026-11-27): only the same
+      // request twice is a duplicate.
+      const madeIncome = await createIncomeCommand(
+        { storage, timezone: aiUserTimezone(), source: "chat" },
+        {
+          description: input.source,
+          amount: typeof input.amount === "number" ? input.amount : parseFloat(input.amount),
+          category: input.category || "salary",
+          frequency: incomeFrequency,
+          date: input.date || todayDate,
+          linkedProfiles: incomeProfileId ? [incomeProfileId] : [],
+          tags: incomeTermsTags,
+          allowDuplicate: input.confirmDuplicate === true,
+        },
+      );
+      if (!madeIncome.ok) return { error: madeIncome.error };
+      // The owner went in with the row; no second, swallowed ownership write (F60).
+      const created = madeIncome.income;
       const incomeLinks = await applyIncomeLinksFromChat(created.id, input.linkTo, input.paidInto, input.linkShares);
       const everyLabel: Record<string, string> = {
         daily: "every day", weekly: "every week", biweekly: "every other week", semimonthly: "twice a month", monthly: "every month",

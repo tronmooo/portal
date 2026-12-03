@@ -2751,6 +2751,27 @@ export class SupabaseStorage implements IStorage {
   private static readonly PROFILE_EXCLUSIVE: Set<string> = new Set(["tracker", "habit", "goal", "journal"]);
 
   /**
+   * The owner write of a row a create has just inserted (the insert carries
+   * no owners; the single writer sets them and the junction).
+   *
+   * A create whose owner write fails is not a create: the row is removed and
+   * the failure is thrown. It used to be logged and the row returned as
+   * created — a record nobody owns, which scoped lists hide and totals still
+   * count (remediation register F61; mandate: no silent failure).
+   */
+  private async ownNewRow(entityType: OwnedEntityType, table: string, id: string, linkedProfiles: string[]): Promise<void> {
+    if (linkedProfiles.length === 0) return;
+    const self = await this.getSelfProfile();
+    try {
+      await setOwners(this.supabase, this.userId, entityType, id, linkedProfiles, self?.id || linkedProfiles[0], { defaultToSelf: false });
+    } catch (e: any) {
+      const { error } = await this.supabase.from(table).delete().eq("id", id).eq("user_id", this.userId);
+      if (error) console.error(`[integrity:ownerless_row] ${table}/${id} was inserted, its owner write failed and it could not be removed: ${error.message}`);
+      throw e;
+    }
+  }
+
+  /**
    * [P2.2] Single-writer chokepoint for updateX ownership patches.
    *
    * When a PATCH carries `linkedProfiles`, the ownership part of the patch
@@ -4181,15 +4202,7 @@ export class SupabaseStorage implements IStorage {
       source: (data as any).source || "manual", created_at: now,
     });
     if (error) throw error;
-    if (linkedProfiles.length > 0) {
-      const self = await this.getSelfProfile();
-      const selfId = self?.id || linkedProfiles[0];
-      try {
-        await setOwners(this.supabase, this.userId, "task", id, linkedProfiles, selfId, { defaultToSelf: false });
-      } catch (e: any) {
-        console.error(`[createTask] setOwners failed for ${id.slice(0,8)}: ${e?.message || e}`);
-      }
-    }
+    await this.ownNewRow("task", "tasks", id, linkedProfiles);
     this.logActivity("task", `Created task: ${data.title}`);
     return (await this.getTask(id))!;
   }
@@ -4567,15 +4580,7 @@ export class SupabaseStorage implements IStorage {
       }
       throw error;
     }
-    if (linkedProfiles.length > 0) {
-      const self = await this.getSelfProfile();
-      const selfId = self?.id || linkedProfiles[0];
-      try {
-        await setOwners(this.supabase, this.userId, "expense", id, linkedProfiles, selfId, { defaultToSelf: false });
-      } catch (e: any) {
-        console.error(`[createExpense] setOwners failed for ${id.slice(0,8)}: ${e?.message || e}`);
-      }
-    }
+    await this.ownNewRow("expense", "expenses", id, linkedProfiles);
     this.logActivity("expense", `${data.description} - ${formatDollars(data.amount)}`, "create", id);
     return (await this.getExpense(id))!;
   }

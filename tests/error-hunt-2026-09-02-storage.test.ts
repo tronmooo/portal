@@ -837,6 +837,9 @@ describe("D77 recurring spawn clone id is deterministic per series + date", () =
           if (!first) return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
           first = false; return { data: null, error: null };
         }
+        // The owner write reads the row the insert made (a failed owner write
+        // is no longer logged and ignored: the create fails).
+        if (table === "tasks" && op === "select") return { data: [{ linked_profiles: [] }], error: null };
         return { data: [], error: null };
       }).client,
       getSelfProfile: async () => ({ id: SELF, type: "self" }),

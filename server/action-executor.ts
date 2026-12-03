@@ -31,6 +31,7 @@
 
 import { createExpense as createExpenseCommand } from "./commands/expense";
 import { createTask } from "./commands/task";
+import { createIncome } from "./commands/income";
 import { inferLiabilityLinkKind, roleForLinkKind } from "@shared/asset-relationships";
 import { storage } from "./storage";
 import { logger } from "./logger";
@@ -359,15 +360,19 @@ export async function executeActions(input: ExecuteInput): Promise<ExecuteOutcom
           const frequency = action.payload?.frequency
             ? String(action.payload.frequency)
             : undefined;
-          const inc = await storage.createIncome({
-            description: label,
-            source: label,
-            amount,
-            date: String(action.payload?.date || today()),
-            category: "general",
-            ...(frequency ? { frequency } : {}),
-            linkedProfiles: targetId ? [targetId] : [],
-          } as any);
+          const madeIncome = await createIncome(
+            { storage, timezone: (storage as any)._timezone, source: "document" },
+            {
+              description: label,
+              amount,
+              date: String(action.payload?.date || today()),
+              category: "general",
+              ...(frequency ? { frequency } : {}),
+              linkedProfiles: targetId ? [targetId] : [],
+            },
+          );
+          if (!madeIncome.ok) throw new Error(madeIncome.error);
+          const inc = madeIncome.income;
           ok(
             action,
             frequency && frequency !== "once"
@@ -985,9 +990,13 @@ async function writeTask(action: ProposedAction, documentId: string): Promise<st
   if (!title) throw new Error("a task needs a title");
   const dueDate = p.dueDate ? String(p.dueDate) : undefined;
 
-  // Idempotency: one document does not produce the same to-do twice.
+  // Idempotency: one document does not produce the same to-do twice, even
+  // once that to-do is done. It is known by the document's own tag — not by
+  // any task of that title, which used to let another person's task, or one
+  // finished from somewhere else, stop this one (register F61).
   const priors = await storage.getTasks();
   const dup = (priors || []).find((t: any) =>
+    Array.isArray(t?.tags) && t.tags.includes(`document:${documentId}`) &&
     String(t?.title || "").trim().toLowerCase() === title.toLowerCase() &&
     String(t?.dueDate || "") === String(dueDate || ""));
   if (dup) return `Task "${title}" already exists`;
@@ -1012,6 +1021,8 @@ async function writeTask(action: ProposedAction, documentId: string): Promise<st
       tags,
     },
   );
+  // An open task that is this one (the one duplicate rule, in the command).
+  if (!made.ok && made.duplicate) return `Task "${made.existing.title}" already exists`;
   if (!made.ok) throw new Error(made.error);
   const task = made.task;
   return p.recurrence

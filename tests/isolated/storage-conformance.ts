@@ -28,6 +28,8 @@ import { withUserLock, LockBusyError } from "../../server/user-lock";
 import { applyLiabilityPayment } from "../../server/liability-payments";
 import { createExpense } from "../../server/commands/expense";
 import { createTask } from "../../server/commands/task";
+import { createIncome } from "../../server/commands/income";
+import { getUserToday } from "../../shared/timezone";
 import { planImport, applyImport, undoImport } from "../../server/finance-import";
 import { recordAssetPurchase } from "../../server/asset-purchase";
 import { validateFinanceImport } from "../../shared/finance-import-schema";
@@ -65,6 +67,24 @@ async function prefRows(k: string, userId = USER): Promise<Array<{ value: string
 }
 /** A storage whose database cannot be reached: every query fails. */
 const brokenStorage = () => new SupabaseStorage("http://127.0.0.1:9", key, USER);
+/** A real storage on which ONE step fails: an UPDATE of `table` (the owner
+ *  write that follows a create's insert). Everything else reaches Postgres. */
+function storageWhoseUpdateFails(table: string): SupabaseStorage {
+  const s = new SupabaseStorage(url, key, USER);
+  const real = (s as any).supabase;
+  const refused: any = { eq: () => refused, in: () => refused, select: () => refused, then: (ok: any) => Promise.resolve({ data: null, error: { message: "injected: the owner write failed" } }).then(ok) };
+  (s as any).supabase = new Proxy(real, {
+    get(target, prop) {
+      if (prop !== "from") { const v = target[prop]; return typeof v === "function" ? v.bind(target) : v; }
+      return (t: string) => {
+        const builder = target.from(t);
+        if (t !== table) return builder;
+        return new Proxy(builder, { get(b, k) { if (k === "update") return () => refused; const v = (b as any)[k]; return typeof v === "function" ? v.bind(b) : v; } });
+      };
+    },
+  });
+  return s;
+}
 
 // ── Preferences (F13, F14) ──────────────────────────────────────────────────
 {
@@ -350,6 +370,10 @@ const brokenStorage = () => new SupabaseStorage("http://127.0.0.1:9", key, USER)
     await rejects(createExpense({ storage: new SupabaseStorage("http://127.0.0.1:9", key, USER), timezone: TZ, source: "form" }, { amount: 5, description: name("down") }), "createExpense on an unreachable database");
     eq((await expenseRows(name("down"))).length, 0, "rows");
   });
+  check("an owner write that fails leaves NO expense: never a row nobody owns, reported as created", async () => {
+    await rejects(createExpense({ storage: storageWhoseUpdateFails("expenses") as any, timezone: TZ, source: "form" }, { amount: 5, description: name("ownerless") }), "createExpense whose owner write failed");
+    eq((await expenseRows(name("ownerless"))).length, 0, "rows left behind");
+  });
   check("update keeps what was not sent; delete is soft and restore brings the same row back", async () => {
     const r = await create(ctxFor(), { amount: 30, description: name("life"), vendor: "Hardware", date: "2026-11-07", tags: ["tools"] });
     assert(r.ok, "refused");
@@ -457,6 +481,10 @@ const brokenStorage = () => new SupabaseStorage("http://127.0.0.1:9", key, USER)
     await rejects(createTask({ storage: new SupabaseStorage("http://127.0.0.1:9", key, USER), timezone: TZ, source: "form" }, { title: name("down") }), "createTask on an unreachable database");
     eq((await taskRows(name("down"))).length, 0, "rows");
   });
+  check("an owner write that fails leaves NO task: never a row nobody owns, reported as created", async () => {
+    await rejects(createTask({ storage: storageWhoseUpdateFails("tasks") as any, timezone: TZ, source: "form" }, { title: name("ownerless") }), "createTask whose owner write failed");
+    eq((await taskRows(name("ownerless"))).length, 0, "rows left behind");
+  });
   check("update keeps what was not sent; delete is soft and restore brings the same row back", async () => {
     const r = await createTask(ctxFor(), { title: name("life"), description: "keep me", dueDate: "2027-02-10", dueTime: "08:15", tags: ["home"] });
     assert(r.ok, "refused");
@@ -475,6 +503,96 @@ const brokenStorage = () => new SupabaseStorage("http://127.0.0.1:9", key, USER)
     const { error } = await db.from("tasks").delete().eq("user_id", USER).like("title", `${RUN} task%`);
     if (error) throw error;
     const { data } = await db.from("tasks").select("id").eq("user_id", USER).like("title", `${RUN} task%`);
+    eq((data || []).length, 0, "rows left");
+  });
+}
+
+// ── Incomes: the one command, on the real storage (F64) ────────────────────
+{
+  const check = section("incomes");
+  const TZ = "America/Chicago";
+  const ctxFor = (userId = USER, over: Partial<{ idempotencyKey: string }> = {}) => ({ storage: storageFor(userId), timezone: TZ, source: "form" as const, ...over });
+  const name = (n: string) => `${RUN} income ${n}`;
+  const incomeRows = async (description: string, userId = USER) => {
+    const { data, error } = await db.from("incomes").select("id, description, amount, category, frequency, date, tags, linked_profiles, deleted_at").eq("user_id", userId).eq("description", description);
+    if (error) throw error;
+    return data || [];
+  };
+
+  check("an income is stored as sent: cleaned name, whole cents, a canonical schedule, the first pay day", async () => {
+    const r = await createIncome(ctxFor(), { description: `${name("shape")}<script>alert(1)</script>`, amount: "2100.50", frequency: "Bi-Weekly", date: "2027-01-08", tags: ["income-kind:salary"] });
+    assert(r.ok, `refused: ${(r as any).error}`);
+    eq(r.ok && r.sanitized, true, "the answer says the name was cleaned");
+    const rows = await incomeRows(name("shape"));
+    eq(rows.length, 1, "rows under the cleaned name");
+    eq([Number(rows[0].amount), rows[0].frequency, rows[0].category, String(rows[0].date).slice(0, 10), rows[0].tags], [2100.5, "biweekly", "salary", "2027-01-08", ["income-kind:salary"]], "the stored row");
+    eq((rows[0].linked_profiles || []).length, 1, "owners (the account holder, by the storage layer's rule)");
+  });
+  check("a one-time income with no date is stored on TODAY in the person's zone, so a total can count it", async () => {
+    const r = await createIncome(ctxFor(), { description: name("undated-once"), amount: 40, frequency: "once" });
+    assert(r.ok, `refused: ${(r as any).error}`);
+    eq(String((await incomeRows(name("undated-once")))[0].date).slice(0, 10), getUserToday(TZ), "its date");
+    const recurring = await createIncome(ctxFor(), { description: name("undated-monthly"), amount: 40, frequency: "monthly" });
+    assert(recurring.ok, "refused");
+    eq((await incomeRows(name("undated-monthly")))[0].date, null, "a recurring source with no first pay day keeps none");
+  });
+  check("what is not an income is refused and nothing is stored", async () => {
+    for (const [input, label] of [
+      [{ description: name("no-amount") }, "no amount"], [{ description: name("neg"), amount: -5 }, "a negative amount"],
+      [{ description: name("huge"), amount: 1e10 }, "an amount over the ceiling"], [{ description: name("subcent"), amount: 1.005 }, "an amount finer than a cent"],
+      [{ description: name("freq"), amount: 5, frequency: "every blue moon" }, "an unknown schedule"], [{ description: name("date"), amount: 5, date: "next week" }, "a date that is not a day"],
+      [{ description: "", amount: 5 }, "no name"],
+    ] as const) {
+      const r = await createIncome(ctxFor(), input as any);
+      eq(r.ok, false, label);
+    }
+    const { data } = await db.from("incomes").select("id").eq("user_id", USER).in("description", ["no-amount", "neg", "huge", "subcent", "freq", "date"].map(name));
+    eq((data || []).length, 0, "rows");
+  });
+  check("the same submission twice is ONE row; another key is another income, however alike", async () => {
+    const key = `${RUN}-income-key`;
+    const a = await createIncome(ctxFor(USER, { idempotencyKey: key }), { description: name("twice"), amount: 75, frequency: "once", date: "2027-01-09" });
+    const b = await createIncome(ctxFor(USER, { idempotencyKey: key }), { description: name("twice"), amount: 75, frequency: "once", date: "2027-01-09" });
+    assert(a.ok && b.ok, "refused");
+    eq([a.ok && a.replayed, b.ok && b.replayed, a.ok && b.ok && a.income.id === b.income.id], [false, true, true], "first / replay / same id");
+    const c = await createIncome(ctxFor(USER, { idempotencyKey: `${key}-2` }), { description: name("twice"), amount: 75, frequency: "once", date: "2027-01-09" });
+    assert(c.ok, "refused");
+    eq((await incomeRows(name("twice"))).length, 2, "rows");
+  });
+  check("the same submission arriving twice AT ONCE is one row", async () => {
+    const key = `${RUN}-income-race`;
+    const results = await Promise.all([0, 1, 2].map(() => createIncome(ctxFor(USER, { idempotencyKey: key }), { description: name("race"), amount: 12, frequency: "once", date: "2027-01-10" })));
+    assert(results.every((r) => r.ok), "one of the three was refused");
+    eq((await incomeRows(name("race"))).length, 1, "rows");
+  });
+  check("an owner that is not this account's profile is refused, and nothing is stored", async () => {
+    await rejects(createIncome(ctxFor(), { description: name("stranger"), amount: 5, linkedProfiles: [randomUUID()] }), "an income owned by a profile that does not exist");
+    eq((await incomeRows(name("stranger"))).length, 0, "rows");
+  });
+  check("one account's income is invisible to another", async () => {
+    const theirs = await storageFor(OTHER).getIncomes();
+    eq(theirs.filter((i: any) => String(i.description).startsWith(`${RUN} income`)).length, 0, "this run's incomes seen by the other account");
+  });
+  check("a failed write THROWS: it is never reported as created", async () => {
+    await rejects(createIncome({ storage: new SupabaseStorage("http://127.0.0.1:9", key, USER), timezone: TZ, source: "form" }, { description: name("down"), amount: 5 }), "createIncome on an unreachable database");
+    eq((await incomeRows(name("down"))).length, 0, "rows");
+  });
+  check("update keeps what was not sent; delete takes it off every list and keeps the row", async () => {
+    const r = await createIncome(ctxFor(), { description: name("life"), amount: 300, frequency: "weekly", date: "2027-01-11", tags: ["income-variable"] });
+    assert(r.ok, "refused");
+    const s = storageFor();
+    await s.updateIncome(r.income.id, { amount: 310 } as any);
+    let row = (await incomeRows(name("life")))[0];
+    eq([Number(row.amount), row.frequency, String(row.date).slice(0, 10), row.tags], [310, "weekly", "2027-01-11", ["income-variable"]], "after an amount-only update");
+    await s.deleteIncome(r.income.id);
+    row = (await incomeRows(name("life")))[0];
+    assert(row && row.deleted_at, "the row is kept, marked deleted");
+    eq((await storageFor().getIncomes()).some((i: any) => i.id === r.income.id), false, "listed after delete");
+  });
+  check("cleanup: this run's incomes are removed", async () => {
+    const { error } = await db.from("incomes").delete().eq("user_id", USER).like("description", `${RUN} income%`);
+    if (error) throw error;
+    const { data } = await db.from("incomes").select("id").eq("user_id", USER).like("description", `${RUN} income%`);
     eq((data || []).length, 0, "rows left");
   });
 }

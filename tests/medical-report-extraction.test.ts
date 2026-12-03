@@ -40,6 +40,7 @@ const { stubState, stubStorage } = vi.hoisted(() => {
   const impl: any = {
     async getProfile(pid: string) { return state.profiles.get(pid); },
     async getProfiles() { return [...state.profiles.values()]; },
+    async getSelfProfile() { return [...state.profiles.values()].find((p: any) => p.type === "self"); },
     async getProfilesLite() { return [...state.profiles.values()]; },
     async getAssetPartyLinks() { return []; },
     async updateProfile(pid: string, patch: any) {

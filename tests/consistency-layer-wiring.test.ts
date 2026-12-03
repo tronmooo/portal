@@ -63,11 +63,13 @@ describe("wiring: one rule, one place", () => {
     // real Postgres by tests/isolated/storage-conformance.ts (expenses).
     expect(routes).toMatch(/createExpenseCommand\(\s*\{ storage, timezone: getTimezone\(req\), source: "form", idempotencyKey: idempotencyKeyOf\(req\) \}/);
     expect(read("server/commands/expense.ts")).toMatch(/__requestId: ctx\.idempotencyKey/);
-    expect(routes).toMatch(/createIncome\(incomeKey \? \{ \.\.\.parsed\.data, __requestId: incomeKey \}/);
+    // An income's request key is applied by the one income command too.
+    expect(routes).toMatch(/createIncomeCommand\(\s*\{ storage, timezone: getTimezone\(req\), source: "form", idempotencyKey: idempotencyKeyOf\(req\) \}/);
+    expect(read("server/commands/income.ts")).toMatch(/__requestId = ctx\.idempotencyKey/);
     expect(routes).toMatch(/findDuplicate\(dedupRecordFromEvent\(parsed\.data\)/);
-    // The task route's duplicate rule runs inside the one task command, on the
-    // validated task (server/commands/task.ts `ifDuplicate`).
-    expect(routes).toMatch(/findDuplicate\(dedupRecordFromTask\(task as any\)/);
+    // A task's duplicate rule is ONE rule, applied by the one task command for
+    // every door (shared/task-duplicate.ts; tests/task-one-duplicate-rule.test.ts).
+    expect(read("server/commands/task.ts")).toMatch(/findTaskDuplicate\(data, tasks/);
   });
   it("stats and the dashboard snapshot exclude test rows and future-dated spend", () => {
     const storage = read("server/supabase-storage.ts");

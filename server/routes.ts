@@ -1,5 +1,6 @@
 import { createExpense as createExpenseCommand } from "./commands/expense";
 import { createTask as createTaskCommand } from "./commands/task";
+import { createIncome as createIncomeCommand } from "./commands/income";
 import { sanitize, wasSanitized, SANITIZE_NOTICE } from "./text-sanitize";
 import { z } from "zod";
 import { buildProfileTree } from "./profile-tree";
@@ -8,7 +9,7 @@ import express, { type Express, type Request } from "express";
 import { fieldPatchBetween } from "../shared/field-patch";
 import { briefingFacts, briefingFingerprint, reconcileBriefing } from "../shared/dashboard-briefing";
 import { stampSalvageProvenance } from "@shared/asset-salvage";
-import { resolveProfileTypeForCreate, findDuplicate, dedupRecordFromExpense, dedupRecordFromEvent, dedupRecordFromTask, isObligationFieldKey } from "../shared/domain";
+import { resolveProfileTypeForCreate, findDuplicate, dedupRecordFromExpense, dedupRecordFromEvent, isObligationFieldKey, SIMILAR_RECORD_WARNING } from "../shared/domain";
 import { shouldAppendClarifyingQuestion, appendClarifyingQuestion } from "@shared/chat-clarify";
 import { canonicalExpenseCategory, canonicalObligationCategory, EXPENSE_CATEGORIES } from "@shared/category-canon";
 import { createServer, type Server } from "http";
@@ -4520,6 +4521,8 @@ ${JSON.stringify(ctx, null, 2)}`;
             { storage, timezone: getTimezone(req), source: "document" },
             { title: t.title, priority: "medium", status: "todo", dueDate: t.dueDate, tags: ["document-extraction"], linkedProfiles: resolvedProfileId ? [resolvedProfileId] : [] },
           );
+          // A follow-up already on the list is not made twice, and says so.
+          if (!madeFollowUp.ok && madeFollowUp.duplicate) { saved.push(`Task "${madeFollowUp.existing.title}" is already on your list`); continue; }
           if (!madeFollowUp.ok) throw new Error(madeFollowUp.error);
           const newTask = madeFollowUp.task;
           await syncDateRulesForEntity(storage, cacheUserKey(req as AuthenticatedRequest), "task", newTask.id).catch(() => null);
@@ -7482,31 +7485,22 @@ Rules:
       return res.status(400).json({ error: "Task title required" });
     }
     applyActiveProfileScope(req, req.body);
-    // The one task command (server/commands/task.ts, F61) cleans, validates
-    // and writes. This door's own part is its duplicate rule
-    // (shared/domain/dedup): the same title on the same day for the same owner
-    // is one task. A confident match is refused with the existing row; an
-    // uncertain one is created with a warning.
-    let taskDupWarning: string | null = null;
+    // The one task command (server/commands/task.ts, F61) cleans, validates,
+    // applies the one duplicate rule (shared/task-duplicate.ts) and writes.
+    // A task already on the list is refused with the existing row; one that
+    // only looks alike is created with a warning.
     const b = req.body;
     const madeTask = await createTaskCommand(
       { storage, timezone: getTimezone(req), source: "form" },
-      { title: b.title, description: b.description, priority: b.priority, status: b.status, dueDate: b.dueDate, dueTime: b.dueTime, tags: b.tags, linkedProfiles: b.linkedProfiles },
-      {
-        ifDuplicate: async (task) => {
-          if (b.skipDupCheck) return null;
-          const dup = findDuplicate(dedupRecordFromTask(task as any), (await storage.getTasks()).filter((t: any) => !t.deletedAt && String(t.status || "") !== "done").map(dedupRecordFromTask));
-          if (dup.confidence === "high") return { ok: false, status: 409, error: `A task "${dup.match!.record.name}" already exists for that day`, existingId: dup.match!.record.id, duplicate: true };
-          taskDupWarning = dup.warning;
-          return null;
-        },
-      },
+      { title: b.title, description: b.description, priority: b.priority, status: b.status, dueDate: b.dueDate, dueTime: b.dueTime, tags: b.tags, linkedProfiles: b.linkedProfiles, allowDuplicate: b.skipDupCheck === true },
     );
     if (!madeTask.ok) {
-      return res.status(madeTask.status).json({ error: madeTask.error, ...(madeTask.issues ? { issues: madeTask.issues } : {}), ...(madeTask.duplicate ? { existingId: madeTask.existingId, duplicate: true } : {}) });
+      if (madeTask.duplicate) return res.status(409).json({ error: madeTask.error, existingId: madeTask.existingId, duplicate: true });
+      return res.status(madeTask.status).json({ error: madeTask.error, ...(madeTask.issues ? { issues: madeTask.issues } : {}) });
     }
     const newTask = madeTask.task;
     const taskSanitized = madeTask.sanitized;
+    const taskDupWarning = madeTask.similarTo ? SIMILAR_RECORD_WARNING : null;
     const uid_t1 = cacheUserKey(req as AuthenticatedRequest);
     bustCache(`tasks:${uid_t1}`); bustCache(`stats:${uid_t1}`); bustCache(`calendar:${uid_t1}`); bustCache(`notifications:${uid_t1}`);
     // TEMPORAL LAYER — the same step the chat path runs. A manually-created
@@ -10774,7 +10768,14 @@ Rules:
       // record only: their liability ids do not survive a re-import.
       if (data.incomes && Array.isArray(data.incomes)) {
         for (const i of data.incomes) {
-          await tryImport("incomes", i.description || "unnamed", () => storage.createIncome({ description: i.description, amount: Number(i.amount), category: i.category || "salary", frequency: i.frequency || "monthly", date: i.date || undefined, tags: i.tags || [], linkedProfiles: remap(i.linkedProfiles) } as any));
+          await tryImport("incomes", i.description || "unnamed", async () => {
+            const made = await createIncomeCommand(
+              { storage, timezone: getTimezone(req), source: "restore" },
+              { description: i.description, amount: Number(i.amount), category: i.category || "salary", frequency: i.frequency || "monthly", date: i.date || undefined, tags: i.tags || [], linkedProfiles: remap(i.linkedProfiles), allowDuplicate: true },
+            );
+            if (!made.ok) throw new Error(made.error);
+            return made.income;
+          });
         }
       }
       if (data.paychecks && Array.isArray(data.paychecks)) {
@@ -11993,30 +11994,23 @@ No emojis. No prose outside the JSON.`,
 
   app.post("/api/incomes", asyncHandler(async (req, res) => {
     const uid = (req as AuthenticatedRequest).userId || req.ip || "anon";
-    // Bug fix: this route used to call storage.createIncome(req.body) with no
+    // Bug fix: this route used to hand the request body to storage with no
     // validation at all. A POST { amount: "abc" } would NaN out every monthly
     // income computation. Validate amount + description + sanitize inputs.
     if (!req.body || typeof req.body !== "object") {
       return res.status(400).json({ error: "Request body must be a JSON object" });
     }
+    // The one income command (server/commands/income.ts) validates, cleans
+    // and writes. This door's own part is what only the form sends: pay terms
+    // and links, applied to the tags and amount first. The checks the terms
+    // need (a name, an amount, a known schedule) are the command's own,
+    // answered before any term is read.
     if (!req.body.description || typeof req.body.description !== "string" || !req.body.description.trim()) {
       return res.status(400).json({ error: "description is required" });
     }
     if (req.body.amount === undefined || req.body.amount === null) {
       return res.status(400).json({ error: "amount is required" });
     }
-    // An amount is a number or a number typed as text. Number([5]) is 5 and
-    // Number(true) is 1: a list or a switch was stored as income (integrity run, 2026-11-27).
-    if (typeof req.body.amount !== "number" && typeof req.body.amount !== "string") {
-      return res.status(400).json({ error: "amount must be a number" });
-    }
-    const amt = typeof req.body.amount === "number" ? req.body.amount : Number(req.body.amount);
-    {
-      const amountError = validateTransactionAmount(amt);
-      if (amountError) return res.status(400).json({ error: amountError });
-    }
-    req.body.amount = toCents(amt);
-    req.body.description = sanitize(req.body.description);
     if (req.body.frequency !== undefined) {
       const frequencyError = validateIncomeFrequency(req.body.frequency);
       if (frequencyError) return res.status(400).json({ error: frequencyError });
@@ -12052,19 +12046,17 @@ No emojis. No prose outside the JSON.`,
       }
       if (terms || links) req.body.tags = tags;
     }
-    const allowDuplicateIncome = req.body.allowDuplicate === true;
-    delete req.body.allowDuplicate;
-    // The same gate expenses / tasks / events run. Without it a string `tags`,
-    // a non-array linkedProfiles or a junk date reached storage and 500'd.
-    const parsed = insertIncomeSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Validation failed", issues: parsed.error.issues });
     // Identical incomes are legitimate (owner, 2026-11-27); only the same
     // request twice is a duplicate — see POST /api/expenses.
-    const incomeKey = idempotencyKeyOf(req);
-    const income = await storage.createIncome(incomeKey ? { ...parsed.data, __requestId: incomeKey } as any : parsed.data);
-    if ((income as any).__replayed === true) { delete (income as any).__replayed; return res.status(200).json({ ...income, replayed: true }); }
+    const ib = req.body;
+    const madeIncome = await createIncomeCommand(
+      { storage, timezone: getTimezone(req), source: "form", idempotencyKey: idempotencyKeyOf(req) },
+      { description: ib.description, amount: ib.amount, category: ib.category, frequency: ib.frequency, date: ib.date, tags: ib.tags, linkedProfiles: ib.linkedProfiles },
+    );
+    if (!madeIncome.ok) return res.status(madeIncome.status).json({ error: madeIncome.error, ...(madeIncome.issues ? { issues: madeIncome.issues } : {}) });
+    if (madeIncome.replayed) return res.status(200).json({ ...madeIncome.income, replayed: true });
     bustIncomeCaches(uid);
-    res.status(201).json(income);
+    res.status(201).json({ ...madeIncome.income, ...(madeIncome.sanitized ? { warning: SANITIZE_NOTICE } : {}) });
   }));
 
   app.patch("/api/incomes/:id", asyncHandler(async (req, res) => {

@@ -32,6 +32,7 @@ import type { Expense, Obligation, Income, Profile } from "@shared/schema";
 import { DEFAULT_TIMEZONE } from "@shared/timezone";
 import type { IStorage } from "./storage";
 import { createExpense } from "./commands/expense";
+import { createIncome } from "./commands/income";
 
 // ── Minimal storage surface the engine needs (keeps planImport testable) ─────
 /** The tag that carries a statement row's own id on the record it made. */
@@ -381,11 +382,16 @@ export async function applyImport(
           reconciled.push({ uniqueId: t.unique_id, label: `${t.merchant} ${fmtMoney(t.amount)}`, liabilityName: paid.sourceName });
           return;
         }
-        const row = await store.createIncome({
-          description: t.merchant, amount: t.amount, category: normalizeCategory(t.category), frequency: "once",
-          date: t.date.slice(0, 10), linkedProfiles: [profileId], tags: tag(t.confidence, t.unique_id),
-        });
-        created.incomes.push(row.id);
+        // The one income command: a refusal is a failed row of this import.
+        const made = await createIncome(
+          { storage: store as unknown as IStorage, timezone: opts.timezone || DEFAULT_TIMEZONE, source: "import" },
+          {
+            description: t.merchant, amount: t.amount, category: normalizeCategory(t.category), frequency: "once",
+            date: t.date.slice(0, 10), linkedProfiles: [profileId], tags: tag(t.confidence, t.unique_id),
+          },
+        );
+        if (!made.ok) throw new Error(made.error);
+        created.incomes.push(made.income.id);
       } else {
         // The bank's record of a payment Auto Pay already assumed: confirm
         // that one payment; a second expense would count the money twice.
@@ -433,11 +439,15 @@ export async function applyImport(
   for (const inc of payload.income) {
     if (actionByUid.get(inc.unique_id) !== "create") continue;
     await attempt("income", inc.unique_id, `${inc.source_name} ${fmtMoney(inc.amount)}`, async () => {
-      const row = await store.createIncome({
-        description: inc.source_name, amount: inc.amount, category: inc.category || "salary", frequency: inc.frequency,
-        date: inc.date?.slice(0, 10), linkedProfiles: [profileId], tags: tag(inc.confidence),
-      });
-      created.incomes.push(row.id);
+      const made = await createIncome(
+        { storage: store as unknown as IStorage, timezone: opts.timezone || DEFAULT_TIMEZONE, source: "import" },
+        {
+          description: inc.source_name, amount: inc.amount, category: inc.category || "salary", frequency: inc.frequency,
+          date: inc.date?.slice(0, 10), linkedProfiles: [profileId], tags: tag(inc.confidence),
+        },
+      );
+      if (!made.ok) throw new Error(made.error);
+      created.incomes.push(made.income.id);
     });
   }
 

@@ -39,10 +39,18 @@ rendered by `npx tsx scripts/gen-remediation-register.ts`). In short:
   import (`tests/expense-command-doors.test.ts` fails on any direct
   `storage.createExpense` in `server/`). **A task is created by `createTask`**
   (`server/commands/task.ts`) the same way: it cleans the text, reads or
-  refuses a clock time and anchors a monthly or yearly series; a door's
-  duplicate rule runs through `ifDuplicate`
-  (`tests/task-command-doors.test.ts`). The next entities follow the same
-  shape in `server/commands/`.
+  refuses a clock time and anchors a monthly or yearly series, and whether
+  the task is already on the list is ONE rule inside it
+  (`findTaskDuplicate`, `shared/task-duplicate.ts`): never add a title
+  matcher to a door (`tests/task-command-doors.test.ts`,
+  `tests/task-one-duplicate-rule.test.ts`). **An income is created by
+  `createIncome`** (`server/commands/income.ts`): whole cents, a cleaned
+  name, a pay schedule the app knows, and a one-time income with no date is
+  received today (`tests/income-command-doors.test.ts`). The next entities
+  follow the same shape in `server/commands/`.
+- **A create that cannot record its owner is not a create.** The storage
+  layer removes the row and throws (`ownNewRow`, `server/supabase-storage.ts`);
+  never log an owner-write failure and return the row.
 - **A test double may not invent an answer.** A storage double is built with
   `strictDouble` (`tests/helpers/strict-double.ts`, a global in tests) or is
   `tests/helpers/route-harness.ts`: a method that is not modelled or declared

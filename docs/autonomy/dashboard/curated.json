@@ -449,8 +449,8 @@
     "kind": "Reliability",
     "title": "Architectural remediation: the 2026-12-02 mandate (100 findings)",
     "why": "Owner mandate 2026-12-02: stabilization before features. Four structural flaws (untyped data model, no single write path, copied client cache, tests on stand-ins) produce the recurring defects.",
-    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (5 verified on real Postgres, 4 fixed, 6 in progress, 85 open; 25 of 100 validated in source)",
-    "next_step": "Owner decisions: F67 (a bill with no due date: ask, or keep the disclosed assumption) and F62 (how an expense's category is chosen when none is given). Phase 1: expenses and tasks are each created by one command from every door. Next: one duplicate rule for tasks, then events and income the same way."
+    "evidence": "docs/architecture/DIAGNOSIS.md; docs/architecture/REMEDIATION_REGISTER.md (5 verified on real Postgres, 5 fixed, 6 in progress, 84 open; 26 of 100 validated in source)",
+    "next_step": "Owner decisions: F67 (a bill with no due date: ask, or keep the disclosed assumption); F62 (how an expense's category is chosen when none is given); F61 (the same task title where only one has a date: chat asks, or declines as now). Phase 1: expenses, tasks and incomes are each created by one command from every door; tasks have one duplicate rule. Next: events, then bills, the same way."
    },
    {
     "priority": "P0",
@@ -570,6 +570,13 @@
  },
  "memory_log": {
   "rows": [
+   {
+    "date": "2026-12-03",
+    "kind": "Fix",
+    "title": "One duplicate rule for tasks; one command creates an income; a create that cannot record its owner fails",
+    "detail": "shared/task-duplicate.ts replaces four per-door rules (the form, chat, documents each answered differently for another person's task, a finished one, an undated one). server/commands/income.ts replaces six doors' own code: an unknown pay schedule is refused instead of stored as one-time, and a one-time income with no date is dated today (no total counted it before). The storage layer removes a task or expense whose owner write failed instead of returning it as created. 53 of 53 checks on real Postgres. Not merged.",
+    "ref": "docs/architecture/REMEDIATION_REGISTER.md (F60, F61, F64)"
+   },
    {
     "date": "2026-12-03",
     "kind": "Fix",
