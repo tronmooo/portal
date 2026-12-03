@@ -30,6 +30,7 @@
 // =============================================================================
 
 import { createExpense as createExpenseCommand } from "./commands/expense";
+import { createTask } from "./commands/task";
 import { inferLiabilityLinkKind, roleForLinkKind } from "@shared/asset-relationships";
 import { storage } from "./storage";
 import { logger } from "./logger";
@@ -999,15 +1000,20 @@ async function writeTask(action: ProposedAction, documentId: string): Promise<st
     );
   }
 
-  const task = await storage.createTask({
-    title,
-    description: p.description ? String(p.description) : undefined,
-    status: "todo",
-    priority: "medium",
-    dueDate,
-    linkedProfiles: p.linkedProfileId ? [String(p.linkedProfileId)] : [],
-    tags,
-  } as any);
+  const made = await createTask(
+    { storage, timezone: (storage as any)._timezone, source: "document" },
+    {
+      title,
+      description: p.description ? String(p.description) : undefined,
+      status: "todo",
+      priority: "medium",
+      dueDate,
+      linkedProfiles: p.linkedProfileId ? [String(p.linkedProfileId)] : [],
+      tags,
+    },
+  );
+  if (!made.ok) throw new Error(made.error);
+  const task = made.task;
   return p.recurrence
     ? `Created repeating task: ${(task as any).title}`
     : `Created task: ${(task as any).title}${dueDate ? ` (due ${dueDate})` : ""}`;

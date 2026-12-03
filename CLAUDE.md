@@ -37,7 +37,11 @@ rendered by `npx tsx scripts/gen-remediation-register.ts`). In short:
   (a category when none was given, whose it is, as ids) and calls it; never
   build an expense row in a route, a tool, an executor, a pipeline or an
   import (`tests/expense-command-doors.test.ts` fails on any direct
-  `storage.createExpense` in `server/`). The next entities follow the same
+  `storage.createExpense` in `server/`). **A task is created by `createTask`**
+  (`server/commands/task.ts`) the same way: it cleans the text, reads or
+  refuses a clock time and anchors a monthly or yearly series; a door's
+  duplicate rule runs through `ifDuplicate`
+  (`tests/task-command-doors.test.ts`). The next entities follow the same
   shape in `server/commands/`.
 - **A test double may not invent an answer.** A storage double is built with
   `strictDouble` (`tests/helpers/strict-double.ts`, a global in tests) or is

@@ -210,13 +210,19 @@ describe("/api/mcp — hostile and malformed requests", () => {
     expect(t("uncomplete_habit").destructive).toBe(true);
   });
 
-  it("stores hostile text as text: a title is data, whatever it says", async () => {
+  // CHANGED 2026-12-03 (remediation register F61): a task's title is cleaned by
+  // the one task command for every door, as the form's route always did; chat
+  // and MCP used to store a script element as typed. Everything else in the
+  // title is still data and is stored as text.
+  it("stores hostile text as text, without the script element: a title is data, whatever it says", async () => {
     h = await startHarness();
     const title = `<script>alert(1)</script>'; DROP TABLE tasks; -- {{7*7}} \u0000`;
     const made = toolJson(await h.api("POST", "/api/mcp", call("portol_create_task", { title })));
     expect(made.error).toBeUndefined();
     expect(h.db.tasks).toHaveLength(1);
-    expect(h.db.tasks[0].title).toContain("<script>alert(1)</script>");
+    expect(h.db.tasks[0].title).not.toContain("<script>");
+    expect(h.db.tasks[0].title).toContain("'; DROP TABLE tasks; -- {{7*7}}");
+    expect(String(made.note || "")).toMatch(/unsafe formatting was removed/i);
   });
 
   it("argument keys that would reach an object's prototype or chat's context change nothing", async () => {

@@ -1,4 +1,5 @@
 import { createExpense as createExpenseCommand } from "./commands/expense";
+import { createTask as createTaskCommand } from "./commands/task";
 import { sanitize, wasSanitized, SANITIZE_NOTICE } from "./text-sanitize";
 import { z } from "zod";
 import { buildProfileTree } from "./profile-tree";
@@ -4515,14 +4516,12 @@ ${JSON.stringify(ctx, null, 2)}`;
       // does, so it reaches Calendar, Upcoming and Recurring & Important Dates.
       for (const t of taskWrites) {
         try {
-          const newTask = await storage.createTask({
-            title: t.title,
-            priority: "medium",
-            status: "todo",
-            dueDate: t.dueDate,
-            tags: ["document-extraction"],
-            linkedProfiles: resolvedProfileId ? [resolvedProfileId] : [],
-          } as any);
+          const madeFollowUp = await createTaskCommand(
+            { storage, timezone: getTimezone(req), source: "document" },
+            { title: t.title, priority: "medium", status: "todo", dueDate: t.dueDate, tags: ["document-extraction"], linkedProfiles: resolvedProfileId ? [resolvedProfileId] : [] },
+          );
+          if (!madeFollowUp.ok) throw new Error(madeFollowUp.error);
+          const newTask = madeFollowUp.task;
           await syncDateRulesForEntity(storage, cacheUserKey(req as AuthenticatedRequest), "task", newTask.id).catch(() => null);
           saved.push(`Created task: ${t.title}${t.dueDate ? ` (due ${t.dueDate})` : ""}`);
         } catch (tskErr: any) {
@@ -7482,22 +7481,32 @@ Rules:
     if (!req.body.title || typeof req.body.title !== "string" || !req.body.title.trim()) {
       return res.status(400).json({ error: "Task title required" });
     }
-    const taskSanitized = wasSanitized(req.body.title) || (!!req.body.description && wasSanitized(req.body.description));
-    req.body.title = sanitize(req.body.title);
-    if (req.body.description) req.body.description = sanitize(req.body.description);
     applyActiveProfileScope(req, req.body);
-    const parsed = insertTaskSchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || "Validation failed", issues: parsed.error.issues });
-    // Duplicate detection (shared/domain/dedup): the same title on the same
-    // day for the same owner is one task. A confident match is refused with
-    // the existing row; an uncertain one is created with a warning.
+    // The one task command (server/commands/task.ts, F61) cleans, validates
+    // and writes. This door's own part is its duplicate rule
+    // (shared/domain/dedup): the same title on the same day for the same owner
+    // is one task. A confident match is refused with the existing row; an
+    // uncertain one is created with a warning.
     let taskDupWarning: string | null = null;
-    if (!req.body.skipDupCheck) {
-      const dup = findDuplicate(dedupRecordFromTask(parsed.data), (await storage.getTasks()).filter((t: any) => !t.deletedAt && String(t.status || "") !== "done").map(dedupRecordFromTask));
-      if (dup.confidence === "high") return res.status(409).json({ error: `A task "${dup.match!.record.name}" already exists for that day`, existingId: dup.match!.record.id, duplicate: true });
-      taskDupWarning = dup.warning;
+    const b = req.body;
+    const madeTask = await createTaskCommand(
+      { storage, timezone: getTimezone(req), source: "form" },
+      { title: b.title, description: b.description, priority: b.priority, status: b.status, dueDate: b.dueDate, dueTime: b.dueTime, tags: b.tags, linkedProfiles: b.linkedProfiles },
+      {
+        ifDuplicate: async (task) => {
+          if (b.skipDupCheck) return null;
+          const dup = findDuplicate(dedupRecordFromTask(task as any), (await storage.getTasks()).filter((t: any) => !t.deletedAt && String(t.status || "") !== "done").map(dedupRecordFromTask));
+          if (dup.confidence === "high") return { ok: false, status: 409, error: `A task "${dup.match!.record.name}" already exists for that day`, existingId: dup.match!.record.id, duplicate: true };
+          taskDupWarning = dup.warning;
+          return null;
+        },
+      },
+    );
+    if (!madeTask.ok) {
+      return res.status(madeTask.status).json({ error: madeTask.error, ...(madeTask.issues ? { issues: madeTask.issues } : {}), ...(madeTask.duplicate ? { existingId: madeTask.existingId, duplicate: true } : {}) });
     }
-    const newTask = await storage.createTask(parsed.data);
+    const newTask = madeTask.task;
+    const taskSanitized = madeTask.sanitized;
     const uid_t1 = cacheUserKey(req as AuthenticatedRequest);
     bustCache(`tasks:${uid_t1}`); bustCache(`stats:${uid_t1}`); bustCache(`calendar:${uid_t1}`); bustCache(`notifications:${uid_t1}`);
     // TEMPORAL LAYER — the same step the chat path runs. A manually-created
@@ -10734,7 +10743,14 @@ Rules:
         for (const t of data.tasks) {
           // A backup restores the task as it was: a finished chore came back
           // open (and lost its clock time) because status/dueTime were dropped.
-          await tryImport("tasks", t.title || "unnamed", () => storage.createTask({ title: t.title, description: t.description, priority: t.priority, dueDate: t.dueDate, dueTime: t.dueTime || undefined, status: t.status || undefined, completedAt: t.completedAt || undefined, tags: t.tags, linkedProfiles: remap(t.linkedProfiles) } as any));
+          await tryImport("tasks", t.title || "unnamed", async () => {
+            const made = await createTaskCommand(
+              { storage, timezone: getTimezone(req), source: "restore" },
+              { title: t.title, description: t.description, priority: t.priority, dueDate: t.dueDate, dueTime: t.dueTime || undefined, status: t.status || undefined, completedAt: t.completedAt || undefined, tags: t.tags, linkedProfiles: remap(t.linkedProfiles), allowDuplicate: true },
+            );
+            if (!made.ok) throw new Error(made.error);
+            return made.task;
+          });
         }
       }
       // Import expenses

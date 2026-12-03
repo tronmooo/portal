@@ -149,8 +149,15 @@ describe("CRUD-T2-001 (route): a timed task keeps the time the user meant", () =
     expect(h.db.tasks[0].dueTime).toBeUndefined();
   });
 
-  it("still rejects an unparseable time", async () => {
-    expect((await h.api("POST", "/api/tasks", { title: "X", dueDate: "2026-07-29", dueTime: "5:51 pm" })).status).toBe(400);
+  // CHANGED 2026-12-03 (remediation register F61): the one task command reads
+  // a clock time the same way for every door, so "5:51 pm" sent to the route is
+  // stored as 17:51, as it always was when chat sent it (the route used to
+  // answer 400). A time that is not a clock time is still refused.
+  it("reads a 12-hour time, and still rejects an unparseable one", async () => {
+    const pm = await h.api("POST", "/api/tasks", { title: "X pm", dueDate: "2026-07-29", dueTime: "5:51 pm" });
+    expect(pm.status).toBe(201);
+    expect(pm.data.dueTime).toBe("17:51");
+    expect((await h.api("POST", "/api/tasks", { title: "X", dueDate: "2026-07-29", dueTime: "half past" })).status).toBe(400);
     expect((await h.api("POST", "/api/tasks", { title: "X", dueDate: "2026-07-29", dueTime: "25:00" })).status).toBe(400);
   });
 });

@@ -27,6 +27,7 @@ import { SupabaseStorage } from "../../server/supabase-storage";
 import { withUserLock, LockBusyError } from "../../server/user-lock";
 import { applyLiabilityPayment } from "../../server/liability-payments";
 import { createExpense } from "../../server/commands/expense";
+import { createTask } from "../../server/commands/task";
 import { planImport, applyImport, undoImport } from "../../server/finance-import";
 import { recordAssetPurchase } from "../../server/asset-purchase";
 import { validateFinanceImport } from "../../shared/finance-import-schema";
@@ -399,6 +400,81 @@ const brokenStorage = () => new SupabaseStorage("http://127.0.0.1:9", key, USER)
     const { error } = await db.from("expenses").delete().eq("user_id", USER).like("description", `${RUN} expense%`);
     if (error) throw error;
     const { data } = await db.from("expenses").select("id").eq("user_id", USER).like("description", `${RUN} expense%`);
+    eq((data || []).length, 0, "rows left");
+  });
+}
+
+// ── Tasks: the one command, on the real storage (F61) ───────────────────────
+{
+  const check = section("tasks");
+  const TZ = "America/Chicago";
+  const ctxFor = (userId = USER, over: Partial<{ source: any }> = {}) => ({ storage: storageFor(userId), timezone: TZ, source: "form" as const, ...over });
+  const name = (n: string) => `${RUN} task ${n}`;
+  const taskRows = async (title: string, userId = USER) => {
+    const { data, error } = await db.from("tasks").select("id, title, description, status, priority, due_date, due_time, tags, linked_profiles, deleted_at").eq("user_id", userId).eq("title", title);
+    if (error) throw error;
+    return data || [];
+  };
+
+  check("a task is stored as sent: cleaned text, a read clock time, the day given, an anchored series", async () => {
+    const r = await createTask(ctxFor(), { title: `${name("shape")}<script>alert(1)</script>`, description: "Bring the form<iframe src=x></iframe>", dueDate: "2027-01-31", dueTime: "3pm", priority: "high", tags: ["recur:monthly"] });
+    assert(r.ok, `refused: ${(r as any).error}`);
+    eq(r.ok && r.sanitized, true, "the answer says text was cleaned");
+    const rows = await taskRows(name("shape"));
+    eq(rows.length, 1, "rows under the cleaned title");
+    eq([rows[0].description, rows[0].priority, rows[0].status, String(rows[0].due_date).slice(0, 10), String(rows[0].due_time).slice(0, 5), rows[0].tags],
+      ["Bring the form", "high", "todo", "2027-01-31", "15:00", ["recur:monthly", "ranchor:31"]], "the stored row");
+  });
+  check("an anchored monthly task keeps its day (Jan 31 → Feb 28, still anchored to the 31st), one date per completion", async () => {
+    const s = storageFor();
+    const first = (await taskRows(name("shape")))[0];
+    await s.updateTask(first.id, { status: "done" } as any);
+    const open = async () => (await taskRows(name("shape"))).filter((t: any) => t.status !== "done" && !t.deleted_at);
+    let next = await open();
+    eq(next.map((t: any) => String(t.due_date).slice(0, 10)), ["2027-02-28"], "the date after January 31");
+    assert((next[0].tags || []).includes("ranchor:31"), "the next date still carries the series' day, so March is the 31st");
+    // The date a completion just made cannot be completed before its day (O7).
+    await rejects(s.updateTask(next[0].id, { status: "done" } as any), "completing the date a completion created moments ago");
+    eq((await open()).map((t: any) => String(t.due_date).slice(0, 10)), ["2027-02-28"], "still one open date");
+  });
+  check("what is not a task is refused and nothing is stored", async () => {
+    for (const [input, label] of [[{ title: "" }, "no title"], [{ title: name("bad-date"), dueDate: "next week" }, "a date that is not a day"], [{ title: name("bad-priority"), priority: "urgent" }, "an unknown priority"]] as const) {
+      const r = await createTask(ctxFor(), input as any);
+      eq(r.ok, false, label);
+    }
+    eq((await taskRows(name("bad-date"))).length + (await taskRows(name("bad-priority"))).length, 0, "rows");
+  });
+  check("an owner that is not this account's profile is refused, and nothing is stored", async () => {
+    await rejects(createTask(ctxFor(), { title: name("stranger"), linkedProfiles: [randomUUID()] }), "a task owned by a profile that does not exist");
+    eq((await taskRows(name("stranger"))).length, 0, "rows");
+  });
+  check("one account's task is invisible to another", async () => {
+    const r = await createTask(ctxFor(), { title: name("mine") });
+    assert(r.ok, "refused");
+    eq((await storageFor(OTHER).getTasks()).filter((t: any) => String(t.title).startsWith(`${RUN} task`)).length, 0, "this run's tasks seen by the other account");
+  });
+  check("a failed write THROWS: it is never reported as created", async () => {
+    await rejects(createTask({ storage: new SupabaseStorage("http://127.0.0.1:9", key, USER), timezone: TZ, source: "form" }, { title: name("down") }), "createTask on an unreachable database");
+    eq((await taskRows(name("down"))).length, 0, "rows");
+  });
+  check("update keeps what was not sent; delete is soft and restore brings the same row back", async () => {
+    const r = await createTask(ctxFor(), { title: name("life"), description: "keep me", dueDate: "2027-02-10", dueTime: "08:15", tags: ["home"] });
+    assert(r.ok, "refused");
+    const s = storageFor();
+    await s.updateTask(r.task.id, { priority: "low" } as any);
+    let row = (await taskRows(name("life")))[0];
+    eq([row.priority, row.description, String(row.due_date).slice(0, 10), String(row.due_time).slice(0, 5), row.tags], ["low", "keep me", "2027-02-10", "08:15", ["home"]], "after a priority-only update");
+    await s.deleteTask(r.task.id);
+    row = (await taskRows(name("life")))[0];
+    assert(row && row.deleted_at, "the row is kept, marked deleted");
+    eq((await storageFor().getTasks()).some((t: any) => t.id === r.task.id), false, "listed after delete");
+    eq(await storageFor().restoreEntity("task", r.task.id), true, "restore answered");
+    eq((await storageFor().getTasks()).some((t: any) => t.id === r.task.id), true, "listed after restore");
+  });
+  check("cleanup: this run's tasks are removed", async () => {
+    const { error } = await db.from("tasks").delete().eq("user_id", USER).like("title", `${RUN} task%`);
+    if (error) throw error;
+    const { data } = await db.from("tasks").select("id").eq("user_id", USER).like("title", `${RUN} task%`);
     eq((data || []).length, 0, "rows left");
   });
 }

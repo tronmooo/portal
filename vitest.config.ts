@@ -15,6 +15,7 @@ export default defineConfig({
     setupFiles: ['tests/helpers/strict-double.setup.ts'],
     include: [
       'tests/expense-command-doors.test.ts',
+      'tests/task-command-doors.test.ts',
       'tests/strict-double.test.ts',
       'tests/ai-envelope-read-back.test.ts',
       'tests/phase0-no-silent-data-loss.test.ts',

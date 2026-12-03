@@ -65,7 +65,9 @@ describe("wiring: one rule, one place", () => {
     expect(read("server/commands/expense.ts")).toMatch(/__requestId: ctx\.idempotencyKey/);
     expect(routes).toMatch(/createIncome\(incomeKey \? \{ \.\.\.parsed\.data, __requestId: incomeKey \}/);
     expect(routes).toMatch(/findDuplicate\(dedupRecordFromEvent\(parsed\.data\)/);
-    expect(routes).toMatch(/findDuplicate\(dedupRecordFromTask\(parsed\.data\)/);
+    // The task route's duplicate rule runs inside the one task command, on the
+    // validated task (server/commands/task.ts `ifDuplicate`).
+    expect(routes).toMatch(/findDuplicate\(dedupRecordFromTask\(task as any\)/);
   });
   it("stats and the dashboard snapshot exclude test rows and future-dated spend", () => {
     const storage = read("server/supabase-storage.ts");

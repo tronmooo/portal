@@ -1,4 +1,6 @@
 import { createExpense as createExpenseCommand } from "./commands/expense";
+import { createTask as createTaskCommand } from "./commands/task";
+import { SANITIZE_NOTICE } from "./text-sanitize";
 import { isLinkableAsset as isLinkableAssetProfile } from "./asset-links";
 import { missingAssetParts, missingAssetPartsInstruction, missingAssetPartsReply, requestedAssetParts, type CoverageCall } from "@shared/multi-action-coverage";
 import { logger } from "./logger";
@@ -9701,31 +9703,35 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
           taskTags.push(`rcount:${count}`);
         }
       }
-      // A monthly/yearly series is pinned to its start day-of-month here — the
-      // only moment the start date is known — so later steps clamp (Jan 31 →
-      // Feb 28 → Mar 31) instead of drifting.
-      if (recurFreq && input.dueDate) {
-        const anchored = withAnchorDay(parseRecurrence(taskTags), String(input.dueDate).slice(0, 10));
-        if (anchored.anchorDay != null && !taskTags.some(t => String(t).startsWith("ranchor:"))) {
-          taskTags.push(`ranchor:${anchored.anchorDay}`);
-        }
-      }
-
-      // P0.3a: validate with the shared insert schema before writing.
-      const taskPayload = validateAiPayload(insertTaskSchema, {
-        title: input.title,
-        priority: input.priority || "medium",
-        dueDate: input.dueDate,
-        // A clock time makes this a timed task — on the calendar at that hour,
-        // notified at that hour. Anything unparseable is treated as "no time
-        // given" rather than guessing midnight.
-        dueTime: normalizeClockTime(input.dueTime) ?? undefined,
-        description: input.description,
-        tags: taskTags,
-        linkedProfiles: taskLinkedProfiles,
-      }, "task");
-      if (!taskPayload.ok) return { error: taskPayload.error };
-      const newTask = await storage.createTask(input.confirmDuplicate === true ? { ...taskPayload.data, __allowDuplicate: true } as any : taskPayload.data);
+      // The one task command (server/commands/task.ts, F61): the title and
+      // description are cleaned, a clock time is read, a monthly or yearly
+      // series is pinned to its start day, and the insert schema is the last
+      // word — as for a task made on a screen or from a document.
+      // The model's word for the time is this door's to read: one it cannot
+      // read is left out (an all-day task, never a guessed midnight) and the
+      // result says so.
+      const taskTime = normalizeClockTime(input.dueTime);
+      const taskTimeUnread = !taskTime && input.dueTime !== undefined && input.dueTime !== null && String(input.dueTime).trim() !== "";
+      const madeTask = await createTaskCommand(
+        { storage, timezone: aiUserTimezone(), source: "chat" },
+        {
+          title: input.title,
+          priority: input.priority || "medium",
+          dueDate: input.dueDate,
+          dueTime: taskTime ?? undefined,
+          description: input.description,
+          tags: taskTags,
+          linkedProfiles: taskLinkedProfiles,
+          allowDuplicate: input.confirmDuplicate === true,
+        },
+      );
+      if (!madeTask.ok) return { error: madeTask.error };
+      // What the command changed or this door left out is said, never silent.
+      const taskNotes = [
+        ...(taskTimeUnread ? [`The time "${String(input.dueTime).slice(0, 40)}" could not be read, so the task was saved without a time.`] : []),
+        ...(madeTask.sanitized ? [SANITIZE_NOTICE] : []),
+      ];
+      const newTask: any = taskNotes.length ? { ...madeTask.task, note: taskNotes.join(" ") } : madeTask.task;
       markCreation(dedupUser, taskDedupKey);
       // Ensure junction table is set
       for (const pid of taskLinkedProfiles) {
