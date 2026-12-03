@@ -29,6 +29,9 @@ import {
 } from "@shared/finance-import-schema";
 import { detectImportSignals, type ImportSignal } from "@shared/finance-import-insights";
 import type { Expense, Obligation, Income, Profile } from "@shared/schema";
+import { DEFAULT_TIMEZONE } from "@shared/timezone";
+import type { IStorage } from "./storage";
+import { createExpense } from "./commands/expense";
 
 // ── Minimal storage surface the engine needs (keeps planImport testable) ─────
 /** The tag that carries a statement row's own id on the record it made. */
@@ -89,7 +92,7 @@ export interface CreatedRecords {
 
 /** The caller's calendar: the month budgets default to and the day a bill's
  *  fallback due date counts from. Both are the user's, never the host's UTC. */
-export interface ImportClock { month?: string; today?: string }
+export interface ImportClock { month?: string; today?: string; timezone?: string }
 
 export type OpAction = "create" | "duplicate" | "update" | "skip";
 export interface PlannedOp {
@@ -393,12 +396,20 @@ export async function applyImport(
           reconciled.push({ uniqueId: t.unique_id, label: `${t.merchant} ${fmtMoney(t.amount)}`, paymentId: match.paymentId, liabilityName: match.liabilityName });
           return;
         }
-        const row = await store.createExpense({
-          amount: t.amount, category: normalizeCategory(t.category), description: t.merchant, vendor: t.merchant,
-          date: t.date.slice(0, 10), isRecurring: false, linkedProfiles: [profileId], tags: tag(t.confidence, t.unique_id),
-          source: FINANCE_IMPORT_SOURCE,
-        });
-        created.expenses.push(row.id);
+        // The one expense command (F62): a statement row is validated and
+        // cleaned like an expense from any other door. A refusal is a failed
+        // row of this import, named in `failed`. Every row carries its date,
+        // so the zone is only the command's required context.
+        const made = await createExpense(
+          { storage: store as unknown as IStorage, timezone: opts.timezone || DEFAULT_TIMEZONE, source: "import" },
+          {
+            amount: t.amount, category: normalizeCategory(t.category), description: t.merchant, vendor: t.merchant,
+            date: t.date.slice(0, 10), linkedProfiles: [profileId], tags: tag(t.confidence, t.unique_id),
+            recordSource: FINANCE_IMPORT_SOURCE,
+          },
+        );
+        if (!made.ok) throw new Error(made.error);
+        created.expenses.push(made.expense.id);
       }
     });
   }

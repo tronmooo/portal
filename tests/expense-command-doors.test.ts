@@ -93,19 +93,15 @@ describe("the same expense through chat and through the form's command is the sa
 });
 
 // Until a lint rule can say it (remediation register F99), this holds the
-// consolidation: an expense is written through the command. The callers listed
-// here are the app's own pipelines and imports that have not moved yet; the
-// list only shrinks, and a new direct write anywhere else fails.
+// consolidation: an expense is written through the command, by every door and
+// by the app's own pipelines and imports. There is no list of exceptions.
 describe("an expense is written through the one command", () => {
-  it("no server file outside the allowlist calls storage.createExpense directly", async () => {
+  it("no server file calls storage.createExpense directly", async () => {
     const { readdirSync, readFileSync, statSync } = await import("node:fs");
     const path = await import("node:path");
     const root = path.resolve(__dirname, "../server");
-    const NOT_YET_MOVED: Record<string, number> = {
-      "asset-purchase.ts": 1, "finance-import.ts": 1, "liability-payments.ts": 2, "routes.ts": 2,
-    };
     const OWNERS = new Set(["commands/expense.ts", "storage.ts", "supabase-storage.ts"]);
-    const found: Record<string, number> = {};
+    const found: string[] = [];
     const walk = (dir: string) => {
       for (const f of readdirSync(dir)) {
         const full = path.join(dir, f);
@@ -114,12 +110,10 @@ describe("an expense is written through the one command", () => {
         const rel = path.relative(root, full).replace(/\\/g, "/");
         if (OWNERS.has(rel)) continue;
         const calls = (readFileSync(full, "utf8").match(/\b(?:storage|store|s|ctx\.storage)\.createExpense\(/g) || []).length;
-        if (calls) found[rel] = calls;
+        if (calls) found.push(`${rel} (${calls})`);
       }
     };
     walk(root);
-    for (const [file, n] of Object.entries(found)) {
-      expect(NOT_YET_MOVED[file] ?? 0, `${file} writes an expense directly ${n} time(s): call createExpense from server/commands/expense.ts`).toBeGreaterThanOrEqual(n);
-    }
+    expect(found, "call createExpense from server/commands/expense.ts").toEqual([]);
   });
 });

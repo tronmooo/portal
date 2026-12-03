@@ -14,6 +14,8 @@
 // suggests is the purchase price less what its linked loans financed
 // (`suggestedDownPayment`); the person can change it.
 import type { Expense } from "@shared/schema";
+import type { IStorage } from "./storage";
+import { createExpense } from "./commands/expense";
 import { buildValuationContext } from "@shared/valuation";
 import { isValuableProfile } from "./valuation/service";
 
@@ -68,6 +70,7 @@ export async function recordAssetPurchase(
   assetId: string,
   input: { amount?: unknown; date?: unknown; kind?: unknown },
   today: string,
+  timezone: string,
 ): Promise<OpResult<Expense>> {
   const profiles = await storage.getProfiles();
   const asset = profiles.find((p) => p.id === assetId);
@@ -81,14 +84,18 @@ export async function recordAssetPurchase(
   const existing = (await storage.getExpenses()).find((e) => (e.tags || []).includes(tag));
   if (existing) return { ok: true, row: existing, existing: true };
   const vehicle = ["vehicle"].includes(String(asset.type)) || String(asset.type_key || "") === "vehicle";
-  const row = await storage.createExpense({
-    amount: round2(amount),
-    category: vehicle ? "vehicle" : "shopping",
-    description: `${kind === "down_payment" ? "Down payment" : "Purchase"} — ${asset.name}`,
-    date,
-    isRecurring: false,
-    linkedProfiles: [assetId],
-    tags: [tag],
-  });
-  return { ok: true, row, existing: false };
+  // The one expense command (F62); this pipeline's own tag is kept (source "system").
+  const made = await createExpense(
+    { storage: storage as unknown as IStorage, timezone, source: "system" },
+    {
+      amount: round2(amount),
+      category: vehicle ? "vehicle" : "shopping",
+      description: `${kind === "down_payment" ? "Down payment" : "Purchase"} — ${asset.name}`,
+      date,
+      linkedProfiles: [assetId],
+      tags: [tag],
+    },
+  );
+  if (!made.ok) return { ok: false, status: made.status, error: made.error };
+  return { ok: true, row: made.expense, existing: false };
 }

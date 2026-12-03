@@ -27,6 +27,9 @@ import { SupabaseStorage } from "../../server/supabase-storage";
 import { withUserLock, LockBusyError } from "../../server/user-lock";
 import { applyLiabilityPayment } from "../../server/liability-payments";
 import { createExpense } from "../../server/commands/expense";
+import { planImport, applyImport, undoImport } from "../../server/finance-import";
+import { recordAssetPurchase } from "../../server/asset-purchase";
+import { validateFinanceImport } from "../../shared/finance-import-schema";
 import { SMOKE_USER_ID } from "../smoke/fixture/account";
 
 const url = process.env.VITE_SUPABASE_URL || "";
@@ -359,6 +362,38 @@ const brokenStorage = () => new SupabaseStorage("http://127.0.0.1:9", key, USER)
     eq((await storageFor().getExpenses()).some((e: any) => e.id === r.expense.id), false, "listed after delete");
     eq(await storageFor().restoreEntity("expense", r.expense.id), true, "restore answered");
     eq((await storageFor().getExpenses()).some((e: any) => e.id === r.expense.id), true, "listed after restore");
+  });
+  // The app's own pipelines and imports write through the same command.
+  check("a statement import's row is cleaned and validated like any other expense", async () => {
+    const self: any = await storageFor().getSelfProfile();
+    assert(self?.id, "the account has no Self profile");
+    const merchant = `${name("statement")}<script>alert(1)</script>`;
+    const v = validateFinanceImport(JSON.stringify({ version: "1.0", base_currency: "USD", transactions: [
+      { unique_id: `${RUN}-t1`, date: "2026-11-09", merchant, amount: 21.5, type: "expense", category: "Groceries" },
+    ] }));
+    assert(v.ok && v.data, `the payload was refused: ${JSON.stringify(v.errors)}`);
+    const s = storageFor();
+    const plan = await planImport(s as any, v.data!, self.id, { month: "2026-11", today: "2026-11-09" });
+    const out = await applyImport(s as any, v.data!, self.id, plan, { month: "2026-11", today: "2026-11-09", timezone: TZ });
+    eq(out.failed, [], "failed rows");
+    const rows = await expenseRows(name("statement"));
+    eq(rows.length, 1, "rows stored under the cleaned description");
+    eq([Number(rows[0].amount), rows[0].vendor, String(rows[0].date).slice(0, 10)], [21.5, name("statement"), "2026-11-09"], "the stored row");
+    assert((rows[0].tags || []).includes(`import-uid:${RUN}-t1`), "the import's own tag is kept");
+    await undoImport(s as any, out.batchId);
+  });
+  check("an asset's purchase is one expense on its day, however often it is recorded", async () => {
+    const asset: any = await storageFor().createProfile({ type: "asset", name: `${RUN} expense bike`, tags: [RUN], notes: "", fields: { purchasePrice: 900 } } as any);
+    const a = await recordAssetPurchase(storageFor() as any, asset.id, { amount: 200.004, date: "2026-11-02", kind: "down_payment" }, "2026-11-10", TZ);
+    const b = await recordAssetPurchase(storageFor() as any, asset.id, { amount: 200, date: "2026-11-02", kind: "down_payment" }, "2026-11-10", TZ);
+    assert(a.ok && b.ok, "refused");
+    eq([(a as any).row.id === (b as any).row.id, (b as any).existing], [true, true], "the second call");
+    const tag = `asset-purchase:${asset.id}:down_payment`;
+    const rows = (await storageFor().getExpenses()).filter((e: any) => (e.tags || []).includes(tag));
+    eq(rows.length, 1, "rows");
+    eq([Number(rows[0].amount), String(rows[0].date).slice(0, 10), rows[0].linkedProfiles], [200, "2026-11-02", [asset.id]], "the stored row");
+    await db.from("expenses").delete().eq("id", rows[0].id);
+    await db.from("profiles").delete().eq("id", asset.id);
   });
   check("cleanup: this run's expenses are removed", async () => {
     const { error } = await db.from("expenses").delete().eq("user_id", USER).like("description", `${RUN} expense%`);

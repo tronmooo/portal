@@ -11083,7 +11083,7 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
       const asset = assets.find((p: any) => p.name.toLowerCase() === want.toLowerCase())
         || assets.find((p: any) => nameLooselyMatches(p.name, want.toLowerCase()));
       if (!asset) return { error: `No asset named "${want}" is on file. Create it first, then record what was paid.`, assets: assets.map((a: any) => a.name).slice(0, 20) };
-      const r = await recordAssetPurchase(storage as any, asset.id, { amount: input.amount, date: input.date, kind: input.kind }, getUserToday(aiUserTimezone()));
+      const r = await recordAssetPurchase(storage as any, asset.id, { amount: input.amount, date: input.date, kind: input.kind }, getUserToday(aiUserTimezone()), aiUserTimezone());
       if (!r.ok) return { error: r.error };
       const e: any = r.row;
       return {

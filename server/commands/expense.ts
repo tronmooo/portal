@@ -96,7 +96,9 @@ export async function createExpense(ctx: CommandContext, input: CreateExpenseInp
   // Only the payment pipeline may mark an expense as a bill payment (D282): a
   // tag naming a payment that does not exist is dropped. The app's own
   // pipelines write those tags for payments they are creating, so they pass.
-  if (ctx.source !== "system" && Array.isArray(data.tags)) data.tags = await stripDanglingPaymentTags(ctx.storage, data.tags);
+  // A restore keeps them too: it re-points each tag at the restored payment
+  // once the payments are back.
+  if (ctx.source !== "system" && ctx.source !== "restore" && Array.isArray(data.tags)) data.tags = await stripDanglingPaymentTags(ctx.storage, data.tags);
 
   const row: any = await ctx.storage.createExpense(ctx.idempotencyKey ? { ...data, __requestId: ctx.idempotencyKey } : data);
   const replayed = row?.__replayed === true;

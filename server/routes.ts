@@ -6791,7 +6791,7 @@ Generate 0-5 action items (only real, actionable ones). Generate 2-4 highlights 
     res.json(await suggestedDownPayment(storage as any, req.params.id));
   }));
   app.post("/api/assets/:id/purchase-payment", asyncHandler(async (req, res) => {
-    const r = await recordAssetPurchase(storage as any, req.params.id, req.body || {}, getUserToday(getTimezone(req)));
+    const r = await recordAssetPurchase(storage as any, req.params.id, req.body || {}, getUserToday(getTimezone(req)), getTimezone(req));
     if (!r.ok) return res.status(r.status).json({ error: r.error });
     res.status(r.existing ? 200 : 201).json({ expense: r.row, existing: r.existing });
   }));
@@ -7835,7 +7835,7 @@ Rules:
     }
     try {
       const tz = getTimezone(req);
-      const clock = { month: getUserCurrentMonth(tz), today: getUserToday(tz) };
+      const clock = { month: getUserCurrentMonth(tz), today: getUserToday(tz), timezone: tz };
       const plan = await planImport(storage, validation.data, profileId, clock);
       const result = await applyImport(storage, validation.data, profileId, plan, clock, {
         reconcile: (txn) => reconcileBankTransaction(storage, txn, tz, log),
@@ -10741,7 +10741,12 @@ Rules:
       if (data.expenses && Array.isArray(data.expenses)) {
         for (const e of data.expenses) {
           await tryImport("expenses", e.description || "unnamed", async () => {
-            const created = await storage.createExpense({ amount: e.amount, category: e.category, description: e.description, vendor: e.vendor, date: e.date, tags: e.tags, linkedProfiles: remap(e.linkedProfiles) } as any);
+            const made = await createExpenseCommand(
+              { storage, timezone: getTimezone(req), source: "restore" },
+              { amount: e.amount, category: e.category, description: e.description, vendor: e.vendor, date: e.date, tags: e.tags, linkedProfiles: remap(e.linkedProfiles) },
+            );
+            if (!made.ok) throw new Error(made.error);
+            const created = made.expense;
             const tags: string[] = Array.isArray(e.tags) ? e.tags.map((t: any) => String(t)) : [];
             if (created?.id && tags.some((t) => /^(liability|payment):/.test(t))) heldExpenseTags.push({ expenseId: created.id, tags });
             return created;
@@ -11130,14 +11135,18 @@ If unsure, use "other". Use "subscription" for recurring services; "vehicle" for
           const seenCount = existingKeys.get(key) || 0;
           if (seenCount > 0) { existingKeys.set(key, seenCount - 1); duplicates++; continue; }
 
-          await storage.createExpense({
-            amount: r.amount,
-            category,
-            description,
-            vendor: description.split(/\s{2,}|[-–]/).shift()?.trim().slice(0, 100) || undefined,
-            date: r.date,
-            tags: ["bank-import"],
-          });
+          const made = await createExpenseCommand(
+            { storage, timezone: getTimezone(req), source: "import" },
+            {
+              amount: r.amount,
+              category,
+              description,
+              vendor: description.split(/\s{2,}|[-–]/).shift()?.trim().slice(0, 100) || undefined,
+              date: r.date,
+              tags: ["bank-import"],
+            },
+          );
+          if (!made.ok) throw new Error(made.error);
           imported++;
         } catch (err: any) {
           errors.push(`Row ${r.row}: ${err.message || "unknown error"}`);

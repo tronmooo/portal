@@ -14,7 +14,8 @@ export type CommandSource =
   | "chat"      // the AI chat's tools
   | "mcp"       // an outside app, through chat's tools
   | "document"  // a reviewed document's actions
-  | "import"    // a backup or statement import
+  | "import"    // a statement or CSV import
+  | "restore"   // a backup being restored (its payment tags are re-pointed afterwards)
   | "system";   // the app's own pipelines (payments, Auto Pay, purchases)
 
 export interface CommandContext {

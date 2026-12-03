@@ -835,6 +835,17 @@ export async function closeBillReminderTasksWhere(
 }
 
 /** The live expense carrying `tag` (a payment's join key), or null. Never throws. */
+/** A payment's expense, through the one expense command (F62). The payment
+ *  pipeline is the caller that may write `payment:` tags (source "system").
+ *  A refusal throws: the caller records it as a failed step of the payment.
+ *  (Imported on use: the command imports this module's tag check.) */
+async function pipelineExpense(storage: IStorage, timezone: string, input: { amount: number; category: string; description: string; date: string; linkedProfiles: string[]; tags: string[] }): Promise<any> {
+  const { createExpense } = await import("./commands/expense");
+  const made = await createExpense({ storage, timezone, source: "system" }, { ...input, amount: roundCents(input.amount) });
+  if (!made.ok) throw new Error(made.error);
+  return made.expense;
+}
+
 async function expenseTagged(storage: IStorage, tag: string): Promise<any | null> {
   try {
     const rows: any[] = (await storage.getExpenses()) || [];
@@ -1245,7 +1256,7 @@ export async function payBillOccurrence(
       // for the same payment answers with the row already logged.
       const costTag = `${DEBT_COST_TAG_PREFIX}${payment?.id}`;
       const already = payment?.id ? await expenseTagged(storage, costTag) : null;
-      const expense = already ?? await storage.createExpense({
+      const expense = already ?? await pipelineExpense(storage, timezone, {
         amount: debtCost,
         category: "debt",
         description: `${liability.name} — interest & fees — ${occurrenceDate}`,
@@ -1255,7 +1266,7 @@ export async function payBillOccurrence(
         // payment, so editing its amount must not re-price the payment. The
         // inverse retracts it by this tag.
         tags: ["loan-interest", `liability:${liabilityId}`, costTag, ...assumedTags],
-      } as any);
+      });
       expenseId = expense?.id ?? null;
       steps.push({ step: "expense", ok: true });
     } catch (e: any) {
@@ -1275,7 +1286,7 @@ export async function payBillOccurrence(
       const owners = Array.from(new Set([(liability as any).parentProfileId || liabilityId, ...parties]));
       const payTag = `payment:${payment?.id}`;
       const already = payment?.id ? await expenseTagged(storage, payTag) : null;
-      const expense = already ?? await storage.createExpense({
+      const expense = already ?? await pipelineExpense(storage, timezone, {
         amount,
         // QA 2026-09-18 BUG-11: one rule for the bucket — a bill that services
         // a debt, or is named / typed as a loan payment, is "debt", never
@@ -1289,7 +1300,7 @@ export async function payBillOccurrence(
         // The payment:<id> tag is the join key unpayBillOccurrence uses to
         // retract this exact expense. Not display metadata — an inverse's key.
         tags: ["bill-payment", `liability:${liabilityId}`, payTag, ...assumedTags],
-      } as any);
+      });
       expenseId = expense?.id ?? null;
       steps.push({ step: "expense", ok: true });
     } catch (e: any) {

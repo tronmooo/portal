@@ -35,8 +35,9 @@ rendered by `npx tsx scripts/gen-remediation-register.ts`). In short:
   `server/commands/expense.ts`, with an explicit `CommandContext`: storage,
   timezone, source, idempotency key). A door decides only what it alone knows
   (a category when none was given, whose it is, as ids) and calls it; never
-  build an expense row in a route, a tool or an executor
-  (`tests/expense-command-doors.test.ts`). The next entities follow the same
+  build an expense row in a route, a tool, an executor, a pipeline or an
+  import (`tests/expense-command-doors.test.ts` fails on any direct
+  `storage.createExpense` in `server/`). The next entities follow the same
   shape in `server/commands/`.
 - **A test double may not invent an answer.** A storage double is built with
   `strictDouble` (`tests/helpers/strict-double.ts`, a global in tests) or is
