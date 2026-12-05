@@ -185,7 +185,7 @@ if (process.argv[1] && /report\.ts$/.test(process.argv[1])) {
   const cnt = (list: OpReport[], r: OpResult) => list.filter((x) => x.result === r).length;
   w("# Coverage report");
   w();
-  w(`Commit tested: \`${sha}\` · generated ${new Date().toISOString()} by \`npm run coverage:report\`.`);
+  w(`Registry read at commit \`${sha}\`; each run below names the commit it tested (an integrity run against a local app names none) · generated ${new Date().toISOString()} by \`npm run coverage:report\`.`);
   w();
   w("Recorded runs read:");
   for (const r of runs) w(`- ${r.kind} \`${r.file}\` at ${r.at}${r.sha ? ` (commit ${r.sha})` : ""}`);
