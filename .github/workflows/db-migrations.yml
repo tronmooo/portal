@@ -71,7 +71,7 @@ jobs:
           PORT=5199 nohup npm run dev > tests/isolated/.run/server.log 2>&1 &
           for _ in $(seq 1 90); do curl -sf -o /dev/null http://127.0.0.1:5199/api/version && break; sleep 2; done
           npx tsx tests/isolated/schema-check.ts
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: db-migrations-verify
@@ -171,7 +171,7 @@ jobs:
             const existing = open.find((i) => i.title === title && !i.pull_request);
             if (existing) await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body });
             else await github.rest.issues.create({ ...context.repo, title, body });
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: db-migrations-apply-routine
@@ -204,7 +204,7 @@ jobs:
       - env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: npx tsx scripts/db/migrate.ts apply --lane approval
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: db-migrations-apply-approved
