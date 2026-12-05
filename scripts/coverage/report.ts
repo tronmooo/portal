@@ -160,7 +160,9 @@ if (process.argv[1] && /report\.ts$/.test(process.argv[1])) {
   const out = path.resolve(ROOT, one("--out", "test-results/coverage"));
   const sha = one("--sha", gitSha());
   const dir = (d: string) => (fs.existsSync(path.join(ROOT, d)) ? fs.readdirSync(path.join(ROOT, d)) : []);
-  const vitestFiles = many("--vitest").length ? many("--vitest").map((f) => path.resolve(ROOT, f))
+  const named = many("--vitest").map((f) => path.resolve(ROOT, f));
+  for (const f of named) if (!fs.existsSync(f)) console.warn(`[coverage:report] ${rel(f)} does not exist (the suite did not run); its tests count as unexecuted.`);
+  const vitestFiles = named.length ? named.filter((f) => fs.existsSync(f))
     : dir("test-results/vitest").filter((f) => f.endsWith(".json") && !f.endsWith(".meta.json")).map((f) => path.join(ROOT, "test-results/vitest", f));
   const integrityFiles = many("--integrity").length ? many("--integrity").map((f) => path.resolve(ROOT, f))
     : dir("test-results").filter((d) => d.startsWith("integrity")).map((d) => path.join(ROOT, "test-results", d, "results.json")).filter((f) => fs.existsSync(f));

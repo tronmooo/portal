@@ -52,7 +52,9 @@ jobs:
       # gates are the tests above (tests/coverage-registry.test.ts).
       - name: Coverage report
         if: always()
+        continue-on-error: true
         run: |
+          mkdir -p test-results/vitest
           echo "{\"sha\":\"$GITHUB_SHA\"}" > test-results/vitest/ci.meta.json
           npm run coverage:registry
           npm run coverage:report -- --vitest test-results/vitest/ci.json
