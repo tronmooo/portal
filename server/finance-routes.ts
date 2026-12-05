@@ -40,7 +40,11 @@ import {
   type CalcScope, type ManualHolding,
 } from "@shared/finance-calc";
 import { majorToMinor } from "@shared/money";
-import { getUserCurrentMonth } from "@shared/timezone";
+import { getUserCurrentMonth, getUserToday } from "@shared/timezone";
+import { BANK_SYNC_PREF_KEY } from "@shared/bank-sync";
+import { BankSyncError, getBankSyncState, undoLastBankSync, type BankSyncContext } from "./bank-sync";
+import { reconcileBankTransaction } from "./autopay";
+import { matchIncomeDeposit } from "./income-sources";
 import { financeErrorMessage, isDebtAccount } from "@shared/finance-connections";
 import {
   ASSET_PROFILE_TYPES, LIABILITY_PROFILE_TYPES, isAssetProfile, isLiabilityProfile,
@@ -184,17 +188,19 @@ export function registerFinanceRoutes(app: Express): void {
     if (!userId) return;
 
     const config = stripeConfigStatus();
-    if (!config.configured) {
-      return res.json({
-        configured: false, connections: [], accounts: [], lastSync: null, status: "not_connected",
-      });
-    }
-
     const [connections, accounts, runs] = await Promise.all([
       getConnections(userId),
       getAccounts(userId, { includeHidden: true }),
       getSyncRuns(userId, 1),
     ]);
+    // Bank rows also arrive through bank sync (Claude + Plaid), which needs no
+    // Stripe setup: only an account with NO bank rows at all reads as "not
+    // configured" on a server without Stripe.
+    if (!config.configured && connections.length === 0) {
+      return res.json({
+        configured: false, connections: [], accounts: [], lastSync: null, status: "not_connected",
+      });
+    }
 
     const live = connections.filter((c) => c.connectionStatus !== "disconnected");
     const status = live.length === 0 ? "not_connected"
@@ -204,11 +210,68 @@ export function registerFinanceRoutes(app: Express): void {
 
     res.json({
       configured: true,
+      // Whether the Stripe refresh / connect controls can work on this server.
+      stripeConfigured: config.configured,
       livemode: config.livemode,
       connections, accounts,
       lastSync: runs[0] ?? null,
       status,
     });
+  }));
+
+  // ── Bank sync (Claude + Plaid) ───────────────────────────────────────────
+  // The card on the Finance tab: when the last sync finished, what it holds,
+  // the person's choice of whether bank rows count in Portol's own figures,
+  // and undo. The sync itself arrives through the MCP door (server/bank-sync).
+  const bankCtx = (req: Request, userId: string): BankSyncContext => {
+    const header = req.headers["x-timezone"];
+    const tz = typeof header === "string" && header ? header : undefined;
+    const today = getUserToday(tz);
+    return {
+      userId, store: storage as any, today, month: getUserCurrentMonth(tz),
+      hooks: {
+        reconcile: (txn) => reconcileBankTransaction(storage, txn, tz),
+        reconcileIncome: (txn) => matchIncomeDeposit(storage as any, txn, today),
+      },
+    };
+  };
+
+  app.get("/api/finance/bank-sync", wrap(async (req, res) => {
+    const userId = requireUser(req, res);
+    if (!userId) return;
+    const s = await getBankSyncState(bankCtx(req, userId));
+    res.json({
+      connected: s.connected,
+      lastSyncedAt: s.lastSyncedAt,
+      importedFrom: s.importedFrom,
+      importedTo: s.importedTo,
+      transactionCount: s.transactionCount,
+      accountCount: s.accounts.length,
+      accountsNotLinked: s.accounts.filter((a) => !a.linkedToPortolAccount && a.type !== "credit" && a.type !== "loan").length,
+      settings: s.settings,
+      lastRun: s.lastRun,
+    });
+  }));
+
+  const bankSettingsSchema = z.object({ ledger: z.boolean() }).strict();
+  app.put("/api/finance/bank-sync/settings", wrap(async (req, res) => {
+    const userId = requireUser(req, res);
+    if (!userId) return;
+    const parsed = bankSettingsSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ code: "unknown", error: "Send { ledger: true | false }." });
+    await (storage as any).setPreference(BANK_SYNC_PREF_KEY, JSON.stringify(parsed.data));
+    res.json({ settings: parsed.data });
+  }));
+
+  app.post("/api/finance/bank-sync/undo", wrap(async (req, res) => {
+    const userId = requireUser(req, res);
+    if (!userId) return;
+    try {
+      res.json(await undoLastBankSync(bankCtx(req, userId)));
+    } catch (e) {
+      if (e instanceof BankSyncError) return res.status(e.code === "storage_failed" ? 503 : 400).json({ code: e.code, error: e.message });
+      throw e;
+    }
   }));
 
   app.get("/api/finance/sync-runs", wrap(async (req, res) => {

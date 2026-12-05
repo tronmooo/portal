@@ -3108,6 +3108,79 @@ clients; MCP resources and prompts; server-sent notifications; file upload;
 profile limits for account-wide data; Claude, ChatGPT, Cursor and VS Code were
 not run against it (they need signed-in accounts or a desktop).
 
+## Bank sync rules (Claude copies the bank's rows; Portol computes everything derived)
+
+Owner, 2026-12-05: "somewhere on the finance page … there should be a button
+… it will change all the financial calculations", with the plan "Portol Bank
+Sync via Claude". The Finance tab's **Sync from bank** card (`BankSyncCard`,
+`client/src/components/finance/BankSyncCard.tsx`) opens a Claude chat with a
+fixed prompt (`BANK_SYNC_PROMPT`, `claudeChatUrl`); Claude reads the bank
+through the person's own bank connector and writes through three MCP tools.
+Read these before touching `shared/bank-sync.ts`, `server/bank-sync.ts`, the
+bank-sync tools in `server/finance-ai-tools.ts` or the card.
+*Guards:* `tests/bank-sync-rules.test.ts` (the pure rules),
+`tests/bank-sync-flow.test.ts` (whole syncs over the real import engine, and a
+Finance-only connection), `tests/bank-sync-mcp-door.test.ts` (the tools through
+`runToolDirect`), `tests/bank-sync-card.dom.test.tsx` (the card).
+
+**BS1. Three tools, outside apps only.** `finance_sync_state` (read: what is
+stored and where the next pull starts), `import_accounts` (starts a sync run,
+returns `sync_run_id`), `import_transactions` (at most `BANK_SYNC_MAX_ROWS` a
+call; `final: true` closes the run). They are chat tools (M1) in
+`MCP_CORE_TOOLS`, Finance for permissions (M4), and are filtered out of
+Portol's OWN chat tool list (`BANK_SYNC_TOOL_NAMES`): its model has no bank to
+read. The sync is started only by the person's tap; nothing schedules one.
+**BS2. A row is stored whole or refused.** `normalizeBankTransaction` /
+`normalizeBankAccount`: a row with no id, account, date or amount is rejected
+BY NAME in `rejected_reasons` — never stored with a blank filled in, never
+read as zero. Money is taken in dollars (`amount`) or cents (`amount_cents`)
+and converted here; the model multiplies nothing. Only the last four digits of
+an account number are kept, whatever was sent.
+**BS3. One sign convention.** `financial_*` rows are integer cents, money INTO
+the account positive, what is owed negative. The bank's connector is the
+opposite (a purchase is positive): the sign is turned on the way in, the bank's
+own figure is kept in `raw_metadata.bank_amount`, and a stated `direction`
+wins over the sign.
+**BS4. No second table.** Bank-sync rows live in the Stripe-era tables: the
+provider id is stored as `claude_plaid:<id>` in the existing unique columns
+(`externalKey`), so the database's own unique indexes make a re-sent row an
+UPDATE. One `financial_connections` row per person
+(`stripe_account_holder_id = "claude_plaid"`); the Stripe sync and disconnect
+skip it. A row remembers the run that first brought it
+(`raw_metadata.first_run_id`) and the last one that sent it (`last_run_id`).
+**BS5. Pending then posted is one row.** On `final`, a pending row inside the
+window, on an account this run covered, that this run did not send again is
+deleted (`stalePendingIds`): its charge has posted under a new id, or the hold
+was released. The window overlaps the last sync by `BANK_SYNC_OVERLAP_DAYS`;
+the first is `BANK_SYNC_FIRST_WINDOW_DAYS`.
+**BS6. The option decides whether bank rows count.** Preference
+`bank_sync_settings` `{ledger}` (default on; the card's switch). On, each
+page's SETTLED spending and income go into the Portol ledger through the
+statement-import engine (`addToLedger` → `planImport` / `applyImport`, the
+`import-uid:` identity of I14, the A5 / IS8 hooks) — so every Finance figure
+reads them through the one cash-flow calculation (IS5), with no bank branch on
+any screen. NOT added, and counted in the answer (`planLedgerRows`): pending
+rows, transfers and card payments, refunds, loan payments (A4: principal is
+not spending), a deposit the bank did not call income, another currency, a row
+the person excluded, and a row that IS an entry made by hand (same amount,
+within `LEDGER_MATCH_DAYS`, each used once). Off, bank rows stay in the bank
+list only. A bank balance reaches net worth only for an account the person
+linked to a Portol account (Link accounts; `matched_profile_id`), through
+`adjustAccountBalance`.
+**BS7. Undo takes back exactly one sync.** `undoLastBankSync`
+(`POST /api/finance/bank-sync/undo`, two taps — Rule 8): the import batches
+tagged with that run (`summary.bankSyncRunId`) are undone by the import
+engine's own undo, the bank rows the run FIRST brought are deleted, and the run
+is marked `undone`; a late page for it is refused. Rows an earlier sync brought
+stay.
+*Not built (2026-12-05):* refunds and loan payments in the Portol ledger; a
+net-worth snapshot row on finalize (NW1: history is rebuilt from records); the
+bank's credit limit; investment holdings; a second identical charge (same day,
+merchant and amount) arriving on a LATER page than its twin is treated by the
+import engine as already imported. *Not verified:* a real run in Claude with a
+real bank connector, and whether `claude.ai/new?q=` fills the message in each
+Claude app (the card also copies the prompt).
+
 ## Data and credentials
 
 - This repository is **public**. Never commit a password, token or real

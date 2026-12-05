@@ -68,6 +68,8 @@ export const MCP_CORE_TOOLS: ReadonlySet<string> = new Set([
   "create_goal", "update_goal", "create_profile", "update_profile", "set_record_detail",
   "create_obligation", "update_obligation", "pay_obligation", "create_liability", "update_liability",
   "add_liability_payment", "create_account", "update_account_balance", "set_budget", "link_entities",
+  // bank sync (an AI app with a bank connector hands the rows over)
+  "finance_sync_state", "import_accounts", "import_transactions",
   // remove
   "delete_task", "delete_event", "delete_expense", "delete_note", "undo_last_action",
 ]);

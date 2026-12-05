@@ -31,6 +31,7 @@ import { MultiProfileFilter } from "@/components/MultiProfileFilter";
 import { useHubChrome } from "@/components/hub/hub-context";
 import { MoneyOverview } from "@/components/finance/MoneyOverview";
 import { ConnectedFinance } from "@/components/finance/ConnectedFinance";
+import { BankSyncCard } from "@/components/finance/BankSyncCard";
 import { AccountsSection } from "@/components/finance/AccountsSection";
 import { accountViews } from "@shared/finance-accounts";
 import { NetWorthPopup, BudgetPopup } from "@/components/dashboard/HeroKPIPopups";
@@ -1412,6 +1413,9 @@ export default function FinancePage() {
           liabilities. Renders a compact "connect a bank" prompt when nothing is
           linked, so it never crowds out the manual view below. All totals come
           from the server's shared/finance-calc.ts module. */}
+      {/* Sync from bank (Claude + Plaid): the button, when it last ran, and
+          whether bank rows count in Portol's own figures (BS1–BS7). */}
+      <BankSyncCard />
       <ConnectedFinance />
 
       {/* ── Money overview (2026-07 redesign) ── replaces the two ad-hoc KPI

@@ -139,7 +139,7 @@ const TOOL_CATEGORY_RULES: Array<[RegExp, McpCategory[]]> = [
   [/^(link_asset_owner|split_ownership)$/, ["assets", "people"]],
   [/task/, ["tasks"]],
   [/_event$|calendar/, ["calendar"]],
-  [/expense|income|budget|paycheck|cashflow|liability|loan|obligation|account|financial|spending|payment/, ["finance"]],
+  [/expense|income|budget|paycheck|cashflow|liability|loan|obligation|account|financial|spending|payment|^finance_sync_state$|^import_transactions$/, ["finance"]],
   [/asset/, ["assets"]],
   [/tracker|habit|goal|medication|dose/, ["trackers"]],
   [/journal/, ["journal"]],

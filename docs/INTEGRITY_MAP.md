@@ -13,7 +13,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 - 27 data types, 10 operations, 3 doors (the app's screens, the API, AI Chat).
 - 137 data type × operation rows have at least one door.
-- API and AI Chat: 216 doors. **0** are verified: a scenario covering them PASSED in the last recorded run (the action, the stored row and the dependent figures). **212** have a scenario that has not passed yet (failed, or not run). **4** more are only named by an existing test (evidence, not proof — see docs/WORKFLOW_MATRIX.md); **0** have no test at all.
+- API and AI Chat: 217 doors. **0** are verified: a scenario covering them PASSED in the last recorded run (the action, the stored row and the dependent figures). **212** have a scenario that has not passed yet (failed, or not run). **5** more are only named by an existing test (evidence, not proof — see docs/WORKFLOW_MATRIX.md); **0** have no test at all.
 - Runs counted: none recorded on this machine — every scenario shows as S until `npm run integrity` has run.
 - Screens: 109 operations are offered by a screen; **0** are driven by an integrity browser scenario that passed (desktop mouse and phone touch). The rest are covered per screen by the live browser checks listed in docs/WORKFLOW_MATRIX.md, not by a database-verified scenario.
 - 145 integrity scenarios; 52 drive a browser, 40 drive AI Chat.
@@ -129,7 +129,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /profiles/:id/valuation/refresh`<br>`POST /profiles (as a asset)` | `create_profile (as a asset)` | `hooks/useAssetValuation.ts` |
+| create | `POST /assets/:id/purchase-payment`<br>`POST /profiles/:id/valuation/refresh`<br>`POST /profiles (as a asset)` | `record_asset_purchase` | `components/asset/AssetPurchasePayment.tsx`<br>`hooks/useAssetValuation.ts` |
 | edit | `PATCH /profiles/:id (as a asset)` | `revalue_asset` | `components/AddFieldPanel.tsx`<br>`components/asset/AssetOverviewLayout.tsx`<br>`components/asset/CurrentValueCard.tsx`<br>`components/asset/ImproveEstimatePanel.tsx`<br>+7 more |
 | delete | `DELETE /ownership-history/:id`<br>`DELETE /profiles/:id (as a asset)` | `delete_profile (as a asset)` | `components/ProfileSharedTabs.tsx` |
 | transfer | `POST /asset-party-links`<br>`PATCH /asset-party-links/:id`<br>`PUT /profiles/:id/owners` | `link_asset_owner`<br>`split_ownership`<br>`convert_expense_to_asset` | `pages/profile-detail.tsx`<br>`components/OwnershipEditor.tsx` |
@@ -165,7 +165,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /accounts`<br>`POST /cron/snapshot-net-worth`<br>`POST /profiles (as a account)` | `create_account` | `components/finance/AccountsSection.tsx` |
+| create | `POST /accounts`<br>`POST /cron/snapshot-net-worth`<br>`POST /profiles (as a account)` | `create_account`<br>`import_accounts` | `components/finance/AccountsSection.tsx` |
 | edit | `PATCH /accounts/:id`<br>`POST /accounts/:id/adjust`<br>`PATCH /profiles/:id (as a account)` | `update_account_balance` | `components/finance/AccountsSection.tsx`<br>`components/finance/AccountOverview.tsx`<br>`pages/finance.tsx` |
 | delete | `DELETE /accounts/:id`<br>`DELETE /profiles/:id (as a account)` | `delete_profile (as a account)` | `components/finance/AccountsSection.tsx` |
 
@@ -191,11 +191,11 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /finance-import/commit`<br>`POST /finance/connections/session`<br>`POST /finance/refresh`<br>`POST /finance/webhook`<br>`POST /import/bank-csv` | — | `components/ChatGPTImportDialog.tsx`<br>`lib/stripe-connect.ts`<br>`components/finance/ConnectedFinance.tsx`<br>`components/finance/FinanceConnectionCard.tsx`<br>+1 more |
-| edit | `PATCH /finance/accounts/:id`<br>`PATCH /finance/transactions/:id` | `refresh_financial_data` | `components/finance/ConnectedFinance.tsx`<br>`components/finance/FinanceConnectionCard.tsx` |
+| create | `POST /finance-import/commit`<br>`POST /finance/connections/session`<br>`POST /finance/refresh`<br>`POST /finance/webhook`<br>`POST /import/bank-csv` | `finance_sync_state`<br>`import_transactions` | `components/ChatGPTImportDialog.tsx`<br>`lib/stripe-connect.ts`<br>`components/finance/ConnectedFinance.tsx`<br>`components/finance/FinanceConnectionCard.tsx`<br>+1 more |
+| edit | `PATCH /finance/accounts/:id`<br>`PUT /finance/bank-sync/settings`<br>`PATCH /finance/transactions/:id` | `refresh_financial_data` | `components/finance/BankSyncCard.tsx`<br>`components/finance/ConnectedFinance.tsx`<br>`components/finance/FinanceConnectionCard.tsx` |
 | archive | `POST /finance/connections/:id/disconnect` | — | `components/finance/FinanceConnectionCard.tsx` |
 | transfer | `POST /finance/transfers/:id` | — |  |
-| cancel | `POST /finance-import/:id/undo`<br>`POST /finance/connections/cancel` | — | `components/ChatGPTImportDialog.tsx`<br>`lib/stripe-connect.ts` |
+| cancel | `POST /finance-import/:id/undo`<br>`POST /finance/bank-sync/undo`<br>`POST /finance/connections/cancel` | — | `components/ChatGPTImportDialog.tsx`<br>`components/finance/BankSyncCard.tsx`<br>`lib/stripe-connect.ts` |
 | complete | `POST /finance/connections/complete` | — | `lib/stripe-connect.ts` |
 
 **Feeds (a write must move each of these):**
@@ -253,8 +253,8 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /cashflow`<br>`POST /incomes`<br>`POST /incomes/:id/received`<br>`POST /incomes/:id/terms`<br>`POST /paychecks` | `log_expected_paycheck`<br>`log_income` | `pages/finance.tsx` |
-| edit | `PATCH /incomes/:id` | `update_income` | `pages/finance.tsx` |
+| create | `POST /cashflow`<br>`POST /incomes`<br>`POST /incomes/:id/links`<br>`POST /incomes/:id/payments/:day`<br>`POST /incomes/:id/received`<br>`POST /incomes/:id/terms`<br>`POST /paychecks` | `log_expected_paycheck`<br>`log_income` | `pages/finance.tsx`<br>`components/asset/AssetIncomeSection.tsx`<br>`components/finance/IncomePayments.tsx` |
+| edit | `PATCH /incomes/:id` | `set_income_payment`<br>`update_income` | `pages/finance.tsx` |
 | delete | `DELETE /incomes/:id`<br>`DELETE /paychecks/:id` | `delete_paycheck`<br>`delete_income` | `pages/chat.tsx`<br>`pages/finance.tsx`<br>`pages/income-detail.tsx` |
 | cancel | `POST /incomes/:id/status` | — |  |
 | complete | `PATCH /paychecks/:id/confirm` | `confirm_paycheck_received` | `pages/finance.tsx` |
@@ -304,11 +304,11 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /tasks` | `create_task` | `components/CalendarManagerPanel.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>`components/modes/ModeParts.tsx`<br>`pages/liability-detail.tsx`<br>+3 more |
-| edit | `PATCH /tasks/:id` | `update_task` | `components/CalendarView.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx`<br>`components/dashboard/ExecutiveBriefing.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>+5 more |
-| delete | `DELETE /tasks/:id` | `delete_task` | `components/CalendarManagerPanel.tsx`<br>`components/CalendarView.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx`<br>`components/dashboard/TaskHabitPopups.tsx`<br>+4 more |
-| restore | `PATCH /tasks/:id/restore` | `restore_task` | `pages/tasks.tsx` |
-| reschedule | `POST /tasks/:id/occurrence`<br>`POST /tasks/:id/schedule` | — | `components/tasks/RoutinesSection.tsx`<br>`lib/calendar-mutations.ts`<br>`components/calendar/detail/EditSeriesScreen.tsx` |
+| create | `POST /tasks` | `create_task` | `components/CalendarManagerPanel.tsx`<br>`components/modes/ModeParts.tsx`<br>`components/tasks/QuickAddTask.tsx`<br>`pages/liability-detail.tsx`<br>+3 more |
+| edit | `PATCH /tasks/:id` | `update_task` | `components/CalendarView.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx`<br>`components/dashboard/ExecutiveBriefing.tsx`<br>`components/tasks/TaskBoard.tsx`<br>+4 more |
+| delete | `DELETE /tasks/:id` | `delete_task` | `components/CalendarManagerPanel.tsx`<br>`components/CalendarView.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx`<br>`components/modes/ModeParts.tsx`<br>+3 more |
+| restore | `PATCH /tasks/:id/restore` | `restore_task` | `lib/delete-task.ts` |
+| reschedule | `POST /tasks/:id/occurrence`<br>`POST /tasks/:id/schedule` | — | `lib/calendar-mutations.ts`<br>`pages/tasks.tsx`<br>`components/calendar/detail/EditSeriesScreen.tsx` |
 | transfer | — | — |  |
 | cancel | — | — |  |
 | complete | — | `complete_task`<br>`bulk_complete_tasks` |  |
@@ -828,7 +828,7 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 | Financial account (cash, card, brokerage) | create | **S** `ui-money.account` | **S** `money.net-worth` | **S** `chat.money-records` |
 | Financial account (cash, card, brokerage) | edit | **S** `ui-money.account` | **S** `money.net-worth` | **S** `chat.money-records` |
 | Financial account (cash, card, brokerage) | delete | **S** `ui-money.account` | **S** `money.net-worth` | **S** `chat-tools.assets` |
-| Connected bank data & statement import | create | **S** `ui-gaps-b.statement-import` | **S** `sweep.statement-import` | — |
+| Connected bank data & statement import | create | **S** `ui-gaps-b.statement-import` | **S** `sweep.statement-import` | t5 |
 | Connected bank data & statement import | edit | **S** `ui-gaps-b.connected-bank-edit` | **S** `api-rest.bank-corrections` | **S** `api-rest.bank-refresh-chat` |
 | Connected bank data & statement import | archive | **S** `ui-gaps-b.connected-bank-edit` | **S** `api-rest.bank-disconnect` | — |
 | Connected bank data & statement import | transfer | — | **S** `api-rest.bank-transfer` | — |
@@ -956,9 +956,9 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 ### Doors with no test at all (0)
 
 
-### Doors a test names but no integrity scenario verifies (4)
+### Doors a test names but no integrity scenario verifies (5)
 
-Income, paychecks and cash flow · cancel · API; MCP server, connected apps & activity log · create · API; MCP server, connected apps & activity log · edit · API; MCP server, connected apps & activity log · delete · API.
+Connected bank data & statement import · create · Chat; Income, paychecks and cash flow · cancel · API; MCP server, connected apps & activity log · create · API; MCP server, connected apps & activity log · edit · API; MCP server, connected apps & activity log · delete · API.
 
 ### Operations a screen offers that no integrity browser scenario drives (101)
 

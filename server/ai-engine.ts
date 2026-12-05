@@ -189,7 +189,7 @@ function attachObligationEnrichmentCandidate(ob: any, input: any): void {
   } catch { /* never block a create on enrichment planning */ }
 }
 import {
-  FINANCE_TOOL_DEFINITIONS, FINANCE_TOOL_SYSTEM_GUIDANCE, executeFinanceTool, isFinanceTool,
+  FINANCE_TOOL_DEFINITIONS, FINANCE_TOOL_SYSTEM_GUIDANCE, executeFinanceTool, isFinanceTool, BANK_SYNC_TOOL_NAMES,
 } from "./finance-ai-tools";
 import {
   insertProfileSchema,
@@ -8299,7 +8299,10 @@ async function executeToolInner(name: string, input: any, userId?: string): Prom
     case "search_financial_transactions":
     case "get_spending_breakdown":
     case "get_account_balances":
-    case "refresh_financial_data": {
+    case "refresh_financial_data":
+    case "finance_sync_state":
+    case "import_accounts":
+    case "import_transactions": {
       if (!isFinanceTool(name)) return { error: `Unknown tool: ${name}` };
       return executeFinanceTool(name, input, userId);
     }
@@ -19702,8 +19705,11 @@ Respond with strict JSON only: {"indices":[0,3], "reason":"..."} — no prose, n
       { type: "text" as const, text: systemPromptBlocks.stable, cache_control: { type: "ephemeral" as const } },
       { type: "text" as const, text: systemPromptBlocks.dynamic },
     ];
-    const cachedTools = TOOL_DEFINITIONS.map((t, i) =>
-      i === TOOL_DEFINITIONS.length - 1 ? { ...t, cache_control: { type: "ephemeral" as const } } : t,
+    // The bank-sync tools need a bank connector to copy from; Portol's own
+    // chat has none, so its model is not offered them (BS1).
+    const chatTools = TOOL_DEFINITIONS.filter((t) => !BANK_SYNC_TOOL_NAMES.has(t.name));
+    const cachedTools = chatTools.map((t, i) =>
+      i === chatTools.length - 1 ? { ...t, cache_control: { type: "ephemeral" as const } } : t,
     );
 
     while (iterations < MAX_ITERATIONS) {
@@ -21360,6 +21366,8 @@ export const READ_ONLY_TOOLS = new Set<string>([
   // calls out to the institution, so it carries a typed action below.
   "get_financial_summary", "search_financial_transactions",
   "get_spending_breakdown", "get_account_balances",
+  // Bank sync (server/bank-sync.ts): where the last sync stopped. A pure read.
+  "finance_sync_state",
   // Manual accounts — a pure read over the user's own account profiles.
   "get_accounts",
 ]);
@@ -21571,6 +21579,9 @@ export const TOOL_ACTION_MAP: Record<string, ParsedAction["type"]> = {
   // side effect (it costs a Stripe call and hits the bank), so it surfaces as
   // a typed action rather than the silent "retrieve" fallback.
   refresh_financial_data: "update_entity",
+  // Bank sync: rows handed over by an outside AI app (server/bank-sync.ts).
+  import_accounts: "update_entity",
+  import_transactions: "update_entity",
 };
 
 // Map tool names to ParsedAction types (read-only tools + anything

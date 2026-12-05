@@ -30,6 +30,7 @@ import {
 } from "./stripe-config";
 import { deriveAccountType, isDebtAccount } from "@shared/finance-connections";
 import { toMinor } from "@shared/money";
+import { BANK_SYNC_PROVIDER, BANK_SYNC_ID_PREFIX } from "@shared/bank-sync";
 import {
   detectLikelyTransfers, detectPossibleDuplicates, AUTO_CONFIRM_CONFIDENCE,
 } from "@shared/finance-calc";
@@ -681,7 +682,9 @@ export async function syncFinancialData(opts: SyncOptions): Promise<SyncResult> 
     .from("financial_connections")
     .select("id, stripe_account_holder_id, connection_status")
     .eq("user_id", userId)
-    .neq("connection_status", "disconnected");
+    .neq("connection_status", "disconnected")
+    // Bank-sync rows (server/bank-sync.ts) are not Stripe's: there is nothing to ask Stripe for.
+    .neq("stripe_account_holder_id", BANK_SYNC_PROVIDER);
   if (opts.connectionId) query = query.eq("id", opts.connectionId);
   const { data: connections, error: connErr } = await query;
   if (connErr) throw connErr;
@@ -1010,6 +1013,8 @@ export async function disconnectConnection(
   try { stripe = getStripe(); } catch { stripe = null; }
   if (stripe) {
     for (const a of accounts ?? []) {
+      // A bank-sync account was never Stripe's to revoke.
+      if (String(a.stripe_financial_connections_account_id).startsWith(BANK_SYNC_ID_PREFIX)) continue;
       try {
         await stripe.financialConnections.accounts.disconnect(a.stripe_financial_connections_account_id);
       } catch (e) {

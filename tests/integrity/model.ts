@@ -146,7 +146,7 @@ export const MODEL: EntityModel[] = [
     key: "bankLedger", label: "Connected bank data & statement import",
     stores: ["financial_connections", "financial_transactions", "financial_transfer_links", "finance_imports", "financial_transaction_overrides"],
     routes: [/^\/api\/finance(\/|$)/, /^\/api\/finance-import/, /^\/api\/import\/bank-csv/, /^\/api\/anomalies/],
-    tools: [/financial/, /^refresh_financial_data$/, /^search_financial_transactions$/],
+    tools: [/financial/, /^refresh_financial_data$/, /^search_financial_transactions$/, /^finance_sync_state$/, /^import_(accounts|transactions)$/],
     derived: [
       D("a bank transaction confirms an assumed payment, never a second expense (A5)", "server/autopay.ts reconcileBankTransaction", "/finance"),
       D("cash flow, income and spending from the ledger", "server/finance-routes.ts", "/finance"),

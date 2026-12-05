@@ -681,13 +681,15 @@ describe("sync behaviour", () => {
 // ────────────────────────────────────────────────────────────────────────────
 
 describe("Claude finance tools", () => {
-  it("exposes exactly the five specified tools", async () => {
+  it("exposes exactly the five specified tools, plus the three bank-sync tools kept out of chat", async () => {
     const { FINANCE_TOOL_DEFINITIONS, FINANCE_TOOL_NAMES } = await import("../server/finance-ai-tools");
-    expect(FINANCE_TOOL_DEFINITIONS.map((t) => t.name).sort()).toEqual([
+    const { BANK_SYNC_TOOL_NAMES } = await import("../server/finance-ai-tools");
+    expect([...BANK_SYNC_TOOL_NAMES].sort()).toEqual(["finance_sync_state", "import_accounts", "import_transactions"]);
+    expect(FINANCE_TOOL_DEFINITIONS.map((t) => t.name).filter((n) => !BANK_SYNC_TOOL_NAMES.has(n)).sort()).toEqual([
       "get_account_balances", "get_financial_summary", "get_spending_breakdown",
       "refresh_financial_data", "search_financial_transactions",
     ]);
-    expect(FINANCE_TOOL_NAMES).toHaveLength(5);
+    expect(FINANCE_TOOL_NAMES).toHaveLength(8);
   });
 
   it("registers each one in the AI engine's tool registry", async () => {

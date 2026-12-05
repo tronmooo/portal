@@ -25,7 +25,12 @@ import {
 } from "./finance-data";
 import { buildSummary } from "./finance-routes";
 import { syncFinancialData } from "./finance-sync";
-import { stripeConfigStatus } from "./stripe-config";
+import { stripeConfigStatus, FinanceConfigError, logFinanceError } from "./stripe-config";
+import { reconcileBankTransaction } from "./autopay";
+import { matchIncomeDeposit } from "./income-sources";
+import {
+  BankSyncError, getBankSyncState, importBankAccounts, importBankTransactions, type BankSyncContext,
+} from "./bank-sync";
 import {
   calculateSpendingByAccount, calculateSpendingByCategory, calculateSpendingByMerchant,
   calculateSpendingByPeriod, dataFreshness, detectLikelyRecurringTransactions,
@@ -40,7 +45,18 @@ export const FINANCE_TOOL_NAMES = [
   "get_spending_breakdown",
   "get_account_balances",
   "refresh_financial_data",
+  // Bank sync (Claude + Plaid): server/bank-sync.ts.
+  "finance_sync_state",
+  "import_accounts",
+  "import_transactions",
 ] as const;
+
+/**
+ * The bank-sync tools are for an OUTSIDE AI app that holds the person's bank
+ * connector and reaches Portol through the MCP door. Portol's own chat has no
+ * bank to read, so its model is never offered them (it could only invent rows).
+ */
+export const BANK_SYNC_TOOL_NAMES: ReadonlySet<string> = new Set(["finance_sync_state", "import_accounts", "import_transactions"]);
 
 export type FinanceToolName = (typeof FINANCE_TOOL_NAMES)[number];
 
@@ -125,6 +141,82 @@ export const FINANCE_TOOL_DEFINITIONS: Anthropic.Messages.Tool[] = [
         confirm: { type: "boolean", description: "Must be true. Set only when the user explicitly asked for a refresh." },
       },
       required: ["confirm"],
+    },
+  },
+  {
+    name: "finance_sync_state",
+    description:
+      "Bank sync, step 1. Call this FIRST when the person asks to sync their bank data to Portol and you have a bank connector (for example Plaid) to read it with. Returns when the last sync finished, the date range already imported, the bank accounts Portol already knows (by the bank's own account id), and window_start / today: the date range to pull now. Reads only.",
+    input_schema: { type: "object" as const, properties: {}, required: [] },
+  },
+  {
+    name: "import_accounts",
+    description:
+      "Bank sync, step 2. Send the accounts and balances exactly as the bank connector listed them (every account, in one call). Starts a sync run and returns sync_run_id, which every import_transactions call of this sync must carry. Copy values; do not compute, convert or guess. Money is either `current` / `available` in dollars as the bank gave them, or `current_cents` / `available_cents` as whole cents — report a balance a card or loan OWES as the positive number the bank shows. Send only the last four digits of an account number. An account sent again is updated, never duplicated.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        accounts: {
+          type: "array", maxItems: 100,
+          description: "The accounts, as the bank connector returned them.",
+          items: {
+            type: "object",
+            properties: {
+              external_id: { type: "string", description: "The bank connector's own account id. Required." },
+              institution_name: { type: "string" },
+              account_name: { type: "string" },
+              type: { type: "string", description: "The connector's account type: depository, credit, loan, investment or other." },
+              subtype: { type: "string", description: "The connector's subtype, e.g. checking, savings, credit card, mortgage." },
+              last_four: { type: "string", description: "Last four digits only." },
+              currency: { type: "string", description: "ISO currency code. Defaults to USD." },
+              current: { type: "number", description: "Current balance in dollars, as given." },
+              available: { type: "number", description: "Available balance in dollars, as given." },
+              current_cents: { type: "integer", description: "Current balance in whole cents (instead of `current`)." },
+              available_cents: { type: "integer", description: "Available balance in whole cents (instead of `available`)." },
+              balance_as_of: { type: "string", description: "When the bank reported the balance (ISO date-time), if it said." },
+            },
+            required: ["external_id"],
+          },
+        },
+      },
+      required: ["accounts"],
+    },
+  },
+  {
+    name: "import_transactions",
+    description:
+      "Bank sync, step 3. Send ONE page of bank transactions (at most 100) exactly as the bank connector returned them, with the sync_run_id from import_accounts and the date window being pulled. Call once per page; set final: true on the last page (an empty final page is fine) so Portol closes the sync, replaces pending charges that have since posted, and updates its figures. Copy every row: do not skip, merge, total, round or re-categorise. `amount` is in dollars with the bank's own sign (Plaid: positive = money out, negative = money in), or send `amount_cents`; if you are unsure of the sign convention also send direction. A row without an id, account, date or amount is rejected and named in the result — never fill one in. The same row sent again is updated, not added twice. Report to the person ONLY the counts this returns.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        sync_run_id: { type: "string", description: "What import_accounts returned for this sync." },
+        window_start: { type: "string", description: "First day of the range being pulled, YYYY-MM-DD (the same on every page)." },
+        window_end: { type: "string", description: "Last day of the range being pulled, YYYY-MM-DD (the same on every page)." },
+        final: { type: "boolean", description: "True on the last page of this sync." },
+        transactions: {
+          type: "array", maxItems: 100,
+          items: {
+            type: "object",
+            properties: {
+              external_id: { type: "string", description: "The bank connector's transaction id. Required." },
+              account_external_id: { type: "string", description: "The bank connector's id of the account it belongs to. Required." },
+              date: { type: "string", description: "Transaction date, YYYY-MM-DD. Required." },
+              posted_date: { type: "string", description: "Posted date, YYYY-MM-DD, if the bank gave one." },
+              amount: { type: "number", description: "Amount in dollars with the bank's sign (Plaid: positive = out)." },
+              amount_cents: { type: "integer", description: "Amount in whole cents with the bank's sign (instead of `amount`)." },
+              direction: { type: "string", enum: ["outflow", "inflow"], description: "Optional: which way the money moved. Wins over the sign." },
+              currency: { type: "string", description: "ISO currency code. Defaults to USD." },
+              merchant_name: { type: "string" },
+              description: { type: "string", description: "The bank's description line, as given." },
+              category: { type: "string", description: "The connector's primary category, as given (e.g. FOOD_AND_DRINK, INCOME, TRANSFER_OUT, LOAN_PAYMENTS)." },
+              category_detail: { type: "string", description: "The connector's detailed category, as given." },
+              pending: { type: "boolean", description: "True while the charge has not posted." },
+            },
+            required: ["external_id", "account_external_id", "date"],
+          },
+        },
+      },
+      required: ["sync_run_id", "window_start", "window_end"],
     },
   },
 ];
@@ -267,10 +359,10 @@ export async function executeFinanceTool(
     return { error: "Not signed in. Financial data is only available to an authenticated user." };
   }
 
+  // Bank rows can also arrive through bank sync (Claude + Plaid), which needs
+  // no Stripe setup: "nothing here" is decided by the accounts, not the config.
   const config = stripeConfigStatus();
-  if (!config.configured && name !== "refresh_financial_data") {
-    return noAccounts("not_configured");
-  }
+  const nothingConnected = () => noAccounts(config.configured ? "not_connected" : "not_configured");
 
   switch (name) {
     case "get_financial_summary": {
@@ -278,7 +370,7 @@ export async function executeFinanceTool(
       if (!input.success) return { error: "Invalid arguments for get_financial_summary." };
 
       const accounts = await getAccounts(userId);
-      if (accounts.length === 0) return noAccounts("not_connected");
+      if (accounts.length === 0) return nothingConnected();
 
       const scope: CalcScope = {
         startDate: input.data.start_date,
@@ -327,7 +419,7 @@ export async function executeFinanceTool(
       if (!input.success) return { error: "Invalid arguments for search_financial_transactions." };
 
       const accounts = await getAccounts(userId);
-      if (accounts.length === 0) return noAccounts("not_connected");
+      if (accounts.length === 0) return nothingConnected();
 
       const { transactions, total } = await getTransactions(userId, {
         startDate: input.data.start_date,
@@ -358,7 +450,7 @@ export async function executeFinanceTool(
       if (!input.success) return { error: "Invalid arguments for get_spending_breakdown." };
 
       const accounts = await getAccounts(userId);
-      if (accounts.length === 0) return noAccounts("not_connected");
+      if (accounts.length === 0) return nothingConnected();
 
       const groupBy = input.data.group_by ?? "category";
       const scope: CalcScope = {
@@ -414,7 +506,7 @@ export async function executeFinanceTool(
       if (!input.success) return { error: "Invalid arguments for get_account_balances." };
 
       let accounts = await getAccounts(userId, { includeHidden: true });
-      if (accounts.length === 0) return noAccounts("not_connected");
+      if (accounts.length === 0) return nothingConnected();
       if (input.data.account_ids?.length) {
         const wanted = new Set(input.data.account_ids);
         accounts = accounts.filter((a) => wanted.has(a.id));
@@ -458,7 +550,7 @@ export async function executeFinanceTool(
       if (!config.configured) return noAccounts("not_configured");
 
       const accounts = await getAccounts(userId);
-      if (accounts.length === 0) return noAccounts("not_connected");
+      if (accounts.length === 0) return nothingConnected();
 
       const last = aiRefreshAt.get(userId);
       if (last && Date.now() - last < AI_REFRESH_MIN_INTERVAL_MS) {
@@ -492,8 +584,92 @@ export async function executeFinanceTool(
       };
     }
 
+    case "finance_sync_state":
+    case "import_accounts":
+    case "import_transactions":
+      return runBankSyncTool(name, rawInput, userId);
+
     default:
       return { error: `Unknown finance tool: ${name}` };
+  }
+}
+
+/** The request's own storage, clock and reconciliation hooks, for server/bank-sync. */
+export function bankSyncContext(userId: string): BankSyncContext {
+  const tz = (storage as any)._timezone || DEFAULT_TIMEZONE;
+  const today = getUserToday(tz);
+  return {
+    userId, store: storage as any, today, month: getUserCurrentMonth(tz),
+    hooks: {
+      reconcile: (txn) => reconcileBankTransaction(storage, txn, tz),
+      reconcileIncome: (txn) => matchIncomeDeposit(storage as any, txn, today),
+    },
+  };
+}
+
+async function runBankSyncTool(name: FinanceToolName, rawInput: unknown, userId: string): Promise<unknown> {
+  const input = rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? rawInput as Record<string, unknown> : {};
+  const ctx = bankSyncContext(userId);
+  try {
+    if (name === "finance_sync_state") {
+      const s = await getBankSyncState(ctx);
+      return {
+        connected: s.connected,
+        last_synced_at: s.lastSyncedAt,
+        imported_from: s.importedFrom,
+        imported_to: s.importedTo,
+        transactions_stored: s.transactionCount,
+        known_accounts: s.accounts.map((a) => ({ external_id: a.externalId, name: a.name, institution: a.institution, last_four: a.lastFour, type: a.type })),
+        window_start: s.windowStart,
+        today: s.today,
+        counts_in_portol_figures: s.settings.ledger,
+        next: `Pull transactions from ${s.windowStart} to ${s.today}. Send accounts with import_accounts, then each page with import_transactions.`,
+      };
+    }
+    if (name === "import_accounts") {
+      const r = await importBankAccounts(ctx, input.accounts);
+      return {
+        sync_run_id: r.syncRunId,
+        received: r.received, created: r.created, updated: r.updated,
+        rejected: r.rejected, rejected_reasons: r.rejectedReasons,
+        portol_account_balances_updated: r.balancesUpdated,
+        accounts_not_linked_to_a_portol_account: r.notLinked,
+        ...(r.notLinked.length ? { note: "Balances of accounts not linked to a Portol account are shown in the bank list on the Finance tab but are not in Portol's net worth. The person links them in Portol: Finance, Sync from bank, Link accounts." } : {}),
+      };
+    }
+    const r = await importBankTransactions(ctx, input);
+    return {
+      sync_run_id: r.syncRunId,
+      received: r.received, inserted: r.inserted, updated: r.updated,
+      rejected: r.rejected, rejected_reasons: r.rejectedReasons,
+      portol_figures: r.ledger.enabled ? {
+        expenses_added: r.ledger.expensesAdded,
+        incomes_added: r.ledger.incomesAdded,
+        confirmed_existing_payments: r.ledger.confirmedExisting,
+        matched_entries_made_by_hand: r.ledger.matchedManual,
+        failed: r.ledger.failed,
+        not_added: {
+          pending: r.ledger.notAdded.pending,
+          transfers_between_own_accounts: r.ledger.notAdded.transfers,
+          refunds: r.ledger.notAdded.refunds,
+          loan_payments: r.ledger.notAdded.loanPayments,
+          deposits_needing_review: r.ledger.notAdded.unclassified,
+          other_currency: r.ledger.notAdded.foreignCurrency,
+          already_added: r.ledger.notAdded.alreadyAdded,
+          excluded_by_the_person: r.ledger.notAdded.excluded,
+        },
+      } : { enabled: false, note: "The person has bank transactions set to stay in the bank list only; Portol's own figures were not changed." },
+      final: r.final,
+      ...(r.finished ? {
+        sync_finished: true,
+        sync_totals: { inserted: r.finished.runInserted, updated: r.finished.runUpdated, pending_replaced_or_released: r.finished.stalePendingRemoved, transfers_detected: r.finished.transfersDetected },
+      } : { sync_finished: false, next: "Send the next page; set final: true on the last one." }),
+    };
+  } catch (e: any) {
+    if (e instanceof BankSyncError) return { error: e.message, code: e.code };
+    if (e instanceof FinanceConfigError) return { error: "Bank sync is not available on this server yet.", code: "not_configured" };
+    logFinanceError("bankSyncTool", e, { tool: name });
+    return { error: "Bank sync failed on Portol's side. Nothing in this call is confirmed; send it again.", code: "failed" };
   }
 }
 

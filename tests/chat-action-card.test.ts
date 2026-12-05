@@ -20,6 +20,8 @@ const NO_SUBJECT = new Set([
   "repair_relations", "repair_profile_types", "sync_calendar", "manage_document", "update_budget",
   "copy_budgets_previous_month", "upload_document", "refresh_financial_data", "confirm_paycheck_received",
   "bulk_complete_tasks", "link_entities",
+  // Bank sync: a batch of rows, never shown as a chat card (the tools are not in chat's tool list).
+  "import_accounts", "import_transactions",
 ]);
 
 /** The tool's required string inputs, filled the way the model fills them. */

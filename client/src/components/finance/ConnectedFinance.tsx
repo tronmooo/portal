@@ -247,14 +247,19 @@ export function ConnectedFinance() {
               ))}
             </SelectContent>
           </Select>
-          <Button
-            size="sm" variant="outline" className="h-8 text-xs gap-1.5"
-            onClick={() => refreshMut.mutate()} disabled={refreshMut.isPending}
-            data-testid="btn-connected-refresh"
-          >
-            {refreshMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-            Refresh
-          </Button>
+          {/* Refresh asks Stripe. Rows that came through "Sync from bank" are
+              refreshed by syncing again, so with no Stripe on this server the
+              button is not drawn (O4: never a control that cannot work). */}
+          {connectionsQ.data?.stripeConfigured !== false && (
+            <Button
+              size="sm" variant="outline" className="h-8 text-xs gap-1.5"
+              onClick={() => refreshMut.mutate()} disabled={refreshMut.isPending}
+              data-testid="btn-connected-refresh"
+            >
+              {refreshMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+              Refresh
+            </Button>
+          )}
           <span className="text-[11px] text-muted-foreground ml-auto" data-testid="connected-finance-freshness">
             Updated {relative(summary?.freshness?.newest ?? summary?.netWorth?.balanceAsOf)}
           </span>

@@ -126,7 +126,7 @@ const TOOL_DOMAIN_RULES: Array<[RegExp, Domain]> = [
   [/liability|loan|undo_last_payment/, "Liabilities"],
   [/asset|ownership|revalue/, "Assets & ownership"],
   [/account|net_worth/, "Accounts & net worth"],
-  [/expense|income|paycheck|budget|cashflow|spending|financial/, "Finance"],
+  [/expense|income|paycheck|budget|cashflow|spending|financial|^finance_sync_state$|^import_transactions$/, "Finance"],
   [/profile|relationship|domain/, "Profiles"],
 ];
 

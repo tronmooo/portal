@@ -86,6 +86,9 @@ describe("AI tool registry", () => {
       "set_budget", "create_budget", "update_budget", "delete_budget",
       "copy_budgets_previous_month", "schedule_medication_refills",
       "link_entities",
+      // Bank sync (server/bank-sync.ts): called by an outside app over MCP,
+      // never by Portol's own chat model, so there is no typed message to route.
+      "import_accounts", "import_transactions",
       // Reads that carry their own action type instead of sitting in
       // READ_ONLY_TOOLS: nothing is written, so nothing is routed.
       "recall_memory", "refresh_financial_data",

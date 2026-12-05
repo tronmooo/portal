@@ -240,6 +240,25 @@ Claude's documentation says MCP Apps render on web, desktop and mobile and
 that a custom connector's app is marked "Unverified". A client caches a
 connector's tool list: reconnect the connector after a deploy that changes it.
 
+## Bank sync (three tools)
+
+The Finance tab's **Sync from bank** button opens a Claude chat with a fixed
+prompt. Claude reads the bank through the person's own bank connector and
+calls, in order:
+
+| Tool | Access | What it does |
+| --- | --- | --- |
+| `portol_finance_sync_state` | Finance: read | What is already stored and the date to pull from (`window_start`). |
+| `portol_import_accounts` | Finance: write | Stores the accounts (last four digits only) and starts a sync; returns `sync_run_id`. |
+| `portol_import_transactions` | Finance: write | Up to 100 rows a call. Answers `inserted`, `updated`, `rejected`, `rejected_reasons` and what was added to the Portol ledger. `final: true` on the last page closes the sync. |
+
+Amounts are sent as the bank gives them (dollars, a purchase positive); Portol
+converts, turns the sign, classifies and totals. A row missing its id, account,
+date or amount is rejected by name, never stored with a blank filled in.
+Sending the same rows again inserts nothing. The rules are CLAUDE.md
+"Bank sync rules" (BS1–BS7). Not verified against a real Claude client with a
+real bank connector.
+
 ## Not built
 
 - Client ID Metadata Documents; confidential clients; token introspection.

@@ -81,6 +81,17 @@ export function makeFakeSupabase(seed: Record<string, any[]> = {}): FakeSupabase
     const q: any = {
       select: (_cols?: string, opts?: { count?: string }) => { if (opts?.count) wantCount = true; return q; },
       insert: (v: any) => { op = "insert"; payload = v; return q; },
+      // A real upsert on the named conflict columns: a row that matches all of
+      // them is updated in place (keeping its id), any other row is inserted.
+      upsert: (v: any, opts?: { onConflict?: string }) => {
+        const cols = String(opts?.onConflict || "id").split(",").map((c) => c.trim()).filter(Boolean);
+        const fresh: any[] = [];
+        for (const r of (Array.isArray(v) ? v : [v])) {
+          const hit = rows().find((x) => cols.every((c) => x[c] === r[c]));
+          if (hit) Object.assign(hit, r); else fresh.push(r);
+        }
+        op = "insert"; payload = fresh; return q;
+      },
       update: (v: any) => { op = "update"; payload = v; return q; },
       delete: () => { op = "delete"; return q; },
       eq: (c: string, v: any) => { filters.push((r) => r[c] === v); return q; },
