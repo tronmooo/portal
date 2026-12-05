@@ -1,0 +1,1745 @@
+{
+ "note": "APPEND-ONLY. Every confirmed defect's permanent regression test. Written by `npx tsx scripts/coverage/regression-ledger.ts --update`; never remove an entry. tests/coverage-ledger.test.ts fails when an entry disappears or stops running.",
+ "entries": [
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-asset-resolver-duplication",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-budget-keep-previous-leak",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-fabricated-sparkline",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-finance-tracker",
+   "file": "tests/smoke/contracts/invariants.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-monthly-multipliers",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-networth-filter-leakage",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-obligation-patch-materialize",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-ownership-isolation",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-ownership-three-systems",
+   "file": "tests/smoke/contracts/ownership-guardrail.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-scope-unification",
+   "file": "tests/scope.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-tracker-profile-drift",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260528-upcoming-window",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260709-reminder-leak",
+   "file": "tests/reminder-scope.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260709-tracker-dupkey",
+   "file": "tests/create-tracker-universal.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260709-virtual-event-leak",
+   "file": "tests/calendar-virtual-event-scope.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260903-calendar-quick-add-draft",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260903-calendar-source-errors",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260903-forgot-password-history",
+   "file": "tests/public-auth-ui.dom.test.tsx"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260903-public-feature-carousel",
+   "file": "tests/public-auth-ui.dom.test.tsx"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260903-univer-range-chart",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "bug-id",
+   "id": "BUG-20260903-univer-sheet-consumers",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/account-delete-route.test.ts",
+   "file": "tests/account-delete-route.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/action-executor-financial-gate.test.ts",
+   "file": "tests/action-executor-financial-gate.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/active-scope-create.test.ts",
+   "file": "tests/active-scope-create.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/add-field-panel.dom.test.tsx",
+   "file": "tests/add-field-panel.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ai-memory.test.ts",
+   "file": "tests/ai-memory.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ai-mode-library.test.ts",
+   "file": "tests/ai-mode-library.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ai-mode-looks.test.ts",
+   "file": "tests/ai-mode-looks.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ai-modes-connected.test.ts",
+   "file": "tests/ai-modes-connected.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ai-modes-intel.test.ts",
+   "file": "tests/ai-modes-intel.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ai-modes-routes.test.ts",
+   "file": "tests/ai-modes-routes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ai-modes.dom.test.tsx",
+   "file": "tests/ai-modes.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ai-modes.test.ts",
+   "file": "tests/ai-modes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ai-unavailable-routes.test.ts",
+   "file": "tests/ai-unavailable-routes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/architecture-guards.test.ts",
+   "file": "tests/architecture-guards.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/artifact-viewer.dom.test.tsx",
+   "file": "tests/artifact-viewer.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/artifacts-counts.dom.test.tsx",
+   "file": "tests/artifacts-counts.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-financials.dom.test.tsx",
+   "file": "tests/asset-financials.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-financials.test.ts",
+   "file": "tests/asset-financials.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-lifecycle-engine.test.ts",
+   "file": "tests/asset-lifecycle-engine.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-lifecycle-integrations.test.ts",
+   "file": "tests/asset-lifecycle-integrations.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-lifecycle-service.test.ts",
+   "file": "tests/asset-lifecycle-service.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-lifecycle.dom.test.tsx",
+   "file": "tests/asset-lifecycle.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-overview-layout.dom.test.tsx",
+   "file": "tests/asset-overview-layout.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-position.dom.test.tsx",
+   "file": "tests/asset-position.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-purchase-payment.test.ts",
+   "file": "tests/asset-purchase-payment.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-relationships.test.ts",
+   "file": "tests/asset-relationships.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-salvage-ai.test.ts",
+   "file": "tests/asset-salvage-ai.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/asset-value-refresh.test.ts",
+   "file": "tests/asset-value-refresh.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/audit-fixes-2026-09.test.ts",
+   "file": "tests/audit-fixes-2026-09.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/autopay-controls.dom.test.tsx",
+   "file": "tests/autopay-controls.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/autopay-liabilities.test.ts",
+   "file": "tests/autopay-liabilities.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/autopay-scenarios.test.ts",
+   "file": "tests/autopay-scenarios.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/autosave-edit-forms.dom.test.tsx",
+   "file": "tests/autosave-edit-forms.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bell-dismiss-shared.dom.test.tsx",
+   "file": "tests/bell-dismiss-shared.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bill-payments-tab.test.ts",
+   "file": "tests/bill-payments-tab.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bills-and-alerts-consistency.test.ts",
+   "file": "tests/bills-and-alerts-consistency.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bills-next-date.test.ts",
+   "file": "tests/bills-next-date.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bills-timeline-debts.test.ts",
+   "file": "tests/bills-timeline-debts.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/birthday-owner-label.dom.test.tsx",
+   "file": "tests/birthday-owner-label.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bootstrap-seed-no-stale-overwrite.test.ts",
+   "file": "tests/bootstrap-seed-no-stale-overwrite.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bp-heart-rate-split.test.ts",
+   "file": "tests/bp-heart-rate-split.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/cache-bus-expense-domains.test.ts",
+   "file": "tests/cache-bus-expense-domains.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/calendar-detail-redesign.dom.test.tsx",
+   "file": "tests/calendar-detail-redesign.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/calendar-source-type.test.ts",
+   "file": "tests/calendar-source-type.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-add-is-not-rename.test.ts",
+   "file": "tests/chat-add-is-not-rename.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-asset-financials.test.ts",
+   "file": "tests/chat-asset-financials.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-asset-relationships.test.ts",
+   "file": "tests/chat-asset-relationships.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-autopay.test.ts",
+   "file": "tests/chat-autopay.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-bill-next-date.test.ts",
+   "file": "tests/chat-bill-next-date.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-bill-update-confirms-what-was-stored.test.ts",
+   "file": "tests/chat-bill-update-confirms-what-was-stored.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-capture-buttons.test.ts",
+   "file": "tests/chat-capture-buttons.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-context-version.test.ts",
+   "file": "tests/chat-context-version.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-debt-and-payment-one-card.test.ts",
+   "file": "tests/chat-debt-and-payment-one-card.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-empty-state.dom.test.tsx",
+   "file": "tests/chat-empty-state.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-engine-qa-2026-09-18.test.ts",
+   "file": "tests/chat-engine-qa-2026-09-18.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-exists-claim-other-name.test.ts",
+   "file": "tests/chat-exists-claim-other-name.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-home.dom.test.tsx",
+   "file": "tests/chat-home.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-home.test.ts",
+   "file": "tests/chat-home.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-income-sources.test.ts",
+   "file": "tests/chat-income-sources.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-journal-read.test.ts",
+   "file": "tests/chat-journal-read.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-liability-one-record.test.ts",
+   "file": "tests/chat-liability-one-record.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-link-short-id.test.ts",
+   "file": "tests/chat-link-short-id.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-navigation.test.ts",
+   "file": "tests/chat-navigation.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-one-food-one-entry.test.ts",
+   "file": "tests/chat-one-food-one-entry.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-payment-recorded.test.ts",
+   "file": "tests/chat-payment-recorded.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-pet-my-dog-task-not-habit.test.ts",
+   "file": "tests/chat-pet-my-dog-task-not-habit.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-profile-attribution.test.ts",
+   "file": "tests/chat-profile-attribution.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-record-details.test.ts",
+   "file": "tests/chat-record-details.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-retraction.test.ts",
+   "file": "tests/chat-retraction.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-routine-completion.test.ts",
+   "file": "tests/chat-routine-completion.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-scope-agreement.test.ts",
+   "file": "tests/chat-scope-agreement.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-screen-equivalence-2026-11-28.test.ts",
+   "file": "tests/chat-screen-equivalence-2026-11-28.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-workspace-buttons.dom.test.tsx",
+   "file": "tests/chat-workspace-buttons.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/chat-yearless-birthday-is-yearly-event.test.ts",
+   "file": "tests/chat-yearless-birthday-is-yearly-event.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/commit-date-input.dom.test.tsx",
+   "file": "tests/commit-date-input.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/confirm-extraction-actions.test.ts",
+   "file": "tests/confirm-extraction-actions.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/consistency-layer-wiring.test.ts",
+   "file": "tests/consistency-layer-wiring.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/content-versions-routes.test.ts",
+   "file": "tests/content-versions-routes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/dashboard-done-means-gone.dom.test.tsx",
+   "file": "tests/dashboard-done-means-gone.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/dashboard-engine.test.ts",
+   "file": "tests/dashboard-engine.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/dashboard-error-not-zero.dom.test.tsx",
+   "file": "tests/dashboard-error-not-zero.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/dated-item-owner-guard.test.ts",
+   "file": "tests/dated-item-owner-guard.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/db-migration-safety.test.ts",
+   "file": "tests/db-migration-safety.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/delete-account-section.dom.test.tsx",
+   "file": "tests/delete-account-section.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/delete-repeating-task-whole.test.ts",
+   "file": "tests/delete-repeating-task-whole.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/deleted-bill-keeps-history.test.ts",
+   "file": "tests/deleted-bill-keeps-history.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/derived-aggregates.test.ts",
+   "file": "tests/derived-aggregates.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/dismiss-stays-dismissed.test.ts",
+   "file": "tests/dismiss-stays-dismissed.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/doc-rich-content.test.ts",
+   "file": "tests/doc-rich-content.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/document-fields-key-level.test.ts",
+   "file": "tests/document-fields-key-level.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/document-purpose.test.ts",
+   "file": "tests/document-purpose.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/document-review-receipt.dom.test.tsx",
+   "file": "tests/document-review-receipt.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/documents-tab-artifact-grid.dom.test.tsx",
+   "file": "tests/documents-tab-artifact-grid.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/duplicate-guard.test.ts",
+   "file": "tests/duplicate-guard.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/edit-profile-dialog-save.dom.test.tsx",
+   "file": "tests/edit-profile-dialog-save.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/entity-integrity.test.ts",
+   "file": "tests/entity-integrity.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/entity-registry.test.ts",
+   "file": "tests/entity-registry.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/entity-routes.test.ts",
+   "file": "tests/entity-routes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/entry-defaults.test.ts",
+   "file": "tests/entry-defaults.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/error-hunt-2026-09-03.test.ts",
+   "file": "tests/error-hunt-2026-09-03.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/estimation-engine.test.ts",
+   "file": "tests/estimation-engine.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-arrange-and-builder.dom.test.tsx",
+   "file": "tests/exec-arrange-and-builder.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-card-prefs.test.ts",
+   "file": "tests/exec-card-prefs.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-customize-dialog.dom.test.tsx",
+   "file": "tests/exec-customize-dialog.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-dashboard-owner.test.ts",
+   "file": "tests/exec-dashboard-owner.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-dashboard-per-profile.dom.test.tsx",
+   "file": "tests/exec-dashboard-per-profile.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-dashboards.test.ts",
+   "file": "tests/exec-dashboards.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-layout-commands.test.ts",
+   "file": "tests/exec-layout-commands.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-visuals.dom.test.tsx",
+   "file": "tests/exec-visuals.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-visuals.test.ts",
+   "file": "tests/exec-visuals.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-widget-builder-grounding.test.ts",
+   "file": "tests/exec-widget-builder-grounding.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-widget-calories-burned.test.ts",
+   "file": "tests/exec-widget-calories-burned.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/exec-widgets.test.ts",
+   "file": "tests/exec-widgets.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/executive-sections-router.test.ts",
+   "file": "tests/executive-sections-router.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/executive-sections.test.tsx",
+   "file": "tests/executive-sections.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/expense-ledger.test.ts",
+   "file": "tests/expense-ledger.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/extraction-creates-no-entities.test.ts",
+   "file": "tests/extraction-creates-no-entities.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/fact-lookup.test.ts",
+   "file": "tests/fact-lookup.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/finance-import-identical-rows.test.ts",
+   "file": "tests/finance-import-identical-rows.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/finance-income-not-hidden.test.ts",
+   "file": "tests/finance-income-not-hidden.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/financial-status.test.ts",
+   "file": "tests/financial-status.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/fixed-overlays-not-shifted.test.ts",
+   "file": "tests/fixed-overlays-not-shifted.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/format-full-date.test.ts",
+   "file": "tests/format-full-date.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/goal-same-title-different-target.test.ts",
+   "file": "tests/goal-same-title-different-target.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/habit-check-uncheck-sync.test.ts",
+   "file": "tests/habit-check-uncheck-sync.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/habit-checkin-queue.test.ts",
+   "file": "tests/habit-checkin-queue.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/habit-rename-cascade.test.ts",
+   "file": "tests/habit-rename-cascade.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/identical-transactions-allowed.test.ts",
+   "file": "tests/identical-transactions-allowed.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/income-ledger.test.ts",
+   "file": "tests/income-ledger.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/income-one-source.test.ts",
+   "file": "tests/income-one-source.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/income-payments.dom.test.tsx",
+   "file": "tests/income-payments.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/income-sources.test.ts",
+   "file": "tests/income-sources.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/info-tab-editable.dom.test.tsx",
+   "file": "tests/info-tab-editable.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/integrity-model.test.ts",
+   "file": "tests/integrity-model.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/integrity-oracle-properties.test.ts",
+   "file": "tests/integrity-oracle-properties.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/integrity-run-fixes-2026-11-27.test.ts",
+   "file": "tests/integrity-run-fixes-2026-11-27.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/journal-composer.dom.test.tsx",
+   "file": "tests/journal-composer.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/journal-entries-routes.test.ts",
+   "file": "tests/journal-entries-routes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/journal-intent.test.ts",
+   "file": "tests/journal-intent.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/journal-reflection.dom.test.tsx",
+   "file": "tests/journal-reflection.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/journal-reflection.test.ts",
+   "file": "tests/journal-reflection.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/journal-workspace.dom.test.tsx",
+   "file": "tests/journal-workspace.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/leave-deleted-only-from-its-page.test.ts",
+   "file": "tests/leave-deleted-only-from-its-page.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/liability-derived.test.ts",
+   "file": "tests/liability-derived.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/liability-interest-once-per-month.test.ts",
+   "file": "tests/liability-interest-once-per-month.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/liability-payment-parity.test.ts",
+   "file": "tests/liability-payment-parity.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/liability-profile-design.dom.test.tsx",
+   "file": "tests/liability-profile-design.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/liability-qa-2026-11-18-followup.test.ts",
+   "file": "tests/liability-qa-2026-11-18-followup.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/liability-rate-unit.test.ts",
+   "file": "tests/liability-rate-unit.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/liability-rules-guards.test.ts",
+   "file": "tests/liability-rules-guards.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/liability-term-and-status.test.ts",
+   "file": "tests/liability-term-and-status.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/liability-types.test.ts",
+   "file": "tests/liability-types.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/live-gate-rate-limit.test.ts",
+   "file": "tests/live-gate-rate-limit.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/mcp-access-scope.test.ts",
+   "file": "tests/mcp-access-scope.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/mcp-connected-apps.dom.test.tsx",
+   "file": "tests/mcp-connected-apps.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/mcp-connections-and-oauth.test.ts",
+   "file": "tests/mcp-connections-and-oauth.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/mcp-document-picture.test.ts",
+   "file": "tests/mcp-document-picture.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/mcp-official-client.test.ts",
+   "file": "tests/mcp-official-client.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/mcp-permissions.test.ts",
+   "file": "tests/mcp-permissions.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/mcp-server-routes.test.ts",
+   "file": "tests/mcp-server-routes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/mode-glance.test.ts",
+   "file": "tests/mode-glance.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/money-popups.test.tsx",
+   "file": "tests/money-popups.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/month-cash-flow.dom.test.tsx",
+   "file": "tests/month-cash-flow.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/monthly-bills-agreement.test.ts",
+   "file": "tests/monthly-bills-agreement.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/multi-action-coverage.test.ts",
+   "file": "tests/multi-action-coverage.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/net-worth-agreement.test.ts",
+   "file": "tests/net-worth-agreement.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/net-worth-history-route.test.ts",
+   "file": "tests/net-worth-history-route.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/net-worth-history.dom.test.tsx",
+   "file": "tests/net-worth-history.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/net-worth-history.test.ts",
+   "file": "tests/net-worth-history.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/next-important.test.ts",
+   "file": "tests/next-important.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/no-inline-liability-field-chains.test.ts",
+   "file": "tests/no-inline-liability-field-chains.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/no-optimistic-success-toasts.test.ts",
+   "file": "tests/no-optimistic-success-toasts.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/note-markdown.test.ts",
+   "file": "tests/note-markdown.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/nutrition-accuracy.test.ts",
+   "file": "tests/nutrition-accuracy.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/nutrition-corrections.test.ts",
+   "file": "tests/nutrition-corrections.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/nutrition-scan-dialog.dom.test.tsx",
+   "file": "tests/nutrition-scan-dialog.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/nutrition-scan.test.ts",
+   "file": "tests/nutrition-scan.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/nutrition-sources.test.ts",
+   "file": "tests/nutrition-sources.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/offline-save-not-claimed.dom.test.tsx",
+   "file": "tests/offline-save-not-claimed.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/one-food-one-entry.test.ts",
+   "file": "tests/one-food-one-entry.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/one-tasks-screen.test.ts",
+   "file": "tests/one-tasks-screen.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ops-guards.test.ts",
+   "file": "tests/ops-guards.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/overview-render.dom.test.tsx",
+   "file": "tests/overview-render.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/owner-resolution.test.ts",
+   "file": "tests/owner-resolution.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/owner-set-lock-reentrant.test.ts",
+   "file": "tests/owner-set-lock-reentrant.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/ownership.test.ts",
+   "file": "tests/ownership.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/password-reset-link-session.test.ts",
+   "file": "tests/password-reset-link-session.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/patch-keeps-unsent-fields.test.ts",
+   "file": "tests/patch-keeps-unsent-fields.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/payment-idempotency-keys.test.ts",
+   "file": "tests/payment-idempotency-keys.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/payment-interest-half-cent.test.ts",
+   "file": "tests/payment-interest-half-cent.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/persisted-record-cache.test.ts",
+   "file": "tests/persisted-record-cache.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/persisted-write-reload.test.ts",
+   "file": "tests/persisted-write-reload.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/profile-alerts-section.dom.test.tsx",
+   "file": "tests/profile-alerts-section.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/profile-attribution.test.ts",
+   "file": "tests/profile-attribution.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/profile-autosave.test.ts",
+   "file": "tests/profile-autosave.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/profile-creation-rules.test.ts",
+   "file": "tests/profile-creation-rules.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/profile-field-canon.test.ts",
+   "file": "tests/profile-field-canon.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/profile-filter.test.ts",
+   "file": "tests/profile-filter.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/profile-pickers-canonical.test.tsx",
+   "file": "tests/profile-pickers-canonical.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/profile-scope.test.ts",
+   "file": "tests/profile-scope.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/profile-suggestion-card.dom.test.tsx",
+   "file": "tests/profile-suggestion-card.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/qa-2026-11-24-dashboard-calendar.test.ts",
+   "file": "tests/qa-2026-11-24-dashboard-calendar.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/qa-2026-11-24-date-edits-persist.dom.test.tsx",
+   "file": "tests/qa-2026-11-24-date-edits-persist.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/qa-2026-11-24-findings.dom.test.tsx",
+   "file": "tests/qa-2026-11-24-findings.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/qa-2026-11-24-findings.test.ts",
+   "file": "tests/qa-2026-11-24-findings.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/qa-2026-11-24b-findings.dom.test.tsx",
+   "file": "tests/qa-2026-11-24b-findings.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/read-after-write-in-one-request.test.ts",
+   "file": "tests/read-after-write-in-one-request.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/read-breaker.test.ts",
+   "file": "tests/read-breaker.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/read-only-turn-guard.test.ts",
+   "file": "tests/read-only-turn-guard.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/read-rate-limit.test.ts",
+   "file": "tests/read-rate-limit.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/record-details-panel.dom.test.tsx",
+   "file": "tests/record-details-panel.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/record-details-routes.test.ts",
+   "file": "tests/record-details-routes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/record-details.test.ts",
+   "file": "tests/record-details.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/recurring-occurrence-actions.test.ts",
+   "file": "tests/recurring-occurrence-actions.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/recurring-task-reopen.test.ts",
+   "file": "tests/recurring-task-reopen.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/routine-completion.test.ts",
+   "file": "tests/routine-completion.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/schema-expectations.test.ts",
+   "file": "tests/schema-expectations.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/scope-ready.dom.test.ts",
+   "file": "tests/scope-ready.dom.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/search-href.test.ts",
+   "file": "tests/search-href.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/self-profile-before-first-answer.test.ts",
+   "file": "tests/self-profile-before-first-answer.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/server-versions.test.ts",
+   "file": "tests/server-versions.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/shared-activity-fanout.test.ts",
+   "file": "tests/shared-activity-fanout.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/shared-activity-routing.test.ts",
+   "file": "tests/shared-activity-routing.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/smoke/contracts/isolation.test.ts",
+   "file": "tests/smoke/contracts/isolation.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/smoke/contracts/no-direct-ownership-writes.test.ts",
+   "file": "tests/smoke/contracts/no-direct-ownership-writes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/smoke/contracts/no-inline-profile-filters.test.ts",
+   "file": "tests/smoke/contracts/no-inline-profile-filters.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/storage-proxy-read-only.test.ts",
+   "file": "tests/storage-proxy-read-only.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/suggested-actions-completeness.test.ts",
+   "file": "tests/suggested-actions-completeness.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/suggested-actions-rail.dom.test.tsx",
+   "file": "tests/suggested-actions-rail.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/swipe-guard.dom.test.tsx",
+   "file": "tests/swipe-guard.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-asset-navigation.dom.test.tsx",
+   "file": "tests/sync-asset-navigation.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-confirm-arm.dom.test.tsx",
+   "file": "tests/sync-confirm-arm.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-devices-reload-and-double-submit.test.ts",
+   "file": "tests/sync-devices-reload-and-double-submit.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-rules-failed-request.dom.test.tsx",
+   "file": "tests/sync-rules-failed-request.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-rules-filters.test.ts",
+   "file": "tests/sync-rules-filters.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-rules-followups.test.ts",
+   "file": "tests/sync-rules-followups.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-rules-guards.test.ts",
+   "file": "tests/sync-rules-guards.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-rules-invalidation.test.ts",
+   "file": "tests/sync-rules-invalidation.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-rules-notifications.test.ts",
+   "file": "tests/sync-rules-notifications.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-rules-scope-empty-states.test.tsx",
+   "file": "tests/sync-rules-scope-empty-states.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-rules-valuation.dom.test.tsx",
+   "file": "tests/sync-rules-valuation.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-rules-valuation.test.ts",
+   "file": "tests/sync-rules-valuation.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-tasks-scope-notice.dom.test.tsx",
+   "file": "tests/sync-tasks-scope-notice.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/sync-version-loop.test.ts",
+   "file": "tests/sync-version-loop.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/system-fields.test.ts",
+   "file": "tests/system-fields.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/task-board.test.ts",
+   "file": "tests/task-board.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/task-create-failed-keeps-typing.dom.test.tsx",
+   "file": "tests/task-create-failed-keeps-typing.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/task-day-agreement.dom.test.tsx",
+   "file": "tests/task-day-agreement.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/tasks-board.dom.test.tsx",
+   "file": "tests/tasks-board.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/temporal-status.test.ts",
+   "file": "tests/temporal-status.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/test-data-filter.test.ts",
+   "file": "tests/test-data-filter.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/tracker-create-no-duplicates.test.ts",
+   "file": "tests/tracker-create-no-duplicates.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/tracker-entry-rederive.test.ts",
+   "file": "tests/tracker-entry-rederive.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/tracker-named-by-user.test.ts",
+   "file": "tests/tracker-named-by-user.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/turn-scope.test.ts",
+   "file": "tests/turn-scope.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/update-confirms-stored-changes.test.ts",
+   "file": "tests/update-confirms-stored-changes.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/upload-keeps-name-and-never-overwrites.test.ts",
+   "file": "tests/upload-keeps-name-and-never-overwrites.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/use-asset-valuation.dom.test.tsx",
+   "file": "tests/use-asset-valuation.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/use-current-day.dom.test.tsx",
+   "file": "tests/use-current-day.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/variable-bill-projection.test.ts",
+   "file": "tests/variable-bill-projection.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/version-lookup-does-not-undo-a-write.test.ts",
+   "file": "tests/version-lookup-does-not-undo-a-write.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/warm-profile-detail.test.ts",
+   "file": "tests/warm-profile-detail.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/wellness-cards.test.ts",
+   "file": "tests/wellness-cards.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/wellness-customize-dialog.dom.test.tsx",
+   "file": "tests/wellness-customize-dialog.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/wellness-dashboard.dom.test.tsx",
+   "file": "tests/wellness-dashboard.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/wellness-dashboards.test.ts",
+   "file": "tests/wellness-dashboards.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/wellness-metrics.test.ts",
+   "file": "tests/wellness-metrics.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/wellness-period.test.ts",
+   "file": "tests/wellness-period.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/wellness-readout.test.ts",
+   "file": "tests/wellness-readout.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/wellness-widget-builder.test.ts",
+   "file": "tests/wellness-widget-builder.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/wellness-widgets.test.ts",
+   "file": "tests/wellness-widgets.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/word-workspace.dom.test.tsx",
+   "file": "tests/word-workspace.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/workflow-matrix.test.ts",
+   "file": "tests/workflow-matrix.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/workspace-ai.test.ts",
+   "file": "tests/workspace-ai.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/workspace-apps.dom.test.tsx",
+   "file": "tests/workspace-apps.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/workspace-editors-mobile.dom.test.tsx",
+   "file": "tests/workspace-editors-mobile.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/workspace-intel.test.ts",
+   "file": "tests/workspace-intel.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/workspace-notes.dom.test.tsx",
+   "file": "tests/workspace-notes.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/workspace-rules.test.ts",
+   "file": "tests/workspace-rules.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/write-manifest.test.ts",
+   "file": "tests/write-manifest.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/write-validation.test.ts",
+   "file": "tests/write-validation.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/yearless-birthday-on-calendar.test.ts",
+   "file": "tests/yearless-birthday-on-calendar.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/error-hunt-2026-09-02-ai.test.ts",
+   "file": "tests/error-hunt-2026-09-02-ai.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/error-hunt-2026-09-02-client-logic.test.ts",
+   "file": "tests/error-hunt-2026-09-02-client-logic.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/error-hunt-2026-09-02-client.test.tsx",
+   "file": "tests/error-hunt-2026-09-02-client.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/error-hunt-2026-09-02-hub.dom.test.tsx",
+   "file": "tests/error-hunt-2026-09-02-hub.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/error-hunt-2026-09-02-merge.test.ts",
+   "file": "tests/error-hunt-2026-09-02-merge.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/error-hunt-2026-09-02-routes.test.ts",
+   "file": "tests/error-hunt-2026-09-02-routes.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/error-hunt-2026-09-02-storage.test.ts",
+   "file": "tests/error-hunt-2026-09-02-storage.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/error-hunt-2026-09-02.test.ts",
+   "file": "tests/error-hunt-2026-09-02.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/error-hunt-2026-09-03.test.ts",
+   "file": "tests/error-hunt-2026-09-03.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-07-29-regressions.test.ts",
+   "file": "tests/qa-2026-07-29-regressions.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-07-29-routes.test.ts",
+   "file": "tests/qa-2026-07-29-routes.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-07-29-ui.test.tsx",
+   "file": "tests/qa-2026-07-29-ui.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-08-05-info-crash.dom.test.tsx",
+   "file": "tests/qa-2026-08-05-info-crash.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-08-05-navigation.dom.test.tsx",
+   "file": "tests/qa-2026-08-05-navigation.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-08-22-findings.test.ts",
+   "file": "tests/qa-2026-08-22-findings.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-04-findings.test.ts",
+   "file": "tests/qa-2026-09-04-findings.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-17-findings.test.ts",
+   "file": "tests/qa-2026-09-17-findings.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-ai-chat-search.dom.test.tsx",
+   "file": "tests/qa-2026-09-18-ai-chat-search.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-ai-chat-search.test.ts",
+   "file": "tests/qa-2026-09-18-ai-chat-search.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-copy-layout.test.ts",
+   "file": "tests/qa-2026-09-18-copy-layout.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-dashboard-cluster.test.ts",
+   "file": "tests/qa-2026-09-18-dashboard-cluster.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-documents-cluster.test.ts",
+   "file": "tests/qa-2026-09-18-documents-cluster.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-dropdown-escape.dom.test.tsx",
+   "file": "tests/qa-2026-09-18-dropdown-escape.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-health.dom.test.tsx",
+   "file": "tests/qa-2026-09-18-health.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-health.test.ts",
+   "file": "tests/qa-2026-09-18-health.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-hub-strip.dom.test.tsx",
+   "file": "tests/qa-2026-09-18-hub-strip.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-money-networth.test.ts",
+   "file": "tests/qa-2026-09-18-money-networth.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-money.dom.test.tsx",
+   "file": "tests/qa-2026-09-18-money.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-money.test.ts",
+   "file": "tests/qa-2026-09-18-money.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-profile-scope.test.ts",
+   "file": "tests/qa-2026-09-18-profile-scope.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-profiles.test.ts",
+   "file": "tests/qa-2026-09-18-profiles.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-18-tasks-calendar.test.ts",
+   "file": "tests/qa-2026-09-18-tasks-calendar.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-19-bill-cycle.test.ts",
+   "file": "tests/qa-2026-09-19-bill-cycle.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-19-profile-retype.test.ts",
+   "file": "tests/qa-2026-09-19-profile-retype.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-22-valuation-mode.dom.test.tsx",
+   "file": "tests/qa-2026-09-22-valuation-mode.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-09-22-valuation-mode.test.ts",
+   "file": "tests/qa-2026-09-22-valuation-mode.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-11-24-dashboard-calendar.test.ts",
+   "file": "tests/qa-2026-11-24-dashboard-calendar.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-11-24-date-edits-persist.dom.test.tsx",
+   "file": "tests/qa-2026-11-24-date-edits-persist.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-11-24-findings.dom.test.tsx",
+   "file": "tests/qa-2026-11-24-findings.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-11-24-findings.test.ts",
+   "file": "tests/qa-2026-11-24-findings.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-11-24-settings-tasks.dom.test.tsx",
+   "file": "tests/qa-2026-11-24-settings-tasks.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/qa-2026-11-24b-findings.dom.test.tsx",
+   "file": "tests/qa-2026-11-24b-findings.dom.test.tsx"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/server-audit-regressions.test.ts",
+   "file": "tests/server-audit-regressions.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/server-compensation-regressions.test.ts",
+   "file": "tests/server-compensation-regressions.test.ts"
+  },
+  {
+   "kind": "qa-file",
+   "id": "tests/smoke/contracts/regressions.test.ts",
+   "file": "tests/smoke/contracts/regressions.test.ts"
+  }
+ ]
+}

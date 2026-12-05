@@ -14,36 +14,36 @@ that verb for that record type; it is never counted as passing.
 
 | Kind | Operations | Covered | Partial | Uncovered | Unsupported | Owes |
 |---|---:|---:|---:|---:|---:|---|
-| API routes | 375 | 118 | 233 | 24 | 0 | unit, isolated-db, browser |
+| API routes | 375 | 116 | 235 | 24 | 0 | unit, isolated-db, browser |
 | AI chat tools | 156 | 58 | 96 | 2 | 0 | unit, real-model, isolated-db |
 | MCP tools | 143 | 49 | 0 | 94 | 0 | mcp |
 | Screens | 33 | 19 | 14 | 0 | 0 | dom, browser, touch |
-| UI write actions | 309 | 108 | 160 | 41 | 0 | dom, browser |
+| UI write actions | 309 | 106 | 163 | 40 | 0 | dom, browser |
 | Database tables | 56 | 12 | 25 | 19 | 0 | isolated-db, invariant |
 | Database relationships | 122 | 11 | 0 | 111 | 0 | invariant |
-| Calculations (shared/ exports) | 1949 | 0 | 1435 | 514 | 0 | unit, mutation |
-| Background jobs | 10 | 4 | 6 | 0 | 0 | unit, isolated-db |
+| Calculations (shared/ exports) | 1949 | 23 | 1414 | 512 | 0 | unit, mutation |
+| Background jobs | 11 | 5 | 6 | 0 | 0 | unit, isolated-db |
 | Settings | 14 | 5 | 0 | 9 | 0 | unit |
 | Integrations | 18 | 13 | 3 | 2 | 0 | unit, fault |
 | Cross-module dependencies | 72 | 67 | 0 | 5 | 0 | unit, isolated-db |
 | Record type × operation | 324 | 108 | 0 | 42 | 174 | isolated-db |
 | Migrations | 67 | 2 | 0 | 65 | 0 | migration-replay |
-| **Total** | **3648** | **574** | **1972** | **928** | **174** | |
+| **Total** | **3649** | **594** | **1956** | **925** | **174** | |
 
 ### Missing evidence, by kind of evidence
 
 | Evidence | Operations that owe it | …and lack it |
 |---|---:|---:|
-| unit | 2534 | 639 |
-| isolated-db | 760 | 333 |
-| browser | 484 | 216 |
+| unit | 2535 | 639 |
+| isolated-db | 760 | 335 |
+| browser | 484 | 217 |
 | touch | 33 | 0 |
 | dom | 342 | 112 |
 | real-model | 156 | 2 |
 | mcp | 143 | 94 |
 | invariant | 178 | 155 |
 | fault | 18 | 5 |
-| mutation | 1949 | 1949 |
+| mutation | 1949 | 1924 |
 | migration-replay | 67 | 65 |
 
 ### Record types × operations
@@ -84,7 +84,7 @@ that verb for that record type; it is never counted as passing.
 
 Each line: the operation, where it lives, and the evidence it still owes.
 
-### API routes (257)
+### API routes (259)
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
@@ -97,6 +97,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `POST /api/admin/ownership-repair` | `server/routes.ts:4836` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
 | `GET /api/ai-digest` | `server/routes.ts:11226` | isolated-db | unit |
 | `POST /api/ai-transform` | `server/routes.ts:2492` | isolated-db | unit |
+| `POST /api/ai/summary` | `server/routes.ts:3332` | isolated-db | unit |
 | `GET /api/anomalies` | `server/routes.ts:2545` | isolated-db | unit |
 | `GET /api/artifacts/:id` | `server/routes.ts:9842` | isolated-db | unit |
 | `PATCH /api/artifacts/:id` | `server/routes.ts:9857` | browser | unit, isolated-db |
@@ -122,6 +123,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `POST /api/auth/forgot-password` | `server/auth.ts:853` | unit | isolated-db |
 | `GET /api/auth/me` | `server/auth.ts:760` | unit | isolated-db |
 | `POST /api/auth/refresh` | `server/auth.ts:728` | isolated-db | unit |
+| `POST /api/auth/signin` | `server/auth.ts:694` | isolated-db | unit |
 | `POST /api/auth/signout` | `server/auth.ts:785` | isolated-db | unit |
 | `POST /api/auth/signup` | `server/auth.ts:628` | unit | isolated-db |
 | `POST /api/autopay/reconcile` | `server/routes.ts:13034` | unit, isolated-db | — (no screen calls it) |
@@ -139,6 +141,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `POST /api/cashflow` | `server/routes.ts:8284` | isolated-db, browser | unit |
 | `GET /api/chat-artifacts` | `server/routes.ts:12745` | isolated-db | unit |
 | `DELETE /api/chat-artifacts/:id` | `server/routes.ts:12760` | isolated-db | unit (no screen calls it) |
+| `POST /api/chat/confirm-extraction` | `server/routes.ts:3579` | browser | unit, isolated-db |
 | `GET /api/chat/runs/:requestId` | `server/routes.ts:1976` | isolated-db | unit |
 | `GET /api/chat/warmup` | `server/routes.ts:1995` | isolated-db | unit |
 | `POST /api/cleanup/migrate-documents-to-storage` | `server/routes.ts:10443` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
@@ -197,7 +200,6 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `GET /api/finance/config` | `server/finance-routes.ts:168` | unit | isolated-db |
 | `POST /api/finance/connections/:id/disconnect` | `server/finance-routes.ts:334` | unit, browser | isolated-db |
 | `POST /api/finance/connections/cancel` | `server/finance-routes.ts:283` | isolated-db, browser | unit |
-| `POST /api/finance/connections/complete` | `server/finance-routes.ts:259` | browser | unit, isolated-db |
 | `POST /api/finance/connections/session` | `server/finance-routes.ts:223` | isolated-db, browser | unit |
 | `GET /api/finance/income` | `server/finance-routes.ts:689` | unit | isolated-db |
 | `GET /api/finance/liabilities` | `server/finance-routes.ts:719` | isolated-db | unit |
@@ -567,7 +569,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `GoalsPage` | `client/src/App.tsx:763` | dom | browser, touch (route /goals; route /dashboard/goals) |
 | `IncomeDetailPage` | `client/src/App.tsx:765` | dom | browser, touch (route /finance/income/:id) |
 
-### UI write actions (201)
+### UI write actions (203)
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
@@ -692,7 +694,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `record-details → PATCH /api/details/definitions/:id` | `client/src/lib/record-details.ts:107` | browser | dom |
 | `record-details → POST /api/details/definitions` | `client/src/lib/record-details.ts:47` | browser | dom |
 | `stripe-connect → POST /api/finance/connections/session` | `client/src/lib/stripe-connect.ts:93` | dom, browser | — |
-| `stripe-connect → POST /api/finance/connections/complete` | `client/src/lib/stripe-connect.ts:119` | dom, browser | — |
+| `stripe-connect → POST /api/finance/connections/complete` | `client/src/lib/stripe-connect.ts:119` | dom | browser |
 | `stripe-connect → POST /api/finance/connections/cancel` | `client/src/lib/stripe-connect.ts:138` | dom, browser | — |
 | `artifacts → PATCH /api/artifacts/:id` | `client/src/pages/artifacts.tsx:321` | browser | dom |
 | `auth → POST /api/auth/forgot-password` | `client/src/pages/auth.tsx:447` | browser | dom |
@@ -700,6 +702,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `chat → POST /api/upload` | `client/src/pages/chat.tsx:2951` | browser | dom |
 | `chat → POST /api/upload/save-only` | `client/src/pages/chat.tsx:3037` | browser | dom |
 | `chat → POST /api/upload/batch` | `client/src/pages/chat.tsx:3084` | browser | dom |
+| `chat → POST /api/chat/confirm-extraction` | `client/src/pages/chat.tsx:3335` | browser | dom |
 | `dashboard → POST /api/obligations/:id/pay` | `client/src/pages/dashboard.tsx:1808` | browser | dom |
 | `dashboard → DELETE /api/obligations/:id` | `client/src/pages/dashboard.tsx:1808` | browser | dom |
 | `dashboard → PATCH /api/goals/:id` | `client/src/pages/dashboard.tsx:2940` | browser | dom |
@@ -707,6 +710,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `dashboard → POST /api/budgets/copy` | `client/src/pages/dashboard.tsx:3489` | browser | dom |
 | `dashboard → POST /api/import` | `client/src/pages/dashboard.tsx:5710` | browser | dom |
 | `document-detail → PATCH /api/documents/:id` | `client/src/pages/document-detail.tsx:417` | browser | dom |
+| `document-review → POST /api/chat/confirm-extraction` | `client/src/pages/document-review.tsx:20` | browser | dom |
 | `editor → PATCH /api/artifacts/:id` | `client/src/pages/editor.tsx:230` | dom, browser | — |
 | `editor → POST /api/ai-transform` | `client/src/pages/editor.tsx:574` | dom, browser | — |
 | `editor → POST /api/artifacts` | `client/src/pages/editor.tsx:7` | dom | browser |
@@ -938,7 +942,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `undo_log.entity_id (no foreign key)` | `tests/isolated/schema.sql:1328` | invariant | — (soft reference: not enforced by the database) |
 | `user_notifications.entity_id (no foreign key)` | `tests/isolated/schema.sql:1350` | invariant | — (soft reference: not enforced by the database) |
 
-### Calculations (shared/ exports) (1949)
+### Calculations (shared/ exports) (1926)
 
 | Module | Functions with no unit test | Functions not mutation-checked |
 |---|---|---:|
@@ -961,13 +965,13 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/asset-depreciation.ts` | — | 4 |
 | `shared/asset-financials.ts` | — | 1 |
 | `shared/asset-lifecycle.ts` | `readStoredAssumptions`, `typicalUpkeep`, `typicalDisposalFactors`, `headlineReason`, `money` | 15 |
-| `shared/asset-relationships.ts` | `linkKindIsExplicit` | 9 |
+| `shared/asset-relationships.ts` | `linkKindIsExplicit` | 8 |
 | `shared/asset-rollup.ts` | — | 2 |
 | `shared/asset-salvage.ts` | `salvageInputsKey`, `salvageJudgedNone`, `salvageEstimatePatch` | 7 |
 | `shared/asset-summary-prompt.ts` | `withAssetSummaryShape` | 2 |
-| `shared/asset-value.ts` | `parseMoney` | 9 |
+| `shared/asset-value.ts` | `parseMoney` | 7 |
 | `shared/attention.ts` | `stripDoseQualifier` | 3 |
-| `shared/autopay.ts` | `isAutoPayOn`, `autoPayRemindersOn`, `autoPaySince`, `autoPayAccountId`, `autoPaySettingPatch`, `withAutoPaySince`, `verificationOfStamp`, `isClosedOccurrenceStamp`, `debtPaymentExpenseAmount`, `isAssumedExpense`, `assumedPaymentsOf` | 18 |
+| `shared/autopay.ts` | `isAutoPayOn`, `autoPayRemindersOn`, `autoPaySince`, `autoPayAccountId`, `autoPaySettingPatch`, `withAutoPaySince`, `verificationOfStamp`, `isClosedOccurrenceStamp`, `debtPaymentExpenseAmount`, `isAssumedExpense`, `assumedPaymentsOf` | 17 |
 | `shared/bill-reminders.ts` | — | 1 |
 | `shared/bills-all-tab.ts` | — | 1 |
 | `shared/bills-timeline.ts` | — | 6 |
@@ -975,7 +979,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/blood-pressure.ts` | — | 3 |
 | `shared/budget-ledger.ts` | — | 7 |
 | `shared/cache-domains.ts` | — | 5 |
-| `shared/calendar-adapters.ts` | `isLifecycleSeries` | 15 |
+| `shared/calendar-adapters.ts` | `isLifecycleSeries` | 14 |
 | `shared/calendar-capabilities.ts` | `actionLabelFor`, `hasPrimaryAction`, `canEditMoney` | 13 |
 | `shared/calendar-categories.ts` | — | 6 |
 | `shared/calendar-export-result.ts` | `calendarExportFailure` | 1 |
@@ -983,20 +987,20 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/calendar-window.ts` | — | 3 |
 | `shared/canonical-activity.ts` | — | 2 |
 | `shared/capture-target.ts` | — | 3 |
-| `shared/cash-flow-period.ts` | `earliestRecordDay`, `cashFlowBetween` | 5 |
+| `shared/cash-flow-period.ts` | `earliestRecordDay`, `cashFlowBetween` | 4 |
 | `shared/category-canon.ts` | — | 7 |
 | `shared/change-receipt.ts` | — | 2 |
 | `shared/chart-data.ts` | — | 4 |
-| `shared/chat-action-card.ts` | — | 3 |
+| `shared/chat-action-card.ts` | — | 2 |
 | `shared/chat-clarify.ts` | `shouldAppendClarifyingQuestion`, `appendClarifyingQuestion` | 2 |
 | `shared/chat-date-intent.ts` | — | 7 |
-| `shared/chat-home.ts` | `pickHeadlineTiles` | 5 |
+| `shared/chat-home.ts` | `pickHeadlineTiles` | 4 |
 | `shared/chat-pleasantry.ts` | — | 2 |
 | `shared/chat-profile-type-key.ts` | — | 1 |
 | `shared/chat-progress.ts` | — | 4 |
 | `shared/chat-retraction.ts` | — | 1 |
 | `shared/chat-suggestions.ts` | — | 4 |
-| `shared/content-routing.ts` | — | 10 |
+| `shared/content-routing.ts` | — | 9 |
 | `shared/content-versions.ts` | `isVersionKind` | 5 |
 | `shared/cost-of-ownership.ts` | — | 3 |
 | `shared/dashboard-briefing.ts` | — | 5 |
@@ -1007,12 +1011,12 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/date-rules.ts` | `dateFieldQualifier`, `normalizeFieldKey`, `dateRuleAlertWords`, `isActionableRuleType`, `nextYearlyOccurrence`, `ruleClaimKey`, `isCalendarOptedOut`, `calendarOptOutSet`, `ruleTypeLabel`, `ruleSubtypeLabel`, `markSupersededDocumentRules`, `rulesFromSeries` | 38 |
 | `shared/dated-items.ts` | — | 4 |
 | `shared/debt-payments-timeline.ts` | — | 3 |
-| `shared/delete-confirm-ask.ts` | `deleteConfirmRetryInstruction` | 4 |
+| `shared/delete-confirm-ask.ts` | `deleteConfirmRetryInstruction` | 3 |
 | `shared/deleted-source.ts` | — | 3 |
 | `shared/destructive-intent.ts` | `userAskedForDestruction`, `destructionRefusal` | 5 |
 | `shared/disposal-model.ts` | `sanitizeResaleCurve`, `sanitizeAnticipatedRepairs`, `sanitizeDisposalReasoning`, `curveFromRetention`, `salvageGuard`, `disposalConfidence`, `decideDisposal`, `optimalDisposalSentence` | 8 |
 | `shared/doc-field-lookup.ts` | — | 4 |
-| `shared/doc-templates.ts` | — | 2 |
+| `shared/doc-templates.ts` | — | 1 |
 | `shared/document-dates.ts` | — | 5 |
 | `shared/document-file.ts` | — | 6 |
 | `shared/document-purpose.ts` | `modulesFor`, `isTransactional`, `moneyOf` | 7 |
@@ -1039,7 +1043,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/domain/tracker-metadata.ts` | `resolveTrackerMetadata`, `formatTrackerValue` | 2 |
 | `shared/domain/wellness-window.ts` | `rollingWellness`, `describeStreak` | 2 |
 | `shared/duplicate-guard.ts` | `isTransactionType` | 5 |
-| `shared/entity-classify.ts` | — | 13 |
+| `shared/entity-classify.ts` | — | 12 |
 | `shared/entity-domains.ts` | `isEntityType` | 4 |
 | `shared/entity-integrity.ts` | — | 3 |
 | `shared/entity-naming.ts` | — | 8 |
@@ -1050,7 +1054,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/entry-card-values.ts` | — | 2 |
 | `shared/entry-defaults.ts` | — | 3 |
 | `shared/entry-rederive.ts` | — | 2 |
-| `shared/estimation-engine.ts` | — | 20 |
+| `shared/estimation-engine.ts` | — | 19 |
 | `shared/event-span.ts` | `assertEventSpan` | 3 |
 | `shared/event-upcoming.ts` | `upcomingEventOccurrences` | 1 |
 | `shared/exec-card-prefs.ts` | `widgetCardId`, `isWidgetCardId`, `allExecCardIds`, `moveExecCardAmong` | 18 |
@@ -1074,7 +1078,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/extraction-actions.ts` | `planOwnsTransaction`, `prettyDay`, `dateActionEffects`, `railGroupOf` | 13 |
 | `shared/extraction-calendar.ts` | `isUpcomingWithinWindow` | 3 |
 | `shared/extraction-destinations.ts` | `namesAPerson`, `conditionKey`, `humanizeTrackerName` | 17 |
-| `shared/extraction-normalize.ts` | — | 9 |
+| `shared/extraction-normalize.ts` | — | 8 |
 | `shared/extraction-sections.ts` | `isDateRow` | 3 |
 | `shared/fact-lookup.ts` | — | 4 |
 | `shared/field-label.ts` | — | 11 |
@@ -1087,9 +1091,9 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/finance-import-schema.ts` | `normalizeMerchant` | 5 |
 | `shared/financial-status.ts` | `isFinancialStatus`, `isFinancialDocKind` | 7 |
 | `shared/fitness-metrics.ts` | `isCalorieBearingActivity`, `metCalories` | 17 |
-| `shared/food-split.ts` | — | 3 |
+| `shared/food-split.ts` | — | 1 |
 | `shared/goal-duplicate.ts` | — | 2 |
-| `shared/habit-completion-intent.ts` | `stripNamedSubject` | 5 |
+| `shared/habit-completion-intent.ts` | `stripNamedSubject` | 4 |
 | `shared/habit-intent.ts` | — | 4 |
 | `shared/habit-match.ts` | — | 3 |
 | `shared/habit-metric.ts` | — | 2 |
@@ -1103,18 +1107,18 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/import-fingerprint.ts` | `exportFingerprint`, `alreadyRestoredMessage` | 2 |
 | `shared/income-ledger.ts` | `paycheckBelongsTo`, `incomeArrivedNow` | 5 |
 | `shared/income-sources.ts` | `incomeScheduleLabel`, `paychecksForSource` | 4 |
-| `shared/income-status.ts` | `isIncomeTermsTag`, `incomeStop`, `incomePaysOn`, `incomeRunsInMonth`, `hourlyTermsOf`, `incomeKindOf`, `paysPerYear`, `skippedIncomeDays` | 20 |
+| `shared/income-status.ts` | `isIncomeTermsTag`, `incomeStop`, `incomePaysOn`, `incomeRunsInMonth`, `hourlyTermsOf`, `incomeKindOf`, `paysPerYear`, `skippedIncomeDays` | 19 |
 | `shared/item-identity.ts` | `attributeSpec`, `overallItemConfidence`, `formatAttribute`, `summarizeItemEnrichment` | 13 |
 | `shared/journal-feelings.ts` | `levelLabel`, `isFeelingTag` | 11 |
 | `shared/journal-intent.ts` | `topicTokens` | 6 |
 | `shared/journal-mood.ts` | — | 4 |
 | `shared/journal-photos.ts` | — | 4 |
 | `shared/journal-reflection.ts` | `entryMentionsSelfHarm`, `cleanReflectionText`, `reflectionAsText` | 8 |
-| `shared/legacy-reminder-tasks.ts` | `isMigratedReminderTask` | 4 |
+| `shared/legacy-reminder-tasks.ts` | `isMigratedReminderTask` | 3 |
 | `shared/liability-billing.ts` | `billingModelMeta`, `newChargeId`, `periodKey`, `statedAmountRange` | 17 |
-| `shared/liability-calc.ts` | `payoffProgressPct` | 8 |
+| `shared/liability-calc.ts` | `payoffProgressPct` | 7 |
 | `shared/liability-derived.ts` | — | 4 |
-| `shared/liability-fields.ts` | `normalizeAnnualRate`, `readInterestRateRaw`, `rateIsMarkedPercent`, `readStoredDueDate`, `storedDueDateKey` | 16 |
+| `shared/liability-fields.ts` | `normalizeAnnualRate`, `readInterestRateRaw`, `rateIsMarkedPercent`, `readStoredDueDate`, `storedDueDateKey` | 15 |
 | `shared/liability-payoff.ts` | — | 3 |
 | `shared/liability-recurrence.ts` | `lastSeriesOccurrence` | 15 |
 | `shared/liability-schedule.ts` | `liabilityFrequency`, `liabilityAmount` | 11 |
@@ -1137,7 +1141,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/named-task-over-habit.ts` | — | 1 |
 | `shared/net-worth-change.ts` | `monthStartOf`, `previousMonthEnd` | 3 |
 | `shared/net-worth-history.ts` | `sinceLabel`, `rangeStarts` | 14 |
-| `shared/net-worth.ts` | `indexOwnerLinks`, `toOwnershipLinks`, `scopeShare`, `balanceSheetLines` | 8 |
+| `shared/net-worth.ts` | `indexOwnerLinks`, `toOwnershipLinks`, `scopeShare`, `balanceSheetLines` | 7 |
 | `shared/next-important.ts` | — | 2 |
 | `shared/not-reported.ts` | — | 2 |
 | `shared/note-markdown.ts` | — | 8 |
@@ -1166,7 +1170,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/profile-dedup.ts` | — | 2 |
 | `shared/profile-delete.ts` | — | 2 |
 | `shared/profile-edit-history.ts` | — | 2 |
-| `shared/profile-field-canon.ts` | `normalizeFieldKey` | 5 |
+| `shared/profile-field-canon.ts` | `normalizeFieldKey` | 4 |
 | `shared/profile-field-identity.ts` | `readProfileFieldValue`, `splitDocumentContributedFields` | 14 |
 | `shared/profile-filter.ts` | — | 4 |
 | `shared/profile-intent.ts` | `suggestionKey` | 4 |
@@ -1205,7 +1209,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/task-actor.ts` | — | 2 |
 | `shared/task-board.ts` | `shortDate`, `habitCadenceLabel` | 12 |
 | `shared/task-counts.ts` | `openTaskBucket` | 4 |
-| `shared/task-day.ts` | `isDoneTask`, `taskCompletionDay`, `isDoneToday`, `taskDueDay`, `daysUntilDue`, `classifyTask` | 9 |
+| `shared/task-day.ts` | `isDoneTask`, `taskCompletionDay`, `isDoneToday`, `taskDueDay`, `daysUntilDue`, `classifyTask` | 8 |
 | `shared/task-groups.ts` | — | 2 |
 | `shared/task-occurrences.ts` | `taskRepeats` | 4 |
 | `shared/task-profile-narrowing.ts` | `taskPoolsForProfile`, `profileIsOwnerFilter` | 2 |
@@ -1216,7 +1220,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/trackable-values.ts` | — | 4 |
 | `shared/tracker-analytics.ts` | `readNumber`, `dedupeEntries`, `numericFieldsWithData`, `fieldLabel`, `fieldUnit`, `localTimeZone`, `dayKeyOf`, `shiftDay`, `daysBetween`, `dayLabel`, `rangeStartDay`, `filterSeries`, `weekdayCounts`, `longestStreak`, `pearson`, `describeStrength`, `correlationPValue`, `correlationSentence`, `formatNumber`, `mean` | 34 |
 | `shared/tracker-attention.ts` | `isOverdueForLog` | 5 |
-| `shared/tracker-identity.ts` | `findCompatibleTracker` | 5 |
+| `shared/tracker-identity.ts` | `findCompatibleTracker` | 4 |
 | `shared/tracker-insights.ts` | `computeKeyFindings` | 1 |
 | `shared/tracker-intent.ts` | — | 2 |
 | `shared/tracker-metric-definition.ts` | `getDefaultMetricDefinition`, `classifyMetricValue`, `isMetricStale`, `aggregateValues`, `computeTrend`, `formatMetricValue` | 6 |

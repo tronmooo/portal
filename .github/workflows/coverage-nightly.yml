@@ -1,0 +1,76 @@
+name: Coverage (nightly revalidation)
+
+# Owner, 2026-12-05: "Revalidate previously passing critical workflows
+# regularly … Validate the effectiveness of tests by deliberately introducing
+# controlled defects … Report passed, failed, blocked, unsupported, flaky and
+# unexecuted cases separately."
+#
+# Nightly, with no push:
+#   1. the local suite three times — a test that passes and fails across the
+#      runs is FLAKY in the report, never passed;
+#   2. the controlled-defect catalog plus sampled operator mutations, each in a
+#      scratch copy of the repository (scripts/coverage/defect-injection.ts);
+#   3. the coverage report over all three runs, uploaded as an artifact and
+#      written to the run summary.
+# A catalog defect that SURVIVES fails the run: a guarded rule lost its guard.
+# Nothing here touches production or the smoke account.
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: "Sampled mutations to add to the catalog"
+        required: false
+        default: "30"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-nightly
+  cancel-in-progress: false
+
+jobs:
+  revalidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - name: Local suite, three runs
+        run: |
+          for i in 1 2 3; do
+            npx vitest run --reporter=dot --reporter=json --outputFile=test-results/vitest/run-$i.json || echo "run $i failed" >> test-results/failed-runs.txt
+            echo "{\"sha\":\"$GITHUB_SHA\"}" > test-results/vitest/run-$i.meta.json
+          done
+      - name: Registry
+        run: npm run coverage:registry
+      - name: Controlled defects and sampled mutations
+        id: defects
+        run: |
+          set +e
+          npm run coverage:defects -- --sample "${{ github.event.inputs.sample || '30' }}"
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+      - name: Coverage report
+        if: always()
+        run: npm run coverage:report
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: coverage-nightly
+          path: |
+            test-results/coverage/
+            test-results/vitest/
+            tests/coverage/defect-injection-results.json
+            docs/coverage/DEFECT_INJECTION.md
+          retention-days: 30
+      - name: Fail when a run failed or a catalog defect survived
+        if: always()
+        run: |
+          if [ -f test-results/failed-runs.txt ]; then cat test-results/failed-runs.txt; exit 1; fi
+          [ "${{ steps.defects.outputs.exit }}" = "0" ] || exit 1

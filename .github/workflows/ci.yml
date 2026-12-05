@@ -43,9 +43,47 @@ jobs:
       # Local-only unit/component/route-harness tests. Production-mutating
       # contract and live suites have dedicated configs and are not run here.
       - name: Unit and component tests
-        run: npm test
+        run: npx vitest run --reporter=default --reporter=json --outputFile=test-results/vitest/ci.json
+
+      # The coverage report: every operation in the source-derived registry,
+      # the tests that supply its evidence and what this run made of them.
+      # Passed / failed / flaky / blocked / incomplete / unexecuted are counted
+      # separately (scripts/coverage/report.ts). It never fails the build: the
+      # gates are the tests above (tests/coverage-registry.test.ts).
+      - name: Coverage report
+        if: always()
+        run: |
+          echo "{\"sha\":\"$GITHUB_SHA\"}" > test-results/vitest/ci.meta.json
+          npm run coverage:registry
+          npm run coverage:report -- --vitest test-results/vitest/ci.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: coverage-report
+          path: |
+            test-results/coverage/
+            test-results/vitest/
+          retention-days: 30
       
       - name: Build
         run: npx tsx script/build-vercel.ts
         env:
           NODE_ENV: production
+
+  # New or CHANGED functionality must carry evidence (owner requirement 13).
+  # New operations are gated by tests/coverage-registry.test.ts above; this job
+  # fails a pull request that edits an operation nothing tests.
+  changed-operations:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - name: Changed operations have evidence
+        run: npm run coverage:changed -- --base origin/${{ github.base_ref }}

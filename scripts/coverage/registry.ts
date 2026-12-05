@@ -227,8 +227,21 @@ export function buildEvidenceIndex(): EvidenceIndex {
   const tests = loadTestFiles().filter((t) => !OWN.test(t.file));
   // Integrity scenarios are loaded by loadTestFiles as "live" scripts; they are
   // ALSO what runs on the isolated Postgres in CI, so they are their own kind.
-  const scenarios = walk("tests/integrity", (f) => /\.ts$/.test(f)).filter((f) => f.startsWith(SCENARIO_DIR) || f.endsWith("/oracle.ts"))
-    .map((file) => ({ file, layer: "live" as const, src: read(file), browser: /chromium|playwright|\bpage\./.test(read(file)), touch: /hasTouch|touch/.test(read(file)), desktop: true }));
+  // Each SCENARIO is its own piece of evidence (`<file>#<scenario id>`), so the
+  // report can join it to that scenario's own result, and a file of ten
+  // scenarios does not vouch for what only one of them touches. Helpers above
+  // the first scenario are not attributed to any (no over-counting).
+  const scenarios: TestFile[] = [];
+  for (const file of walk("tests/integrity/scenarios", (f) => /\.ts$/.test(f))) {
+    const src = read(file);
+    const starts = [...src.matchAll(/\bscenario\(\{/g)].map((m) => m.index!);
+    starts.forEach((at, i) => {
+      const block = src.slice(at, i + 1 < starts.length ? starts[i + 1] : src.length);
+      const id = /\bid:\s*["'`]([^"'`]+)["'`]/.exec(block)?.[1] ?? `#${i + 1}`;
+      const browser = /chromium|playwright|\bpage\.|\bui\b|browser/.test(block);
+      scenarios.push({ file: `${file}#${id}`, layer: "live", src: block, browser, touch: browser && /hasTouch|touch|phone/.test(block), desktop: browser });
+    });
+  }
   const local = tests.filter((t) => t.layer === "local");
   const deployed = tests.filter((t) => (t.layer === "contract" || t.layer === "live") && !t.file.startsWith("tests/integrity/"));
   const browser = [...tests.filter((t) => t.browser), ...scenarios.filter((s) => s.browser)];

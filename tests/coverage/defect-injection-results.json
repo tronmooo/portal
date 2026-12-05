@@ -1,0 +1,619 @@
+{
+ "note": "Written by `npm run coverage:defects`. The registry reads `caught` outcomes as mutation evidence for their targets.",
+ "sha": "94f64a383c8a8327f84d288c428199daea7bcf83",
+ "at": "2026-12-05T18:50:25.059Z",
+ "seed": 1205,
+ "summary": {
+  "catalog": {
+   "caught": 7,
+   "survived": 0,
+   "invalid": 0
+  },
+  "sampled": {
+   "caught": 19,
+   "survived": 6,
+   "invalid": 0
+  }
+ },
+ "results": [
+  {
+   "id": "net-worth.debt-ignores-ownership-share",
+   "kind": "catalog",
+   "rule": "Rule 1 / NW1: net worth counts each debt at the scope's ownership SHARE of it, not its whole balance",
+   "file": "shared/net-worth.ts",
+   "targets": [
+    "shared/net-worth.ts#computeNetWorth"
+   ],
+   "mutation": "\"const liabilities = owed.reduce((s, r) => s + r.value, 0);\" → \"const liabilities = owed.reduce((s, r) => s + r.grossValue, 0);\"",
+   "tests": [
+    "tests/net-worth-agreement.test.ts",
+    "tests/net-worth-ownership.test.ts",
+    "tests/integrity-oracle-properties.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/integrity-oracle-properties.test.ts",
+    "tests/net-worth-agreement.test.ts",
+    "tests/net-worth-ownership.test.ts"
+   ],
+   "ms": 12018
+  },
+  {
+   "id": "liability.reversal-still-charges-interest",
+   "kind": "catalog",
+   "rule": "L5: a month's interest is charged once; a reversed payment's interest does not count",
+   "file": "shared/liability-calc.ts",
+   "targets": [
+    "shared/liability-calc.ts#interestChargedInMonth"
+   ],
+   "mutation": "\"    && p?.paymentType !== \\\"reversal\\\"\\n\" → \"\"",
+   "tests": [
+    "tests/liability-interest-once-per-month.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/liability-interest-once-per-month.test.ts"
+   ],
+   "ms": 2646
+  },
+  {
+   "id": "tasks.today-counted-overdue",
+   "kind": "catalog",
+   "rule": "O7: Left today = open and due today; Overdue = open and due BEFORE today",
+   "file": "shared/task-day.ts",
+   "targets": [
+    "shared/task-day.ts#classifyTask"
+   ],
+   "mutation": "\"if (d < todayISO) return \\\"overdue\\\";\" → \"if (d <= todayISO) return \\\"overdue\\\";\"",
+   "tests": [
+    "tests/task-day-agreement.dom.test.tsx"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/task-day-agreement.dom.test.tsx"
+   ],
+   "ms": 11928
+  },
+  {
+   "id": "autopay.records-before-due-day",
+   "kind": "catalog",
+   "rule": "A1: Auto Pay records on the due day, never before",
+   "file": "shared/autopay.ts",
+   "targets": [
+    "shared/autopay.ts#autopayDueOccurrence"
+   ],
+   "mutation": "\"    if (effective > today) return null;\\n\" → \"\"",
+   "tests": [
+    "tests/autopay-liabilities.test.ts",
+    "tests/autopay-scenarios.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/autopay-liabilities.test.ts",
+    "tests/autopay-scenarios.test.ts"
+   ],
+   "ms": 5492
+  },
+  {
+   "id": "liability.rate-stored-as-fraction",
+   "kind": "catalog",
+   "rule": "L3: a rate is stored as a percent (6.25), beside its unit marker",
+   "file": "shared/liability-fields.ts",
+   "targets": [
+    "shared/liability-fields.ts#storedRateFields"
+   ],
+   "mutation": "\"return { interestRate: Math.round(n * 1e6) / 1e6, [RATE_UNIT_KEY]: \\\"percent\\\" };\" → \"return { interestRate: Math.round(n * 1e6) / 1e8, [RATE_UNIT_KEY]: \\\"percent\\\" };\"",
+   "tests": [
+    "tests/liability-rate-unit.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/liability-rate-unit.test.ts"
+   ],
+   "ms": 2648
+  },
+  {
+   "id": "cash-flow.first-day-excluded",
+   "kind": "catalog",
+   "rule": "IS5: money counts on its day, over the period picked — the period's first day included",
+   "file": "shared/cash-flow-period.ts",
+   "targets": [
+    "shared/cash-flow-period.ts#cashFlowBetween"
+   ],
+   "mutation": "\"const inRange = (d: string | null) => !!d && d >= start && d <= last;\" → \"const inRange = (d: string | null) => !!d && d > start && d <= last;\"",
+   "tests": [
+    "tests/month-cash-flow.dom.test.tsx",
+    "tests/asset-purchase-payment.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/month-cash-flow.dom.test.tsx"
+   ],
+   "ms": 10091
+  },
+  {
+   "id": "nutrition.two-foods-one-entry",
+   "kind": "catalog",
+   "rule": "11a: one food = one entry ('a banana and a doughnut' = two)",
+   "file": "shared/food-split.ts",
+   "targets": [
+    "shared/food-split.ts#splitSeparateFoods"
+   ],
+   "mutation": "\"  if (parts.length < 2) return [whole];\\n\" → \"  if (parts.length < 3) return [whole];\\n\"",
+   "tests": [
+    "tests/one-food-one-entry.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/one-food-one-entry.test.ts"
+   ],
+   "ms": 2817
+  },
+  {
+   "id": "sampled.owner-share.withOwnerShare.1",
+   "kind": "sampled",
+   "rule": "operator swap `&&` → `||` in withOwnerShare",
+   "file": "shared/owner-share.ts",
+   "targets": [
+    "shared/owner-share.ts#withOwnerShare"
+   ],
+   "mutation": "\"rest > 0 && fallback\" → \"rest > 0 || fallback\"",
+   "tests": [
+    "tests/chat-ownership-and-links.test.ts"
+   ],
+   "outcome": "survived",
+   "caughtBy": [],
+   "ms": 1654
+  },
+  {
+   "id": "sampled.tracker-identity.trackerIdentityKey.2",
+   "kind": "sampled",
+   "rule": "operator swap `!==` → `===` in trackerIdentityKey",
+   "file": "shared/tracker-identity.ts",
+   "targets": [
+    "shared/tracker-identity.ts#trackerIdentityKey"
+   ],
+   "mutation": "\" !== \" → \" === \"",
+   "tests": [
+    "tests/tracker-identity.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/tracker-identity.test.ts"
+   ],
+   "ms": 1861
+  },
+  {
+   "id": "sampled.fitness-metrics.caloriesForStoredEntry.3",
+   "kind": "sampled",
+   "rule": "operator swap `&&` → `||` in caloriesForStoredEntry",
+   "file": "shared/fitness-metrics.ts",
+   "targets": [
+    "shared/fitness-metrics.ts#caloriesForStoredEntry"
+   ],
+   "mutation": "\"\\\"number\\\" && computed\" → \"\\\"number\\\" || computed\"",
+   "tests": [
+    "tests/fitness-metrics.test.ts"
+   ],
+   "outcome": "survived",
+   "caughtBy": [],
+   "ms": 6415
+  },
+  {
+   "id": "sampled.profile-filter.passesProfileFilter.4",
+   "kind": "sampled",
+   "rule": "operator swap `&&` → `||` in passesProfileFilter",
+   "file": "shared/profile-filter.ts",
+   "targets": [
+    "shared/profile-filter.ts#passesProfileFilter"
+   ],
+   "mutation": "\"\\\"string\\\" && !!id) : \" → \"\\\"string\\\" || !!id) : \"",
+   "tests": [
+    "tests/chat-scope-agreement.test.ts",
+    "tests/error-hunt-2026-09-02.test.ts",
+    "tests/one-bill-reads-the-same-everywhere.test.ts",
+    "tests/profile-filter.test.ts",
+    "tests/qa-2026-09-18-profiles.test.ts",
+    "tests/recurring-profile-dep.test.ts"
+   ],
+   "outcome": "survived",
+   "caughtBy": [],
+   "ms": 10526
+  },
+  {
+   "id": "sampled.income-status.incomeLinkIds.5",
+   "kind": "sampled",
+   "rule": "operator swap `&&` → `||` in incomeLinkIds",
+   "file": "shared/income-status.ts",
+   "targets": [
+    "shared/income-status.ts#incomeLinkIds"
+   ],
+   "mutation": "\"); if (m && !out.inc\" → \"); if (m || !out.inc\"",
+   "tests": [
+    "tests/income-ledger.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/income-ledger.test.ts"
+   ],
+   "ms": 9189
+  },
+  {
+   "id": "sampled.journal-reflection.parseJournalReflection.6",
+   "kind": "sampled",
+   "rule": "operator swap `+` → `-` in parseJournalReflection",
+   "file": "shared/journal-reflection.ts",
+   "targets": [
+    "shared/journal-reflection.ts#parseJournalReflection"
+   ],
+   "mutation": "\" + \" → \" - \"",
+   "tests": [
+    "tests/journal-reflection.test.ts"
+   ],
+   "outcome": "survived",
+   "caughtBy": [],
+   "ms": 2371
+  },
+  {
+   "id": "sampled.profile-field-canon.canonicalizeProfileFields.7",
+   "kind": "sampled",
+   "rule": "operator swap `||` → `&&` in canonicalizeProfileFields",
+   "file": "shared/profile-field-canon.ts",
+   "targets": [
+    "shared/profile-field-canon.ts#canonicalizeProfileFields"
+   ],
+   "mutation": "\"existing || {})) exi\" → \"existing && {})) exi\"",
+   "tests": [
+    "tests/date-rules-persistence.test.ts",
+    "tests/date-rules.test.ts",
+    "tests/entity-integrity.test.ts",
+    "tests/profile-field-canon.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/date-rules-persistence.test.ts",
+    "tests/date-rules.test.ts",
+    "tests/entity-integrity.test.ts",
+    "tests/profile-field-canon.test.ts"
+   ],
+   "ms": 4803
+  },
+  {
+   "id": "sampled.doc-templates.wordTemplate.8",
+   "kind": "sampled",
+   "rule": "operator swap `===` → `!==` in wordTemplate",
+   "file": "shared/doc-templates.ts",
+   "targets": [
+    "shared/doc-templates.ts#wordTemplate"
+   ],
+   "mutation": "\" => t.id === id) ?? n\" → \" => t.id !== id) ?? n\"",
+   "tests": [
+    "tests/word-workspace.dom.test.tsx",
+    "tests/workspace-rules.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/word-workspace.dom.test.tsx",
+    "tests/workspace-rules.test.ts"
+   ],
+   "ms": 3854
+  },
+  {
+   "id": "sampled.chat-home.homeMoney.9",
+   "kind": "sampled",
+   "rule": "operator swap `!==` → `===` in homeMoney",
+   "file": "shared/chat-home.ts",
+   "targets": [
+    "shared/chat-home.ts#homeMoney"
+   ],
+   "mutation": "\"0) % 100 !== 0;\\n  ret\" → \"0) % 100 === 0;\\n  ret\"",
+   "tests": [
+    "tests/chat-home.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/chat-home.test.ts"
+   ],
+   "ms": 2573
+  },
+  {
+   "id": "sampled.entity-classify.isOfferablePerson.10",
+   "kind": "sampled",
+   "rule": "operator swap `true` → `false` in isOfferablePerson",
+   "file": "shared/entity-classify.ts",
+   "targets": [
+    "shared/entity-classify.ts#isOfferablePerson"
+   ],
+   "mutation": "\" return true;\\n}\\n\\n/**\" → \" return false;\\n}\\n\\n/**\"",
+   "tests": [
+    "tests/profile-pickers-canonical.test.tsx",
+    "tests/qa-2026-09-18-profiles.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/profile-pickers-canonical.test.tsx",
+    "tests/qa-2026-09-18-profiles.test.ts"
+   ],
+   "ms": 4275
+  },
+  {
+   "id": "sampled.ai-modes.defaultModeTheme.11",
+   "kind": "sampled",
+   "rule": "operator swap `true` → `false` in defaultModeTheme",
+   "file": "shared/ai-modes.ts",
+   "targets": [
+    "shared/ai-modes.ts#defaultModeTheme"
+   ],
+   "mutation": "\", glow: true });\\n\\n/*\" → \", glow: false });\\n\\n/*\"",
+   "tests": [
+    "tests/ai-mode-looks.test.ts"
+   ],
+   "outcome": "survived",
+   "caughtBy": [],
+   "ms": 2450
+  },
+  {
+   "id": "sampled.food-split.splitSeparateFoods.12",
+   "kind": "sampled",
+   "rule": "operator swap `&&` → `||` in splitSeparateFoods",
+   "file": "shared/food-split.ts",
+   "targets": [
+    "shared/food-split.ts#splitSeparateFoods"
+   ],
+   "mutation": "\"ngth > 0 && !STARTS_\" → \"ngth > 0 || !STARTS_\"",
+   "tests": [
+    "tests/nutrition-accuracy.test.ts",
+    "tests/one-food-one-entry.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/nutrition-accuracy.test.ts",
+    "tests/one-food-one-entry.test.ts"
+   ],
+   "ms": 5711
+  },
+  {
+   "id": "sampled.chat-action-card.actionCardSubject.13",
+   "kind": "sampled",
+   "rule": "operator swap `||` → `&&` in actionCardSubject",
+   "file": "shared/chat-action-card.ts",
+   "targets": [
+    "shared/chat-action-card.ts#actionCardSubject"
+   ],
+   "mutation": "\"t_name\\\") || pair(\\\"fr\" → \"t_name\\\") && pair(\\\"fr\"",
+   "tests": [
+    "tests/bulk-actions.test.ts",
+    "tests/chat-action-card.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/chat-action-card.test.ts"
+   ],
+   "ms": 8647
+  },
+  {
+   "id": "sampled.estimation-engine.enrichStrengthEntry.14",
+   "kind": "sampled",
+   "rule": "operator swap `&&` → `||` in enrichStrengthEntry",
+   "file": "shared/estimation-engine.ts",
+   "targets": [
+    "shared/estimation-engine.ts#enrichStrengthEntry"
+   ],
+   "mutation": "\"alVolume == null && explicit.volume \" → \"alVolume == null || explicit.volume \"",
+   "tests": [
+    "tests/estimation-engine.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/estimation-engine.test.ts"
+   ],
+   "ms": 1798
+  },
+  {
+   "id": "sampled.extraction-normalize.unwrapValue.15",
+   "kind": "sampled",
+   "rule": "operator swap `||` → `&&` in unwrapValue",
+   "file": "shared/extraction-normalize.ts",
+   "targets": [
+    "shared/extraction-normalize.ts#unwrapValue"
+   ],
+   "mutation": "\"fidence\\\" || k === \\\"u\" → \"fidence\\\" && k === \\\"u\"",
+   "tests": [
+    "tests/extraction-normalize.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/extraction-normalize.test.ts"
+   ],
+   "ms": 1700
+  },
+  {
+   "id": "sampled.asset-relationships.linkedLiabilityFigures.16",
+   "kind": "sampled",
+   "rule": "operator swap `||` → `&&` in linkedLiabilityFigures",
+   "file": "shared/asset-relationships.ts",
+   "targets": [
+    "shared/asset-relationships.ts#linkedLiabilityFigures"
+   ],
+   "mutation": "\"Payment) || num(f.mo\" → \"Payment) && num(f.mo\"",
+   "tests": [
+    "tests/asset-relationships.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/asset-relationships.test.ts"
+   ],
+   "ms": 2650
+  },
+  {
+   "id": "sampled.legacy-reminder-tasks.isLegacyReminderTask.17",
+   "kind": "sampled",
+   "rule": "operator swap `false` → `true` in isLegacyReminderTask",
+   "file": "shared/legacy-reminder-tasks.ts",
+   "targets": [
+    "shared/legacy-reminder-tasks.ts#isLegacyReminderTask"
+   ],
+   "mutation": "\" \\\"done\\\") return false;\\n  if (String(t\" → \" \\\"done\\\") return true;\\n  if (String(t\"",
+   "tests": [
+    "tests/recurring-task-rollover.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/recurring-task-rollover.test.ts"
+   ],
+   "ms": 4769
+  },
+  {
+   "id": "sampled.obligation-windows.sumMonthlyIncomeForMonth.18",
+   "kind": "sampled",
+   "rule": "operator swap `&&` → `||` in sumMonthlyIncomeForMonth",
+   "file": "shared/obligation-windows.ts",
+   "targets": [
+    "shared/obligation-windows.ts#sumMonthlyIncomeForMonth"
+   ],
+   "mutation": "\"l;\\n    const start = typeof i?.date === \\\"string\\\" && /^\\\\d{4}-\\\\d{2}/.test(i.date) ? i.date.slice(0, 7)\" → \"l;\\n    const start = typeof i?.date === \\\"string\\\" || /^\\\\d{4}-\\\\d{2}/.test(i.date) ? i.date.slice(0, 7)\"",
+   "tests": [
+    "tests/error-hunt-2026-09-02.test.ts",
+    "tests/finance-tab-qa-2026-09-16.test.ts",
+    "tests/income-sources.test.ts",
+    "tests/qa-2026-09-18-money-networth.test.ts"
+   ],
+   "outcome": "survived",
+   "caughtBy": [],
+   "ms": 8612
+  },
+  {
+   "id": "sampled.calendar-adapters.humanizeTitle.19",
+   "kind": "sampled",
+   "rule": "operator swap `+` → `-` in humanizeTitle",
+   "file": "shared/calendar-adapters.ts",
+   "targets": [
+    "shared/calendar-adapters.ts#humanizeTitle"
+   ],
+   "mutation": "\"erCase() + w.slice(\" → \"erCase() - w.slice(\"",
+   "tests": [
+    "tests/recurring-scope-and-purity.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/recurring-scope-and-purity.test.ts"
+   ],
+   "ms": 2182
+  },
+  {
+   "id": "sampled.asset-value.resolveAssetValue.20",
+   "kind": "sampled",
+   "rule": "operator swap `||` → `&&` in resolveAssetValue",
+   "file": "shared/asset-value.ts",
+   "targets": [
+    "shared/asset-value.ts#resolveAssetValue"
+   ],
+   "mutation": "\"vehicles || {};\\n  co\" → \"vehicles && {};\\n  co\"",
+   "tests": [
+    "tests/finance-accounts.test.ts",
+    "tests/integrity-run-fixes-2026-11-27.test.ts",
+    "tests/sync-rules-valuation.dom.test.tsx",
+    "tests/sync-rules-valuation.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/finance-accounts.test.ts",
+    "tests/integrity-run-fixes-2026-11-27.test.ts",
+    "tests/sync-rules-valuation.dom.test.tsx",
+    "tests/sync-rules-valuation.test.ts"
+   ],
+   "ms": 8783
+  },
+  {
+   "id": "sampled.habit-completion-intent.isHardCompletionVeto.21",
+   "kind": "sampled",
+   "rule": "operator swap `false` → `true` in isHardCompletionVeto",
+   "file": "shared/habit-completion-intent.ts",
+   "targets": [
+    "shared/habit-completion-intent.ts#isHardCompletionVeto"
+   ],
+   "mutation": "\"test(m)) return false;\\n  if (INTERROG\" → \"test(m)) return true;\\n  if (INTERROG\"",
+   "tests": [
+    "tests/habit-completion-pipeline.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/habit-completion-pipeline.test.ts"
+   ],
+   "ms": 8210
+  },
+  {
+   "id": "sampled.asset-value.isNetWorthLiabilityProfile.22",
+   "kind": "sampled",
+   "rule": "operator swap `false` → `true` in isNetWorthLiabilityProfile",
+   "file": "shared/asset-value.ts",
+   "targets": [
+    "shared/asset-value.ts#isNetWorthLiabilityProfile"
+   ],
+   "mutation": "\"file(p)) return false;\\n  if (isRecurr\" → \"file(p)) return true;\\n  if (isRecurr\"",
+   "tests": [
+    "tests/finance-accounts.test.ts",
+    "tests/liability-types.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/finance-accounts.test.ts"
+   ],
+   "ms": 1790
+  },
+  {
+   "id": "sampled.food-split.shareMealValues.23",
+   "kind": "sampled",
+   "rule": "operator swap `===` → `!==` in shareMealValues",
+   "file": "shared/food-split.ts",
+   "targets": [
+    "shared/food-split.ts#shareMealValues"
+   ],
+   "mutation": "\"&& typeof k[key] === \\\"number\\\" ? k[key\" → \"&& typeof k[key] !== \\\"number\\\" ? k[key\"",
+   "tests": [
+    "tests/one-food-one-entry.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/one-food-one-entry.test.ts"
+   ],
+   "ms": 1159
+  },
+  {
+   "id": "sampled.content-routing.extractProfileHint.24",
+   "kind": "sampled",
+   "rule": "operator swap `&&` → `||` in extractProfileHint",
+   "file": "shared/content-routing.ts",
+   "targets": [
+    "shared/content-routing.ts#extractProfileHint"
+   ],
+   "mutation": "\" (remind && /^[A-Z]/\" → \" (remind || /^[A-Z]/\"",
+   "tests": [
+    "tests/content-routing.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/content-routing.test.ts"
+   ],
+   "ms": 1656
+  },
+  {
+   "id": "sampled.delete-confirm-ask.isDirectDeleteRequest.25",
+   "kind": "sampled",
+   "rule": "operator swap `false` → `true` in isDirectDeleteRequest",
+   "file": "shared/delete-confirm-ask.ts",
+   "targets": [
+    "shared/delete-confirm-ask.ts#isDirectDeleteRequest"
+   ],
+   "mutation": "\" return false;\\n  cons\" → \" return true;\\n  cons\"",
+   "tests": [
+    "tests/chat-direct-delete-no-confirm.test.ts"
+   ],
+   "outcome": "caught",
+   "caughtBy": [
+    "tests/chat-direct-delete-no-confirm.test.ts"
+   ],
+   "ms": 8931
+  }
+ ]
+}

@@ -42,7 +42,9 @@ async function main() {
     if (wantBrowser && needsBrowser) {
       try {
         const { chromium, openSignedIn } = await import("../helpers/live-browser");
-        browser = await chromium.launch();
+        // CHROMIUM_PATH: a system Chrome, where Playwright's own download is not
+        // reachable (a sandbox whose proxy blocks the CDN). Same engine either way.
+        browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
         const desktop = await openSignedIn(browser, "desktop", true);
         const phone = await openSignedIn(browser, "phone", true);
         fs.mkdirSync(path.join(outDir, "screenshots"), { recursive: true });

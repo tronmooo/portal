@@ -25,6 +25,7 @@ export default defineConfig({
       'tests/finance-expense-date.dom.test.tsx',
       'tests/workflow-matrix.test.ts',
       'tests/coverage-registry.test.ts',
+      'tests/coverage-ledger.test.ts',
       'tests/routes-ownership-links.test.ts',
       'tests/routes-finance-connections.test.ts',
       'tests/routes-calendar-sync-and-occurrences.test.ts',
