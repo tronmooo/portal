@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import {
   normalizeBankAccount, normalizeBankTransaction, classifyBankRow, portolCategory, readMoney,
   stalePendingIds, planLedgerRows, nextWindowStart, readWindow, parseBankSyncSettings,
-  claudeChatUrl, BANK_SYNC_PROMPT, externalKey, externalIdOf, type LedgerCandidate,
+  claudeChatUrl, BANK_SYNC_PROMPT, externalKey, externalIdOf, matchBillCharge, type LedgerCandidate,
 } from "../shared/bank-sync";
 
 const ok = <T,>(r: { ok: true; value: T } | { ok: false; reason: string }): T => {
@@ -201,5 +201,28 @@ describe("the button", () => {
   it("ids round-trip through the stored key", () => {
     expect(externalIdOf(externalKey("abc"))).toBe("abc");
     expect(externalIdOf("fca_123")).toBeNull();
+  });
+});
+
+describe("a bank charge that is a bill already on the books", () => {
+  const bills = [
+    { billId: "netflix", name: "Netflix", amount: 15.49, date: "2026-12-01" },
+    { billId: "netflix", name: "Netflix", amount: 15.49, date: "2026-11-01" },
+    { billId: "power", name: "City Power", amount: 100, date: "2026-12-03", variable: true },
+  ];
+  it("settles the nearest date of the one bill the charge names", () => {
+    expect(matchBillCharge(bills, { amount: 15.49, date: "2026-12-02", description: "NETFLIX.COM" })).toMatchObject({ billId: "netflix", date: "2026-12-01" });
+    expect(matchBillCharge(bills, { amount: 16.5, date: "2026-11-03", description: "Netflix" })).toMatchObject({ date: "2026-11-01" });
+  });
+  it("a variable bill matches at whatever the bank charged", () => {
+    expect(matchBillCharge(bills, { amount: 143.2, date: "2026-12-04", description: "CITY POWER & LIGHT" })).toMatchObject({ billId: "power" });
+  });
+  it("anything less certain stays its own expense", () => {
+    expect(matchBillCharge(bills, { amount: 45, date: "2026-12-02", description: "Netflix" })).toBeNull(); // wrong amount
+    expect(matchBillCharge(bills, { amount: 15.49, date: "2026-12-12", description: "Netflix" })).toBeNull(); // too far from a due date
+    expect(matchBillCharge(bills, { amount: 15.49, date: "2026-12-02", description: "Corner Cafe" })).toBeNull(); // names no bill
+    expect(matchBillCharge(bills, { amount: 15.49, date: "2026-12-02", description: "" })).toBeNull();
+    const two = [...bills, { billId: "netflix-2", name: "Netflix Kids", amount: 15.49, date: "2026-12-01" }];
+    expect(matchBillCharge(two, { amount: 15.49, date: "2026-12-02", description: "Netflix" })).toBeNull(); // two bills answer to it
   });
 });

@@ -254,3 +254,14 @@ describe("over a connection limited to Finance", () => {
     expect(await store.getExpenses()).toHaveLength(2);
   });
 });
+
+describe("a charge for a bill Portol already counts as paid", () => {
+  it("is handed to the bill and never becomes a second expense; the next sync leaves it alone", async () => {
+    const asked: string[] = [];
+    ctx.hooks = { reconcile: async (txn) => { asked.push(txn.description); return /netflix/i.test(txn.description) ? { matched: true, liabilityName: "Netflix" } : { matched: false }; } };
+    const { t } = await sync([tx("nfx", "2026-12-01", 15.49, "ENTERTAINMENT", { merchant_name: "Netflix" }), tx("cafe", "2026-12-01", 4, "FOOD_AND_DRINK")]);
+    expect(asked).toEqual(expect.arrayContaining(["Netflix", "Merchant cafe"]));
+    expect(t.ledger).toMatchObject({ confirmedExisting: 1, expensesAdded: 1 });
+    expect(await spend()).toBe(4);
+  });
+});

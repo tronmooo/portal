@@ -29,7 +29,7 @@ import { stripeConfigStatus, FinanceConfigError, logFinanceError } from "./strip
 import { reconcileBankTransaction } from "./autopay";
 import { matchIncomeDeposit } from "./income-sources";
 import {
-  BankSyncError, getBankSyncState, importBankAccounts, importBankTransactions, type BankSyncContext,
+  BankSyncError, getBankSyncState, settleBillFromBank, importBankAccounts, importBankTransactions, type BankSyncContext,
 } from "./bank-sync";
 import {
   calculateSpendingByAccount, calculateSpendingByCategory, calculateSpendingByMerchant,
@@ -601,7 +601,12 @@ export function bankSyncContext(userId: string): BankSyncContext {
   return {
     userId, store: storage as any, today, month: getUserCurrentMonth(tz),
     hooks: {
-      reconcile: (txn) => reconcileBankTransaction(storage, txn, tz),
+      // An Auto Pay payment already assumed (A5), else a bill whose date Portol
+      // already counts as paid (A7): either way the charge is not a new expense.
+      reconcile: async (txn) => {
+        const auto = await reconcileBankTransaction(storage, txn, tz);
+        return auto.matched ? auto : settleBillFromBank(storage as any, txn, today, tz);
+      },
       reconcileIncome: (txn) => matchIncomeDeposit(storage as any, txn, today),
     },
   };

@@ -303,6 +303,37 @@ export function normalizeBankTransaction(raw: unknown): RowResult<NormalizedBank
   };
 }
 
+// ── A bank charge that IS a bill already on the books ───────────────────────
+
+export interface AssumedBillRow { billId: string; name: string; amount: number; date: string; variable?: boolean }
+export const BILL_MATCH_DAYS = 5;
+export const BILL_MATCH_TOLERANCE = 0.15;
+
+/**
+ * Portol counts a recurring bill's elapsed date as paid (A7). The bank's charge
+ * for it is that same money: it settles the bill's date, never a second
+ * expense. A match needs ONE bill named in the charge's text, a due date
+ * within BILL_MATCH_DAYS and an amount within BILL_MATCH_TOLERANCE (any amount
+ * for a variable bill). Anything less certain is left as its own expense.
+ */
+export function matchBillCharge(rows: readonly AssumedBillRow[], txn: { amount: number; date: string; description: string }): AssumedBillRow | null {
+  const desc = String(txn.description || "").toLowerCase();
+  if (!desc || !(txn.amount > 0)) return null;
+  const named = rows.filter((r) => {
+    const n = String(r.name || "").toLowerCase().trim();
+    if (n.length < 3) return false;
+    if (desc.includes(n) || (desc.length >= 4 && n.includes(desc))) return true;
+    const word = n.split(/\s+/)[0];
+    return word.length >= 4 && desc.includes(word);
+  });
+  if (new Set(named.map((r) => r.billId)).size !== 1) return null;
+  const gap = (r: AssumedBillRow) => Math.abs((Date.parse(`${r.date}T00:00:00Z`) - Date.parse(`${txn.date}T00:00:00Z`)) / 86_400_000);
+  const fits = named.filter((r) => gap(r) <= BILL_MATCH_DAYS
+    && (r.variable || (r.amount > 0 && Math.abs(txn.amount - r.amount) <= r.amount * BILL_MATCH_TOLERANCE)));
+  if (!fits.length) return null;
+  return [...fits].sort((a, b) => gap(a) - gap(b) || a.date.localeCompare(b.date))[0];
+}
+
 // ── The sync window ─────────────────────────────────────────────────────────
 
 function shiftDay(d: string, by: number): string {

@@ -21,6 +21,8 @@
 // and named — never stored with a blank.
 
 import { randomUUID } from "crypto";
+import { buildBillsTimeline } from "@shared/bills-timeline";
+import { payBillOccurrence } from "./liability-payments";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getFinanceDb, logFinanceError } from "./stripe-config";
 import { analyzeRecent } from "./finance-sync";
@@ -31,6 +33,7 @@ import {
   BANK_SYNC_PROVIDER, BANK_SYNC_MAX_ROWS, BANK_SYNC_ID_PREFIX, BANK_SYNC_PREF_KEY,
   externalKey, externalIdOf, normalizeBankAccount, normalizeBankTransaction, nextWindowStart,
   readWindow, stalePendingIds, planLedgerRows, parseBankSyncSettings, isDebtType,
+  matchBillCharge, type AssumedBillRow,
   type BankSyncSettings, type NormalizedBankTransaction, type LedgerCandidate, type ManualRow,
 } from "@shared/bank-sync";
 
@@ -554,6 +557,41 @@ export async function importBankTransactions(ctx: BankSyncContext, input: Import
 
   result.finished = { stalePendingRemoved: stale.length, transfersDetected, runInserted, runUpdated };
   return result;
+}
+
+// ── A bank charge that is a bill's payment ──────────────────────────────────
+
+/**
+ * The bank's charge for a recurring bill whose date Portol already counts as
+ * paid: record it as THAT date's payment, at the bank's amount, on the day the
+ * money moved. Its expense carries the charge's import uid, so the next sync
+ * knows the charge is on the books.
+ */
+export async function settleBillFromBank(
+  store: any, txn: { id: string; amount: number; date: string; description: string }, today: string, timezone: string,
+): Promise<{ matched: boolean; liabilityName?: string }> {
+  const obligations: any[] = (await store.getObligations()) || [];
+  const rows: AssumedBillRow[] = buildBillsTimeline(obligations, today, { pastDays: 120 }).past
+    .filter((r) => r.state === "assumed")
+    .map((r) => {
+      const o = obligations.find((x) => x.id === r.billId);
+      return { billId: r.linkedLiabilityId || r.billId, name: r.name, amount: Number(r.amount) || 0, date: r.date, variable: o?.billingModel === "variable" };
+    });
+  const hit = matchBillCharge(rows, txn);
+  if (!hit) return { matched: false };
+  const paid = await payBillOccurrence(store, hit.billId, {
+    occurrenceDate: hit.date, amount: txn.amount, paymentDate: txn.date, method: "bank",
+    notes: `${IMPORT_UID_PREFIX}${txn.id}`, logExpense: true, verification: "confirmed",
+    idempotencyKey: `bank:${txn.id}`, source: "route",
+  }, timezone);
+  if (!paid.ok || !paid.recurring) return { matched: false };
+  if (paid.expenseId) {
+    const expense = ((await store.getExpenses()) as any[]).find((e) => e.id === paid.expenseId);
+    const tags: string[] = Array.isArray(expense?.tags) ? expense.tags : [];
+    const uid = `${IMPORT_UID_PREFIX}${txn.id}`;
+    if (expense && !tags.includes(uid)) await store.updateExpense(paid.expenseId, { tags: [...tags, uid] });
+  }
+  return { matched: true, liabilityName: hit.name };
 }
 
 // ── Undo ────────────────────────────────────────────────────────────────────

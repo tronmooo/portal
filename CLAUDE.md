@@ -3163,7 +3163,12 @@ any screen. NOT added, and counted in the answer (`planLedgerRows`): pending
 rows, transfers and card payments, refunds, loan payments (A4: principal is
 not spending), a deposit the bank did not call income, another currency, a row
 the person excluded, and a row that IS an entry made by hand (same amount,
-within `LEDGER_MATCH_DAYS`, each used once). Off, bank rows stay in the bank
+within `LEDGER_MATCH_DAYS`, each used once). A charge that is a recurring
+bill's payment — ONE bill named in its text, a due date Portol already counts
+as paid (A7) within `BILL_MATCH_DAYS`, the amount within
+`BILL_MATCH_TOLERANCE` or a variable bill — settles THAT date at the bank's
+amount (`matchBillCharge`, `settleBillFromBank`) and is never a second
+expense; its expense carries the charge's `import-uid:`. Off, bank rows stay in the bank
 list only. A bank balance reaches net worth only for an account the person
 linked to a Portol account (Link accounts; `matched_profile_id`), through
 `adjustAccountBalance`.
@@ -3173,7 +3178,8 @@ tagged with that run (`summary.bankSyncRunId`) are undone by the import
 engine's own undo, the bank rows the run FIRST brought are deleted, and the run
 is marked `undone`; a late page for it is refused. Rows an earlier sync brought
 stay.
-*Not built (2026-12-05):* refunds and loan payments in the Portol ledger; a
+*Not built (2026-12-05):* undoing a sync does not un-pay a bill date or pay
+day a bank row confirmed; refunds and loan payments in the Portol ledger; a
 net-worth snapshot row on finalize (NW1: history is rebuilt from records); the
 bank's credit limit; investment holdings; a second identical charge (same day,
 merchant and amount) arriving on a LATER page than its twin is treated by the
