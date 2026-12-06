@@ -93,6 +93,7 @@ import { summarizeTrackerToday, occurrenceNoun, shortAgo, isLabValueTracker, ave
 import { classifyBloodPressure } from "@shared/blood-pressure";
 import { isRestingHeartRateReading } from "@shared/wellness-canon";
 import { trackerNeedsAttention, favorableDirectionFor } from "@shared/tracker-attention";
+import { bucketForTracker, type TrackerBucket } from "@/lib/tracker-buckets";
 import { computeMissedDoses } from "@shared/medication-doses";
 import { CreateProfileDialog } from "@/components/CreateProfileDialog";
 import { AddAccountDialog } from "@/components/finance/AccountsSection";
@@ -7748,34 +7749,29 @@ export default function TrackersPage() {
                 // every tracker into one of four piles based on its last
                 // entry timestamp and whether it has a clinical concern. The
                 // "No Data" pile collapses behind a single pill.
-                type Bucket = "active" | "recent" | "attention" | "earlier" | "empty";
+                type Bucket = TrackerBucket;
                 const buckets: Record<Bucket, typeof g.trackers> = { active: [], recent: [], attention: [], earlier: [], empty: [] };
-                const todayKey = new Date().toLocaleDateString('en-CA');
-                const SEVEN_DAYS = 7 * 86400000;
                 for (const t of g.trackers) {
-                  const ins = buildTrackerInsight(t);
-                  if (!ins.hasData) { buckets.empty.push(t); continue; }
-                  // Attention means out of range, overdue against the
-                  // tracker's own cadence, or trending the wrong way
-                  // (shared/tracker-attention.ts) — never "not logged this
-                  // week": that rule filed 31 of 34 trackers here, "In range"
-                  // and "This month" ones included (QA 2026-09-18 F-40).
                   const entries = (t.entries || []);
-                  const isAttention = trackerNeedsAttention({
-                    statusLabel: ins.statusBadge?.label ?? null,
+                  // Active Today wins: anything logged today is listed there,
+                  // flagged or not, headline figure or not
+                  // (client/src/lib/tracker-buckets.ts). Attention means out
+                  // of range, overdue against the tracker's own cadence, or
+                  // trending the wrong way (shared/tracker-attention.ts) —
+                  // never "not logged this week" (QA 2026-09-18 F-40).
+                  const bucket = bucketForTracker({
                     entryTimestamps: entries.map((e) => e.timestamp),
-                    trendPct: ins.trendPct,
-                    favorableDirection: favorableDirectionFor(t.name, t.category),
+                    needsAttention: () => {
+                      const ins = buildTrackerInsight(t);
+                      return trackerNeedsAttention({
+                        statusLabel: ins.statusBadge?.label ?? null,
+                        entryTimestamps: entries.map((e) => e.timestamp),
+                        trendPct: ins.trendPct,
+                        favorableDirection: favorableDirectionFor(t.name, t.category),
+                      });
+                    },
                   });
-                  if (isAttention) { buckets.attention.push(t); continue; }
-                  const last = entries.length
-                    ? [...entries].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())[0]
-                    : null;
-                  const lastTs = last ? new Date(last.timestamp).getTime() : 0;
-                  const lastDay = last ? new Date(last.timestamp).toLocaleDateString('en-CA') : '';
-                  if (lastDay === todayKey) buckets.active.push(t);
-                  else if (Date.now() - lastTs <= SEVEN_DAYS) buckets.recent.push(t);
-                  else buckets.earlier.push(t);
+                  buckets[bucket].push(t);
                 }
                 // Sort within each bucket: by importance first (large→compact),
                 // then by name. Pushes Weight / Sleep / BP to the top of their

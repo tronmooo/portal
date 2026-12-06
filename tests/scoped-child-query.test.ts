@@ -17,6 +17,7 @@ function makeStorage(rowsByTable: Record<string, any[]>) {
         is() { return builder; },
         gte() { return builder; },
         order() { return builder; },
+        range() { return builder; },
         or() { return builder; },
         contains() { return builder; },
         in(column: string, values: string[]) {

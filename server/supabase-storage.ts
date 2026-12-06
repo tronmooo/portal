@@ -3333,18 +3333,31 @@ export class SupabaseStorage implements IStorage {
     // rows in memory, making a one-profile filter almost as expensive as
     // Everyone for accounts with long histories.
     const trackerIds = trackerRows.map((row: any) => row.id);
-    const entriesResult = await this.supabase
-      .from("tracker_entries")
-      .select("*")
-      .eq("user_id", this.userId)
-      .in("tracker_id", trackerIds)
-      .gte("timestamp", cutoff)
-      .is("deleted_at", null)
-      .order("timestamp", { ascending: true });
-    if (entriesResult.error) throw entriesResult.error;
+    // Read EVERY page. PostgREST answers at most 1,000 rows a request, and the
+    // rows come oldest first, so an unpaged read of a busy account dropped the
+    // NEWEST entries — today's logs went missing from Active Today
+    // (2026-12-06, entries logged from Claude through MCP).
+    const entryRows: any[] = [];
+    const ENTRY_PAGE = 1000;
+    for (let from = 0; ; from += ENTRY_PAGE) {
+      const page = await this.supabase
+        .from("tracker_entries")
+        .select("*")
+        .eq("user_id", this.userId)
+        .in("tracker_id", trackerIds)
+        .gte("timestamp", cutoff)
+        .is("deleted_at", null)
+        .order("timestamp", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + ENTRY_PAGE - 1);
+      if (page.error) throw page.error;
+      const rows = page.data || [];
+      entryRows.push(...rows);
+      if (rows.length < ENTRY_PAGE) break;
+    }
     // Group entries by tracker_id
     const entriesByTracker = new Map<string, any[]>();
-    for (const e of entriesResult.data || []) {
+    for (const e of entryRows) {
       const arr = entriesByTracker.get(e.tracker_id) || [];
       arr.push(e);
       entriesByTracker.set(e.tracker_id, arr);

@@ -56,6 +56,7 @@ function makeMockSupabase(trackerRows: TrackerRow[]) {
       is() { return builder; },
       gte() { return builder; },
       order() { return builder; },
+      range() { return builder; },
       or() { return builder; },
       contains() { return builder; },
       then(resolve: (v: any) => any) {
