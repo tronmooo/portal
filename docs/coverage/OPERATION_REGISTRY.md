@@ -14,36 +14,36 @@ that verb for that record type; it is never counted as passing.
 
 | Kind | Operations | Covered | Partial | Uncovered | Unsupported | Owes |
 |---|---:|---:|---:|---:|---:|---|
-| API routes | 378 | 116 | 238 | 24 | 0 | unit, isolated-db, browser |
+| API routes | 379 | 116 | 239 | 24 | 0 | unit, isolated-db, browser |
 | AI chat tools | 159 | 58 | 99 | 2 | 0 | unit, real-model, isolated-db |
 | MCP tools | 146 | 52 | 0 | 94 | 0 | mcp |
 | Screens | 33 | 19 | 14 | 0 | 0 | dom, browser, touch |
-| UI write actions | 312 | 107 | 165 | 40 | 0 | dom, browser |
+| UI write actions | 313 | 107 | 166 | 40 | 0 | dom, browser |
 | Database tables | 56 | 12 | 25 | 19 | 0 | isolated-db, invariant |
 | Database relationships | 122 | 11 | 0 | 111 | 0 | invariant |
-| Calculations (shared/ exports) | 1965 | 23 | 1430 | 512 | 0 | unit, mutation |
+| Calculations (shared/ exports) | 1967 | 23 | 1432 | 512 | 0 | unit, mutation |
 | Background jobs | 11 | 5 | 6 | 0 | 0 | unit, isolated-db |
 | Settings | 15 | 6 | 0 | 9 | 0 | unit |
-| Integrations | 18 | 13 | 4 | 1 | 0 | unit, fault |
+| Integrations | 18 | 14 | 3 | 1 | 0 | unit, fault |
 | Cross-module dependencies | 72 | 67 | 0 | 5 | 0 | unit, isolated-db |
 | Record type × operation | 324 | 108 | 0 | 42 | 174 | isolated-db |
 | Migrations | 67 | 2 | 0 | 65 | 0 | migration-replay |
-| **Total** | **3678** | **599** | **1981** | **924** | **174** | |
+| **Total** | **3682** | **600** | **1984** | **924** | **174** | |
 
 ### Missing evidence, by kind of evidence
 
 | Evidence | Operations that owe it | …and lack it |
 |---|---:|---:|
-| unit | 2558 | 638 |
-| isolated-db | 766 | 341 |
-| browser | 489 | 221 |
+| unit | 2561 | 638 |
+| isolated-db | 767 | 342 |
+| browser | 491 | 223 |
 | touch | 33 | 0 |
-| dom | 345 | 112 |
+| dom | 346 | 112 |
 | real-model | 159 | 5 |
 | mcp | 146 | 94 |
 | invariant | 178 | 155 |
-| fault | 18 | 5 |
-| mutation | 1965 | 1940 |
+| fault | 18 | 4 |
+| mutation | 1967 | 1942 |
 | migration-replay | 67 | 65 |
 
 ### Record types × operations
@@ -84,39 +84,39 @@ that verb for that record type; it is never counted as passing.
 
 Each line: the operation, where it lives, and the evidence it still owes.
 
-### API routes (262)
+### API routes (263)
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
-| `POST /api/account/delete` | `server/routes.ts:12330` | browser | unit, isolated-db |
-| `GET /api/accounts` | `server/routes.ts:9728` | isolated-db | unit |
-| `DELETE /api/accounts/:id` | `server/routes.ts:9795` | unit | isolated-db, browser |
-| `PATCH /api/accounts/:id` | `server/routes.ts:9769` | browser | unit, isolated-db |
-| `POST /api/accounts/:id/adjust` | `server/routes.ts:9810` | isolated-db, browser | unit |
-| `GET /api/activity` | `server/routes.ts:3023` | isolated-db | unit |
-| `POST /api/admin/ownership-repair` | `server/routes.ts:4836` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
-| `GET /api/ai-digest` | `server/routes.ts:11226` | isolated-db | unit |
-| `POST /api/ai-transform` | `server/routes.ts:2492` | isolated-db | unit |
-| `POST /api/ai/summary` | `server/routes.ts:3332` | isolated-db | unit |
-| `GET /api/anomalies` | `server/routes.ts:2545` | isolated-db | unit |
-| `GET /api/artifacts/:id` | `server/routes.ts:9842` | isolated-db | unit |
-| `PATCH /api/artifacts/:id` | `server/routes.ts:9857` | browser | unit, isolated-db |
-| `POST /api/artifacts/:id/duplicate` | `server/routes.ts:9923` | browser | unit, isolated-db |
-| `DELETE /api/artifacts/:id/share` | `server/routes.ts:9971` | unit, browser | isolated-db |
-| `POST /api/artifacts/:id/share` | `server/routes.ts:9952` | unit | isolated-db, browser |
-| `POST /api/artifacts/:id/toggle/:itemId` | `server/routes.ts:9895` | browser | unit, isolated-db |
-| `GET /api/asset-party-links` | `server/routes.ts:13288` | isolated-db | unit |
-| `POST /api/asset-party-links` | `server/routes.ts:13353` | unit, isolated-db, browser | — |
-| `DELETE /api/asset-party-links/:id` | `server/routes.ts:13380` | unit, browser | isolated-db |
-| `PATCH /api/asset-party-links/:id` | `server/routes.ts:13370` | unit, isolated-db, browser | — |
-| `GET /api/assets/:id/liabilities` | `server/routes.ts:12790` | isolated-db | unit |
-| `GET /api/assets/:id/parties` | `server/routes.ts:13301` | unit, isolated-db | — |
-| `GET /api/assets/:id/purchase-payment` | `server/routes.ts:6812` | isolated-db | unit |
-| `POST /api/assets/:id/purchase-payment` | `server/routes.ts:6815` | isolated-db | unit, browser |
-| `GET /api/assets/financials` | `server/routes.ts:6798` | isolated-db | unit |
-| `GET /api/assets/stale-valuations` | `server/routes.ts:6850` | isolated-db | unit |
-| `GET /api/audit-log` | `server/routes.ts:12209` | unit, isolated-db | — |
-| `POST /api/audit-log` | `server/routes.ts:12224` | isolated-db | unit |
+| `POST /api/account/delete` | `server/routes.ts:12333` | browser | unit, isolated-db |
+| `GET /api/accounts` | `server/routes.ts:9731` | isolated-db | unit |
+| `DELETE /api/accounts/:id` | `server/routes.ts:9798` | unit | isolated-db, browser |
+| `PATCH /api/accounts/:id` | `server/routes.ts:9772` | browser | unit, isolated-db |
+| `POST /api/accounts/:id/adjust` | `server/routes.ts:9813` | isolated-db, browser | unit |
+| `GET /api/activity` | `server/routes.ts:3026` | isolated-db | unit |
+| `POST /api/admin/ownership-repair` | `server/routes.ts:4839` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
+| `GET /api/ai-digest` | `server/routes.ts:11229` | isolated-db | unit |
+| `POST /api/ai-transform` | `server/routes.ts:2495` | isolated-db | unit |
+| `POST /api/ai/summary` | `server/routes.ts:3335` | isolated-db | unit |
+| `GET /api/anomalies` | `server/routes.ts:2548` | isolated-db | unit |
+| `GET /api/artifacts/:id` | `server/routes.ts:9845` | isolated-db | unit |
+| `PATCH /api/artifacts/:id` | `server/routes.ts:9860` | browser | unit, isolated-db |
+| `POST /api/artifacts/:id/duplicate` | `server/routes.ts:9926` | browser | unit, isolated-db |
+| `DELETE /api/artifacts/:id/share` | `server/routes.ts:9974` | unit, browser | isolated-db |
+| `POST /api/artifacts/:id/share` | `server/routes.ts:9955` | unit | isolated-db, browser |
+| `POST /api/artifacts/:id/toggle/:itemId` | `server/routes.ts:9898` | browser | unit, isolated-db |
+| `GET /api/asset-party-links` | `server/routes.ts:13291` | isolated-db | unit |
+| `POST /api/asset-party-links` | `server/routes.ts:13356` | unit, isolated-db, browser | — |
+| `DELETE /api/asset-party-links/:id` | `server/routes.ts:13383` | unit, browser | isolated-db |
+| `PATCH /api/asset-party-links/:id` | `server/routes.ts:13373` | unit, isolated-db, browser | — |
+| `GET /api/assets/:id/liabilities` | `server/routes.ts:12793` | isolated-db | unit |
+| `GET /api/assets/:id/parties` | `server/routes.ts:13304` | unit, isolated-db | — |
+| `GET /api/assets/:id/purchase-payment` | `server/routes.ts:6815` | isolated-db | unit |
+| `POST /api/assets/:id/purchase-payment` | `server/routes.ts:6818` | isolated-db | unit, browser |
+| `GET /api/assets/financials` | `server/routes.ts:6801` | isolated-db | unit |
+| `GET /api/assets/stale-valuations` | `server/routes.ts:6853` | isolated-db | unit |
+| `GET /api/audit-log` | `server/routes.ts:12212` | unit, isolated-db | — |
+| `POST /api/audit-log` | `server/routes.ts:12227` | isolated-db | unit |
 | `POST /api/auth/callback` | `server/auth.ts:931` | isolated-db | unit |
 | `POST /api/auth/change-password` | `server/auth.ts:803` | unit | isolated-db |
 | `GET /api/auth/config` | `server/auth.ts:973` | isolated-db | unit |
@@ -126,139 +126,140 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `POST /api/auth/signin` | `server/auth.ts:694` | isolated-db | unit |
 | `POST /api/auth/signout` | `server/auth.ts:785` | isolated-db | unit |
 | `POST /api/auth/signup` | `server/auth.ts:628` | unit | isolated-db |
-| `POST /api/autopay/reconcile` | `server/routes.ts:13034` | unit, isolated-db | — (no screen calls it) |
-| `PATCH /api/budgets/:id` | `server/routes.ts:7731` | browser | unit, isolated-db |
-| `POST /api/budgets/copy` | `server/routes.ts:7765` | browser | unit, isolated-db |
-| `POST /api/calendar/export/:id` | `server/routes.ts:12629` | isolated-db | unit |
-| `GET /api/calendar/status` | `server/routes.ts:5339` | isolated-db | unit |
-| `POST /api/calendar/sync` | `server/routes.ts:12486` | isolated-db, browser | unit |
-| `GET /api/calendar/sync-status` | `server/routes.ts:12723` | isolated-db | unit |
-| `GET /api/captures` | `server/routes.ts:13580` | isolated-db | unit |
-| `POST /api/captures` | `server/routes.ts:13589` | isolated-db | unit (no screen calls it) |
-| `DELETE /api/captures/:id` | `server/routes.ts:13638` | isolated-db | unit (no screen calls it) |
-| `GET /api/captures/:id` | `server/routes.ts:13617` | isolated-db | unit |
-| `PATCH /api/captures/:id` | `server/routes.ts:13624` | isolated-db | unit (no screen calls it) |
-| `POST /api/cashflow` | `server/routes.ts:8284` | isolated-db, browser | unit |
-| `GET /api/chat-artifacts` | `server/routes.ts:12745` | isolated-db | unit |
-| `DELETE /api/chat-artifacts/:id` | `server/routes.ts:12760` | isolated-db | unit (no screen calls it) |
-| `POST /api/chat/confirm-extraction` | `server/routes.ts:3579` | browser | unit, isolated-db |
-| `GET /api/chat/runs/:requestId` | `server/routes.ts:1976` | isolated-db | unit |
-| `GET /api/chat/warmup` | `server/routes.ts:1995` | isolated-db | unit |
-| `POST /api/cleanup/migrate-documents-to-storage` | `server/routes.ts:10443` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
-| `POST /api/cleanup/tracker-entries` | `server/routes.ts:10456` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
-| `POST /api/client-errors` | `server/routes.ts:1710` | isolated-db | unit (system route (not a user workflow)) |
+| `POST /api/autopay/reconcile` | `server/routes.ts:13037` | unit, isolated-db | — (no screen calls it) |
+| `PATCH /api/budgets/:id` | `server/routes.ts:7734` | browser | unit, isolated-db |
+| `POST /api/budgets/copy` | `server/routes.ts:7768` | browser | unit, isolated-db |
+| `POST /api/calendar/export/:id` | `server/routes.ts:12632` | isolated-db | unit |
+| `GET /api/calendar/status` | `server/routes.ts:5342` | isolated-db | unit |
+| `POST /api/calendar/sync` | `server/routes.ts:12489` | isolated-db, browser | unit |
+| `GET /api/calendar/sync-status` | `server/routes.ts:12726` | isolated-db | unit |
+| `GET /api/captures` | `server/routes.ts:13583` | isolated-db | unit |
+| `POST /api/captures` | `server/routes.ts:13592` | isolated-db | unit (no screen calls it) |
+| `DELETE /api/captures/:id` | `server/routes.ts:13641` | isolated-db | unit (no screen calls it) |
+| `GET /api/captures/:id` | `server/routes.ts:13620` | isolated-db | unit |
+| `PATCH /api/captures/:id` | `server/routes.ts:13627` | isolated-db | unit (no screen calls it) |
+| `POST /api/cashflow` | `server/routes.ts:8287` | isolated-db, browser | unit |
+| `GET /api/chat-artifacts` | `server/routes.ts:12748` | isolated-db | unit |
+| `DELETE /api/chat-artifacts/:id` | `server/routes.ts:12763` | isolated-db | unit (no screen calls it) |
+| `POST /api/chat/confirm-extraction` | `server/routes.ts:3582` | browser | unit, isolated-db |
+| `GET /api/chat/runs/:requestId` | `server/routes.ts:1979` | isolated-db | unit |
+| `GET /api/chat/warmup` | `server/routes.ts:1998` | isolated-db | unit |
+| `POST /api/cleanup/migrate-documents-to-storage` | `server/routes.ts:10446` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
+| `POST /api/cleanup/tracker-entries` | `server/routes.ts:10459` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
+| `POST /api/client-errors` | `server/routes.ts:1713` | isolated-db | unit (system route (not a user workflow)) |
 | `GET /api/connected-apps` | `server/mcp-routes.ts:286` | isolated-db | unit |
 | `DELETE /api/connected-apps/:id` | `server/mcp-routes.ts:312` | isolated-db | unit, browser |
 | `PATCH /api/connected-apps/:id` | `server/mcp-routes.ts:303` | isolated-db, browser | unit |
 | `GET /api/connected-apps/activity` | `server/mcp-routes.ts:321` | isolated-db | unit |
 | `POST /api/connected-apps/keys` | `server/mcp-routes.ts:293` | isolated-db, browser | unit |
-| `GET /api/cron/daily-maintenance` | `server/routes.ts:2729` | isolated-db | unit (system route (not a user workflow)) |
-| `GET /api/cron/fire-due-reminders` | `server/routes.ts:2731` | isolated-db | unit (system route (not a user workflow)) |
-| `GET /api/cron/liability-due-scan` | `server/routes.ts:3019` | isolated-db | unit (system route (not a user workflow)) |
-| `POST /api/cron/liability-due-scan` | `server/routes.ts:3020` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
-| `GET /api/cron/mode-checkins` | `server/routes.ts:2829` | isolated-db | unit (system route (not a user workflow)) |
-| `POST /api/cron/mode-checkins` | `server/routes.ts:2830` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
-| `GET /api/cron/snapshot-net-worth` | `server/routes.ts:2831` | isolated-db | unit (system route (not a user workflow)) |
-| `POST /api/cron/snapshot-net-worth` | `server/routes.ts:2832` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
-| `GET /api/cron/weekly-review` | `server/routes.ts:2654` | isolated-db | unit (system route (not a user workflow)) |
-| `POST /api/cron/weekly-review` | `server/routes.ts:2655` | isolated-db | unit (system route (not a user workflow)) |
-| `GET /api/dashboard/ai-suggestions` | `server/routes.ts:11593` | isolated-db | unit |
-| `DELETE /api/data/all` | `server/routes.ts:12273` | browser | unit, isolated-db |
-| `GET /api/date-rules` | `server/routes.ts:8504` | isolated-db | unit |
-| `GET /api/date-rules/:system/:id` | `server/routes.ts:7498` | isolated-db | unit |
+| `GET /api/cron/daily-maintenance` | `server/routes.ts:2732` | isolated-db | unit (system route (not a user workflow)) |
+| `GET /api/cron/fire-due-reminders` | `server/routes.ts:2734` | isolated-db | unit (system route (not a user workflow)) |
+| `GET /api/cron/liability-due-scan` | `server/routes.ts:3022` | isolated-db | unit (system route (not a user workflow)) |
+| `POST /api/cron/liability-due-scan` | `server/routes.ts:3023` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
+| `GET /api/cron/mode-checkins` | `server/routes.ts:2832` | isolated-db | unit (system route (not a user workflow)) |
+| `POST /api/cron/mode-checkins` | `server/routes.ts:2833` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
+| `GET /api/cron/snapshot-net-worth` | `server/routes.ts:2834` | isolated-db | unit (system route (not a user workflow)) |
+| `POST /api/cron/snapshot-net-worth` | `server/routes.ts:2835` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
+| `GET /api/cron/weekly-review` | `server/routes.ts:2657` | isolated-db | unit (system route (not a user workflow)) |
+| `POST /api/cron/weekly-review` | `server/routes.ts:2658` | isolated-db | unit (system route (not a user workflow)) |
+| `GET /api/dashboard/ai-suggestions` | `server/routes.ts:11596` | isolated-db | unit |
+| `DELETE /api/data/all` | `server/routes.ts:12276` | browser | unit, isolated-db |
+| `GET /api/date-rules` | `server/routes.ts:8507` | isolated-db | unit |
+| `GET /api/date-rules/:system/:id` | `server/routes.ts:7501` | isolated-db | unit |
 | `POST /api/details/:entityType/:entityId` | `server/record-details-routes.ts:99` | browser | unit, isolated-db |
 | `DELETE /api/details/:entityType/:entityId/:definitionId` | `server/record-details-routes.ts:130` | browser | unit, isolated-db |
 | `GET /api/details/definitions` | `server/record-details-routes.ts:58` | isolated-db | unit |
 | `POST /api/details/definitions` | `server/record-details-routes.ts:63` | isolated-db, browser | unit |
 | `PATCH /api/details/definitions/:id` | `server/record-details-routes.ts:68` | isolated-db, browser | unit |
 | `GET /api/details/flags` | `server/record-details-routes.ts:91` | isolated-db | unit |
-| `GET /api/diagnostics/ownership-consistency` | `server/routes.ts:4824` | unit, isolated-db | — (system route (not a user workflow)) |
-| `GET /api/documents/:id` | `server/routes.ts:8605` | isolated-db | unit |
-| `PATCH /api/documents/:id` | `server/routes.ts:8694` | browser | unit, isolated-db |
-| `GET /api/documents/:id/delete-impact` | `server/routes.ts:8753` | unit, isolated-db | — |
-| `POST /api/documents/:id/reextract` | `server/routes.ts:8831` | isolated-db | unit (no screen calls it) |
-| `POST /api/documents/:id/restore` | `server/routes.ts:8791` | unit | isolated-db (no screen calls it) |
-| `POST /api/documents/:id/send-email` | `server/routes.ts:8940` | isolated-db | unit |
-| `POST /api/documents/reextract-all` | `server/routes.ts:8846` | isolated-db | unit (no screen calls it) |
-| `POST /api/documents/repair-orphaned-events` | `server/routes.ts:8817` | isolated-db | unit (no screen calls it) |
-| `POST /api/enrich/:target/:id` | `server/routes.ts:7193` | isolated-db, browser | unit |
-| `POST /api/entity-links` | `server/routes.ts:11940` | unit | isolated-db (no screen calls it) |
-| `DELETE /api/entity-links/:id` | `server/routes.ts:11964` | unit | isolated-db (no screen calls it) |
-| `GET /api/entity-links/:type/:id` | `server/routes.ts:11918` | unit, isolated-db | — |
-| `GET /api/entity-links/:type/:id/related` | `server/routes.ts:11929` | unit | isolated-db |
-| `GET /api/events/:id` | `server/routes.ts:8327` | isolated-db | unit |
-| `POST /api/events/:id/occurrence` | `server/routes.ts:8379` | browser | unit, isolated-db |
-| `POST /api/events/:id/series-settings` | `server/routes.ts:8417` | isolated-db | unit, browser |
-| `GET /api/exec-widgets/suggest` | `server/routes.ts:12410` | isolated-db | unit |
-| `GET /api/expenses/:id` | `server/routes.ts:7935` | unit, isolated-db | — |
-| `POST /api/finance-import/commit` | `server/routes.ts:7845` | browser | unit, isolated-db |
-| `GET /api/finance-import/history` | `server/routes.ts:7875` | isolated-db | unit |
-| `POST /api/finance-import/prompt` | `server/routes.ts:7803` | isolated-db | unit |
-| `GET /api/finance/accounts` | `server/finance-routes.ts:423` | unit | isolated-db |
-| `PATCH /api/finance/accounts/:id` | `server/finance-routes.ts:437` | unit | isolated-db, browser |
-| `GET /api/finance/bank-sync` | `server/finance-routes.ts:239` | isolated-db | unit |
-| `PUT /api/finance/bank-sync/settings` | `server/finance-routes.ts:257` | isolated-db, browser | unit |
-| `POST /api/finance/bank-sync/undo` | `server/finance-routes.ts:266` | isolated-db, browser | unit |
-| `GET /api/finance/cashflow` | `server/finance-routes.ts:698` | unit | isolated-db |
+| `GET /api/diagnostics/ownership-consistency` | `server/routes.ts:4827` | unit, isolated-db | — (system route (not a user workflow)) |
+| `GET /api/documents/:id` | `server/routes.ts:8608` | isolated-db | unit |
+| `PATCH /api/documents/:id` | `server/routes.ts:8697` | browser | unit, isolated-db |
+| `GET /api/documents/:id/delete-impact` | `server/routes.ts:8756` | unit, isolated-db | — |
+| `POST /api/documents/:id/reextract` | `server/routes.ts:8834` | isolated-db | unit (no screen calls it) |
+| `POST /api/documents/:id/restore` | `server/routes.ts:8794` | unit | isolated-db (no screen calls it) |
+| `POST /api/documents/:id/send-email` | `server/routes.ts:8943` | isolated-db | unit |
+| `POST /api/documents/reextract-all` | `server/routes.ts:8849` | isolated-db | unit (no screen calls it) |
+| `POST /api/documents/repair-orphaned-events` | `server/routes.ts:8820` | isolated-db | unit (no screen calls it) |
+| `POST /api/enrich/:target/:id` | `server/routes.ts:7196` | isolated-db, browser | unit |
+| `POST /api/entity-links` | `server/routes.ts:11943` | unit | isolated-db (no screen calls it) |
+| `DELETE /api/entity-links/:id` | `server/routes.ts:11967` | unit | isolated-db (no screen calls it) |
+| `GET /api/entity-links/:type/:id` | `server/routes.ts:11921` | unit, isolated-db | — |
+| `GET /api/entity-links/:type/:id/related` | `server/routes.ts:11932` | unit | isolated-db |
+| `GET /api/events/:id` | `server/routes.ts:8330` | isolated-db | unit |
+| `POST /api/events/:id/occurrence` | `server/routes.ts:8382` | browser | unit, isolated-db |
+| `POST /api/events/:id/series-settings` | `server/routes.ts:8420` | isolated-db | unit, browser |
+| `GET /api/exec-widgets/suggest` | `server/routes.ts:12413` | isolated-db | unit |
+| `GET /api/expenses/:id` | `server/routes.ts:7938` | unit, isolated-db | — |
+| `POST /api/finance-import/commit` | `server/routes.ts:7848` | browser | unit, isolated-db |
+| `GET /api/finance-import/history` | `server/routes.ts:7878` | isolated-db | unit |
+| `POST /api/finance-import/prompt` | `server/routes.ts:7806` | isolated-db | unit |
+| `GET /api/finance/accounts` | `server/finance-routes.ts:486` | unit | isolated-db |
+| `PATCH /api/finance/accounts/:id` | `server/finance-routes.ts:500` | unit | isolated-db, browser |
+| `GET /api/finance/bank-sync` | `server/finance-routes.ts:253` | isolated-db | unit |
+| `PUT /api/finance/bank-sync/settings` | `server/finance-routes.ts:271` | isolated-db, browser | unit |
+| `POST /api/finance/bank-sync/undo` | `server/finance-routes.ts:280` | isolated-db, browser | unit |
+| `GET /api/finance/cashflow` | `server/finance-routes.ts:761` | unit | isolated-db |
 | `GET /api/finance/config` | `server/finance-routes.ts:172` | unit | isolated-db |
-| `POST /api/finance/connections/:id/disconnect` | `server/finance-routes.ts:397` | unit, browser | isolated-db |
-| `POST /api/finance/connections/cancel` | `server/finance-routes.ts:346` | isolated-db, browser | unit |
-| `POST /api/finance/connections/session` | `server/finance-routes.ts:286` | isolated-db, browser | unit |
-| `GET /api/finance/income` | `server/finance-routes.ts:752` | unit | isolated-db |
-| `GET /api/finance/liabilities` | `server/finance-routes.ts:782` | isolated-db | unit |
-| `GET /api/finance/match-candidates` | `server/finance-routes.ts:483` | isolated-db | unit |
-| `GET /api/finance/recurring` | `server/finance-routes.ts:683` | isolated-db | unit |
-| `POST /api/finance/refresh` | `server/finance-routes.ts:363` | isolated-db, browser | unit |
-| `GET /api/finance/spending` | `server/finance-routes.ts:716` | unit | isolated-db |
-| `GET /api/finance/sync-runs` | `server/finance-routes.ts:277` | isolated-db | unit |
-| `PATCH /api/finance/transactions/:id` | `server/finance-routes.ts:571` | unit | isolated-db, browser |
-| `GET /api/finance/transfers` | `server/finance-routes.ts:625` | unit | isolated-db |
-| `POST /api/finance/transfers/:id` | `server/finance-routes.ts:662` | unit | isolated-db (no screen calls it) |
-| `POST /api/finance/webhook` | `server/finance-routes.ts:952` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
-| `DELETE /api/goals/:id` | `server/routes.ts:11900` | unit | isolated-db, browser |
-| `GET /api/goals/:id` | `server/routes.ts:11821` | unit | isolated-db |
-| `PATCH /api/goals/:id` | `server/routes.ts:11871` | browser | unit, isolated-db |
-| `POST /api/goals/:id/restore` | `server/routes.ts:11911` | unit | isolated-db (no screen calls it) |
-| `GET /api/habits/:id` | `server/routes.ts:9046` | unit, isolated-db | — |
-| `PATCH /api/habits/:id` | `server/routes.ts:9155` | browser | unit, isolated-db |
-| `PATCH /api/habits/:id/restore` | `server/routes.ts:9199` | unit, browser | isolated-db |
-| `POST /api/habits/:id/uncheck` | `server/routes.ts:9148` | isolated-db, browser | unit |
-| `POST /api/import` | `server/routes.ts:10617` | browser | unit, isolated-db |
-| `POST /api/import/bank-csv` | `server/routes.ts:11074` | isolated-db, browser | unit |
-| `POST /api/incomes/:id/links` | `server/routes.ts:12190` | isolated-db, browser | unit |
-| `POST /api/incomes/:id/payments/:day` | `server/routes.ts:12180` | isolated-db, browser | unit |
-| `POST /api/incomes/:id/received` | `server/routes.ts:12199` | isolated-db | unit (no screen calls it) |
-| `POST /api/incomes/:id/status` | `server/routes.ts:12156` | isolated-db | unit (no screen calls it) |
-| `POST /api/incomes/:id/terms` | `server/routes.ts:12166` | isolated-db | unit (no screen calls it) |
-| `GET /api/insights` | `server/routes.ts:5216` | isolated-db | unit |
-| `GET /api/liabilities/:id/assets` | `server/routes.ts:12786` | unit | isolated-db |
-| `POST /api/liabilities/:id/occurrences/:date/charges` | `server/routes.ts:9681` | unit | isolated-db (no screen calls it) |
-| `DELETE /api/liabilities/:id/occurrences/:date/charges/:chargeId` | `server/routes.ts:9695` | unit, isolated-db | — (no screen calls it) |
-| `POST /api/liabilities/:id/occurrences/:date/pay` | `server/routes.ts:9622` | unit | isolated-db (no screen calls it) |
-| `POST /api/liabilities/:id/occurrences/:date/status` | `server/routes.ts:13002` | isolated-db | unit (no screen calls it) |
-| `GET /api/liabilities/:id/parties` | `server/routes.ts:12826` | isolated-db | unit |
-| `POST /api/liabilities/:id/pause` | `server/routes.ts:9704` | unit, browser | isolated-db |
-| `POST /api/liabilities/:id/resume` | `server/routes.ts:9714` | unit, browser | isolated-db |
-| `GET /api/liabilities/:id/schedule` | `server/routes.ts:9615` | unit | isolated-db |
-| `POST /api/liability-asset-links` | `server/routes.ts:12794` | unit, isolated-db, browser | — |
-| `DELETE /api/liability-asset-links/:id` | `server/routes.ts:12819` | browser | unit, isolated-db |
-| `PATCH /api/liability-asset-links/:id` | `server/routes.ts:12806` | isolated-db, browser | unit |
-| `DELETE /api/liability-payments/:id` | `server/routes.ts:13266` | unit, browser | isolated-db |
-| `GET /api/liability-profile-links` | `server/routes.ts:13296` | isolated-db | unit |
-| `POST /api/liability-profile-links` | `server/routes.ts:12904` | unit, isolated-db, browser | — |
-| `DELETE /api/liability-profile-links/:id` | `server/routes.ts:12931` | unit, browser | isolated-db |
-| `PATCH /api/liability-profile-links/:id` | `server/routes.ts:12921` | unit, isolated-db, browser | — |
-| `PATCH /api/loans/payment/:id/mark` | `server/routes.ts:8222` | browser | unit, isolated-db |
-| `GET /api/loans/schedule` | `server/routes.ts:8171` | unit | isolated-db |
+| `POST /api/finance/connections/:id/disconnect` | `server/finance-routes.ts:460` | unit, browser | isolated-db |
+| `POST /api/finance/connections/cancel` | `server/finance-routes.ts:362` | isolated-db, browser | unit |
+| `POST /api/finance/connections/session` | `server/finance-routes.ts:300` | isolated-db, browser | unit |
+| `GET /api/finance/income` | `server/finance-routes.ts:815` | unit | isolated-db |
+| `GET /api/finance/liabilities` | `server/finance-routes.ts:845` | isolated-db | unit |
+| `GET /api/finance/match-candidates` | `server/finance-routes.ts:546` | isolated-db | unit |
+| `GET /api/finance/recurring` | `server/finance-routes.ts:746` | isolated-db | unit |
+| `POST /api/finance/refresh` | `server/finance-routes.ts:379` | isolated-db, browser | unit |
+| `POST /api/finance/refresh-on-open` | `server/finance-routes.ts:421` | isolated-db, browser | unit |
+| `GET /api/finance/spending` | `server/finance-routes.ts:779` | unit | isolated-db |
+| `GET /api/finance/sync-runs` | `server/finance-routes.ts:291` | isolated-db | unit |
+| `PATCH /api/finance/transactions/:id` | `server/finance-routes.ts:634` | unit | isolated-db, browser |
+| `GET /api/finance/transfers` | `server/finance-routes.ts:688` | unit | isolated-db |
+| `POST /api/finance/transfers/:id` | `server/finance-routes.ts:725` | unit | isolated-db (no screen calls it) |
+| `POST /api/finance/webhook` | `server/finance-routes.ts:1015` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
+| `DELETE /api/goals/:id` | `server/routes.ts:11903` | unit | isolated-db, browser |
+| `GET /api/goals/:id` | `server/routes.ts:11824` | unit | isolated-db |
+| `PATCH /api/goals/:id` | `server/routes.ts:11874` | browser | unit, isolated-db |
+| `POST /api/goals/:id/restore` | `server/routes.ts:11914` | unit | isolated-db (no screen calls it) |
+| `GET /api/habits/:id` | `server/routes.ts:9049` | unit, isolated-db | — |
+| `PATCH /api/habits/:id` | `server/routes.ts:9158` | browser | unit, isolated-db |
+| `PATCH /api/habits/:id/restore` | `server/routes.ts:9202` | unit, browser | isolated-db |
+| `POST /api/habits/:id/uncheck` | `server/routes.ts:9151` | isolated-db, browser | unit |
+| `POST /api/import` | `server/routes.ts:10620` | browser | unit, isolated-db |
+| `POST /api/import/bank-csv` | `server/routes.ts:11077` | isolated-db, browser | unit |
+| `POST /api/incomes/:id/links` | `server/routes.ts:12193` | isolated-db, browser | unit |
+| `POST /api/incomes/:id/payments/:day` | `server/routes.ts:12183` | isolated-db, browser | unit |
+| `POST /api/incomes/:id/received` | `server/routes.ts:12202` | isolated-db | unit (no screen calls it) |
+| `POST /api/incomes/:id/status` | `server/routes.ts:12159` | isolated-db | unit (no screen calls it) |
+| `POST /api/incomes/:id/terms` | `server/routes.ts:12169` | isolated-db | unit (no screen calls it) |
+| `GET /api/insights` | `server/routes.ts:5219` | isolated-db | unit |
+| `GET /api/liabilities/:id/assets` | `server/routes.ts:12789` | unit | isolated-db |
+| `POST /api/liabilities/:id/occurrences/:date/charges` | `server/routes.ts:9684` | unit | isolated-db (no screen calls it) |
+| `DELETE /api/liabilities/:id/occurrences/:date/charges/:chargeId` | `server/routes.ts:9698` | unit, isolated-db | — (no screen calls it) |
+| `POST /api/liabilities/:id/occurrences/:date/pay` | `server/routes.ts:9625` | unit | isolated-db (no screen calls it) |
+| `POST /api/liabilities/:id/occurrences/:date/status` | `server/routes.ts:13005` | isolated-db | unit (no screen calls it) |
+| `GET /api/liabilities/:id/parties` | `server/routes.ts:12829` | isolated-db | unit |
+| `POST /api/liabilities/:id/pause` | `server/routes.ts:9707` | unit, browser | isolated-db |
+| `POST /api/liabilities/:id/resume` | `server/routes.ts:9717` | unit, browser | isolated-db |
+| `GET /api/liabilities/:id/schedule` | `server/routes.ts:9618` | unit | isolated-db |
+| `POST /api/liability-asset-links` | `server/routes.ts:12797` | unit, isolated-db, browser | — |
+| `DELETE /api/liability-asset-links/:id` | `server/routes.ts:12822` | browser | unit, isolated-db |
+| `PATCH /api/liability-asset-links/:id` | `server/routes.ts:12809` | isolated-db, browser | unit |
+| `DELETE /api/liability-payments/:id` | `server/routes.ts:13269` | unit, browser | isolated-db |
+| `GET /api/liability-profile-links` | `server/routes.ts:13299` | isolated-db | unit |
+| `POST /api/liability-profile-links` | `server/routes.ts:12907` | unit, isolated-db, browser | — |
+| `DELETE /api/liability-profile-links/:id` | `server/routes.ts:12934` | unit, browser | isolated-db |
+| `PATCH /api/liability-profile-links/:id` | `server/routes.ts:12924` | unit, isolated-db, browser | — |
+| `PATCH /api/loans/payment/:id/mark` | `server/routes.ts:8225` | browser | unit, isolated-db |
+| `GET /api/loans/schedule` | `server/routes.ts:8174` | unit | isolated-db |
 | `DELETE /api/mcp` | `server/mcp-routes.ts:158` | isolated-db | unit (no screen calls it) |
 | `GET /api/mcp` | `server/mcp-routes.ts:157` | isolated-db | unit |
 | `POST /api/mcp` | `server/mcp-routes.ts:160` | isolated-db | unit (no screen calls it) |
-| `POST /api/memories` | `server/routes.ts:10243` | unit | isolated-db (no screen calls it) |
-| `DELETE /api/memories/:id` | `server/routes.ts:10271` | unit, browser | isolated-db |
-| `PATCH /api/memories/:id` | `server/routes.ts:10254` | unit, browser | isolated-db |
-| `GET /api/memories/recall` | `server/routes.ts:10249` | unit | isolated-db |
-| `GET /api/net-worth/history` | `server/routes.ts:4909` | isolated-db | unit |
-| `POST /api/notifications/dismiss` | `server/routes.ts:10283` | browser | unit, isolated-db |
+| `POST /api/memories` | `server/routes.ts:10246` | unit | isolated-db (no screen calls it) |
+| `DELETE /api/memories/:id` | `server/routes.ts:10274` | unit, browser | isolated-db |
+| `PATCH /api/memories/:id` | `server/routes.ts:10257` | unit, browser | isolated-db |
+| `GET /api/memories/recall` | `server/routes.ts:10252` | unit | isolated-db |
+| `GET /api/net-worth/history` | `server/routes.ts:4912` | isolated-db | unit |
+| `POST /api/notifications/dismiss` | `server/routes.ts:10286` | browser | unit, isolated-db |
 | `GET /api/nutrition/barcode/:code` | `server/nutrition-scan-routes.ts:37` | isolated-db | unit |
 | `POST /api/nutrition/log-scan` | `server/nutrition-scan-routes.ts:64` | isolated-db, browser | unit |
 | `GET /api/nutrition/sources` | `server/nutrition-scan-routes.ts:50` | unit, isolated-db | — |
@@ -267,65 +268,65 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `POST /api/oauth/register` | `server/mcp-oauth.ts:142` | isolated-db | unit (no screen calls it) |
 | `POST /api/oauth/revoke` | `server/mcp-oauth.ts:229` | isolated-db | unit (no screen calls it) |
 | `POST /api/oauth/token` | `server/mcp-oauth.ts:202` | isolated-db | unit (no screen calls it) |
-| `GET /api/obligation-occurrences` | `server/routes.ts:9533` | isolated-db | unit |
-| `POST /api/obligation-occurrences/:occId/reschedule` | `server/routes.ts:9602` | isolated-db, browser | unit |
-| `POST /api/obligation-occurrences/:occId/status` | `server/routes.ts:9579` | isolated-db, browser | unit |
-| `POST /api/obligations` | `server/routes.ts:9245` | browser | unit, isolated-db |
-| `DELETE /api/obligations/:id` | `server/routes.ts:9492` | isolated-db, browser | unit |
-| `GET /api/obligations/:id` | `server/routes.ts:9227` | unit, isolated-db | — |
-| `PATCH /api/obligations/:id` | `server/routes.ts:9299` | browser | unit, isolated-db |
-| `POST /api/obligations/:id/materialize` | `server/routes.ts:9572` | isolated-db | unit (no screen calls it) |
-| `POST /api/obligations/:id/pay` | `server/routes.ts:9367` | browser | unit, isolated-db |
-| `GET /api/onboarding-status` | `server/routes.ts:12450` | unit | isolated-db |
-| `POST /api/onboarding/complete` | `server/routes.ts:12475` | unit | isolated-db (no screen calls it) |
-| `GET /api/ownership-history` | `server/routes.ts:13462` | isolated-db | unit |
-| `DELETE /api/ownership-history/:id` | `server/routes.ts:13470` | isolated-db, browser | unit |
-| `GET /api/parties/:id/assets` | `server/routes.ts:13313` | unit, isolated-db | — |
-| `GET /api/parties/:id/liabilities` | `server/routes.ts:12846` | isolated-db | unit |
-| `POST /api/paychecks` | `server/routes.ts:8118` | unit | isolated-db, browser |
-| `PATCH /api/paychecks/:id/confirm` | `server/routes.ts:8152` | browser | unit, isolated-db |
-| `GET /api/profile-bootstrap/:id` | `server/routes.ts:5571` | isolated-db | unit |
-| `GET /api/profile-types` | `server/routes.ts:5363` | isolated-db | unit |
-| `GET /api/profile-types/:typeKey` | `server/routes.ts:5377` | isolated-db | unit |
-| `GET /api/profiles/:id/ai-summary` | `server/routes.ts:6409` | isolated-db | unit |
-| `GET /api/profiles/:id/detail` | `server/routes.ts:5445` | unit | isolated-db |
-| `GET /api/profiles/:id/documents` | `server/routes.ts:8874` | unit, isolated-db | — |
-| `GET /api/profiles/:id/edit-history` | `server/routes.ts:13455` | isolated-db | unit |
-| `GET /api/profiles/:id/find-value` | `server/routes.ts:6301` | isolated-db | unit |
-| `PUT /api/profiles/:id/liability-owners` | `server/routes.ts:13429` | isolated-db, browser | unit |
-| `POST /api/profiles/:id/lookup-value` | `server/routes.ts:6686` | isolated-db | unit |
-| `GET /api/profiles/:id/overview` | `server/routes.ts:6266` | unit | isolated-db |
-| `DELETE /api/profiles/:id/photo` | `server/routes.ts:6244` | unit, isolated-db | — (no screen calls it) |
-| `POST /api/profiles/:id/photo` | `server/routes.ts:6195` | unit, isolated-db, browser | — |
-| `GET /api/profiles/:id/valuation` | `server/routes.ts:6749` | isolated-db | unit |
-| `POST /api/profiles/:id/valuation/refresh` | `server/routes.ts:6821` | isolated-db, browser | unit |
-| `GET /api/profiles/lite` | `server/routes.ts:5395` | isolated-db | unit |
-| `GET /api/public/artifacts/:token` | `server/routes.ts:9992` | isolated-db | unit |
-| `POST /api/receipt-extract` | `server/routes.ts:2520` | isolated-db | unit |
-| `GET /api/relationships/graph/:id` | `server/routes.ts:13499` | isolated-db | unit |
-| `POST /api/relationships/move-liability` | `server/routes.ts:13477` | isolated-db | unit (no screen calls it) |
-| `GET /api/search` | `server/routes.ts:10376` | isolated-db | unit |
-| `POST /api/search/ai` | `server/routes.ts:11475` | isolated-db | unit |
-| `POST /api/smart-fill/analyze` | `server/routes.ts:3436` | isolated-db | unit |
-| `POST /api/smart-fill/render` | `server/routes.ts:3461` | isolated-db | unit |
-| `GET /api/tasks/:id` | `server/routes.ts:7416` | isolated-db | unit |
-| `DELETE /api/tracker-entries/:entryId` | `server/routes.ts:7241` | isolated-db | unit (no screen calls it) |
-| `PATCH /api/tracker-entries/:entryId` | `server/routes.ts:7229` | isolated-db, browser | unit |
-| `POST /api/tracker-entries/:entryId/enrich` | `server/routes.ts:7178` | isolated-db | unit (no screen calls it) |
-| `POST /api/tracker-entries/:entryId/rescale` | `server/routes.ts:7220` | isolated-db, browser | unit |
-| `PATCH /api/trackers/:id` | `server/routes.ts:7003` | browser | unit, isolated-db |
-| `DELETE /api/trackers/:id/entries/:entryId` | `server/routes.ts:7152` | unit | isolated-db, browser |
-| `POST /api/trackers/migrate-to-self` | `server/routes.ts:7268` | isolated-db | unit (no screen calls it) |
-| `POST /api/trackers/smart-entry` | `server/routes.ts:7277` | isolated-db | unit (no screen calls it) |
-| `POST /api/upload` | `server/routes.ts:3132` | isolated-db, browser | unit |
-| `POST /api/upload/batch` | `server/routes.ts:3170` | isolated-db, browser | unit |
-| `POST /api/upload/save-only` | `server/routes.ts:3046` | unit, isolated-db, browser | — |
-| `GET /api/valuations/status` | `server/routes.ts:6766` | isolated-db | unit |
-| `GET /api/version` | `server/routes.ts:1702` | isolated-db | unit (system route (not a user workflow)) |
-| `GET /api/warmup` | `server/routes.ts:1736` | isolated-db | unit (system route (not a user workflow)) |
-| `POST /api/weekly-review/generate` | `server/routes.ts:2559` | isolated-db | unit |
-| `GET /api/wellness-widgets/suggest` | `server/routes.ts:12438` | isolated-db | unit |
-| `POST /api/wellness/insights` | `server/routes.ts:5285` | isolated-db | unit |
+| `GET /api/obligation-occurrences` | `server/routes.ts:9536` | isolated-db | unit |
+| `POST /api/obligation-occurrences/:occId/reschedule` | `server/routes.ts:9605` | isolated-db, browser | unit |
+| `POST /api/obligation-occurrences/:occId/status` | `server/routes.ts:9582` | isolated-db, browser | unit |
+| `POST /api/obligations` | `server/routes.ts:9248` | browser | unit, isolated-db |
+| `DELETE /api/obligations/:id` | `server/routes.ts:9495` | isolated-db, browser | unit |
+| `GET /api/obligations/:id` | `server/routes.ts:9230` | unit, isolated-db | — |
+| `PATCH /api/obligations/:id` | `server/routes.ts:9302` | browser | unit, isolated-db |
+| `POST /api/obligations/:id/materialize` | `server/routes.ts:9575` | isolated-db | unit (no screen calls it) |
+| `POST /api/obligations/:id/pay` | `server/routes.ts:9370` | browser | unit, isolated-db |
+| `GET /api/onboarding-status` | `server/routes.ts:12453` | unit | isolated-db |
+| `POST /api/onboarding/complete` | `server/routes.ts:12478` | unit | isolated-db (no screen calls it) |
+| `GET /api/ownership-history` | `server/routes.ts:13465` | isolated-db | unit |
+| `DELETE /api/ownership-history/:id` | `server/routes.ts:13473` | isolated-db, browser | unit |
+| `GET /api/parties/:id/assets` | `server/routes.ts:13316` | unit, isolated-db | — |
+| `GET /api/parties/:id/liabilities` | `server/routes.ts:12849` | isolated-db | unit |
+| `POST /api/paychecks` | `server/routes.ts:8121` | unit | isolated-db, browser |
+| `PATCH /api/paychecks/:id/confirm` | `server/routes.ts:8155` | browser | unit, isolated-db |
+| `GET /api/profile-bootstrap/:id` | `server/routes.ts:5574` | isolated-db | unit |
+| `GET /api/profile-types` | `server/routes.ts:5366` | isolated-db | unit |
+| `GET /api/profile-types/:typeKey` | `server/routes.ts:5380` | isolated-db | unit |
+| `GET /api/profiles/:id/ai-summary` | `server/routes.ts:6412` | isolated-db | unit |
+| `GET /api/profiles/:id/detail` | `server/routes.ts:5448` | unit | isolated-db |
+| `GET /api/profiles/:id/documents` | `server/routes.ts:8877` | unit, isolated-db | — |
+| `GET /api/profiles/:id/edit-history` | `server/routes.ts:13458` | isolated-db | unit |
+| `GET /api/profiles/:id/find-value` | `server/routes.ts:6304` | isolated-db | unit |
+| `PUT /api/profiles/:id/liability-owners` | `server/routes.ts:13432` | isolated-db, browser | unit |
+| `POST /api/profiles/:id/lookup-value` | `server/routes.ts:6689` | isolated-db | unit |
+| `GET /api/profiles/:id/overview` | `server/routes.ts:6269` | unit | isolated-db |
+| `DELETE /api/profiles/:id/photo` | `server/routes.ts:6247` | unit, isolated-db | — (no screen calls it) |
+| `POST /api/profiles/:id/photo` | `server/routes.ts:6198` | unit, isolated-db, browser | — |
+| `GET /api/profiles/:id/valuation` | `server/routes.ts:6752` | isolated-db | unit |
+| `POST /api/profiles/:id/valuation/refresh` | `server/routes.ts:6824` | isolated-db, browser | unit |
+| `GET /api/profiles/lite` | `server/routes.ts:5398` | isolated-db | unit |
+| `GET /api/public/artifacts/:token` | `server/routes.ts:9995` | isolated-db | unit |
+| `POST /api/receipt-extract` | `server/routes.ts:2523` | isolated-db | unit |
+| `GET /api/relationships/graph/:id` | `server/routes.ts:13502` | isolated-db | unit |
+| `POST /api/relationships/move-liability` | `server/routes.ts:13480` | isolated-db | unit (no screen calls it) |
+| `GET /api/search` | `server/routes.ts:10379` | isolated-db | unit |
+| `POST /api/search/ai` | `server/routes.ts:11478` | isolated-db | unit |
+| `POST /api/smart-fill/analyze` | `server/routes.ts:3439` | isolated-db | unit |
+| `POST /api/smart-fill/render` | `server/routes.ts:3464` | isolated-db | unit |
+| `GET /api/tasks/:id` | `server/routes.ts:7419` | isolated-db | unit |
+| `DELETE /api/tracker-entries/:entryId` | `server/routes.ts:7244` | isolated-db | unit (no screen calls it) |
+| `PATCH /api/tracker-entries/:entryId` | `server/routes.ts:7232` | isolated-db, browser | unit |
+| `POST /api/tracker-entries/:entryId/enrich` | `server/routes.ts:7181` | isolated-db | unit (no screen calls it) |
+| `POST /api/tracker-entries/:entryId/rescale` | `server/routes.ts:7223` | isolated-db, browser | unit |
+| `PATCH /api/trackers/:id` | `server/routes.ts:7006` | browser | unit, isolated-db |
+| `DELETE /api/trackers/:id/entries/:entryId` | `server/routes.ts:7155` | unit | isolated-db, browser |
+| `POST /api/trackers/migrate-to-self` | `server/routes.ts:7271` | isolated-db | unit (no screen calls it) |
+| `POST /api/trackers/smart-entry` | `server/routes.ts:7280` | isolated-db | unit (no screen calls it) |
+| `POST /api/upload` | `server/routes.ts:3135` | isolated-db, browser | unit |
+| `POST /api/upload/batch` | `server/routes.ts:3173` | isolated-db, browser | unit |
+| `POST /api/upload/save-only` | `server/routes.ts:3049` | unit, isolated-db, browser | — |
+| `GET /api/valuations/status` | `server/routes.ts:6769` | isolated-db | unit |
+| `GET /api/version` | `server/routes.ts:1705` | isolated-db | unit (system route (not a user workflow)) |
+| `GET /api/warmup` | `server/routes.ts:1739` | isolated-db | unit (system route (not a user workflow)) |
+| `POST /api/weekly-review/generate` | `server/routes.ts:2562` | isolated-db | unit |
+| `GET /api/wellness-widgets/suggest` | `server/routes.ts:12441` | isolated-db | unit |
+| `POST /api/wellness/insights` | `server/routes.ts:5288` | isolated-db | unit |
 | `POST /api/workspace/document/assist` | `server/workspace-routes.ts:1` | isolated-db | unit |
 | `POST /api/workspace/document/review` | `server/workspace-routes.ts:111` | isolated-db | unit |
 | `POST /api/workspace/journal/coach` | `server/workspace-routes.ts:82` | isolated-db | unit |
@@ -560,22 +561,22 @@ Each line: the operation, where it lives, and the evidence it still owes.
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
-| `ChatPage` | `client/src/App.tsx:697` | dom | browser, touch (route /chat) |
-| `RootRedirect` | `client/src/App.tsx:698` | dom | browser, touch (route /) |
-| `DashboardPage` | `client/src/App.tsx:699` | dom | browser, touch (route /dashboard; route /dashboard/executive; route /dashboard/daily) |
-| `ProfilesListPage` | `client/src/App.tsx:712` | dom | browser, touch (route /profiles/list) |
-| `ProfileRouteDispatch` | `client/src/App.tsx:719` | dom | browser, touch (route /profiles/:id/:tab; route /profiles/:id; route /profile/:id) |
-| `PrivacyPage` | `client/src/App.tsx:730` | dom | browser, touch (route /privacy) |
-| `TermsPage` | `client/src/App.tsx:731` | dom | browser, touch (route /terms) |
-| `FillWorkspacePage` | `client/src/App.tsx:742` | dom | browser, touch (route /workspace/fill) |
-| `InsightsPage` | `client/src/App.tsx:749` | dom | browser, touch (route /insights) |
-| `DetailsPage` | `client/src/App.tsx:751` | dom | browser, touch (route /details) |
-| `ShareViewPage` | `client/src/App.tsx:752` | dom | browser, touch (route /share/:token) |
-| `ObligationsPage` | `client/src/App.tsx:756` | dom | browser, touch (route /dashboard/obligations; route /obligations; route /bills) |
-| `GoalsPage` | `client/src/App.tsx:763` | dom | browser, touch (route /goals; route /dashboard/goals) |
-| `IncomeDetailPage` | `client/src/App.tsx:765` | dom | browser, touch (route /finance/income/:id) |
+| `ChatPage` | `client/src/App.tsx:698` | dom | browser, touch (route /chat) |
+| `RootRedirect` | `client/src/App.tsx:699` | dom | browser, touch (route /) |
+| `DashboardPage` | `client/src/App.tsx:700` | dom | browser, touch (route /dashboard; route /dashboard/executive; route /dashboard/daily) |
+| `ProfilesListPage` | `client/src/App.tsx:713` | dom | browser, touch (route /profiles/list) |
+| `ProfileRouteDispatch` | `client/src/App.tsx:720` | dom | browser, touch (route /profiles/:id/:tab; route /profiles/:id; route /profile/:id) |
+| `PrivacyPage` | `client/src/App.tsx:731` | dom | browser, touch (route /privacy) |
+| `TermsPage` | `client/src/App.tsx:732` | dom | browser, touch (route /terms) |
+| `FillWorkspacePage` | `client/src/App.tsx:743` | dom | browser, touch (route /workspace/fill) |
+| `InsightsPage` | `client/src/App.tsx:750` | dom | browser, touch (route /insights) |
+| `DetailsPage` | `client/src/App.tsx:752` | dom | browser, touch (route /details) |
+| `ShareViewPage` | `client/src/App.tsx:753` | dom | browser, touch (route /share/:token) |
+| `ObligationsPage` | `client/src/App.tsx:757` | dom | browser, touch (route /dashboard/obligations; route /obligations; route /bills) |
+| `GoalsPage` | `client/src/App.tsx:764` | dom | browser, touch (route /goals; route /dashboard/goals) |
+| `IncomeDetailPage` | `client/src/App.tsx:766` | dom | browser, touch (route /finance/income/:id) |
 
-### UI write actions (205)
+### UI write actions (206)
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
@@ -676,6 +677,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `auth → POST /api/auth/signin` | `client/src/lib/auth.tsx:514` | browser | dom |
 | `auth → POST /api/auth/signup` | `client/src/lib/auth.tsx:540` | browser | dom |
 | `auth → POST /api/auth/signout` | `client/src/lib/auth.tsx:608` | browser | dom |
+| `bank-refresh → POST /api/finance/refresh-on-open` | `client/src/lib/bank-refresh.ts:5` | browser | dom |
 | `calendar-mutations → POST /api/obligation-occurrences/:occId/status` | `client/src/lib/calendar-mutations.ts:102` | dom, browser | — |
 | `calendar-mutations → PATCH /api/tasks/:id` | `client/src/lib/calendar-mutations.ts:108` | dom | browser |
 | `calendar-mutations → PATCH /api/events/:id` | `client/src/lib/calendar-mutations.ts:129` | dom | browser |
@@ -728,10 +730,10 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `editor → POST /api/artifacts/:id/duplicate` | `client/src/pages/editor.tsx:930` | dom, browser | — |
 | `editor → POST /api/artifacts/:id/share` | `client/src/pages/editor.tsx:954` | dom | browser |
 | `editor → DELETE /api/artifacts/:id/share` | `client/src/pages/editor.tsx:966` | dom, browser | — |
-| `finance → POST /api/accounts/:id/adjust` | `client/src/pages/finance.tsx:506` | browser | dom |
-| `finance → PATCH /api/paychecks/:id/confirm` | `client/src/pages/finance.tsx:621` | browser | dom |
-| `finance → PATCH /api/loans/payment/:id/mark` | `client/src/pages/finance.tsx:696` | browser | dom |
-| `finance → POST /api/cashflow` | `client/src/pages/finance.tsx:930` | browser | dom |
+| `finance → POST /api/accounts/:id/adjust` | `client/src/pages/finance.tsx:507` | browser | dom |
+| `finance → PATCH /api/paychecks/:id/confirm` | `client/src/pages/finance.tsx:622` | browser | dom |
+| `finance → PATCH /api/loans/payment/:id/mark` | `client/src/pages/finance.tsx:697` | browser | dom |
+| `finance → POST /api/cashflow` | `client/src/pages/finance.tsx:931` | browser | dom |
 | `habits → PATCH /api/habits/:id` | `client/src/pages/habits.tsx:110` | dom, browser | — |
 | `habits → PATCH /api/habits/:id/restore` | `client/src/pages/habits.tsx:156` | dom, browser | — |
 | `habits → DELETE /api/habits/:id` | `client/src/pages/habits.tsx:110` | dom | browser |
@@ -950,7 +952,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `undo_log.entity_id (no foreign key)` | `tests/isolated/schema.sql:1328` | invariant | — (soft reference: not enforced by the database) |
 | `user_notifications.entity_id (no foreign key)` | `tests/isolated/schema.sql:1350` | invariant | — (soft reference: not enforced by the database) |
 
-### Calculations (shared/ exports) (1942)
+### Calculations (shared/ exports) (1944)
 
 | Module | Functions with no unit test | Functions not mutation-checked |
 |---|---|---:|
@@ -980,7 +982,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/asset-value.ts` | `parseMoney` | 7 |
 | `shared/attention.ts` | `stripDoseQualifier` | 3 |
 | `shared/autopay.ts` | `isAutoPayOn`, `autoPayRemindersOn`, `autoPaySince`, `autoPayAccountId`, `autoPaySettingPatch`, `withAutoPaySince`, `verificationOfStamp`, `isClosedOccurrenceStamp`, `debtPaymentExpenseAmount`, `isAssumedExpense`, `assumedPaymentsOf` | 17 |
-| `shared/bank-sync.ts` | — | 16 |
+| `shared/bank-sync.ts` | — | 18 |
 | `shared/bill-reminders.ts` | — | 1 |
 | `shared/bills-all-tab.ts` | — | 1 |
 | `shared/bills-timeline.ts` | — | 6 |
@@ -1264,12 +1266,12 @@ Each line: the operation, where it lives, and the evidence it still owes.
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
-| `/api/cron/daily-maintenance` | `server/routes.ts:2729` | isolated-db | unit (not in vercel.json crons: triggered by another scheduler or by hand) |
-| `/api/cron/fire-due-reminders` | `server/routes.ts:2731` | isolated-db | unit (scheduled 0 9 * * * (vercel.json)) |
-| `/api/cron/liability-due-scan` | `server/routes.ts:3019` | isolated-db | unit (not in vercel.json crons: triggered by another scheduler or by hand) |
-| `/api/cron/mode-checkins` | `server/routes.ts:2829` | isolated-db | unit (scheduled 37 13 * * * (vercel.json)) |
-| `/api/cron/snapshot-net-worth` | `server/routes.ts:2831` | isolated-db | unit (not in vercel.json crons: triggered by another scheduler or by hand) |
-| `/api/cron/weekly-review` | `server/routes.ts:2654` | isolated-db | unit (not in vercel.json crons: triggered by another scheduler or by hand) |
+| `/api/cron/daily-maintenance` | `server/routes.ts:2732` | isolated-db | unit (not in vercel.json crons: triggered by another scheduler or by hand) |
+| `/api/cron/fire-due-reminders` | `server/routes.ts:2734` | isolated-db | unit (scheduled 0 9 * * * (vercel.json)) |
+| `/api/cron/liability-due-scan` | `server/routes.ts:3022` | isolated-db | unit (not in vercel.json crons: triggered by another scheduler or by hand) |
+| `/api/cron/mode-checkins` | `server/routes.ts:2832` | isolated-db | unit (scheduled 37 13 * * * (vercel.json)) |
+| `/api/cron/snapshot-net-worth` | `server/routes.ts:2834` | isolated-db | unit (not in vercel.json crons: triggered by another scheduler or by hand) |
+| `/api/cron/weekly-review` | `server/routes.ts:2657` | isolated-db | unit (not in vercel.json crons: triggered by another scheduler or by hand) |
 
 ### Settings (9)
 
@@ -1285,14 +1287,13 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `product_aliases` | `server/nutrition-enrichment.ts:192` | unit | — |
 | `profile_suggestions_offered` | `server/profile-suggestions.ts:33` | unit | — |
 
-### Integrations (5)
+### Integrations (4)
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
 | `api.nal.usda.gov` | `server/nutrition-sources.ts:191` | fault | unit |
 | `api.perplexity.ai` | `server/ai-engine.ts:836` | fault | unit |
 | `generativelanguage.googleapis.com` | `server/model-router.ts:213` | fault | unit |
-| `plaid` | `server/bank-sync.ts:1` | fault | unit |
 | `vpic.nhtsa.dot.gov` | `server/valuation/vin-decode.ts:5` | unit, fault | — |
 
 ### Cross-module dependencies (5)

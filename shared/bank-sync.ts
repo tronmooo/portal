@@ -482,3 +482,68 @@ export const BANK_SYNC_BACKFILL_PROMPT = [
 export function claudeChatUrl(prompt: string): string {
   return `https://claude.ai/new?q=${encodeURIComponent(prompt)}`;
 }
+
+// ── A bank connected directly (refreshed when the app opens) ────────────────
+
+/** Rows a direct bank connection stored (Stripe Financial Connections). */
+export const CONNECTED_BANK_SOURCE = "stripe_financial_connections";
+/** Its rows' identity in the ledger: `import-uid:claude_plaid:bank:<the bank row's id>`. */
+export const CONNECTED_ROW_PREFIX = "bank:";
+/** Opening the app asks the bank for new data at most this often. */
+export const OPEN_REFRESH_MIN_GAP_MS = 60 * 60 * 1000;
+/** How far back stored rows are looked at for the ledger. */
+export const CONNECTED_LEDGER_WINDOW_DAYS = BANK_SYNC_FIRST_WINDOW_DAYS;
+
+/** Is it time to ask the bank again? Never synced, or the last sync is older than the gap. */
+export function openRefreshDue(lastSyncAt: string | null | undefined, now: number = Date.now()): boolean {
+  if (!lastSyncAt) return true;
+  const at = Date.parse(lastSyncAt);
+  if (!Number.isFinite(at)) return true;
+  return now - at >= OPEN_REFRESH_MIN_GAP_MS;
+}
+
+const PAYROLL_TEXT = /\b(payroll|direct dep(osit)?|dir dep|salary|paycheck|pay check|wages)\b/i;
+
+export interface StoredBankRow {
+  /** Minor units, positive = into the account. */
+  amount: number;
+  description: string | null;
+  merchantName: string | null;
+  category: string | null;
+  isTransfer: boolean;
+  isRefund: boolean;
+  /** The person's own corrections to this row; `null` = not corrected. */
+  override?: { isIncome?: boolean | null; isExpense?: boolean | null; isTransfer?: boolean | null; isRefund?: boolean | null } | null;
+  /** The row is one leg of a detected transfer between the person's own accounts. */
+  inTransferLink?: boolean;
+}
+
+/**
+ * What a row a direct connection stored IS. The connection gives no category
+ * of its own, so: the person's correction wins; a transfer or refund stays
+ * one; money out is spending (a payment toward a debt is a loan payment —
+ * A4); money in is income only when it reads as pay or names one of the
+ * person's active income sources — any other deposit is left unclassified and
+ * listed for review, never called salary.
+ */
+export function storedRowFlags(row: StoredBankRow, incomeNames: readonly string[] = []): BankFlags {
+  const flags: BankFlags = { isIncome: false, isExpense: false, isTransfer: false, isRefund: false, isLoanPayment: false };
+  if (row.amount === 0) return flags;
+  const o = row.override || {};
+  const transfer = o.isTransfer ?? (row.isTransfer || row.inTransferLink === true);
+  if (transfer) { flags.isTransfer = true; return flags; }
+  const refund = o.isRefund ?? row.isRefund;
+  if (refund) { flags.isRefund = true; return flags; }
+  const words = `${row.description || ""} ${row.merchantName || ""}`;
+  if (row.amount > 0) {
+    if (o.isIncome === false) return flags;
+    const lower = words.toLowerCase();
+    const named = incomeNames.some((n) => n.trim().length >= 4 && lower.includes(n.trim().toLowerCase()));
+    if (o.isIncome === true || PAYROLL_TEXT.test(words) || named) flags.isIncome = true;
+    return flags;
+  }
+  if (o.isExpense === false) return flags;
+  flags.isExpense = true;
+  if (/^(debt|loan|loans|mortgage)$/i.test(row.category || "")) flags.isLoanPayment = true;
+  return flags;
+}

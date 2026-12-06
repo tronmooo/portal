@@ -34,6 +34,7 @@ import {
   externalKey, externalIdOf, normalizeBankAccount, normalizeBankTransaction, nextWindowStart,
   readWindow, stalePendingIds, planLedgerRows, parseBankSyncSettings, isDebtType,
   matchBillCharge, type AssumedBillRow,
+  CONNECTED_BANK_SOURCE, CONNECTED_ROW_PREFIX, CONNECTED_LEDGER_WINDOW_DAYS, storedRowFlags,
   type BankSyncSettings, type NormalizedBankTransaction, type LedgerCandidate, type ManualRow,
 } from "@shared/bank-sync";
 
@@ -557,6 +558,78 @@ export async function importBankTransactions(ctx: BankSyncContext, input: Import
 
   result.finished = { stalePendingRemoved: stale.length, transfersDetected, runInserted, runUpdated };
   return result;
+}
+
+// ── A bank connected directly: its stored rows → the ledger ────────────────
+
+/**
+ * The rows a direct bank connection has stored (a refresh, or the bank's own
+ * push between visits) → the Portol ledger, by the same rules and through the
+ * same door as a bank sync (BS6): settled spending and income only, never a
+ * row already added, never an entry the person made by hand. Safe to run on
+ * every app open: a row is known by its `import-uid:`, so a second run adds
+ * nothing.
+ */
+export async function postConnectedRowsToLedger(ctx: BankSyncContext): Promise<LedgerOutcome> {
+  const settings = await settingsOf(ctx.store);
+  if (!settings.ledger) return emptyLedger(false);
+  const db = ctx.db ?? getFinanceDb();
+  const since = new Date(Date.parse(`${ctx.today}T00:00:00Z`) - CONNECTED_LEDGER_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const stored = must(await db.from("financial_transactions")
+    .select("id, financial_account_id, stripe_transaction_id, transaction_date, description, merchant_name, amount, currency, status, category, is_transfer, is_refund, is_duplicate, excluded_from_totals")
+    .eq("user_id", ctx.userId).eq("source", CONNECTED_BANK_SOURCE)
+    // No upper bound: the bank dates a row in UTC, which can be the person's tomorrow.
+    .gte("transaction_date", since), "read the bank's transactions") as any[] | null;
+  const rows = (stored ?? []).filter((r) => !r.is_duplicate);
+  if (rows.length === 0) return emptyLedger(true);
+
+  const accounts = must(await db.from("financial_accounts").select("id, status, is_hidden").eq("user_id", ctx.userId), "read the bank accounts") as any[] | null;
+  const liveAccounts = new Set((accounts ?? []).filter((a) => a.status !== "disconnected" && a.is_hidden !== true).map((a) => a.id as string));
+  const overrides = must(await db.from("financial_transaction_overrides")
+    .select("financial_transaction_id, category, is_income, is_expense, is_transfer, is_refund, excluded_from_totals")
+    .eq("user_id", ctx.userId), "read the transaction corrections") as any[] | null;
+  const overrideOf = new Map((overrides ?? []).map((o) => [o.financial_transaction_id as string, o] as const));
+  const links = must(await db.from("financial_transfer_links").select("outflow_transaction_id, inflow_transaction_id, state")
+    .eq("user_id", ctx.userId), "read the detected transfers") as any[] | null;
+  const linked = new Set<string>();
+  for (const l of links ?? []) {
+    if (l.state === "rejected") continue;
+    linked.add(l.outflow_transaction_id); linked.add(l.inflow_transaction_id);
+  }
+  const incomes: any[] = (await ctx.store.getIncomes()) || [];
+  const incomeNames = incomes.filter((i) => i.frequency && i.frequency !== "once").map((i) => String(i.description || "")).filter(Boolean);
+
+  const excluded = new Set<string>();
+  const candidates: NormalizedBankTransaction[] = [];
+  for (const r of rows) {
+    if (!liveAccounts.has(r.financial_account_id)) continue;
+    const o = overrideOf.get(r.id);
+    const externalId = `${CONNECTED_ROW_PREFIX}${r.stripe_transaction_id}`;
+    if ((o?.excluded_from_totals ?? r.excluded_from_totals) === true) excluded.add(externalId);
+    const amount = Number(r.amount) || 0;
+    const category = (o?.category ?? r.category) || null;
+    candidates.push({
+      externalId, accountExternalId: String(r.financial_account_id), date: String(r.transaction_date).slice(0, 10), postedDate: null,
+      amount, bankAmount: -amount, currency: String(r.currency || "usd").toLowerCase(),
+      merchantName: r.merchant_name || null, description: r.description || null,
+      categoryPrimary: null, categoryDetail: null, category,
+      pending: r.status !== "posted",
+      flags: storedRowFlags({
+        amount, description: r.description || null, merchantName: r.merchant_name || null, category,
+        isTransfer: r.is_transfer === true, isRefund: r.is_refund === true, inTransferLink: linked.has(r.id),
+        override: o ? { isIncome: o.is_income, isExpense: o.is_expense, isTransfer: o.is_transfer, isRefund: o.is_refund } : null,
+      }, incomeNames),
+    });
+  }
+  if (candidates.length === 0) return emptyLedger(true);
+
+  const locked = ctx.store.acquireUserLock ? await ctx.store.acquireUserLock("finance-import", 120_000) : true;
+  if (!locked) throw new BankSyncError("busy", "Another import is being applied to this account. It will be picked up the next time the app opens.");
+  try {
+    return await addToLedger(ctx, `connected:${ctx.today}`, candidates, excluded);
+  } finally {
+    if (ctx.store.releaseUserLock) await ctx.store.releaseUserLock("finance-import").catch(() => {});
+  }
 }
 
 // ── A bank charge that is a bill's payment ──────────────────────────────────

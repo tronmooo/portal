@@ -1082,6 +1082,9 @@ const CONDITIONAL_WRITE_PATHS: RegExp[] = [
   /^\/api\/profiles\/[^/]+\/valuation\/refresh$/,
   // The MCP endpoint (server/mcp-routes.ts): most requests list tools or read.
   /^\/api\/mcp$/,
+  // Asked on every app open (server/finance-routes.ts): most opens find
+  // nothing new at the bank and write nothing.
+  /^\/api\/finance\/refresh-on-open$/,
 ];
 export function isConditionalWritePath(method: string, path: string): boolean {
   return method === "POST" && CONDITIONAL_WRITE_PATHS.some((re) => re.test(path));

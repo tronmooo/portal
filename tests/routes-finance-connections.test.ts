@@ -217,7 +217,7 @@ describe("POST /api/finance/connections/complete", () => {
     expect(r.data.accountCount).toBe(2);
     expect(r.data.sync).toMatchObject({ status: "success", accountsProcessed: 2, transactionsInserted: 0, errorCode: null });
     // Only codes and counts go back: no Stripe ids, no account rows.
-    expect(Object.keys(r.data).sort()).toEqual(["accountCount", "connectionId", "sync"]);
+    expect(Object.keys(r.data).sort()).toEqual(["accountCount", "connectionId", "ledger", "ledgerError", "sync"]);
 
     const accts = db.tables.financial_accounts;
     expect(accts.map((a) => a.stripe_financial_connections_account_id).sort()).toEqual(["fca_chk_1111", "fca_sav_2222"]);
@@ -288,7 +288,10 @@ describe("POST /api/finance/refresh", () => {
     const r = await h.api("POST", "/api/finance/refresh", { connectionId: "conn-1", userId: "someone-else" });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(syncCalls).toEqual([{ userId: h.userId, syncType: "manual", connectionId: "conn-1", requestRefresh: true }]);
-    expect(r.data).toEqual({ status: "partial", accountsProcessed: 2, transactionsInserted: 5, transactionsUpdated: 1, errorCode: null, accountErrors: ["institution_unavailable"] });
+    expect(r.data).toMatchObject({ status: "partial", accountsProcessed: 2, transactionsInserted: 5, transactionsUpdated: 1, errorCode: null, accountErrors: ["institution_unavailable"] });
+    // The connected bank's rows are offered to the Portol ledger after every refresh (BS8).
+    expect(r.data.ledgerError).toBeNull();
+    expect(r.data.ledger).toMatchObject({ enabled: true, expensesAdded: 0, incomesAdded: 0 });
     expect(JSON.stringify(r.data)).not.toContain("raw upstream text");
 
     const again = await h.api("POST", "/api/finance/refresh", {});
@@ -438,5 +441,98 @@ describe("GET /api/finance/recurring", () => {
     const failed = await h.api("GET", "/api/finance/recurring");
     expect(failed.status).toBeGreaterThanOrEqual(400);
     expect(failed.data.recurring).toBeUndefined();
+  });
+});
+
+
+describe("POST /api/finance/refresh-on-open (asked once each time the app opens)", () => {
+  const conn = (over: Record<string, any> = {}) => ({
+    id: "conn-1", user_id: h.userId, stripe_account_holder_id: "fcacc_holder_1", connection_status: "active",
+    last_attempted_sync_at: null, last_successful_sync_at: null, ...over,
+  });
+  const bankRow = (id: string, amount: number, description: string, over: Record<string, any> = {}) => ({
+    id: `row-${id}`, user_id: h.userId, financial_account_id: "acct-1", stripe_transaction_id: `fctxn_${id}`,
+    transaction_date: new Date().toISOString().slice(0, 10), description, merchant_name: description, amount, currency: "usd",
+    status: "posted", category: null, is_transfer: false, is_refund: false, is_duplicate: false, excluded_from_totals: false,
+    source: "stripe_financial_connections", ...over,
+  });
+
+  // Every real account has its Self profile before its first answer (I18).
+  const selfProfile = async () => {
+    const made = await h.api("POST", "/api/profiles", { name: "Me", type: "self", fields: {} });
+    expect(made.status, JSON.stringify(made.data)).toBeLessThan(300);
+  };
+
+  it("with no Self profile to file under, the ledger step says so instead of reading as nothing to add", async () => {
+    db.tables.financial_connections = [conn({ last_attempted_sync_at: new Date().toISOString() })];
+    db.tables.financial_accounts = [account("acct-1")];
+    db.tables.financial_transactions = [bankRow("coffee", -450, "Coffee Shop")];
+    const r = await h.api("POST", "/api/finance/refresh-on-open", {});
+    expect(r.status).toBe(200);
+    expect(r.data.ledger).toBeNull();
+    expect(r.data.ledgerError).toBe("no_self_profile");
+  });
+
+  it("with no bank connected it asks the bank nothing and writes nothing", async () => {
+    const r = await h.api("POST", "/api/finance/refresh-on-open", {});
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data).toEqual({ status: "not_connected", refreshed: false });
+    expect(syncCalls).toEqual([]);
+  });
+
+  it("a bank-sync (Claude) connection alone is not a connected bank to refresh", async () => {
+    db.tables.financial_connections = [conn({ stripe_account_holder_id: "claude_plaid" })];
+    const r = await h.api("POST", "/api/finance/refresh-on-open", {});
+    expect(r.data.status).toBe("not_connected");
+    expect(syncCalls).toEqual([]);
+  });
+
+  it("a connected bank never synced is refreshed for the signed-in user, and its settled spending joins the ledger", async () => {
+    db.tables.financial_connections = [conn()];
+    db.tables.financial_accounts = [account("acct-1")];
+    await selfProfile();
+    db.tables.financial_transactions = [bankRow("coffee", -450, "Coffee Shop"), bankRow("hold", -900, "Gas hold", { status: "pending" })];
+    const r = await h.api("POST", "/api/finance/refresh-on-open", { userId: "someone-else" });
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(syncCalls).toEqual([{ userId: h.userId, syncType: "scheduled", requestRefresh: true }]);
+    expect(r.data).toMatchObject({ status: "refreshed", refreshed: true, ledgerError: null });
+    expect(r.data.ledger).toMatchObject({ enabled: true, expensesAdded: 1, incomesAdded: 0 });
+    const expenses = (await h.api("GET", "/api/expenses")).data;
+    expect(expenses.map((e: any) => Number(e.amount))).toEqual([4.5]);
+  });
+
+  it("synced within the hour: the bank is not asked again, and nothing is added twice", async () => {
+    db.tables.financial_connections = [conn({ last_attempted_sync_at: new Date(Date.now() - 5 * 60_000).toISOString() })];
+    db.tables.financial_accounts = [account("acct-1")];
+    await selfProfile();
+    db.tables.financial_transactions = [bankRow("coffee", -450, "Coffee Shop")];
+    const first = await h.api("POST", "/api/finance/refresh-on-open", {});
+    expect(first.data, JSON.stringify(first.data)).toMatchObject({ status: "fresh", refreshed: false });
+    expect(first.data.ledgerError, JSON.stringify(first.data)).toBeNull();
+    expect(first.data.ledger.expensesAdded).toBe(1);
+    const again = await h.api("POST", "/api/finance/refresh-on-open", {});
+    expect(again.data.ledger).toMatchObject({ expensesAdded: 0, incomesAdded: 0 });
+    expect(syncCalls).toEqual([]);
+    expect((await h.api("GET", "/api/expenses")).data).toHaveLength(1);
+  });
+
+  it("a bank that fails is reported as failed, and the rows already stored are still counted", async () => {
+    db.tables.financial_connections = [conn()];
+    db.tables.financial_accounts = [account("acct-1")];
+    await selfProfile();
+    db.tables.financial_transactions = [bankRow("coffee", -450, "Coffee Shop")];
+    fake.sync = async (opts) => { syncCalls.push(opts); throw new Error("raw upstream text"); };
+    const r = await h.api("POST", "/api/finance/refresh-on-open", {});
+    expect(r.status).toBe(200);
+    expect(r.data.status).toBe("failed");
+    expect(JSON.stringify(r.data)).not.toContain("raw upstream text");
+    expect(r.data.ledger.expensesAdded).toBe(1);
+  });
+
+  it("a disconnected bank is not refreshed", async () => {
+    db.tables.financial_connections = [conn({ connection_status: "disconnected" })];
+    const r = await h.api("POST", "/api/finance/refresh-on-open", {});
+    expect(r.data.status).toBe("not_connected");
+    expect(syncCalls).toEqual([]);
   });
 });

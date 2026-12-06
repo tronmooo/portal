@@ -191,7 +191,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /finance-import/commit`<br>`POST /finance/connections/session`<br>`POST /finance/refresh`<br>`POST /finance/webhook`<br>`POST /import/bank-csv` | `finance_sync_state`<br>`import_transactions` | `components/ChatGPTImportDialog.tsx`<br>`lib/stripe-connect.ts`<br>`components/finance/ConnectedFinance.tsx`<br>`components/finance/FinanceConnectionCard.tsx`<br>+1 more |
+| create | `POST /finance-import/commit`<br>`POST /finance/connections/session`<br>`POST /finance/refresh`<br>`POST /finance/refresh-on-open`<br>`POST /finance/webhook`<br>`POST /import/bank-csv` | `finance_sync_state`<br>`import_transactions` | `components/ChatGPTImportDialog.tsx`<br>`lib/stripe-connect.ts`<br>`components/finance/ConnectedFinance.tsx`<br>`components/finance/FinanceConnectionCard.tsx`<br>+2 more |
 | edit | `PATCH /finance/accounts/:id`<br>`PUT /finance/bank-sync/settings`<br>`PATCH /finance/transactions/:id` | `refresh_financial_data` | `components/finance/BankSyncCard.tsx`<br>`components/finance/ConnectedFinance.tsx`<br>`components/finance/FinanceConnectionCard.tsx` |
 | archive | `POST /finance/connections/:id/disconnect` | — | `components/finance/FinanceConnectionCard.tsx` |
 | transfer | `POST /finance/transfers/:id` | — |  |

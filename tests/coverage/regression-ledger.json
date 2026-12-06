@@ -273,6 +273,16 @@
   },
   {
    "kind": "guard",
+   "id": "tests/bank-connected-ledger.test.ts",
+   "file": "tests/bank-connected-ledger.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bank-open-refresh.test.ts",
+   "file": "tests/bank-open-refresh.test.ts"
+  },
+  {
+   "kind": "guard",
    "id": "tests/bank-sync-card.dom.test.tsx",
    "file": "tests/bank-sync-card.dom.test.tsx"
   },
@@ -1200,6 +1210,11 @@
    "kind": "guard",
    "id": "tests/recurring-task-reopen.test.ts",
    "file": "tests/recurring-task-reopen.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/routes-finance-connections.test.ts",
+   "file": "tests/routes-finance-connections.test.ts"
   },
   {
    "kind": "guard",

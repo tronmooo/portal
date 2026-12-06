@@ -9,14 +9,14 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 | | Total | No test at all | Not exercised on the deployed app |
 |---|---:|---:|---:|
-| API write routes | 231 | 0 | 63 |
+| API write routes | 232 | 0 | 64 |
 | API read routes | 127 | 0 | 43 |
 | Chat tools that write | 116 | 2 | 5 |
 | Chat tools that read | 43 | 0 | 0 |
 
 Screens: 33 pages (52 routes). 0 are opened by no live browser check, 0 by none in a touch (phone) context.
 Write routes no screen calls: 59 (chat-only, script-only or dead).
-Test files read: 892. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 895. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -29,7 +29,7 @@ Test files read: 892. Test files no config runs: 2 (`tests/critical-flows.test.t
 | Liabilities | 21 | 0 | 1 | 6 | 16 | 0 |
 | Auto Pay | 2 | 0 | 0 | 0 | 0 | 0 |
 | Bills & obligations | 8 | 0 | 3 | 3 | 4 | 0 |
-| Finance | 35 | 0 | 10 | 22 | 26 | 3 |
+| Finance | 36 | 0 | 11 | 22 | 26 | 3 |
 | Tasks | 6 | 0 | 0 | 2 | 7 | 0 |
 | Calendar | 8 | 0 | 2 | 7 | 7 | 0 |
 | Habits | 7 | 0 | 1 | 2 | 6 | 0 |
@@ -139,7 +139,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/profile-types` | yes | 1 | **0** |
 | `GET /api/profile-types/:typeKey` | **no** | 1 | **0** |
 | `GET /api/profiles` | yes | 59 | 26 |
-| `POST /api/profiles` | yes | 6 | 55 |
+| `POST /api/profiles` | yes | 7 | 55 |
 | `DELETE /api/profiles/:id` | yes | 4 | 58 |
 | `GET /api/profiles/:id` | yes | 6 | 9 |
 | `PATCH /api/profiles/:id` | yes | 13 | 13 |
@@ -320,7 +320,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/budgets/copy` | yes | 1 | 2 |
 | `GET /api/cashflow` | yes | 3 | 2 |
 | `POST /api/cashflow` | yes | 1 | 1 |
-| `GET /api/expenses` | yes | 17 | 28 |
+| `GET /api/expenses` | yes | 18 | 28 |
 | `POST /api/expenses` | yes | 10 | 31 |
 | `DELETE /api/expenses/:id` | yes | 2 | 41 |
 | `GET /api/expenses/:id` | **no** | **0** | 3 |
@@ -338,7 +338,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/finance/bank-sync/undo` | yes | 1 | **0** |
 | `GET /api/finance/cashflow` | yes | **0** | 2 |
 | `GET /api/finance/config` | yes | **0** | 2 |
-| `GET /api/finance/connections` | yes | 1 | 1 |
+| `GET /api/finance/connections` | yes | 2 | 1 |
 | `POST /api/finance/connections/:id/disconnect` | yes | **0** | 1 |
 | `POST /api/finance/connections/cancel` | yes | 1 | **0** |
 | `POST /api/finance/connections/complete` | yes | 1 | 2 |
@@ -348,10 +348,11 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/finance/match-candidates` | **no** | 1 | **0** |
 | `GET /api/finance/recurring` | **no** | 1 | **0** |
 | `POST /api/finance/refresh` | yes | 1 | **0** |
+| `POST /api/finance/refresh-on-open` | yes | 3 | **0** |
 | `GET /api/finance/spending` | yes | **0** | 1 |
 | `GET /api/finance/summary` | yes | 1 | 3 |
 | `GET /api/finance/sync-runs` | yes | 1 | **0** |
-| `GET /api/finance/transactions` | yes | 1 | 1 |
+| `GET /api/finance/transactions` | yes | 2 | 1 |
 | `PATCH /api/finance/transactions/:id` | yes | **0** | 2 |
 | `GET /api/finance/transfers` | **no** | **0** | 1 |
 | `POST /api/finance/transfers/:id` | **no** | **0** | 1 |

@@ -3178,6 +3178,28 @@ tagged with that run (`summary.bankSyncRunId`) are undone by the import
 engine's own undo, the bank rows the run FIRST brought are deleted, and the run
 is marked `undone`; a late page for it is refused. Rows an earlier sync brought
 stay.
+**BS8. A bank connected directly is brought up to date when the app opens**
+(owner, 2026-12-06: "there's gotta be somewhere where I can connect my bank
+account and have it updated automatically. Every time I open my app"). The
+Finance tab carries the connect card (`FinanceConnectionCard`, also in
+Settings). The app asks `POST /api/finance/refresh-on-open` ONCE per signed-in
+app load (`refreshBankOnOpen`, `client/src/lib/bank-refresh.ts`; never a
+literal write in a mount effect, never a retry or a loop on the answer — I9)
+and the SERVER decides: nothing with no bank connected; the bank is asked at
+most once per `OPEN_REFRESH_MIN_GAP_MS` (an hour, counted from the last
+ATTEMPT — `openRefreshDue`); and the rows the connection has stored — from
+this refresh, a manual Refresh, connecting, or the bank's own push between
+visits — are added to the Portol ledger by BS6's rules through the same door
+(`postConnectedRowsToLedger`, `server/bank-sync.ts`; identity
+`import-uid:claude_plaid:bank:<row id>`, so a second open adds nothing). The
+connection gives no category, so `storedRowFlags` decides: the person's
+correction wins; money out is spending; a deposit is income only when it
+reads as pay or names an active income source — any other deposit stays in
+the bank list for review. A failed ledger step is `ledgerError` beside the
+answer, never "nothing to add" (Rule 7). The route is a conditional write
+path: an open that found nothing moves no version.
+*Guards:* `tests/bank-connected-ledger.test.ts`, `tests/bank-open-refresh.test.ts`,
+`tests/routes-finance-connections.test.ts`, `tests/bank-sync-rules.test.ts`.
 *Not built (2026-12-05):* undoing a sync does not un-pay a bill date or pay
 day a bank row confirmed; refunds and loan payments in the Portol ledger; a
 net-worth snapshot row on finalize (NW1: history is rebuilt from records); the

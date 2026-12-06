@@ -32,6 +32,7 @@ import { useHubChrome } from "@/components/hub/hub-context";
 import { MoneyOverview } from "@/components/finance/MoneyOverview";
 import { ConnectedFinance } from "@/components/finance/ConnectedFinance";
 import { BankSyncCard } from "@/components/finance/BankSyncCard";
+import { FinanceConnectionCard } from "@/components/finance/FinanceConnectionCard";
 import { AccountsSection } from "@/components/finance/AccountsSection";
 import { accountViews } from "@shared/finance-accounts";
 import { NetWorthPopup, BudgetPopup } from "@/components/dashboard/HeroKPIPopups";
@@ -1415,6 +1416,17 @@ export default function FinancePage() {
           from the server's shared/finance-calc.ts module. */}
       {/* Sync from bank (Claude + Plaid): the button, when it last ran, and
           whether bank rows count in Portol's own figures (BS1–BS7). */}
+      {/* Connect a bank directly: it is brought up to date each time the app
+          opens (lib/bank-refresh.ts), and its settled spending and income
+          count in every figure on this page when the switch below is on. */}
+      <Card data-testid="finance-connect-bank">
+        <CardContent className="p-4">
+          <FinanceConnectionCard />
+          <p className="text-[11px] text-muted-foreground mt-3" data-testid="finance-connect-bank-note">
+            A connected bank updates on its own each time you open Portol (at most once an hour) and when the bank reports new transactions.
+          </p>
+        </CardContent>
+      </Card>
       <BankSyncCard />
       <ConnectedFinance />
 

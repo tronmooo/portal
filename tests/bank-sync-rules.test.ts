@@ -3,7 +3,8 @@ import { describe, it, expect } from "vitest";
 import {
   normalizeBankAccount, normalizeBankTransaction, classifyBankRow, portolCategory, readMoney,
   stalePendingIds, planLedgerRows, nextWindowStart, readWindow, parseBankSyncSettings,
-  claudeChatUrl, BANK_SYNC_PROMPT, externalKey, externalIdOf, matchBillCharge, bankAccountType, isDebtType, BANK_SYNC_PREF_KEY, type LedgerCandidate,
+  claudeChatUrl, BANK_SYNC_PROMPT, externalKey, externalIdOf, matchBillCharge, bankAccountType, isDebtType, BANK_SYNC_PREF_KEY, storedRowFlags, openRefreshDue, OPEN_REFRESH_MIN_GAP_MS,
+  type StoredBankRow, type LedgerCandidate,
 } from "../shared/bank-sync";
 
 const ok = <T,>(r: { ok: true; value: T } | { ok: false; reason: string }): T => {
@@ -255,5 +256,46 @@ describe("the bank_sync_settings preference", () => {
     expect(parseBankSyncSettings(undefined).ledger).toBe(true);
     expect(parseBankSyncSettings('{"ledger":false}').ledger).toBe(false);
     expect(parseBankSyncSettings("not json").ledger).toBe(true);
+  });
+});
+
+describe("a bank connected directly", () => {
+  const row = (amount: number, description: string, extra: Partial<StoredBankRow> = {}): StoredBankRow =>
+    ({ amount, description, merchantName: null, category: null, isTransfer: false, isRefund: false, ...extra });
+
+  it("asks the bank again only once the gap has passed (never synced = ask)", () => {
+    const now = Date.parse("2026-12-06T12:00:00Z");
+    expect(openRefreshDue(null, now)).toBe(true);
+    expect(openRefreshDue("not a date", now)).toBe(true);
+    expect(openRefreshDue(new Date(now - OPEN_REFRESH_MIN_GAP_MS + 1000).toISOString(), now)).toBe(false);
+    expect(openRefreshDue(new Date(now - OPEN_REFRESH_MIN_GAP_MS).toISOString(), now)).toBe(true);
+  });
+
+  it("money out is spending; a transfer, a refund and a detected transfer leg are not", () => {
+    expect(storedRowFlags(row(-450, "COFFEE SHOP"))).toMatchObject({ isExpense: true, isTransfer: false });
+    expect(storedRowFlags(row(-50000, "ONLINE TRANSFER TO SAVINGS", { isTransfer: true }))).toMatchObject({ isTransfer: true, isExpense: false });
+    expect(storedRowFlags(row(-30000, "CARD PAYMENT", { inTransferLink: true }))).toMatchObject({ isTransfer: true, isExpense: false });
+    expect(storedRowFlags(row(2000, "REFUND STORE", { isRefund: true }))).toMatchObject({ isRefund: true, isIncome: false });
+    expect(storedRowFlags(row(0, "nothing"))).toEqual({ isIncome: false, isExpense: false, isTransfer: false, isRefund: false, isLoanPayment: false });
+  });
+
+  it("a deposit is income only when it reads as pay or names an income source; otherwise it is left for review", () => {
+    expect(storedRowFlags(row(250000, "ACME CORP PAYROLL")).isIncome).toBe(true);
+    expect(storedRowFlags(row(250000, "DIRECT DEP ACME")).isIncome).toBe(true);
+    expect(storedRowFlags(row(90000, "Rental Unit B deposit"), ["Rental Unit B"]).isIncome).toBe(true);
+    expect(storedRowFlags(row(90000, "MOBILE DEPOSIT"), ["Rental Unit B"])).toEqual({ isIncome: false, isExpense: false, isTransfer: false, isRefund: false, isLoanPayment: false });
+    // A three-letter source name is too short to recognise a deposit by.
+    expect(storedRowFlags(row(90000, "ABC deposit"), ["ABC"]).isIncome).toBe(false);
+  });
+
+  it("the person's own correction wins over what the row looked like", () => {
+    expect(storedRowFlags(row(90000, "MOBILE DEPOSIT", { override: { isIncome: true } })).isIncome).toBe(true);
+    expect(storedRowFlags(row(250000, "ACME PAYROLL", { override: { isIncome: false } })).isIncome).toBe(false);
+    expect(storedRowFlags(row(-5000, "ZELLE TO SAM", { isTransfer: true, override: { isTransfer: false } }))).toMatchObject({ isExpense: true, isTransfer: false });
+    expect(storedRowFlags(row(-5000, "STORE", { override: { isExpense: false } })).isExpense).toBe(false);
+  });
+
+  it("a payment toward a debt is a loan payment, not spending to add", () => {
+    expect(storedRowFlags(row(-40000, "AUTO LOAN PMT", { category: "debt" }))).toMatchObject({ isExpense: true, isLoanPayment: true });
   });
 });

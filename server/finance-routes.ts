@@ -41,8 +41,8 @@ import {
 } from "@shared/finance-calc";
 import { majorToMinor } from "@shared/money";
 import { getUserCurrentMonth, getUserToday } from "@shared/timezone";
-import { BANK_SYNC_PREF_KEY } from "@shared/bank-sync";
-import { BankSyncError, getBankSyncState, undoLastBankSync, type BankSyncContext } from "./bank-sync";
+import { BANK_SYNC_PREF_KEY, BANK_SYNC_PROVIDER, openRefreshDue } from "@shared/bank-sync";
+import { BankSyncError, getBankSyncState, undoLastBankSync, postConnectedRowsToLedger, type BankSyncContext, type LedgerOutcome } from "./bank-sync";
 import { reconcileBankTransaction } from "./autopay";
 import { matchIncomeDeposit } from "./income-sources";
 import { financeErrorMessage, isDebtAccount } from "@shared/finance-connections";
@@ -236,6 +236,20 @@ export function registerFinanceRoutes(app: Express): void {
     };
   };
 
+  /**
+   * The connected bank's stored rows → the ledger. A failure is reported
+   * beside the sync's own answer (the bank rows are already stored and stay);
+   * it is never read as "nothing to add".
+   */
+  const postLedger = async (req: Request, userId: string): Promise<{ ledger: LedgerOutcome | null; ledgerError: string | null }> => {
+    try {
+      return { ledger: await postConnectedRowsToLedger(bankCtx(req, userId)), ledgerError: null };
+    } catch (e) {
+      logFinanceError("connected.ledger", e, { userId: userId.slice(0, 8) });
+      return { ledger: null, ledgerError: e instanceof BankSyncError ? e.code : "unknown" };
+    }
+  };
+
   app.get("/api/finance/bank-sync", wrap(async (req, res) => {
     const userId = requireUser(req, res);
     if (!userId) return;
@@ -329,7 +343,9 @@ export function registerFinanceRoutes(app: Express): void {
     // completeConnectionSession re-reads the session from Stripe and verifies
     // its account holder maps to THIS user before importing anything.
     const result = await completeConnectionSession(userId, parsed.data.sessionId);
+    const posted = await postLedger(req, userId);
     res.json({
+      ...posted,
       connectionId: result.connectionId,
       accountCount: result.accountCount,
       sync: {
@@ -381,6 +397,7 @@ export function registerFinanceRoutes(app: Express): void {
       requestRefresh: true,
     });
 
+    const posted = await postLedger(req, userId);
     res.json({
       status: result.status,
       accountsProcessed: result.accountsProcessed,
@@ -389,7 +406,53 @@ export function registerFinanceRoutes(app: Express): void {
       errorCode: result.errorCode,
       // Codes only — the client maps them to copy.
       accountErrors: result.accountErrors.map((e) => e.code),
+      ...posted,
     });
+  }));
+
+  // ── Refresh when the app opens ───────────────────────────────────────────
+  // The app asks this once each time it is opened. The SERVER decides what
+  // that means: with no bank connected it does nothing; the bank is asked for
+  // new data at most once per OPEN_REFRESH_MIN_GAP_MS (counted from the last
+  // attempt, so a failing bank is not asked in a loop); and whatever the
+  // connection has stored — from this refresh or pushed by the bank between
+  // visits — is added to the Portol ledger by the bank-sync rules (BS6). A
+  // conditional write path: an open that found nothing new moves no version.
+  app.post("/api/finance/refresh-on-open", wrap(async (req, res) => {
+    const userId = requireUser(req, res);
+    if (!userId) return;
+
+    const db = getFinanceDb();
+    const found = await db.from("financial_connections")
+      .select("id, connection_status, last_attempted_sync_at, last_successful_sync_at, stripe_account_holder_id")
+      .eq("user_id", userId);
+    if (found.error) throw found.error;
+    const live = (found.data ?? []).filter((c: any) => c.stripe_account_holder_id !== BANK_SYNC_PROVIDER && c.connection_status !== "disconnected");
+    if (live.length === 0) return res.json({ status: "not_connected", refreshed: false });
+
+    let refreshed = false;
+    let sync: { status: string; transactionsInserted: number; transactionsUpdated: number; errorCode: string | null } | null = null;
+    const last = live.map((c: any) => c.last_attempted_sync_at || c.last_successful_sync_at || null)
+      .filter(Boolean).sort().pop() as string | undefined;
+    if (stripeConfigStatus().configured && openRefreshDue(last ?? null) && refreshAllowed(userId).allowed) {
+      try {
+        const result = await syncFinancialData({ userId, syncType: "scheduled", requestRefresh: true });
+        refreshed = true;
+        sync = {
+          status: result.status, transactionsInserted: result.transactionsInserted,
+          transactionsUpdated: result.transactionsUpdated, errorCode: result.errorCode ?? null,
+        };
+      } catch (e) {
+        logFinanceError("refreshOnOpen.sync", e, { userId: userId.slice(0, 8) });
+        sync = { status: "failed", transactionsInserted: 0, transactionsUpdated: 0, errorCode: "unknown" };
+      }
+    }
+
+    const posted = await postLedger(req, userId);
+    const wrote = (sync?.transactionsInserted ?? 0) + (sync?.transactionsUpdated ?? 0) > 0
+      || (posted.ledger ? posted.ledger.expensesAdded + posted.ledger.incomesAdded + posted.ledger.confirmedExisting > 0 : false);
+    if (wrote) (res as any).locals.conditionalWrote = ["everything"];
+    res.json({ status: sync?.status === "failed" ? "failed" : refreshed ? "refreshed" : "fresh", refreshed, sync, ...posted });
   }));
 
   // ── Disconnect ───────────────────────────────────────────────────────────

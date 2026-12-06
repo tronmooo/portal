@@ -1,3 +1,4 @@
+import { BankOpenRefresh } from "@/components/finance/BankOpenRefresh";
 import { Switch, Route, Router, useLocation } from "wouter";
 import { planVersionChecks, askDataVersion } from "@/lib/version-check-plan";
 import { touchOwnsHorizontalDrag } from "@/lib/swipe-guard";
@@ -829,6 +830,7 @@ function App() {
             <RouteTitle />
             <KeepAlive />
             <VersionWatch />
+            <BankOpenRefresh />
             <DataPrefetch />
             <RoutePreloader />
             <SwipeNav />
