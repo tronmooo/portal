@@ -728,6 +728,11 @@
   },
   {
    "kind": "guard",
+   "id": "tests/finance-bank-setup-menu.dom.test.tsx",
+   "file": "tests/finance-bank-setup-menu.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
    "id": "tests/finance-import-identical-rows.test.ts",
    "file": "tests/finance-import-identical-rows.test.ts"
   },

@@ -16,7 +16,7 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 Screens: 33 pages (52 routes). 0 are opened by no live browser check, 0 by none in a touch (phone) context.
 Write routes no screen calls: 59 (chat-only, script-only or dead).
-Test files read: 895. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 896. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 

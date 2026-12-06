@@ -768,6 +768,7 @@ export default defineConfig({
       'tests/bank-connected-ledger.test.ts',
       'tests/bank-open-refresh.test.ts',
       'tests/bank-open-refresh.dom.test.tsx',
+      'tests/finance-bank-setup-menu.dom.test.tsx',
       'tests/bank-sync-card.dom.test.tsx',
       'tests/bank-sync-mcp-door.test.ts',
       'tests/finance-import-undo-two-taps.dom.test.tsx',

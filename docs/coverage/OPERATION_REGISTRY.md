@@ -730,10 +730,10 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `editor → POST /api/artifacts/:id/duplicate` | `client/src/pages/editor.tsx:930` | dom, browser | — |
 | `editor → POST /api/artifacts/:id/share` | `client/src/pages/editor.tsx:954` | dom | browser |
 | `editor → DELETE /api/artifacts/:id/share` | `client/src/pages/editor.tsx:966` | dom, browser | — |
-| `finance → POST /api/accounts/:id/adjust` | `client/src/pages/finance.tsx:507` | browser | dom |
-| `finance → PATCH /api/paychecks/:id/confirm` | `client/src/pages/finance.tsx:622` | browser | dom |
-| `finance → PATCH /api/loans/payment/:id/mark` | `client/src/pages/finance.tsx:697` | browser | dom |
-| `finance → POST /api/cashflow` | `client/src/pages/finance.tsx:931` | browser | dom |
+| `finance → POST /api/accounts/:id/adjust` | `client/src/pages/finance.tsx:506` | browser | dom |
+| `finance → PATCH /api/paychecks/:id/confirm` | `client/src/pages/finance.tsx:621` | browser | dom |
+| `finance → PATCH /api/loans/payment/:id/mark` | `client/src/pages/finance.tsx:696` | browser | dom |
+| `finance → POST /api/cashflow` | `client/src/pages/finance.tsx:930` | browser | dom |
 | `habits → PATCH /api/habits/:id` | `client/src/pages/habits.tsx:110` | dom, browser | — |
 | `habits → PATCH /api/habits/:id/restore` | `client/src/pages/habits.tsx:156` | dom, browser | — |
 | `habits → DELETE /api/habits/:id` | `client/src/pages/habits.tsx:110` | dom | browser |
