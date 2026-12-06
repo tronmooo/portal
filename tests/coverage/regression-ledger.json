@@ -273,6 +273,26 @@
   },
   {
    "kind": "guard",
+   "id": "tests/bank-sync-card.dom.test.tsx",
+   "file": "tests/bank-sync-card.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bank-sync-flow.test.ts",
+   "file": "tests/bank-sync-flow.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bank-sync-mcp-door.test.ts",
+   "file": "tests/bank-sync-mcp-door.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bank-sync-rules.test.ts",
+   "file": "tests/bank-sync-rules.test.ts"
+  },
+  {
+   "kind": "guard",
    "id": "tests/bell-dismiss-shared.dom.test.tsx",
    "file": "tests/bell-dismiss-shared.dom.test.tsx"
   },

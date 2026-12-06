@@ -16,7 +16,7 @@ is certainly unproven. Method: `scripts/workflow-inventory.ts`.
 
 Screens: 33 pages (52 routes). 0 are opened by no live browser check, 0 by none in a touch (phone) context.
 Write routes no screen calls: 59 (chat-only, script-only or dead).
-Test files read: 889. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
+Test files read: 892. Test files no config runs: 2 (`tests/critical-flows.test.ts`, `tests/full-suite.test.ts`).
 
 ## By domain
 
@@ -245,8 +245,8 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/liabilities/:id/payments` | yes | 4 | 12 |
 | `POST /api/liabilities/:id/resume` | yes | **0** | 3 |
 | `GET /api/liabilities/:id/schedule` | yes | **0** | 7 |
-| `POST /api/liability-asset-links` | yes | **0** | 2 |
-| `DELETE /api/liability-asset-links/:id` | yes | 1 | 2 |
+| `POST /api/liability-asset-links` | yes | 1 | 2 |
+| `DELETE /api/liability-asset-links/:id` | yes | 2 | 2 |
 | `PATCH /api/liability-asset-links/:id` | yes | 2 | **0** |
 | `DELETE /api/liability-payments/:id` | yes | **0** | 3 |
 | `PATCH /api/liability-payments/:id` | **no** | 3 | 3 |
@@ -267,7 +267,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `add_liability_payment` | write | 7 | 1 |
 | `update_liability_payment` | write | 1 | 3 |
 | `delete_liability_payment` | write | 1 | 3 |
-| `undo_last_payment` | write | 2 | 2 |
+| `undo_last_payment` | write | 3 | 2 |
 | `mark_loan_payment` | write | 1 | 3 |
 | `link_liability_asset` | write | 3 | 2 |
 | `link_liability_owner` | write | **0** | 2 |
@@ -403,12 +403,12 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 
 | API route | A screen calls it | Local tests | Deployed tests |
 |---|---|---:|---:|
-| `GET /api/tasks` | yes | 37 | 24 |
-| `POST /api/tasks` | yes | 13 | 32 |
+| `GET /api/tasks` | yes | 38 | 24 |
+| `POST /api/tasks` | yes | 14 | 32 |
 | `DELETE /api/tasks/:id` | yes | 6 | 38 |
 | `GET /api/tasks/:id` | yes | 5 | **0** |
 | `PATCH /api/tasks/:id` | yes | 8 | 9 |
-| `POST /api/tasks/:id/occurrence` | yes | 5 | 3 |
+| `POST /api/tasks/:id/occurrence` | yes | 6 | 3 |
 | `PATCH /api/tasks/:id/restore` | yes | 2 | 3 |
 | `POST /api/tasks/:id/schedule` | yes | 2 | 3 |
 
@@ -417,10 +417,10 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `create_task` | write | 26 | 9 |
 | `restore_task` | write | 3 | 2 |
 | `complete_task` | write | 10 | 1 |
-| `delete_task` | write | 6 | 3 |
+| `delete_task` | write | 7 | 3 |
 | `update_task` | write | 3 | 4 |
 | `bulk_complete_tasks` | write | 2 | 1 |
-| `query_tasks` | read | 2 | 1 |
+| `query_tasks` | read | 3 | 1 |
 
 ### Calendar
 
@@ -547,7 +547,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `GET /api/dashboard/ai-suggestions` | yes | 2 | **0** |
 | `GET /api/exec-widgets/suggest` | yes | 3 | 1 |
 | `GET /api/insights` | yes | 3 | **0** |
-| `GET /api/notifications` | yes | 9 | 9 |
+| `GET /api/notifications` | yes | 10 | 9 |
 | `POST /api/notifications/dismiss` | yes | 5 | 4 |
 | `GET /api/notifications/dismissed` | yes | 2 | 3 |
 | `POST /api/notifications/restore` | **no** | 1 | 5 |
@@ -764,7 +764,7 @@ deployed (contract suite, live scenarios, live checks, acceptance rig, audit scr
 | `POST /api/cleanup/tracker-entries` | **no** | 1 | **0** |
 | `POST /api/client-errors` | yes | 1 | **0** |
 | `GET /api/cron/daily-maintenance` | **no** | 1 | **0** |
-| `GET /api/cron/fire-due-reminders` | **no** | 2 | **0** |
+| `GET /api/cron/fire-due-reminders` | **no** | 3 | **0** |
 | `GET /api/cron/liability-due-scan` | **no** | 1 | **0** |
 | `POST /api/cron/liability-due-scan` | **no** | 1 | **0** |
 | `GET /api/cron/mode-checkins` | **no** | 1 | **0** |

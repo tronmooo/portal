@@ -3,7 +3,7 @@ import { describe, it, expect } from "vitest";
 import {
   normalizeBankAccount, normalizeBankTransaction, classifyBankRow, portolCategory, readMoney,
   stalePendingIds, planLedgerRows, nextWindowStart, readWindow, parseBankSyncSettings,
-  claudeChatUrl, BANK_SYNC_PROMPT, externalKey, externalIdOf, matchBillCharge, type LedgerCandidate,
+  claudeChatUrl, BANK_SYNC_PROMPT, externalKey, externalIdOf, matchBillCharge, bankAccountType, isDebtType, BANK_SYNC_PREF_KEY, type LedgerCandidate,
 } from "../shared/bank-sync";
 
 const ok = <T,>(r: { ok: true; value: T } | { ok: false; reason: string }): T => {
@@ -224,5 +224,36 @@ describe("a bank charge that is a bill already on the books", () => {
     expect(matchBillCharge(bills, { amount: 15.49, date: "2026-12-02", description: "" })).toBeNull();
     const two = [...bills, { billId: "netflix-2", name: "Netflix Kids", amount: 15.49, date: "2026-12-01" }];
     expect(matchBillCharge(two, { amount: 15.49, date: "2026-12-02", description: "Netflix" })).toBeNull(); // two bills answer to it
+  });
+});
+
+describe("what kind of account the bank's row is", () => {
+  it("reads the type first, then the subtype, and never guesses", () => {
+    expect(bankAccountType("depository", "checking")).toBe("depository");
+    expect(bankAccountType("credit", "credit card")).toBe("credit");
+    expect(bankAccountType("loan", "mortgage")).toBe("loan");
+    expect(bankAccountType("brokerage", "")).toBe("investment");
+    expect(bankAccountType("", "savings")).toBe("depository");
+    expect(bankAccountType("", "home equity line of credit")).toBe("credit");
+    expect(bankAccountType("", "mortgage")).toBe("loan");
+    expect(bankAccountType("", "roth")).toBe("investment");
+    expect(bankAccountType("", "")).toBe("other");
+    expect(bankAccountType(undefined, undefined)).toBe("other");
+  });
+  it("a card and a loan are debts; cash and investments are not", () => {
+    expect(isDebtType("credit")).toBe(true);
+    expect(isDebtType("loan")).toBe(true);
+    expect(isDebtType("depository")).toBe(false);
+    expect(isDebtType("investment")).toBe(false);
+    expect(isDebtType("other")).toBe(false);
+  });
+});
+
+describe("the bank_sync_settings preference", () => {
+  it("is stored under the one key and counts bank rows unless switched off", () => {
+    expect(BANK_SYNC_PREF_KEY).toBe("bank_sync_settings");
+    expect(parseBankSyncSettings(undefined).ledger).toBe(true);
+    expect(parseBankSyncSettings('{"ledger":false}').ledger).toBe(false);
+    expect(parseBankSyncSettings("not json").ledger).toBe(true);
   });
 });
