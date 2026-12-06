@@ -730,10 +730,10 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `editor → POST /api/artifacts/:id/duplicate` | `client/src/pages/editor.tsx:930` | dom, browser | — |
 | `editor → POST /api/artifacts/:id/share` | `client/src/pages/editor.tsx:954` | dom | browser |
 | `editor → DELETE /api/artifacts/:id/share` | `client/src/pages/editor.tsx:966` | dom, browser | — |
-| `finance → POST /api/accounts/:id/adjust` | `client/src/pages/finance.tsx:506` | browser | dom |
-| `finance → PATCH /api/paychecks/:id/confirm` | `client/src/pages/finance.tsx:621` | browser | dom |
-| `finance → PATCH /api/loans/payment/:id/mark` | `client/src/pages/finance.tsx:696` | browser | dom |
-| `finance → POST /api/cashflow` | `client/src/pages/finance.tsx:930` | browser | dom |
+| `finance → POST /api/accounts/:id/adjust` | `client/src/pages/finance.tsx:505` | browser | dom |
+| `finance → PATCH /api/paychecks/:id/confirm` | `client/src/pages/finance.tsx:620` | browser | dom |
+| `finance → PATCH /api/loans/payment/:id/mark` | `client/src/pages/finance.tsx:695` | browser | dom |
+| `finance → POST /api/cashflow` | `client/src/pages/finance.tsx:929` | browser | dom |
 | `habits → PATCH /api/habits/:id` | `client/src/pages/habits.tsx:110` | dom, browser | — |
 | `habits → PATCH /api/habits/:id/restore` | `client/src/pages/habits.tsx:156` | dom, browser | — |
 | `habits → DELETE /api/habits/:id` | `client/src/pages/habits.tsx:110` | dom | browser |
@@ -771,11 +771,11 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `profile-info → PATCH /api/memories/:id` | `client/src/pages/profile-info.tsx:929` | browser | dom |
 | `profile-info → DELETE /api/memories/:id` | `client/src/pages/profile-info.tsx:929` | browser | dom |
 | `reset-password → POST /api/auth/reset-password` | `client/src/pages/reset-password.tsx:59` | browser | dom |
-| `settings → POST /api/calendar/sync` | `client/src/pages/settings.tsx:209` | browser | dom |
-| `settings → POST /api/import` | `client/src/pages/settings.tsx:434` | browser | dom |
-| `settings → POST /api/import/bank-csv` | `client/src/pages/settings.tsx:458` | browser | dom |
-| `settings → POST /api/auth/change-password` | `client/src/pages/settings.tsx:613` | browser | dom |
-| `settings → DELETE /api/data/all` | `client/src/pages/settings.tsx:1169` | browser | dom |
+| `settings → POST /api/calendar/sync` | `client/src/pages/settings.tsx:210` | browser | dom |
+| `settings → POST /api/import` | `client/src/pages/settings.tsx:435` | browser | dom |
+| `settings → POST /api/import/bank-csv` | `client/src/pages/settings.tsx:459` | browser | dom |
+| `settings → POST /api/auth/change-password` | `client/src/pages/settings.tsx:614` | browser | dom |
+| `settings → DELETE /api/data/all` | `client/src/pages/settings.tsx:1177` | browser | dom |
 | `trackers → PATCH /api/goals/:id` | `client/src/pages/trackers.tsx:4990` | browser | dom |
 | `trackers → PATCH /api/trackers/:id` | `client/src/pages/trackers.tsx:1120` | browser | dom |
 | `trackers → POST /api/upload` | `client/src/pages/trackers.tsx:5740` | browser | dom |
@@ -1277,11 +1277,11 @@ Each line: the operation, where it lives, and the evidence it still owes.
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
-| `ai_auto_create_trackers` | `client/src/pages/settings.tsx:348` | unit | — |
-| `ai_auto_expense` | `client/src/pages/settings.tsx:340` | unit | — |
-| `ai_chat_model` | `client/src/pages/settings.tsx:332` | unit | — |
-| `ai_fast_path` | `client/src/pages/settings.tsx:336` | unit | — |
-| `ai_smart_routing` | `client/src/pages/settings.tsx:344` | unit | — |
+| `ai_auto_create_trackers` | `client/src/pages/settings.tsx:349` | unit | — |
+| `ai_auto_expense` | `client/src/pages/settings.tsx:341` | unit | — |
+| `ai_chat_model` | `client/src/pages/settings.tsx:333` | unit | — |
+| `ai_fast_path` | `client/src/pages/settings.tsx:337` | unit | — |
+| `ai_smart_routing` | `client/src/pages/settings.tsx:345` | unit | — |
 | `dashboard_layout` | `client/src/pages/dashboard.tsx:5658` | unit | — |
 | `item_enrichment` | `shared/item-identity.ts:616` | unit | — |
 | `product_aliases` | `server/nutrition-enrichment.ts:192` | unit | — |

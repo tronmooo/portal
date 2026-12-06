@@ -31,7 +31,6 @@ import { MultiProfileFilter } from "@/components/MultiProfileFilter";
 import { useHubChrome } from "@/components/hub/hub-context";
 import { MoneyOverview } from "@/components/finance/MoneyOverview";
 import { ConnectedFinance } from "@/components/finance/ConnectedFinance";
-import { BankSetupMenu } from "@/components/finance/BankSetupMenu";
 import { AccountsSection } from "@/components/finance/AccountsSection";
 import { accountViews } from "@shared/finance-accounts";
 import { NetWorthPopup, BudgetPopup } from "@/components/dashboard/HeroKPIPopups";
@@ -1212,10 +1211,6 @@ export default function FinancePage() {
       {/* Standalone only: the hub shell owns back-nav and the profile
           switcher, and the tab row above already names this tab — so
           embedded there is no page header at all (2026-08-13). */}
-      {/* The one small control for bank setup, in the corner (owner, 2026-12-06). */}
-      <div className="flex justify-end -mb-5" data-testid="finance-corner-menu">
-        <BankSetupMenu />
-      </div>
       {!hubEmbedded && (
         <div className="flex items-center gap-3">
           {/* Round-6 fix (BUG-014): previously rendered a wouter <Link href="/dashboard"/>
@@ -1419,8 +1414,8 @@ export default function FinancePage() {
           from the server's shared/finance-calc.ts module. */}
       {/* Sync from bank (Claude + Plaid): the button, when it last ran, and
           whether bank rows count in Portol's own figures (BS1–BS7). */}
-      {/* Bank setup (connect a bank, sync from bank) is behind the three dots
-          at the top corner of the page: components/finance/BankSetupMenu. */}
+      {/* Bank setup (connect a bank, sync from bank) is in Settings →
+          Connections, never on this page (owner, 2026-12-06). */}
       <ConnectedFinance />
 
       {/* ── Money overview (2026-07 redesign) ── replaces the two ad-hoc KPI

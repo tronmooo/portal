@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { ChatGPTImportDialog, ChatGPTImportHistory } from "@/components/ChatGPTImportDialog";
 import { FinanceConnectionCard } from "@/components/finance/FinanceConnectionCard";
+import { BankSyncCard } from "@/components/finance/BankSyncCard";
 import { ConnectedAppsCard } from "@/components/settings/ConnectedAppsCard";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
@@ -1074,6 +1075,13 @@ export default function SettingsPage() {
             {/* Finance — real Stripe Financial Connections. Replaces the old
                 "Plaid (Banking) — Coming Soon" placeholder row. */}
             <FinanceConnectionCard />
+            <p className="text-[11px] text-muted-foreground" data-testid="finance-connect-bank-note">
+              A connected bank updates on its own each time you open Portol (at most once an hour) and when the bank reports new transactions.
+            </p>
+            <Separator />
+            {/* Sync from bank (Claude + bank connector): BS1–BS7. Bank setup
+                lives here only, never on the Finance tab (owner, 2026-12-06). */}
+            <BankSyncCard />
           </CardContent>
         </Card>
 

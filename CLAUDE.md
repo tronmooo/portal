@@ -3112,11 +3112,11 @@ not run against it (they need signed-in accounts or a desktop).
 
 Owner, 2026-12-05: "somewhere on the finance page … there should be a button
 … it will change all the financial calculations", with the plan "Portol Bank
-Sync via Claude". Bank setup is ONE small control: three dots in the corner of
-the Finance tab (`BankSetupMenu`, `components/finance/BankSetupMenu.tsx`;
-owner, 2026-12-06: "It's too big … three little dots in the corner") open a
-dialog holding the connect card and the sync card; the page itself draws no
-bank card, and nothing inside is mounted until it is opened (Rule 3). There,
+Sync via Claude". Bank setup is an option in **Settings → Connections** and nowhere else
+(owner, 2026-12-06, a screenshot of the cards filling the Finance tab: "This
+should be an option in the settings. It should not show up in the finance
+tab"): the connect card and the sync card sit there; the Finance page draws no
+bank setup at all. There,
 the **Sync from bank** card (`BankSyncCard`,
 `client/src/components/finance/BankSyncCard.tsx`) opens a Claude chat with a
 fixed prompt (`BANK_SYNC_PROMPT`, `claudeChatUrl`); Claude reads the bank
@@ -3127,7 +3127,7 @@ bank-sync tools in `server/finance-ai-tools.ts` or the card.
 `tests/bank-sync-flow.test.ts` (whole syncs over the real import engine, and a
 Finance-only connection), `tests/bank-sync-mcp-door.test.ts` (the tools through
 `runToolDirect`), `tests/bank-sync-card.dom.test.tsx` (the card),
-`tests/finance-bank-setup-menu.dom.test.tsx` (the three-dot menu).
+`tests/finance-bank-setup-in-settings.test.ts` (setup is in Settings, not on Finance).
 
 **BS1. Three tools, outside apps only.** `finance_sync_state` (read: what is
 stored and where the next pull starts), `import_accounts` (starts a sync run,
@@ -3187,8 +3187,7 @@ stay.
 **BS8. A bank connected directly is brought up to date when the app opens**
 (owner, 2026-12-06: "there's gotta be somewhere where I can connect my bank
 account and have it updated automatically. Every time I open my app"). The
-connect card (`FinanceConnectionCard`) is in the Finance tab's three-dot bank
-menu (`BankSetupMenu`) and in Settings. The app asks `POST /api/finance/refresh-on-open` ONCE per signed-in
+connect card (`FinanceConnectionCard`) is in Settings → Connections only. The app asks `POST /api/finance/refresh-on-open` ONCE per signed-in
 app load (`refreshBankOnOpen`, `client/src/lib/bank-refresh.ts`; never a
 literal write in a mount effect, never a retry or a loop on the answer — I9)
 and the SERVER decides: nothing with no bank connected; the bank is asked at
