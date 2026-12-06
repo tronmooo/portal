@@ -1,0 +1,4 @@
+{
+ "note": "Operations that are NEW in the source and have no evidence yet, accepted on purpose. Each value says why, and who decided. The CI gate (tests/coverage-registry.test.ts) refuses a new operation with no evidence unless it is listed here. Remove an entry once the operation has tests.",
+ "gaps": {}
+}

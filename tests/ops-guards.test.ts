@@ -72,6 +72,16 @@ describe("failures are noticed without anyone looking", () => {
     expect(src).toContain("npm run audit:ci");
   });
 
+  it("coverage is revalidated nightly: the suite three times (flaky ≠ passed) and the controlled defects", () => {
+    // Owner, 2026-12-05: "Revalidate previously passing critical workflows regularly."
+    const src = read(".github/workflows/coverage-nightly.yml");
+    expect(src).toMatch(/schedule:\s*\n\s*- cron:/);
+    expect(src).toMatch(/for i in 1 2 3/);
+    expect(src).toContain("npm run coverage:defects");
+    expect(src).toContain("npm run coverage:report");
+    expect(read(".github/workflows/ci.yml")).toContain("npm run coverage:changed");
+  });
+
   it("Dependabot watches npm and GitHub Actions", () => {
     const src = read(".github/dependabot.yml");
     expect(src).toContain("package-ecosystem: npm");
