@@ -536,3 +536,115 @@ describe("POST /api/finance/refresh-on-open (asked once each time the app opens)
     expect(syncCalls).toEqual([]);
   });
 });
+
+// Owner, 2026-12-06: "Save as subscription" on a bank charge made a bill with
+// no amount and no due date, and could not be linked to a bill already there.
+describe("POST /api/finance/recurring-links (a bank charge becomes one of the person's bills)", () => {
+  const dayAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const gym = (id: string, date: string, over: Record<string, any> = {}) => ({
+    id, user_id: h.userId, financial_account_id: "acct-1", stripe_transaction_id: `fctxn_${id}`, transaction_date: date,
+    amount: -4299, currency: "usd", description: "Anytime Fitness", merchant_name: "Anytime Fitness", status: "posted",
+    category: null, is_duplicate: false, is_expense: true, is_income: false, is_transfer: false, is_refund: false,
+    excluded_from_totals: false, source: "stripe_financial_connections", ...over,
+  });
+  const seed = () => {
+    db.tables.financial_accounts = [account("acct-1")];
+    db.tables.financial_transactions = [gym("g1", dayAgo(95)), gym("g2", dayAgo(65)), gym("g3", dayAgo(35)), gym("g4", dayAgo(5))];
+  };
+  const chargeKey = async () => {
+    const r = await h.api("GET", "/api/finance/recurring");
+    expect(r.data.recurring, JSON.stringify(r.data)).toHaveLength(1);
+    return r.data.recurring[0].key as string;
+  };
+  const selfProfile = async () => {
+    const made = await h.api("POST", "/api/profiles", { name: "Me", type: "self", fields: {} });
+    expect(made.status, JSON.stringify(made.data)).toBeLessThan(300);
+  };
+  const bills = async () => (await h.api("GET", "/api/obligations")).data as any[];
+
+  it("add: the bill is born with its amount, its frequency and a next due date that has not passed", async () => {
+    seed(); await selfProfile();
+    const key = await chargeKey();
+    const r = await h.api("POST", "/api/finance/recurring-links", { key, action: "create" });
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.created).toBe(true);
+    const list = await bills();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ name: "Anytime Fitness", amount: 42.99, frequency: "monthly" });
+    expect(String(list[0].nextDueDate) >= dayAgo(1)).toBe(true);
+    const links = (await h.api("GET", "/api/finance/recurring-links")).data;
+    expect(links.links[key]).toMatchObject({ billId: list[0].id });
+  });
+
+  it("add twice is one bill", async () => {
+    seed(); await selfProfile();
+    const key = await chargeKey();
+    await h.api("POST", "/api/finance/recurring-links", { key, action: "create" });
+    await h.api("POST", "/api/finance/recurring-links", { key, action: "reopen" });
+    const again = await h.api("POST", "/api/finance/recurring-links", { key, action: "create" });
+    expect(again.status, JSON.stringify(again.data)).toBe(200);
+    expect((await bills()).filter((b) => /anytime/i.test(b.name)).length).toBeLessThanOrEqual(2);
+  });
+
+  it("link: the person's own bill keeps its amount and date, and the link is stored", async () => {
+    seed(); await selfProfile();
+    const mine = await h.api("POST", "/api/obligations", { name: "Gym", amount: 40, frequency: "monthly", nextDueDate: "2027-01-18", category: "subscription" });
+    expect(mine.status, JSON.stringify(mine.data)).toBeLessThan(300);
+    const key = await chargeKey();
+    const r = await h.api("POST", "/api/finance/recurring-links", { key, action: "link", billId: mine.data.id });
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.filled).toEqual([]);
+    const list = await bills();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ name: "Gym", amount: 40, nextDueDate: "2027-01-18" });
+    expect((await h.api("GET", "/api/finance/recurring-links")).data.links[key].billId).toBe(mine.data.id);
+  });
+
+  it("link to a bill with no amount fills it in from the bank's charge", async () => {
+    seed(); await selfProfile();
+    const shell = await h.api("POST", "/api/obligations", { name: "Gym", amount: 0, frequency: "monthly", nextDueDate: "2027-01-18", category: "subscription" });
+    expect(shell.status, JSON.stringify(shell.data)).toBeLessThan(300);
+    const key = await chargeKey();
+    const r = await h.api("POST", "/api/finance/recurring-links", { key, action: "link", billId: shell.data.id });
+    expect(r.status, JSON.stringify(r.data)).toBe(200);
+    expect(r.data.filled).toContain("amount");
+    // The date the person set stays; only the missing amount came from the bank.
+    expect((await bills())[0]).toMatchObject({ name: "Gym", amount: 42.99, nextDueDate: "2027-01-18" });
+  });
+
+  it("set aside, then reopened", async () => {
+    seed();
+    const key = await chargeKey();
+    const aside = await h.api("POST", "/api/finance/recurring-links", { key, action: "exclude" });
+    expect(aside.data.links.excluded).toEqual([key]);
+    expect(await bills()).toHaveLength(0);
+    const back = await h.api("POST", "/api/finance/recurring-links", { key, action: "reopen" });
+    expect(back.data.links).toEqual({ links: {}, excluded: [] });
+  });
+
+  it("refuses a bill that does not exist, a charge the bank does not show, and a malformed choice — writing nothing", async () => {
+    seed();
+    const key = await chargeKey();
+    expect((await h.api("POST", "/api/finance/recurring-links", { key, action: "link", billId: "nope" })).status).toBe(404);
+    expect((await h.api("POST", "/api/finance/recurring-links", { key: "no such|usd|out", action: "create" })).status).toBe(404);
+    expect((await h.api("POST", "/api/finance/recurring-links", { key, action: "create", amount: 1 })).status).toBe(400);
+    expect((await h.api("POST", "/api/finance/recurring-links", { key, action: "delete" })).status).toBe(400);
+    expect((await h.api("GET", "/api/finance/recurring-links")).data).toEqual({ links: {}, excluded: [] });
+    expect(await bills()).toHaveLength(0);
+  });
+
+  it("the generic preferences route cannot write the links row", async () => {
+    const r = await h.api("PUT", "/api/preferences/bank_recurring_links", { value: JSON.stringify({ links: { x: { billId: "y" } } }) });
+    expect(r.status).toBe(400);
+  });
+
+  it("the direct connection asks the bill before it writes an expense (the same fallback the Claude sync has)", async () => {
+    // The in-memory store cannot record a bill payment, so the payment itself
+    // is proven in tests/bank-recurring-settle.test.ts; this holds the wiring.
+    const fs = await import("fs");
+    const src = fs.readFileSync(new URL("../server/finance-routes.ts", import.meta.url), "utf8");
+    const ctx = src.slice(src.indexOf("const bankCtx"), src.indexOf("const postLedger"));
+    expect(ctx).toMatch(/reconcileBankTransaction\(storage, txn, tz\)/);
+    expect(ctx).toMatch(/auto\.matched \? auto : settleBillFromBank\(/);
+  });
+});

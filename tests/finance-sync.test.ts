@@ -852,9 +852,15 @@ describe("Finance tab", () => {
     expect(src).toMatch(/still need your review/i);
   });
 
-  it("asks for confirmation before creating a subscription from a detected pattern", () => {
-    expect(src).toMatch(/Save as subscription/);
-    expect(src).toMatch(/Probable recurring charges/);
+  it("asks before a detected pattern becomes a bill, and offers the person's own bills first", () => {
+    // 2026-12-06: the list moved to RecurringCharges.tsx ("Save as subscription"
+    // made a bill with no amount or date and could not link to an existing one).
+    const list = read("client/src/components/finance/RecurringCharges.tsx");
+    expect(src).toMatch(/<RecurringList /);
+    expect(src).not.toMatch(/Save as subscription/);
+    expect(list).toMatch(/Nothing is saved until you choose/);
+    expect(list).toMatch(/Link to a bill you already have/);
+    expect(list).not.toMatch(/apiRequest\("POST", "\/api\/profiles"/);
   });
 });
 

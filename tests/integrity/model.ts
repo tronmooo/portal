@@ -150,8 +150,9 @@ export const MODEL: EntityModel[] = [
     derived: [
       D("a bank transaction confirms an assumed payment, never a second expense (A5)", "server/autopay.ts reconcileBankTransaction", "/finance"),
       D("cash flow, income and spending from the ledger", "server/finance-routes.ts", "/finance"),
+      D("a recurring bank charge is one of the person's bills: linked, added complete, or set aside (BS9)", "server/bank-recurring.ts resolveRecurringCharge · shared/bank-recurring.ts chargeStatus", "/finance", "/linked?tab=liabilities"),
     ],
-    dependents: ["an import can be undone as one batch", "a transfer between own accounts is neither income nor spending"],
+    dependents: ["an import can be undone as one batch", "a transfer between own accounts is neither income nor spending", "a linked merchant's charge settles its bill's date, never a second expense"],
     screens: ["/finance"],
   },
   {

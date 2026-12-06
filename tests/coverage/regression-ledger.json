@@ -283,6 +283,21 @@
   },
   {
    "kind": "guard",
+   "id": "tests/bank-recurring-list.dom.test.tsx",
+   "file": "tests/bank-recurring-list.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bank-recurring-settle.test.ts",
+   "file": "tests/bank-recurring-settle.test.ts"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/bank-recurring.test.ts",
+   "file": "tests/bank-recurring.test.ts"
+  },
+  {
+   "kind": "guard",
    "id": "tests/bank-sync-card.dom.test.tsx",
    "file": "tests/bank-sync-card.dom.test.tsx"
   },

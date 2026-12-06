@@ -20,10 +20,10 @@ const NO_AI = process.env.INTEGRITY_NO_AI === "1";
 const RANDOM_ID = "3f0e9c1a-7b52-4d8e-9a61-0c2d4e6f8a1b"; // no row has it
 const is4xx = (s: number) => s >= 400 && s < 500;
 const brief = (v: unknown, n = 240) => JSON.stringify(v).slice(0, n);
-const enc = encodeURIComponent;
+export const enc = encodeURIComponent;
 
 /** A write to the ACCOUNT'S OWN rows, as the account (row-level security applies). Fixtures and cleanup only. */
-async function dbWrite(method: "POST" | "PATCH" | "DELETE", q: string, body?: unknown): Promise<any[]> {
+export async function dbWrite(method: "POST" | "PATCH" | "DELETE", q: string, body?: unknown): Promise<any[]> {
   const { response } = await fetchWithRateLimitRetry(`${SB_URL}/rest/v1/${q}`, {
     method,
     headers: { apikey: SB_ANON, Authorization: `Bearer ${await getSmokeToken()}`, "Content-Type": "application/json", Prefer: "return=representation" },
@@ -34,7 +34,7 @@ async function dbWrite(method: "POST" | "PATCH" | "DELETE", q: string, body?: un
   return text ? JSON.parse(text) : [];
 }
 
-const mine = `user_id=eq.${SMOKE_USER_ID}`;
+export const mine = `user_id=eq.${SMOKE_USER_ID}`;
 const prefRow = async (ctx: Ctx, key: string) => (await ctx.db.rows("preferences", `key=eq.${enc(key)}`))[0] ?? null;
 /** Put a preference row back exactly as it was found (or remove it if it was not there). */
 async function restorePref(key: string, before: any | null) {

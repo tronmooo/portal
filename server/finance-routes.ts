@@ -40,9 +40,11 @@ import {
   type CalcScope, type ManualHolding,
 } from "@shared/finance-calc";
 import { majorToMinor } from "@shared/money";
-import { getUserCurrentMonth, getUserToday } from "@shared/timezone";
+import { DEFAULT_TIMEZONE, getUserCurrentMonth, getUserToday } from "@shared/timezone";
 import { BANK_SYNC_PREF_KEY, BANK_SYNC_PROVIDER, openRefreshDue } from "@shared/bank-sync";
-import { BankSyncError, getBankSyncState, undoLastBankSync, postConnectedRowsToLedger, type BankSyncContext, type LedgerOutcome } from "./bank-sync";
+import { BankSyncError, getBankSyncState, undoLastBankSync, postConnectedRowsToLedger, settleBillFromBank, type BankSyncContext, type LedgerOutcome } from "./bank-sync";
+import { runWithoutDashboardScope } from "./active-scope-context";
+import { RecurringError, readRecurringLinks, repairDetectedBills, resolveRecurringCharge } from "./bank-recurring";
 import { reconcileBankTransaction } from "./autopay";
 import { matchIncomeDeposit } from "./income-sources";
 import { financeErrorMessage, isDebtAccount } from "@shared/finance-connections";
@@ -230,7 +232,14 @@ export function registerFinanceRoutes(app: Express): void {
     return {
       userId, store: storage as any, today, month: getUserCurrentMonth(tz),
       hooks: {
-        reconcile: (txn) => reconcileBankTransaction(storage, txn, tz),
+        // An Auto Pay payment already assumed (A5), else a bill whose date
+        // Portol already counts as paid (A7): the bank's charge IS that
+        // payment, never a second expense beside it. (The direct connection
+        // had only the first half until 2026-12-06.)
+        reconcile: async (txn) => {
+          const auto = await reconcileBankTransaction(storage, txn, tz);
+          return auto.matched ? auto : settleBillFromBank(storage as any, txn, today, tz || DEFAULT_TIMEZONE);
+        },
         reconcileIncome: (txn) => matchIncomeDeposit(storage as any, txn, today),
       },
     };
@@ -243,6 +252,15 @@ export function registerFinanceRoutes(app: Express): void {
    */
   const postLedger = async (req: Request, userId: string): Promise<{ ledger: LedgerOutcome | null; ledgerError: string | null }> => {
     try {
+      // Bills the first "Save as subscription" left without an amount or a
+      // date are completed from the bank's own charge BEFORE the rows are
+      // counted, so the charge settles the bill instead of standing beside it.
+      try {
+        const tzHeader = req.headers["x-timezone"];
+        await repairDetectedBills(storage as any, await recurringGroups(userId), getUserToday(typeof tzHeader === "string" && tzHeader ? tzHeader : undefined));
+      } catch (e) {
+        logFinanceError("connected.repair-bills", e, { userId: userId.slice(0, 8) });
+      }
       return { ledger: await postConnectedRowsToLedger(bankCtx(req, userId)), ledgerError: null };
     } catch (e) {
       logFinanceError("connected.ledger", e, { userId: userId.slice(0, 8) });
@@ -749,6 +767,53 @@ export function registerFinanceRoutes(app: Express): void {
     const since = new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10);
     const transactions = await getAllTransactionsInRange(userId, since, undefined);
     res.json({ recurring: detectLikelyRecurringTransactions(transactions) });
+  }));
+
+  /** The recurring charges the bank's rows show now: what a choice is checked against. */
+  const recurringGroups = async (userId: string) => {
+    const since = new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10);
+    return detectLikelyRecurringTransactions(await getAllTransactionsInRange(userId, since, undefined));
+  };
+
+  // Which bank charge is which bill, and what the person set aside. A read.
+  app.get("/api/finance/recurring-links", wrap(async (req, res) => {
+    const userId = requireUser(req, res);
+    if (!userId) return;
+    res.json(await readRecurringLinks(storage as any));
+  }));
+
+  /**
+   * One recurring charge: link it to a bill the person has, add it as a new
+   * bill (amount, frequency and next date from the bank's own rows), set it
+   * aside, or reopen the choice. The bill is written through the storage
+   * layer's own create / update — the record every screen already reads.
+   */
+  const recurringChoiceSchema = z.discriminatedUnion("action", [
+    z.object({ key: z.string().min(1).max(200), action: z.literal("link"), billId: z.string().min(1).max(80) }).strict(),
+    z.object({ key: z.string().min(1).max(200), action: z.literal("create") }).strict(),
+    z.object({ key: z.string().min(1).max(200), action: z.literal("exclude") }).strict(),
+    z.object({ key: z.string().min(1).max(200), action: z.literal("reopen") }).strict(),
+  ]);
+  app.post("/api/finance/recurring-links", wrap(async (req, res) => {
+    const userId = requireUser(req, res);
+    if (!userId) return;
+    const parsed = recurringChoiceSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ code: "invalid_request", error: "Choose link, create, exclude or reopen for one charge." });
+    const { key, ...choice } = parsed.data;
+    const header = req.headers["x-timezone"];
+    const today = getUserToday(typeof header === "string" && header ? header : undefined);
+    try {
+      // The bank is the account holder's: a bill it adds is theirs, whoever's
+      // dashboard happens to be open (the scope is a view, Rule 14's reasoning).
+      const groups = await recurringGroups(userId);
+      const out = await runWithoutDashboardScope(() => resolveRecurringCharge(storage as any, groups, key, choice as any, today));
+      res.json({ ok: true, ...out });
+    } catch (e) {
+      if (e instanceof RecurringError) {
+        return res.status(e.code === "busy" ? 409 : e.code === "bill_not_saved" ? 500 : 404).json({ code: e.code, error: e.message });
+      }
+      throw e;
+    }
   }));
 
   // ── Aggregate views ──────────────────────────────────────────────────────

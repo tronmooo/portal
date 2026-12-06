@@ -20,6 +20,7 @@
 // server's. A row that lacks an id, an account, a date or an amount is refused
 // and named — never stored with a blank.
 
+import { linkedMerchantsByBill } from "./bank-recurring";
 import { randomUUID } from "crypto";
 import { buildBillsTimeline } from "@shared/bills-timeline";
 import { payBillOccurrence } from "./liability-payments";
@@ -644,11 +645,16 @@ export async function settleBillFromBank(
   store: any, txn: { id: string; amount: number; date: string; description: string }, today: string, timezone: string,
 ): Promise<{ matched: boolean; liabilityName?: string }> {
   const obligations: any[] = (await store.getObligations()) || [];
+  // A merchant the person linked to a bill is that bill, whatever it is called.
+  const merchants = typeof store.getPreferenceStrict === "function" ? await linkedMerchantsByBill(store) : new Map<string, string[]>();
   const rows: AssumedBillRow[] = buildBillsTimeline(obligations, today, { pastDays: 120 }).past
     .filter((r) => r.state === "assumed")
     .map((r) => {
       const o = obligations.find((x) => x.id === r.billId);
-      return { billId: r.linkedLiabilityId || r.billId, name: r.name, amount: Number(r.amount) || 0, date: r.date, variable: o?.billingModel === "variable" };
+      return {
+        billId: r.linkedLiabilityId || r.billId, name: r.name, amount: Number(r.amount) || 0, date: r.date,
+        variable: o?.billingModel === "variable", merchants: merchants.get(r.billId) || [],
+      };
     });
   const hit = matchBillCharge(rows, txn);
   if (!hit) return { matched: false };

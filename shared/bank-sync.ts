@@ -14,6 +14,7 @@
 // Guard: tests/bank-sync-rules.test.ts.
 
 import { majorToMinor } from "./money";
+import { normalizeMerchant } from "./finance-calc";
 
 /** `financial_transactions.source` and the connection's holder id for this door. */
 export const BANK_SYNC_PROVIDER = "claude_plaid";
@@ -305,7 +306,11 @@ export function normalizeBankTransaction(raw: unknown): RowResult<NormalizedBank
 
 // ── A bank charge that IS a bill already on the books ───────────────────────
 
-export interface AssumedBillRow { billId: string; name: string; amount: number; date: string; variable?: boolean }
+export interface AssumedBillRow {
+  billId: string; name: string; amount: number; date: string; variable?: boolean;
+  /** Bank merchants (normalized) the person LINKED to this bill (shared/bank-recurring). */
+  merchants?: readonly string[];
+}
 export const BILL_MATCH_DAYS = 5;
 export const BILL_MATCH_TOLERANCE = 0.15;
 
@@ -315,11 +320,15 @@ export const BILL_MATCH_TOLERANCE = 0.15;
  * expense. A match needs ONE bill named in the charge's text, a due date
  * within BILL_MATCH_DAYS and an amount within BILL_MATCH_TOLERANCE (any amount
  * for a variable bill). Anything less certain is left as its own expense.
+ * A merchant the person linked to a bill IS that bill, whatever either is
+ * called ("ABC*ANYTIME FIT 4471" → "Gym"): the link wins over the names.
  */
 export function matchBillCharge(rows: readonly AssumedBillRow[], txn: { amount: number; date: string; description: string }): AssumedBillRow | null {
   const desc = String(txn.description || "").toLowerCase();
   if (!desc || !(txn.amount > 0)) return null;
-  const named = rows.filter((r) => {
+  const merchant = normalizeMerchant(desc);
+  const linked = merchant ? rows.filter((r) => (r.merchants || []).includes(merchant)) : [];
+  const named = linked.length ? linked : rows.filter((r) => {
     const n = String(r.name || "").toLowerCase().trim();
     if (n.length < 3) return false;
     if (desc.includes(n) || (desc.length >= 4 && n.includes(desc))) return true;

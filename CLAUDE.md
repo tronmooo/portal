@@ -3205,6 +3205,31 @@ answer, never "nothing to add" (Rule 7). The route is a conditional write
 path: an open that found nothing moves no version.
 *Guards:* `tests/bank-connected-ledger.test.ts`, `tests/bank-open-refresh.test.ts`,
 `tests/routes-finance-connections.test.ts`, `tests/bank-sync-rules.test.ts`.
+**BS9. A recurring bank charge is one of the person's bills** (owner,
+2026-12-06, a screenshot of an "Anytime Fitness" card reading "No balance set ·
+No due date" after "Save as subscription": "connecting a bank account changes
+where the information comes from, not how the application works"). Each charge
+the bank repeats (`RecurringList`, `client/src/components/finance/RecurringCharges.tsx`)
+is LINKED to a bill the person already has, ADDED as a complete bill, or set
+aside — `chargeStatus` (`shared/bank-recurring.ts`),
+`POST /api/finance/recurring-links` (`resolveRecurringCharge`,
+`server/bank-recurring.ts`). A new bill is written by `createObligation` — the
+record every screen reads — with its amount, frequency and a next date that has
+not passed (`billDraftFromCharge`), filed under the account holder whatever
+dashboard is open; the figures come from the bank's rows, never from the
+request. Never POST a bare profile for a bill (that was the empty card).
+Linking keeps the bill's own amount, date and history and fills ONLY what it
+lacks (`detailsToFill`). The link is one preferences row
+(`bank_recurring_links`, refused by the generic preferences route), read
+strictly and written under a lock; a link to a deleted bill is no link. A
+linked merchant IS that bill when its charge arrives, whatever either is
+called (`matchBillCharge` `merchants`): the charge settles the bill's date and
+is never a second expense — and the direct connection asks the bill too
+(`bankCtx` falls back to `settleBillFromBank`, as the Claude sync did). The
+shells the old button left are completed from the bank's charge the next time
+the app opens (`repairDetectedBills`: only a bill that button created).
+*Guards:* `tests/bank-recurring.test.ts`, `tests/bank-recurring-settle.test.ts`,
+`tests/bank-recurring-list.dom.test.tsx`, `tests/routes-finance-connections.test.ts`.
 *Not built (2026-12-05):* undoing a sync does not un-pay a bill date or pay
 day a bank row confirmed; refunds and loan payments in the Portol ledger; a
 net-worth snapshot row on finalize (NW1: history is rebuilt from records); the

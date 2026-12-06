@@ -766,7 +766,7 @@ export default defineConfig({
       'tests/bank-sync-rules.test.ts',
       'tests/bank-sync-flow.test.ts',
       'tests/bank-connected-ledger.test.ts',
-      'tests/bank-open-refresh.test.ts',
+      'tests/bank-open-refresh.test.ts', 'tests/bank-recurring.test.ts', 'tests/bank-recurring-settle.test.ts', 'tests/bank-recurring-list.dom.test.tsx',
       'tests/bank-open-refresh.dom.test.tsx',
       'tests/finance-bank-setup-in-settings.test.ts',
       'tests/bank-sync-card.dom.test.tsx',

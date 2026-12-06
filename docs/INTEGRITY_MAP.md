@@ -16,7 +16,7 @@ evidence there is that the door works — and it separates a test that *names* a
 - API and AI Chat: 217 doors. **0** are verified: a scenario covering them PASSED in the last recorded run (the action, the stored row and the dependent figures). **212** have a scenario that has not passed yet (failed, or not run). **5** more are only named by an existing test (evidence, not proof — see docs/WORKFLOW_MATRIX.md); **0** have no test at all.
 - Runs counted: none recorded on this machine — every scenario shows as S until `npm run integrity` has run.
 - Screens: 109 operations are offered by a screen; **0** are driven by an integrity browser scenario that passed (desktop mouse and phone touch). The rest are covered per screen by the live browser checks listed in docs/WORKFLOW_MATRIX.md, not by a database-verified scenario.
-- 145 integrity scenarios; 52 drive a browser, 40 drive AI Chat.
+- 146 integrity scenarios; 52 drive a browser, 40 drive AI Chat.
 
 ## Dependency map
 
@@ -95,7 +95,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /profiles (as a liability)` | `create_liability` | `components/CreateProfileDialog.tsx`<br>`components/dashboard/HeroKPIPopups.tsx`<br>`components/finance/ConnectedFinance.tsx`<br>`pages/liability-detail.tsx`<br>+1 more |
+| create | `POST /profiles (as a liability)` | `create_liability` | `components/CreateProfileDialog.tsx`<br>`components/dashboard/HeroKPIPopups.tsx`<br>`pages/liability-detail.tsx`<br>`pages/profile-detail.tsx` |
 | edit | `PATCH /profiles/:id (as a liability)` | `update_liability` | `components/AddFieldPanel.tsx`<br>`components/asset/AssetOverviewLayout.tsx`<br>`components/asset/CurrentValueCard.tsx`<br>`components/asset/ImproveEstimatePanel.tsx`<br>+7 more |
 | delete | `DELETE /profiles/:id (as a liability)` | `delete_profile (as a liability)` | `pages/liability-detail.tsx`<br>`pages/profile-detail.tsx`<br>`pages/profile-info.tsx` |
 | reschedule | `POST /loans/schedule` | — |  |
@@ -191,7 +191,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /finance-import/commit`<br>`POST /finance/connections/session`<br>`POST /finance/refresh`<br>`POST /finance/refresh-on-open`<br>`POST /finance/webhook`<br>`POST /import/bank-csv` | `finance_sync_state`<br>`import_transactions` | `components/ChatGPTImportDialog.tsx`<br>`lib/stripe-connect.ts`<br>`components/finance/ConnectedFinance.tsx`<br>`components/finance/FinanceConnectionCard.tsx`<br>+2 more |
+| create | `POST /finance-import/commit`<br>`POST /finance/connections/session`<br>`POST /finance/recurring-links`<br>`POST /finance/refresh`<br>`POST /finance/refresh-on-open`<br>`POST /finance/webhook`<br>`POST /import/bank-csv` | `finance_sync_state`<br>`import_transactions` | `components/ChatGPTImportDialog.tsx`<br>`lib/stripe-connect.ts`<br>`components/finance/RecurringCharges.tsx`<br>`components/finance/ConnectedFinance.tsx`<br>+3 more |
 | edit | `PATCH /finance/accounts/:id`<br>`PUT /finance/bank-sync/settings`<br>`PATCH /finance/transactions/:id` | `refresh_financial_data` | `components/finance/BankSyncCard.tsx`<br>`components/finance/ConnectedFinance.tsx`<br>`components/finance/FinanceConnectionCard.tsx` |
 | archive | `POST /finance/connections/:id/disconnect` | — | `components/finance/FinanceConnectionCard.tsx` |
 | transfer | `POST /finance/transfers/:id` | — |  |
@@ -204,11 +204,13 @@ evidence there is that the door works — and it separates a test that *names* a
 |---|---|---|
 | a bank transaction confirms an assumed payment, never a second expense (A5) | `server/autopay.ts reconcileBankTransaction` | /finance |
 | cash flow, income and spending from the ledger | `server/finance-routes.ts` | /finance |
+| a recurring bank charge is one of the person's bills: linked, added complete, or set aside (BS9) | `server/bank-recurring.ts resolveRecurringCharge · shared/bank-recurring.ts chargeStatus` | /finance; /linked?tab=liabilities |
 
 **Takes with it / must stay true:**
 
 - an import can be undone as one batch
 - a transfer between own accounts is neither income nor spending
+- a linked merchant's charge settles its bill's date, never a second expense
 
 **Shown on:** `/finance`
 
@@ -668,7 +670,7 @@ evidence there is that the door works — and it separates a test that *names* a
 
 | Operation | API | AI Chat | Screens that call it |
 |---|---|---|---|
-| create | `POST /enrich/:target/:id`<br>`POST /profiles` | `create_profile`<br>`create_domain` | `lib/nutrition-enrichment.ts`<br>`components/CreateProfileDialog.tsx`<br>`components/dashboard/HeroKPIPopups.tsx`<br>`components/finance/ConnectedFinance.tsx`<br>+2 more |
+| create | `POST /enrich/:target/:id`<br>`POST /profiles` | `create_profile`<br>`create_domain` | `lib/nutrition-enrichment.ts`<br>`components/CreateProfileDialog.tsx`<br>`components/dashboard/HeroKPIPopups.tsx`<br>`pages/liability-detail.tsx`<br>+1 more |
 | edit | `PATCH /profiles/:id`<br>`POST /profiles/:id/photo` | `update_profile`<br>`repair_relations`<br>`repair_profile_types`<br>`update_domain`<br>`refresh_ai_summary` | `components/AddFieldPanel.tsx`<br>`components/asset/AssetOverviewLayout.tsx`<br>`components/asset/CurrentValueCard.tsx`<br>`components/asset/ImproveEstimatePanel.tsx`<br>+7 more |
 | delete | `DELETE /profiles/:id`<br>`DELETE /profiles/:id/photo` | `delete_profile`<br>`delete_domain` | `pages/liability-detail.tsx`<br>`pages/profile-detail.tsx`<br>`pages/profile-info.tsx` |
 | transfer | `POST /entity-links`<br>`POST /profiles/:id/link`<br>`POST /profiles/:id/unlink` | `link_entities`<br>`merge_profiles` | `pages/liability-detail.tsx`<br>`pages/profile-detail.tsx` |
@@ -831,7 +833,7 @@ its browser checks are per screen in docs/WORKFLOW_MATRIX.md. `none` = a door wi
 | Connected bank data & statement import | create | **S** `ui-gaps-b.statement-import` | **S** `sweep.statement-import` | t5 |
 | Connected bank data & statement import | edit | **S** `ui-gaps-b.connected-bank-edit` | **S** `api-rest.bank-corrections` | **S** `api-rest.bank-refresh-chat` |
 | Connected bank data & statement import | archive | **S** `ui-gaps-b.connected-bank-edit` | **S** `api-rest.bank-disconnect` | — |
-| Connected bank data & statement import | transfer | — | **S** `api-rest.bank-transfer` | — |
+| Connected bank data & statement import | transfer | — | **S** `api-rest.bank-transfer` `api-rest.bank-recurring-bill` | — |
 | Connected bank data & statement import | cancel | **S** `ui-gaps-b.statement-import` | **S** `sweep.statement-import` | — |
 | Connected bank data & statement import | complete | screen | **S** `api-rest.bank-complete` | — |
 | Expense | create | **S** `browser.expense-form` | **S** `money.budget` `hardening.refused-input-writes-nothing` `hardening.unusual-text-round-trips` `hardening.interrupted-request` `hardening.date-edges` `perf.load` `journey.random-household` `sync.other-device-reload-and-open` `equivalence.expense` `journey.random-life` | **S** `chat.create-edit-delete` `equivalence.expense` |
@@ -1075,6 +1077,7 @@ Loan / card payment · delete; Loan / card payment · complete; Bill / recurring
 | `api-rest.chat-cannot-answer` — A chat request the app cannot carry out, and a confirmation of nothing, answer plainly and write nothing | AI chat | action + db · chat | chat.readonly |
 | `api-rest.bank-complete` — Completing a bank connection needs the bank provider's word: a made-up, malformed or replayed session id stores no connection or account, changes nothing imported and moves no figure | Connected bank data | action + db + derived | bankLedger.complete.api |
 | `api-rest.bank-refresh-chat` — A bank refresh asked for in AI Chat runs the refresh, and when the bank cannot be reached it keeps every imported row and balance, moves no figure, and never claims new data | Connected bank data | action + db + derived · chat | bankLedger.edit.chat |
+| `api-rest.bank-recurring-bill` — A recurring bank charge added as a bill is complete (amount, frequency, a next date that has not passed); linked to a bill the person has, it leaves that bill's figures alone and its charge is recorded as the bill's payment, never a second expense | Connected bank data | action + db + derived | bankLedger.link.api |
 | `api-rest.ai-modes` — An AI Mode created, renamed and pinned, duplicated and deleted: each change lands on the one stored row, the id and creation date never move, and deleting forgets its memory | AI Modes | action + db + derived | aiMode.create.api, aiMode.edit.api, aiMode.duplicate.api, aiMode.delete.api |
 | `chat.ai-modes-variety` — Twenty different AIs described in plain words (real model): each gets its own identity, look and specialized workspace; saved; its analysis fills itself from authorized records, is kept, and is redone when those records change — once; its conversation answers; a wish said to it becomes its setup; another account sees none of it | AI Modes | action + db + derived · chat | aiMode.create.api, aiMode.edit.api |
 | `chat.ai-mode-talk-and-customize` — A mode by hand (touch, real model): its analysis is there on opening, "Talk about this" carries the finding into the conversation and is answered, a wish said to it is applied and still holds after a reload; on desktop the same mode opens on the kept findings | AI Modes | action + db + screen · browser · chat | aiMode.edit.api |

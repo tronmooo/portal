@@ -14,36 +14,36 @@ that verb for that record type; it is never counted as passing.
 
 | Kind | Operations | Covered | Partial | Uncovered | Unsupported | Owes |
 |---|---:|---:|---:|---:|---:|---|
-| API routes | 379 | 116 | 239 | 24 | 0 | unit, isolated-db, browser |
+| API routes | 381 | 118 | 239 | 24 | 0 | unit, isolated-db, browser |
 | AI chat tools | 159 | 58 | 99 | 2 | 0 | unit, real-model, isolated-db |
 | MCP tools | 146 | 52 | 0 | 94 | 0 | mcp |
 | Screens | 33 | 19 | 14 | 0 | 0 | dom, browser, touch |
-| UI write actions | 313 | 107 | 166 | 40 | 0 | dom, browser |
+| UI write actions | 313 | 106 | 167 | 40 | 0 | dom, browser |
 | Database tables | 56 | 12 | 25 | 19 | 0 | isolated-db, invariant |
 | Database relationships | 122 | 11 | 0 | 111 | 0 | invariant |
-| Calculations (shared/ exports) | 1967 | 23 | 1432 | 512 | 0 | unit, mutation |
+| Calculations (shared/ exports) | 1980 | 23 | 1445 | 512 | 0 | unit, mutation |
 | Background jobs | 11 | 5 | 6 | 0 | 0 | unit, isolated-db |
-| Settings | 15 | 6 | 0 | 9 | 0 | unit |
+| Settings | 16 | 7 | 0 | 9 | 0 | unit |
 | Integrations | 18 | 14 | 3 | 1 | 0 | unit, fault |
-| Cross-module dependencies | 72 | 67 | 0 | 5 | 0 | unit, isolated-db |
-| Record type × operation | 324 | 108 | 0 | 42 | 174 | isolated-db |
+| Cross-module dependencies | 73 | 68 | 0 | 5 | 0 | unit, isolated-db |
+| Record type × operation | 324 | 109 | 0 | 42 | 173 | isolated-db |
 | Migrations | 67 | 2 | 0 | 65 | 0 | migration-replay |
-| **Total** | **3682** | **600** | **1984** | **924** | **174** | |
+| **Total** | **3699** | **604** | **1998** | **924** | **173** | |
 
 ### Missing evidence, by kind of evidence
 
 | Evidence | Operations that owe it | …and lack it |
 |---|---:|---:|
-| unit | 2561 | 638 |
-| isolated-db | 767 | 342 |
-| browser | 491 | 223 |
+| unit | 2577 | 638 |
+| isolated-db | 771 | 340 |
+| browser | 492 | 225 |
 | touch | 33 | 0 |
 | dom | 346 | 112 |
 | real-model | 159 | 5 |
 | mcp | 146 | 94 |
 | invariant | 178 | 155 |
 | fault | 18 | 4 |
-| mutation | 1967 | 1942 |
+| mutation | 1980 | 1955 |
 | migration-replay | 67 | 65 |
 
 ### Record types × operations
@@ -57,7 +57,7 @@ that verb for that record type; it is never counted as passing.
 | liability | ✓ | · | ✓ |  |  | ✓ | · | · |  |  | ✓ |  |
 | asset | ✓ | · | ✓ |  |  | ✓ | · | · |  |  |  |  |
 | account | ✓ | · | ✓ | ✓ |  |  |  |  |  |  |  | · |
-| bankLedger | ✓ | · | ✓ | ✓ |  | ✓ |  |  | ✓ | ✓ |  |  |
+| bankLedger | ✓ | · | ✓ | ✓ |  | ✓ | ✓ |  | ✓ | ✓ |  |  |
 | expense | ✓ | · | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |
 | income | ✓ | · | ✓ | ✓ |  |  | · |  | ✓ | · |  |  |
 | budget | ✓ | · | ✓ | ✓ |  |  |  |  |  |  |  |  |
@@ -194,28 +194,28 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `POST /api/finance-import/commit` | `server/routes.ts:7848` | browser | unit, isolated-db |
 | `GET /api/finance-import/history` | `server/routes.ts:7878` | isolated-db | unit |
 | `POST /api/finance-import/prompt` | `server/routes.ts:7806` | isolated-db | unit |
-| `GET /api/finance/accounts` | `server/finance-routes.ts:486` | unit | isolated-db |
-| `PATCH /api/finance/accounts/:id` | `server/finance-routes.ts:500` | unit | isolated-db, browser |
-| `GET /api/finance/bank-sync` | `server/finance-routes.ts:253` | isolated-db | unit |
-| `PUT /api/finance/bank-sync/settings` | `server/finance-routes.ts:271` | isolated-db, browser | unit |
-| `POST /api/finance/bank-sync/undo` | `server/finance-routes.ts:280` | isolated-db, browser | unit |
-| `GET /api/finance/cashflow` | `server/finance-routes.ts:761` | unit | isolated-db |
-| `GET /api/finance/config` | `server/finance-routes.ts:172` | unit | isolated-db |
-| `POST /api/finance/connections/:id/disconnect` | `server/finance-routes.ts:460` | unit, browser | isolated-db |
-| `POST /api/finance/connections/cancel` | `server/finance-routes.ts:362` | isolated-db, browser | unit |
-| `POST /api/finance/connections/session` | `server/finance-routes.ts:300` | isolated-db, browser | unit |
-| `GET /api/finance/income` | `server/finance-routes.ts:815` | unit | isolated-db |
-| `GET /api/finance/liabilities` | `server/finance-routes.ts:845` | isolated-db | unit |
-| `GET /api/finance/match-candidates` | `server/finance-routes.ts:546` | isolated-db | unit |
-| `GET /api/finance/recurring` | `server/finance-routes.ts:746` | isolated-db | unit |
-| `POST /api/finance/refresh` | `server/finance-routes.ts:379` | isolated-db, browser | unit |
-| `POST /api/finance/refresh-on-open` | `server/finance-routes.ts:421` | isolated-db, browser | unit |
-| `GET /api/finance/spending` | `server/finance-routes.ts:779` | unit | isolated-db |
-| `GET /api/finance/sync-runs` | `server/finance-routes.ts:291` | isolated-db | unit |
-| `PATCH /api/finance/transactions/:id` | `server/finance-routes.ts:634` | unit | isolated-db, browser |
-| `GET /api/finance/transfers` | `server/finance-routes.ts:688` | unit | isolated-db |
-| `POST /api/finance/transfers/:id` | `server/finance-routes.ts:725` | unit | isolated-db (no screen calls it) |
-| `POST /api/finance/webhook` | `server/finance-routes.ts:1015` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
+| `GET /api/finance/accounts` | `server/finance-routes.ts:504` | unit | isolated-db |
+| `PATCH /api/finance/accounts/:id` | `server/finance-routes.ts:518` | unit | isolated-db, browser |
+| `GET /api/finance/bank-sync` | `server/finance-routes.ts:271` | isolated-db | unit |
+| `PUT /api/finance/bank-sync/settings` | `server/finance-routes.ts:289` | isolated-db, browser | unit |
+| `POST /api/finance/bank-sync/undo` | `server/finance-routes.ts:298` | isolated-db, browser | unit |
+| `GET /api/finance/cashflow` | `server/finance-routes.ts:826` | unit | isolated-db |
+| `GET /api/finance/config` | `server/finance-routes.ts:174` | unit | isolated-db |
+| `POST /api/finance/connections/:id/disconnect` | `server/finance-routes.ts:478` | unit, browser | isolated-db |
+| `POST /api/finance/connections/cancel` | `server/finance-routes.ts:380` | isolated-db, browser | unit |
+| `POST /api/finance/connections/session` | `server/finance-routes.ts:318` | isolated-db, browser | unit |
+| `GET /api/finance/income` | `server/finance-routes.ts:880` | unit | isolated-db |
+| `GET /api/finance/liabilities` | `server/finance-routes.ts:910` | isolated-db | unit |
+| `GET /api/finance/match-candidates` | `server/finance-routes.ts:564` | isolated-db | unit |
+| `POST /api/finance/recurring-links` | `server/finance-routes.ts:797` | browser | unit, isolated-db |
+| `POST /api/finance/refresh` | `server/finance-routes.ts:397` | isolated-db, browser | unit |
+| `POST /api/finance/refresh-on-open` | `server/finance-routes.ts:439` | browser | unit, isolated-db |
+| `GET /api/finance/spending` | `server/finance-routes.ts:844` | unit | isolated-db |
+| `GET /api/finance/sync-runs` | `server/finance-routes.ts:309` | isolated-db | unit |
+| `PATCH /api/finance/transactions/:id` | `server/finance-routes.ts:652` | unit | isolated-db, browser |
+| `GET /api/finance/transfers` | `server/finance-routes.ts:706` | unit | isolated-db |
+| `POST /api/finance/transfers/:id` | `server/finance-routes.ts:743` | unit | isolated-db (no screen calls it) |
+| `POST /api/finance/webhook` | `server/finance-routes.ts:1080` | isolated-db | unit (system route (not a user workflow); no screen calls it) |
 | `DELETE /api/goals/:id` | `server/routes.ts:11903` | unit | isolated-db, browser |
 | `GET /api/goals/:id` | `server/routes.ts:11824` | unit | isolated-db |
 | `PATCH /api/goals/:id` | `server/routes.ts:11874` | browser | unit, isolated-db |
@@ -576,7 +576,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `GoalsPage` | `client/src/App.tsx:764` | dom | browser, touch (route /goals; route /dashboard/goals) |
 | `IncomeDetailPage` | `client/src/App.tsx:766` | dom | browser, touch (route /finance/income/:id) |
 
-### UI write actions (206)
+### UI write actions (207)
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
@@ -635,11 +635,12 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `AccountsSection → POST /api/accounts/:id/adjust` | `client/src/components/finance/AccountsSection.tsx:302` | dom, browser | — |
 | `BankSyncCard → PUT /api/finance/bank-sync/settings` | `client/src/components/finance/BankSyncCard.tsx:103` | browser | dom |
 | `BankSyncCard → POST /api/finance/bank-sync/undo` | `client/src/components/finance/BankSyncCard.tsx:111` | browser | dom |
-| `ConnectedFinance → POST /api/finance/refresh` | `client/src/components/finance/ConnectedFinance.tsx:175` | browser | dom |
+| `ConnectedFinance → POST /api/finance/refresh` | `client/src/components/finance/ConnectedFinance.tsx:176` | browser | dom |
 | `FinanceConnectionCard → POST /api/finance/refresh` | `client/src/components/finance/FinanceConnectionCard.tsx:86` | dom, browser | — |
 | `FinanceConnectionCard → POST /api/finance/connections/:id/disconnect` | `client/src/components/finance/FinanceConnectionCard.tsx:119` | dom, browser | — |
 | `FinanceConnectionCard → PATCH /api/finance/accounts/:id` | `client/src/components/finance/FinanceConnectionCard.tsx:459` | dom | browser |
 | `IncomePayments → POST /api/incomes/:id/payments/:day` | `client/src/components/finance/IncomePayments.tsx:51` | browser | dom |
+| `RecurringCharges → POST /api/finance/recurring-links` | `client/src/components/finance/RecurringCharges.tsx:9` | browser | dom |
 | `BillScheduleSection → POST /api/liabilities/:id/resume` | `client/src/components/liability/BillScheduleSection.tsx:195` | dom, browser | — |
 | `BillScheduleSection → POST /api/liabilities/:id/pause` | `client/src/components/liability/BillScheduleSection.tsx:204` | dom, browser | — |
 | `BillScheduleSection → PATCH /api/obligations/:id` | `client/src/components/liability/BillScheduleSection.tsx:239` | dom, browser | — |
@@ -952,7 +953,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `undo_log.entity_id (no foreign key)` | `tests/isolated/schema.sql:1328` | invariant | — (soft reference: not enforced by the database) |
 | `user_notifications.entity_id (no foreign key)` | `tests/isolated/schema.sql:1350` | invariant | — (soft reference: not enforced by the database) |
 
-### Calculations (shared/ exports) (1944)
+### Calculations (shared/ exports) (1957)
 
 | Module | Functions with no unit test | Functions not mutation-checked |
 |---|---|---:|
@@ -982,6 +983,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/asset-value.ts` | `parseMoney` | 7 |
 | `shared/attention.ts` | `stripDoseQualifier` | 3 |
 | `shared/autopay.ts` | `isAutoPayOn`, `autoPayRemindersOn`, `autoPaySince`, `autoPayAccountId`, `autoPaySettingPatch`, `withAutoPaySince`, `verificationOfStamp`, `isClosedOccurrenceStamp`, `debtPaymentExpenseAmount`, `isAssumedExpense`, `assumedPaymentsOf` | 17 |
+| `shared/bank-recurring.ts` | — | 13 |
 | `shared/bank-sync.ts` | — | 18 |
 | `shared/bill-reminders.ts` | — | 1 |
 | `shared/bills-all-tab.ts` | — | 1 |
@@ -1300,11 +1302,11 @@ Each line: the operation, where it lives, and the evidence it still owes.
 
 | Operation | Source | Owes | Has |
 |---|---|---|---|
-| `MCP server, connected apps & activity log: a tool call writes through the chat tool of the same name, so every dependent of that data type moves` | `tests/integrity/model.ts:374` | isolated-db | — (declared dependent (integrity model)) |
-| `MCP server, connected apps & activity log: a request that only reads, or is refused, moves no data version` | `tests/integrity/model.ts:375` | isolated-db | — (declared dependent (integrity model)) |
-| `MCP server, connected apps & activity log: the same request sent again writes nothing twice` | `tests/integrity/model.ts:376` | isolated-db | — (declared dependent (integrity model)) |
-| `MCP server, connected apps & activity log: a revoked connection, or a changed permission, takes effect within seconds` | `tests/integrity/model.ts:377` | isolated-db | — (declared dependent (integrity model)) |
-| `MCP server, connected apps & activity log: a profile-limited connection never sees or changes another profile's rows` | `tests/integrity/model.ts:378` | isolated-db | — (declared dependent (integrity model)) |
+| `MCP server, connected apps & activity log: a tool call writes through the chat tool of the same name, so every dependent of that data type moves` | `tests/integrity/model.ts:375` | isolated-db | — (declared dependent (integrity model)) |
+| `MCP server, connected apps & activity log: a request that only reads, or is refused, moves no data version` | `tests/integrity/model.ts:376` | isolated-db | — (declared dependent (integrity model)) |
+| `MCP server, connected apps & activity log: the same request sent again writes nothing twice` | `tests/integrity/model.ts:377` | isolated-db | — (declared dependent (integrity model)) |
+| `MCP server, connected apps & activity log: a revoked connection, or a changed permission, takes effect within seconds` | `tests/integrity/model.ts:378` | isolated-db | — (declared dependent (integrity model)) |
+| `MCP server, connected apps & activity log: a profile-limited connection never sees or changes another profile's rows` | `tests/integrity/model.ts:379` | isolated-db | — (declared dependent (integrity model)) |
 
 ### Record type × operation (42)
 
@@ -1320,7 +1322,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `Asset (owned thing) and its lifecycle — unlink` | `tests/integrity/model.ts:1` | isolated-db | — (doors: DELETE /api/asset-party-links/:id, DELETE /api/ownership-history/:id) |
 | `Financial account (cash, card, brokerage) — retrieve` | `tests/integrity/model.ts:1` | isolated-db | — (doors: GET /api/accounts, GET /api/cron/snapshot-net-worth, GET /api/net-worth/history, query_net_worth_history, get_accounts, get_account_balances) |
 | `Financial account (cash, card, brokerage) — correct-history` | `tests/integrity/model.ts:1` | isolated-db | — (doors: POST /api/accounts/:id/adjust) |
-| `Connected bank data & statement import — retrieve` | `tests/integrity/model.ts:1` | isolated-db | — (doors: GET /api/anomalies, GET /api/finance-import/history, POST /api/finance-import/preview, POST /api/finance-import/prompt, GET /api/finance/accounts, GET /api/finance/bank-sync, GET /api/finance/cashflow, GET /api/finance/config, GET /api/finance/connections, GET /api/finance/income, GET /api/finance/liabilities, GET /api/finance/match-candidates, GET /api/finance/recurring, GET /api/finance/spending, GET /api/finance/summary, GET /api/finance/sync-runs, GET /api/finance/transactions, GET /api/finance/transfers, get_financial_summary, search_financial_transactions) |
+| `Connected bank data & statement import — retrieve` | `tests/integrity/model.ts:1` | isolated-db | — (doors: GET /api/anomalies, GET /api/finance-import/history, POST /api/finance-import/preview, POST /api/finance-import/prompt, GET /api/finance/accounts, GET /api/finance/bank-sync, GET /api/finance/cashflow, GET /api/finance/config, GET /api/finance/connections, GET /api/finance/income, GET /api/finance/liabilities, GET /api/finance/match-candidates, GET /api/finance/recurring, GET /api/finance/recurring-links, GET /api/finance/spending, GET /api/finance/summary, GET /api/finance/sync-runs, GET /api/finance/transactions, GET /api/finance/transfers, get_financial_summary, search_financial_transactions) |
 | `Expense — retrieve` | `tests/integrity/model.ts:1` | isolated-db | — (doors: GET /api/expenses, GET /api/expenses/:id, POST /api/receipt-extract, query_expenses, get_spending_breakdown) |
 | `Income, paychecks and cash flow — retrieve` | `tests/integrity/model.ts:1` | isolated-db | — (doors: GET /api/cashflow, GET /api/incomes, GET /api/paychecks, get_cashflow) |
 | `Income, paychecks and cash flow — link` | `tests/integrity/model.ts:1` | isolated-db | — (doors: POST /api/incomes/:id/links) |
@@ -1432,7 +1434,7 @@ No route or chat tool offers these. If one SHOULD exist, that is a product gap, 
 - **liability**: delete, restore, complete, reverse, correct-history
 - **asset**: delete, restore, complete, reverse, recur, correct-history
 - **account**: restore, transfer, link, unlink, complete, reverse, recur
-- **bankLedger**: restore, link, unlink, recur, correct-history
+- **bankLedger**: restore, unlink, recur, correct-history
 - **expense**: transfer, link, unlink, complete, recur, correct-history
 - **income**: restore, transfer, unlink, recur, correct-history
 - **budget**: restore, transfer, link, unlink, complete, reverse, recur, correct-history

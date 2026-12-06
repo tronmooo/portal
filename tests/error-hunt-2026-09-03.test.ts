@@ -3323,8 +3323,14 @@ describe("D268 keyless subscriptions are bills", async () => {
     expect(routes).not.toContain("isRecurringBillType(p.type_key ?? p.typeKey)");
     const pay = readFileSync(new URL("../server/liability-payments.ts", import.meta.url), "utf8");
     expect(pay).not.toMatch(/isRecurringBill\(\(liability as any\)\.type_key/);
+    // 2026-12-06 (BS9): the bank's recurring charge no longer POSTs a bare
+    // subscription profile (it made a bill with no amount or date). It is
+    // created through createObligation, whose billTypeKey keeps it a bill.
     const fin = readFileSync(new URL("../client/src/components/finance/ConnectedFinance.tsx", import.meta.url), "utf8");
-    expect(fin).toContain('type_key: "subscription",');
+    expect(fin).not.toContain('apiRequest("POST", "/api/profiles"');
+    const rec = readFileSync(new URL("../server/bank-recurring.ts", import.meta.url), "utf8");
+    expect(rec).toContain('kind: "subscription"');
+    expect(rec).toContain("store.createObligation(");
   });
 });
 

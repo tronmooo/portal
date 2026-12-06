@@ -17,7 +17,7 @@
 // refused — is driven through the real route over a fake Stripe in
 // tests/routes-finance-connections.test.ts.
 import { scenario, must, type Ctx } from "../framework";
-import { seedBank, ledger, usd, type Bank } from "./api-rest";
+import { seedBank, ledger, usd, dbWrite, mine, type Bank } from "./api-rest";
 
 const brief = (v: unknown, n = 240) => JSON.stringify(v).slice(0, n);
 const is4xx = (s: number) => s >= 400 && s < 500;
@@ -145,5 +145,82 @@ scenario({
     const l1 = await ledger(ctx, b);
     ctx.same("derived", [l1.inflows, l1.outflows, l1.net, l1.income, l1.spending], [l0.inflows, l0.outflows, l0.net, l0.income, l0.spending], "the month's money in, money out, net, income and spending did not move (cents)");
     ctx.same("derived", await connectedAssets(ctx, b), w0, "connected assets did not move");
+  },
+});
+
+// ── A recurring bank charge is one of the person's bills (BS9) ──────────────
+// Owner, 2026-12-06: "Save as subscription" made a bill with no amount and no
+// due date, and a charge could not be linked to a bill already there.
+const shiftDay = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+
+scenario({
+  id: "api-rest.bank-recurring-bill",
+  title: "A recurring bank charge added as a bill is complete (amount, frequency, a next date that has not passed); linked to a bill the person has, it leaves that bill's figures alone and its charge is recorded as the bill's payment, never a second expense",
+  area: "Connected bank data",
+  covers: ["bankLedger.link.api"],
+  requires: ["action", "db", "derived"],
+  isolatedOnly: true,
+  run: async (ctx) => {
+    const b = await seedBank(ctx);
+    const t = ctx.tag, R = ctx.int(2100, 6900);
+    const last = shiftDay(ctx.today, -5);
+    const merchant = `${t} Fitness`;
+    await dbWrite("POST", "financial_transactions", [95, 65, 35, 5].map((ago, i) => ({
+      user_id: b.conn.user_id, financial_account_id: b.checking.id, stripe_transaction_id: `${t}-gym${i}`,
+      transaction_date: shiftDay(ctx.today, -ago), amount: -R, status: "posted", category: null,
+      description: merchant, merchant_name: merchant, is_income: false, is_expense: true,
+    })));
+    // No bank is asked in this scenario: the connection reads as just attempted.
+    await dbWrite("PATCH", `financial_connections?id=eq.${b.conn.id}&${mine}`, { last_attempted_sync_at: new Date().toISOString() });
+    const post = (body: Record<string, unknown>) => ctx.api("POST", "/finance/recurring-links", body);
+    const groups = must(await ctx.api("GET", "/finance/recurring"), "recurring charges").recurring as any[];
+    const g = groups.find((x) => String(x.merchantName) === merchant);
+    if (!g) throw new Error(`the seeded monthly charge was not detected: ${brief(groups)}`);
+    ctx.cleanup(async () => { await post({ key: g.key, action: "reopen" }); });
+    const billsNamed = async () => (must(await ctx.api("GET", "/obligations"), "bills") as any[]).filter((o) => String(o.name).includes(t));
+
+    // 1. add: a complete bill
+    const made = await post({ key: g.key, action: "create" });
+    ctx.check("action", made.status === 200 && made.data?.created === true && !!made.data?.bill?.id, "adding the charge answers with the new bill", `${made.status} ${brief(made.data)}`);
+    const billId = String(made.data?.bill?.id || "");
+    let mineBills = await billsNamed();
+    ctx.same("action", mineBills.length, 1, "exactly one bill was made");
+    ctx.same("derived", Number(mineBills[0]?.amount), R / 100, "the bill's amount is the bank's typical charge");
+    ctx.same("derived", mineBills[0]?.frequency, "monthly", "the bill repeats monthly, as the charge does");
+    ctx.check("derived", /^\d{4}-\d{2}-\d{2}$/.test(String(mineBills[0]?.nextDueDate)) && String(mineBills[0].nextDueDate) >= shiftDay(ctx.today, -1), "the bill's next due date exists and has not passed", String(mineBills[0]?.nextDueDate));
+    const row = await ctx.db.row("profiles", billId);
+    ctx.check("db", Number(row?.fields?.amount) === R / 100 && !!row?.fields?.dueDate && !!row?.fields?.frequency, "the stored bill carries amount, frequency and due date under the keys every screen reads", brief(row?.fields));
+    const links1 = must(await ctx.api("GET", "/finance/recurring-links"), "links");
+    ctx.same("action", links1.links?.[g.key]?.billId, billId, "the charge is linked to the bill it made");
+
+    // 2. add again after unlinking: still one bill
+    await post({ key: g.key, action: "reopen" });
+    ctx.same("action", must(await ctx.api("GET", "/finance/recurring-links"), "links").links?.[g.key], undefined, "removing the link leaves the charge open");
+    await post({ key: g.key, action: "create" });
+    ctx.same("action", (await billsNamed()).length, 1, "adding the same charge again reuses the bill (one bill = one record)");
+    await post({ key: g.key, action: "reopen" });
+    must(await ctx.api("DELETE", `/profiles/${billId}`), "delete the made bill");
+
+    // 3. link to the person's own bill, named differently from the bank's text
+    const own = must(await ctx.api("POST", "/obligations", { name: `${t} Gym plan`, amount: R / 100, frequency: "monthly", nextDueDate: last, category: "subscription" }), "the person's own bill");
+    const linked = await post({ key: g.key, action: "link", billId: own.id });
+    ctx.check("action", linked.status === 200 && Array.isArray(linked.data?.filled) && linked.data.filled.length === 0, "linking a bill that has its figures fills nothing in", `${linked.status} ${brief(linked.data)}`);
+    mineBills = await billsNamed();
+    ctx.same("derived", [mineBills.length, Number(mineBills[0]?.amount)], [1, R / 100], "still one bill, with its own amount");
+    const missing = await post({ key: g.key, action: "link", billId: "00000000-0000-4000-8000-000000000000" });
+    ctx.same("action", missing.status, 404, "a bill that does not exist cannot be linked");
+    ctx.same("action", must(await ctx.api("GET", "/finance/recurring-links"), "links").links?.[g.key]?.billId, own.id, "the refused link changed nothing");
+
+    // 4. the bank's rows join the ledger: the linked charge IS the bill's payment
+    const opened = must(await ctx.api("POST", "/finance/refresh-on-open", {}), "refresh on open");
+    ctx.check("action", opened.ledgerError == null && Number(opened.ledger?.confirmedExisting) >= 1, "the ledger step ran and handed a charge to an existing record", brief(opened));
+    const expenses = (must(await ctx.api("GET", "/expenses"), "expenses") as any[]).filter((e) => String(e.description || "").includes(t) || String(e.vendor || "").includes(t));
+    const onDay = expenses.filter((e) => String(e.date).slice(0, 10) === last && Math.abs(Number(e.amount) - R / 100) < 0.005);
+    ctx.same("derived", onDay.length, 1, "the money that left on the due day is ONE expense (the bill's payment), not a payment and an imported charge");
+    const payments = await ctx.db.rows("liability_payments", `liability_profile_id=eq.${own.id}`);
+    ctx.check("db", payments.length === 1 && Math.abs(Number(payments[0].amount) - R / 100) < 0.005, "the bill has one recorded payment at the bank's amount", brief(payments));
+    const again = must(await ctx.api("POST", "/finance/refresh-on-open", {}), "refresh on open again");
+    ctx.same("derived", [Number(again.ledger?.expensesAdded), Number(again.ledger?.incomesAdded)], [0, 0], "opening the app again adds nothing");
+    ctx.same("db", (await ctx.db.rows("liability_payments", `liability_profile_id=eq.${own.id}`)).length, 1, "and records no second payment");
   },
 });

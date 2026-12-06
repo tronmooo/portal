@@ -35,7 +35,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient, BROWSER_TIMEZONE } from "@/lib/queryClient";
 import { getUserToday, getUserCurrentMonth, addDays as tzAddDays } from "@shared/timezone";
-import { formatMinor, minorToMajor } from "@shared/money";
+import { formatMinor } from "@shared/money";
 import {
   ACCOUNT_TYPE_LABEL, ACCOUNT_SUBCATEGORY_LABEL, financeErrorMessage, isDebtAccount,
   type FinancialAccountRecord, type FinancialTransactionRecord,
@@ -47,6 +47,7 @@ import {
   HeroMetric, StatTile, CoverageNote, DeltaChip, SectionTitle, MeterRow, accentScope, tone,
 } from "@/components/tracker-detail";
 import { invalidateFinanceConnections } from "./FinanceConnectionCard";
+import { RecurringList } from "./RecurringCharges";
 import {
   CategoryBreakdown, PeriodBars, FlowCompare, FinanceLoadError, FINANCE_HS,
   breakdownSlices, singleCurrency, firstChangePct, periodPoints, periodLabel, monthTitle,
@@ -1198,80 +1199,6 @@ function BreakdownList({ rows, collapsed, testId }: { rows: BreakdownRow[]; coll
           </div>
         </div>
       ))}
-    </div>
-  );
-}
-
-/**
- * Probable recurring charges, shown separately with an explicit
- * "Save as subscription" action. Nothing is created automatically — the user
- * confirms before Portol makes a subscription profile.
- */
-function RecurringList({ groups, testId }: { groups: RecurringGroup[]; testId?: string }) {
-  const { toast } = useToast();
-  const [saving, setSaving] = useState<string | null>(null);
-
-  const saveMut = useMutation({
-    mutationFn: async (g: RecurringGroup) => {
-      // Reuses the existing profile system rather than inventing a parallel
-      // subscription model, so it lands in the same lists, calendar and
-      // dashboard the user already has.
-      const res = await apiRequest("POST", "/api/profiles", {
-        name: g.merchantName,
-        type: "subscription",
-        type_key: "subscription",
-        notes: `Detected from connected bank data — ${g.cadence} charge, ${g.occurrences} occurrences.`,
-        fields: {
-          finance: {
-            amount: minorToMajor(g.typicalAmount, g.currency),
-            frequency: g.cadence === "irregular" ? "monthly" : g.cadence,
-          },
-          source: "stripe_financial_connections",
-        },
-        tags: ["detected"],
-      });
-      return res.json();
-    },
-    onSuccess: (_d, g) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/profiles"] });
-      toast({ title: "Saved as subscription", description: `${g.merchantName} was added to your subscriptions.` });
-    },
-    onError: () => toast({ title: "Couldn't save subscription", variant: "destructive" }),
-    onSettled: () => setSaving(null),
-  });
-
-  return (
-    <div className="bubble p-4" style={{ ["--accent-hsl" as any]: "275 65% 52%" }} data-testid={testId}>
-      <div className="flex items-center gap-2 mb-3">
-        <span className="medallion medallion-sm" aria-hidden="true"><Repeat className="h-4 w-4" /></span>
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold tracking-tight">Probable recurring charges</h3>
-          <p className="text-xs text-muted-foreground">Nothing is saved until you choose to.</p>
-        </div>
-      </div>
-      <div>
-        <ul className="space-y-2.5">
-          {groups.slice(0, 10).map((g) => (
-            <li key={g.key} className="flex items-center justify-between gap-2" data-testid={`recurring-${g.key}`}>
-              <div className="min-w-0">
-                <p className="text-sm font-medium truncate">{g.merchantName}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {formatMinor(g.typicalAmount, g.currency)} · {g.cadence} · {g.occurrences} charges
-                  {g.nextExpectedDate && ` · next ~${formatDate(g.nextExpectedDate)}`}
-                </p>
-              </div>
-              <Button
-                size="sm" variant="outline" className="h-7 text-[11px] shrink-0"
-                disabled={saving === g.key}
-                onClick={() => { setSaving(g.key); saveMut.mutate(g); }}
-                data-testid={`btn-save-subscription-${g.key}`}
-              >
-                {saving === g.key ? <Loader2 className="h-3 w-3 animate-spin" /> : "Save as subscription"}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </div>
     </div>
   );
 }
