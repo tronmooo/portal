@@ -80,6 +80,7 @@ import { TimeRangeSelector } from "@/components/ui/time-range";
 import { accentScope, tone, SectionTitle } from "@/components/tracker-detail";
 import { CategoryBreakdown, FINANCE_HS, rankSlices, trendMonths, periodLabel, axisDollars } from "@/components/finance/finance-visuals";
 import { netWorthFromTotals } from "@shared/net-worth";
+import { FinanceOutlook } from "@/components/finance/FinanceOutlook";
 import { cashFlowForPeriod, CASH_FLOW_PERIODS, CASH_FLOW_PERIOD_LABELS, type CashFlowPeriod, type PeriodCashFlow } from "@shared/cash-flow-period";
 import type { MonthCashFlow } from "@shared/month-cash-flow";
 
@@ -1416,6 +1417,20 @@ export default function FinancePage() {
           whether bank rows count in Portol's own figures (BS1–BS7). */}
       {/* Bank setup (connect a bank, sync from bank) is in Settings →
           Connections, never on this page (owner, 2026-12-06). */}
+      {/* What this person's own records can say (owner, 2026-12-06: "dynamic
+          that it knows your data and what your link data"): safe to spend
+          once a cash account exists, confirmed-by-bank once bank rows have
+          reached the ledger. Neither card exists without its records. */}
+      <FinanceOutlook
+        today={new Date().toLocaleDateString("en-CA", { timeZone: BROWSER_TIMEZONE })}
+        expenses={Array.isArray(expenses) ? (expenses as any[]) : undefined}
+        obligations={Array.isArray(obligations) ? obligations : undefined}
+        incomes={Array.isArray(incomesData) ? incomes : undefined}
+        paychecks={Array.isArray(paychecksData) ? paychecks : undefined}
+        profiles={Array.isArray(profiles) ? profiles.filter((p: any) => !p.deletedAt && !p.deleted_at && profileInScope(p)) : undefined}
+        upcoming={Array.isArray(enhanced?.financeSnapshot?.billsTimeline?.upcoming) ? enhanced.financeSnapshot.billsTimeline.upcoming : undefined}
+      />
+
       <ConnectedFinance />
 
       {/* ── Money overview (2026-07 redesign) ── replaces the two ad-hoc KPI

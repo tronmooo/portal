@@ -3230,6 +3230,25 @@ shells the old button left are completed from the bank's charge the next time
 the app opens (`repairDetectedBills`: only a bill that button created).
 *Guards:* `tests/bank-recurring.test.ts`, `tests/bank-recurring-settle.test.ts`,
 `tests/bank-recurring-list.dom.test.tsx`, `tests/routes-finance-connections.test.ts`.
+**BS10. The Finance tab says what THIS person's records can support** (owner,
+2026-12-06: "The finance tab should be dynamic that it knows your data and
+what your link data"; "separate what's known from what's assumed, then look
+forward"). `FinanceOutlook` (`client/src/components/finance/FinanceOutlook.tsx`)
+draws two cards from `shared/finance-outlook.ts`, each only when its records
+exist, never from a list still loading (Rule 7): **Safe to spend**
+(`safeToSpend`: checking / savings / cash today − the bills timeline's rows due
+before the next pay day − usual everyday spending for those days; no pay day
+scheduled → `DEFAULT_HORIZON_DAYS`; under `USUAL_SPEND_MIN_DAYS` of history
+nothing is subtracted and the card says so; shown once a cash account exists,
+bank or no bank) and **Confirmed by your bank** (`verifiedOutlook`: this
+month's money out — the period cash flow's own figure, IS5 — split into
+bank-backed (`import-uid:` tag), entered by hand and assumed bills, which add
+up to it; a bill assumed paid `CHARGE_GRACE_DAYS` ago with no charge is named;
+shown only once a bank row has reached the ledger — never "0% confirmed" for
+someone with no bank). Each card opens Breakdown / Sources / Calculation, and
+every row in it opens its record. Neither computes a figure another screen
+owns (Rule 1); add a card by reading lists the page already holds.
+*Guards:* `tests/finance-outlook.test.ts`, `tests/finance-outlook.dom.test.tsx`.
 *Not built (2026-12-05):* undoing a sync does not un-pay a bill date or pay
 day a bank row confirmed; refunds and loan payments in the Portol ledger; a
 net-worth snapshot row on finalize (NW1: history is rebuilt from records); the

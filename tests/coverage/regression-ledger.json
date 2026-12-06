@@ -758,6 +758,16 @@
   },
   {
    "kind": "guard",
+   "id": "tests/finance-outlook.dom.test.tsx",
+   "file": "tests/finance-outlook.dom.test.tsx"
+  },
+  {
+   "kind": "guard",
+   "id": "tests/finance-outlook.test.ts",
+   "file": "tests/finance-outlook.test.ts"
+  },
+  {
+   "kind": "guard",
    "id": "tests/financial-status.test.ts",
    "file": "tests/financial-status.test.ts"
   },

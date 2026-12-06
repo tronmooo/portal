@@ -21,20 +21,20 @@ that verb for that record type; it is never counted as passing.
 | UI write actions | 313 | 106 | 167 | 40 | 0 | dom, browser |
 | Database tables | 56 | 12 | 25 | 19 | 0 | isolated-db, invariant |
 | Database relationships | 122 | 11 | 0 | 111 | 0 | invariant |
-| Calculations (shared/ exports) | 1980 | 23 | 1445 | 512 | 0 | unit, mutation |
+| Calculations (shared/ exports) | 1983 | 23 | 1448 | 512 | 0 | unit, mutation |
 | Background jobs | 11 | 5 | 6 | 0 | 0 | unit, isolated-db |
 | Settings | 16 | 7 | 0 | 9 | 0 | unit |
 | Integrations | 18 | 14 | 3 | 1 | 0 | unit, fault |
 | Cross-module dependencies | 73 | 68 | 0 | 5 | 0 | unit, isolated-db |
 | Record type × operation | 324 | 109 | 0 | 42 | 173 | isolated-db |
 | Migrations | 67 | 2 | 0 | 65 | 0 | migration-replay |
-| **Total** | **3699** | **604** | **1998** | **924** | **173** | |
+| **Total** | **3702** | **604** | **2001** | **924** | **173** | |
 
 ### Missing evidence, by kind of evidence
 
 | Evidence | Operations that owe it | …and lack it |
 |---|---:|---:|
-| unit | 2577 | 638 |
+| unit | 2580 | 638 |
 | isolated-db | 771 | 340 |
 | browser | 492 | 225 |
 | touch | 33 | 0 |
@@ -43,7 +43,7 @@ that verb for that record type; it is never counted as passing.
 | mcp | 146 | 94 |
 | invariant | 178 | 155 |
 | fault | 18 | 4 |
-| mutation | 1980 | 1955 |
+| mutation | 1983 | 1958 |
 | migration-replay | 67 | 65 |
 
 ### Record types × operations
@@ -731,10 +731,10 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `editor → POST /api/artifacts/:id/duplicate` | `client/src/pages/editor.tsx:930` | dom, browser | — |
 | `editor → POST /api/artifacts/:id/share` | `client/src/pages/editor.tsx:954` | dom | browser |
 | `editor → DELETE /api/artifacts/:id/share` | `client/src/pages/editor.tsx:966` | dom, browser | — |
-| `finance → POST /api/accounts/:id/adjust` | `client/src/pages/finance.tsx:505` | browser | dom |
-| `finance → PATCH /api/paychecks/:id/confirm` | `client/src/pages/finance.tsx:620` | browser | dom |
-| `finance → PATCH /api/loans/payment/:id/mark` | `client/src/pages/finance.tsx:695` | browser | dom |
-| `finance → POST /api/cashflow` | `client/src/pages/finance.tsx:929` | browser | dom |
+| `finance → POST /api/accounts/:id/adjust` | `client/src/pages/finance.tsx:506` | browser | dom |
+| `finance → PATCH /api/paychecks/:id/confirm` | `client/src/pages/finance.tsx:621` | browser | dom |
+| `finance → PATCH /api/loans/payment/:id/mark` | `client/src/pages/finance.tsx:696` | browser | dom |
+| `finance → POST /api/cashflow` | `client/src/pages/finance.tsx:930` | browser | dom |
 | `habits → PATCH /api/habits/:id` | `client/src/pages/habits.tsx:110` | dom, browser | — |
 | `habits → PATCH /api/habits/:id/restore` | `client/src/pages/habits.tsx:156` | dom, browser | — |
 | `habits → DELETE /api/habits/:id` | `client/src/pages/habits.tsx:110` | dom | browser |
@@ -953,7 +953,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `undo_log.entity_id (no foreign key)` | `tests/isolated/schema.sql:1328` | invariant | — (soft reference: not enforced by the database) |
 | `user_notifications.entity_id (no foreign key)` | `tests/isolated/schema.sql:1350` | invariant | — (soft reference: not enforced by the database) |
 
-### Calculations (shared/ exports) (1957)
+### Calculations (shared/ exports) (1960)
 
 | Module | Functions with no unit test | Functions not mutation-checked |
 |---|---|---:|
@@ -1102,6 +1102,7 @@ Each line: the operation, where it lives, and the evidence it still owes.
 | `shared/finance-connections.ts` | — | 4 |
 | `shared/finance-import-insights.ts` | — | 1 |
 | `shared/finance-import-schema.ts` | `normalizeMerchant` | 5 |
+| `shared/finance-outlook.ts` | — | 3 |
 | `shared/financial-status.ts` | `isFinancialStatus`, `isFinancialDocKind` | 7 |
 | `shared/fitness-metrics.ts` | `isCalorieBearingActivity`, `metCalories` | 17 |
 | `shared/food-split.ts` | — | 1 |
