@@ -111,7 +111,7 @@
     "jose": "^6.2.18",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.85.0",
-    "marked": "15.0.12",
+    "marked": "18.4.0",
     "memorystore": "^1.6.8",
     "mermaid": "^12.4.0",
     "nanoid": "^5.1.16",
