@@ -58,7 +58,7 @@ jobs:
           echo "{\"sha\":\"$GITHUB_SHA\"}" > test-results/vitest/ci.meta.json
           npm run coverage:registry
           npm run coverage:report -- --vitest test-results/vitest/ci.json
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: coverage-report
